@@ -26,8 +26,11 @@ const allTasksList = "All tasks"
 var sortModes = []string{"My order", "Due date", "Priority"}
 
 type dashPage struct {
-	u    *UI
-	root fyne.CanvasObject
+	u        *UI
+	root     *fyne.Container
+	rightCol *fyne.Container
+	panels   []*dockPanel
+	notes    *widget.Entry
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -69,10 +72,107 @@ type dashPage struct {
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
-	right := container.NewBorder(p.buildPomodoro(), nil, nil, nil, p.buildChecklist())
-	left := container.NewBorder(p.buildStatus(), p.buildClock(), nil, nil, layout.NewSpacer())
-	p.root = container.NewPadded(container.New(rightColumnLayout{width: 420, gap: 16}, left, right))
+	pomo, tasks := p.buildPomodoro(), p.buildChecklist()
+	status, notes, clock := p.buildStatus(), p.buildNotes(), p.buildClock()
+
+	// Panels the bottom dock shows and hides (like the reference app).
+	p.panels = []*dockPanel{
+		{key: "tasks", icon: iconTasksDock, obj: tasks, on: true},
+		{key: "timer", icon: iconTomato, obj: pomo, on: true},
+		{key: "today", icon: theme.CalendarIcon(), obj: status, on: true},
+		{key: "notes", icon: theme.DocumentCreateIcon(), obj: notes, on: false},
+		{key: "clock", icon: iconBreak, obj: clock, on: true},
+	}
+	saved := map[string]bool{}
+	u.svc.LoadPref("dash.panels", &saved)
+	dock := container.NewHBox()
+	for _, dp := range p.panels {
+		dp := dp
+		if v, ok := saved[dp.key]; ok {
+			dp.on = v
+		}
+		dp.btn = newNavButton(dp.icon, "", func() { p.toggle(dp) })
+		dp.btn.d = 58
+		dp.btn.setSelected(dp.on)
+		if !dp.on {
+			dp.obj.Hide()
+		}
+		dock.Add(dp.btn)
+	}
+
+	p.rightCol = container.NewBorder(pomo, nil, nil, nil, tasks)
+	left := container.NewBorder(container.NewVBox(status, notes), clock, nil, nil, layout.NewSpacer())
+	body := container.New(rightColumnLayout{width: 420, gap: 16}, left, p.rightCol)
+	p.root = container.NewPadded(container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), dock), nil, nil, body))
+	p.layoutPanels()
 	return p
+}
+
+// dockPanel is one dashboard panel and its dock button.
+type dockPanel struct {
+	key  string
+	icon fyne.Resource
+	obj  fyne.CanvasObject
+	btn  *navButton
+	on   bool
+}
+
+// toggle shows or hides a panel and remembers the choice.
+func (p *dashPage) toggle(dp *dockPanel) {
+	dp.on = !dp.on
+	dp.btn.setSelected(dp.on)
+	if dp.on {
+		dp.obj.Show()
+	} else {
+		dp.obj.Hide()
+	}
+	state := map[string]bool{}
+	for _, x := range p.panels {
+		state[x.key] = x.on
+	}
+	if err := p.u.svc.SavePref("dash.panels", state); err != nil {
+		showErr(p.u.w, err)
+	}
+	p.layoutPanels()
+	if dp.on {
+		p.refresh()
+	}
+}
+
+// layoutPanels gives the left side the full width when both right-hand
+// panels (timer and tasks) are hidden.
+func (p *dashPage) layoutPanels() {
+	right := false
+	for _, dp := range p.panels {
+		if (dp.key == "timer" || dp.key == "tasks") && dp.on {
+			right = true
+		}
+	}
+	if right {
+		p.rightCol.Show()
+	} else {
+		p.rightCol.Hide()
+	}
+	p.rightCol.Refresh()
+	p.root.Refresh()
+}
+
+// buildNotes is a free-text scratchpad saved as you type.
+func (p *dashPage) buildNotes() fyne.CanvasObject {
+	p.notes = widget.NewMultiLineEntry()
+	p.notes.Wrapping = fyne.TextWrapWord
+	p.notes.SetMinRowsVisible(5)
+	p.notes.SetPlaceHolder("Notes for today…")
+	var text string
+	p.u.svc.LoadPref("dash.notes", &text)
+	p.notes.SetText(text)
+	p.notes.OnChanged = func(s string) {
+		if err := p.u.svc.SavePref("dash.notes", s); err != nil {
+			showErr(p.u.w, err)
+		}
+	}
+	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	return container.New(&maxWidthLayout{max: 560}, glass(container.NewBorder(title, nil, nil, nil, p.notes)))
 }
 
 func (p *dashPage) content() fyne.CanvasObject { return p.root }
