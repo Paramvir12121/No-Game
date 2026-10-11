@@ -42,6 +42,11 @@ type Settings struct {
 	Theme         string `json:"theme"`
 	PollSeconds   int    `json:"poll_seconds"`
 	CheckUpdates  bool   `json:"check_updates"`
+
+	// Appearance
+	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
+	BackgroundDim   int    `json:"background_dim"`   // 0–80 % darkening so text stays readable
+	GlassBlur       bool   `json:"glass_blur"`       // frosted-glass panels
 }
 
 // DefaultSettings returns the settings used on first run.
@@ -65,6 +70,8 @@ func DefaultSettings() Settings {
 		TrackActivity:       true,
 		IdleMin:             2,
 		Theme:               ThemeSystem,
+		BackgroundDim:       25,
+		GlassBlur:           true,
 		PollSeconds:         1,
 		CheckUpdates:        true,
 	}
@@ -88,6 +95,7 @@ func (s *Settings) Sanitize() {
 	clamp(&s.DailyOverrideBudget, 0, 100, d.DailyOverrideBudget)
 	clamp(&s.IdleMin, 1, 60, d.IdleMin)
 	clamp(&s.PollSeconds, 1, 10, d.PollSeconds)
+	clamp(&s.BackgroundDim, 0, 80, d.BackgroundDim)
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
 	}

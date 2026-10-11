@@ -76,11 +76,11 @@ func newTasksPage(u *UI) *tasksPage {
 	p.empty.Importance = widget.LowImportance
 
 	top := container.NewVBox(
-		header("Tasks", ""),
 		container.NewBorder(nil, nil, nil, addBtn, p.quick), hint,
 		container.NewBorder(nil, nil, p.view, container.NewHBox(p.project, manage)),
 	)
-	p.root = container.NewPadded(container.NewBorder(top, p.empty, nil, nil, p.list))
+	panel := glass(container.NewBorder(top, p.empty, nil, nil, p.list))
+	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, panel))
 	return p
 }
 
@@ -241,7 +241,7 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 		ids[k] = s.ID
 	}
 	b := buttons.Objects
-	b[0].(*widget.Button).OnTapped = func() { p.u.svc.FocusStartNow(t.ID); p.u.tabs.SelectIndex(1) }
+	b[0].(*widget.Button).OnTapped = func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageFocus) }
 	b[1].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, -1)) }
 	b[2].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, 1)) }
 	b[3].(*widget.Button).OnTapped = func() { p.editDialog(t) }

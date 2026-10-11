@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -34,10 +35,12 @@ type UI struct {
 	version string
 	onQuit  func()
 
-	tabs    *container.AppTabs
 	pages   []page
+	navs    []*navButton
+	current int
 	visible bool
 	theme   string
+	bg      *backdrop
 
 	dash     *dashPage
 	focus    *focusPage
@@ -80,25 +83,82 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.settings = newSettingsPage(u)
 	u.pages = []page{u.dash, u.focus, u.tasks, u.sched, u.lists, u.stats, u.settings}
 
-	u.tabs = container.NewAppTabs(
-		container.NewTabItemWithIcon("Dashboard", theme.HomeIcon(), u.dash.content()),
-		container.NewTabItemWithIcon("Focus", theme.MediaPlayIcon(), u.focus.content()),
-		container.NewTabItemWithIcon("Tasks", theme.ListIcon(), u.tasks.content()),
-		container.NewTabItemWithIcon("Schedule", theme.HistoryIcon(), u.sched.content()),
-		container.NewTabItemWithIcon("Block lists", theme.VisibilityOffIcon(), u.lists.content()),
-		container.NewTabItemWithIcon("Stats", theme.GridIcon(), u.stats.content()),
-		container.NewTabItemWithIcon("Settings", theme.SettingsIcon(), u.settings.content()),
-	)
-	u.tabs.SetTabLocation(container.TabLocationLeading)
-	u.tabs.OnSelected = func(*container.TabItem) { u.currentPage().refresh() }
-	u.w.SetContent(u.tabs)
+	// Shell: backdrop (image or gradient) under a rail of round icon
+	// buttons and the page area; only the current page is visible.
+	icons := []fyne.Resource{theme.HomeIcon(), iconTomatoNav, theme.ListIcon(), theme.CalendarIcon(),
+		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
+	names := []string{"Home", "Focus", "Tasks", "Schedule", "Block", "Stats", "Settings"}
+	rail := container.NewVBox()
+	pageObjs := make([]fyne.CanvasObject, len(u.pages))
+	for i, p := range u.pages {
+		i := i
+		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
+		u.navs = append(u.navs, nb)
+		rail.Add(nb)
+		pageObjs[i] = p.content()
+		if i != 0 {
+			pageObjs[i].Hide()
+		}
+	}
+	u.navs[0].setSelected(true)
+	u.bg = newBackdrop()
+	u.applyAppearance()
+	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
+	u.w.SetContent(container.NewStack(u.bg.obj, shell))
 
 	u.setupTray(icon)
 	svc.Subscribe(func(e app.Event) { fyne.Do(func() { u.onEvent(e) }) })
 	return u
 }
 
-func (u *UI) currentPage() page { return u.pages[u.tabs.SelectedIndex()] }
+func (u *UI) currentPage() page { return u.pages[u.current] }
+
+// Page indexes for showPage.
+const (
+	pageDash = iota
+	pageFocus
+	pageTasks
+	pageSched
+	pageLists
+	pageStats
+	pageSettings
+)
+
+// showPage switches the visible page.
+func (u *UI) showPage(i int) {
+	if i == u.current {
+		u.pages[i].refresh()
+		return
+	}
+	u.pages[u.current].content().Hide()
+	u.navs[u.current].setSelected(false)
+	u.current = i
+	u.navs[i].setSelected(true)
+	u.pages[i].content().Show()
+	u.pages[i].refresh()
+}
+
+// chooseBackground lets the user pick a background image.
+func (u *UI) chooseBackground() {
+	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
+		if err != nil || r == nil {
+			return
+		}
+		path := r.URI().Path()
+		r.Close()
+		showErr(u.w, u.svc.SetBackground(path))
+	}, u.w)
+	fd.SetFilter(storage.NewExtensionFileFilter([]string{".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"}))
+	fd.Resize(fyne.NewSize(820, 560))
+	fd.Show()
+}
+
+// applyAppearance applies the background and glass settings.
+func (u *UI) applyAppearance() {
+	st := u.svc.Settings()
+	u.bg.apply(st)
+	restyleGlass(st.GlassBlur)
+}
 
 // Show brings the window up.
 func (u *UI) Show() {
@@ -140,12 +200,19 @@ func (u *UI) applyTheme() {
 	}
 	u.theme = mode
 	u.a.Settings().SetTheme(appTheme{mode: mode})
+	if u.bg != nil {
+		restyleGlass(u.svc.Settings().GlassBlur)
+		for _, n := range u.navs {
+			n.Refresh()
+		}
+	}
 }
 
 func (u *UI) onEvent(e app.Event) {
 	u.updateTray()
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
+		u.applyAppearance()
 	}
 	if !u.visible {
 		return
@@ -320,46 +387,31 @@ func (u *UI) openTasks() []model.Task {
 	return out
 }
 
-// taskPicker is a Select over open tasks with a "No task" option.
-type taskPicker struct {
-	sel *widget.Select
-	ids map[string]int64
+// taskEntry is a text field for a task: what you type is matched to an
+// open task with that title, or creates a new one (quick-add syntax such
+// as "#french" works).
+type taskEntry struct {
+	e   *widget.Entry
+	w   fyne.Window
+	svc *app.Service
 }
 
-func newTaskPicker(onChange func(id int64)) *taskPicker {
-	p := &taskPicker{ids: map[string]int64{}}
-	p.sel = widget.NewSelect(nil, func(s string) {
-		if onChange != nil {
-			onChange(p.ids[s])
-		}
-	})
-	p.sel.PlaceHolder = "No task"
-	return p
+func newTaskEntry(w fyne.Window, svc *app.Service, placeholder string) *taskEntry {
+	e := widget.NewEntry()
+	e.SetPlaceHolder(placeholder)
+	return &taskEntry{e: e, w: w, svc: svc}
 }
 
-func (p *taskPicker) load(tasks []model.Task, current int64) {
-	opts := []string{"No task"}
-	p.ids = map[string]int64{"No task": 0}
-	sel := "No task"
-	for _, t := range tasks {
-		label := t.Title
-		for p.ids[label] != 0 { // keep labels unique
-			label += " "
-		}
-		p.ids[label] = t.ID
-		opts = append(opts, label)
-		if t.ID == current {
-			sel = label
-		}
+// show displays the title of task id, unless the user is typing in it.
+func (t *taskEntry) show(id int64) {
+	if t.w.Canvas().Focused() == t.e {
+		return
 	}
-	cb := p.sel.OnChanged
-	p.sel.OnChanged = nil
-	p.sel.Options = opts
-	p.sel.SetSelected(sel)
-	p.sel.OnChanged = cb
+	t.e.SetText(t.svc.TaskTitle(id))
 }
 
-func (p *taskPicker) selected() int64 { return p.ids[p.sel.Selected] }
+// resolve returns the task ID for the typed text (0 when empty).
+func (t *taskEntry) resolve() (int64, error) { return t.svc.ResolveTask(t.e.Text) }
 
 // listPicker is a Select over block lists, optionally with "None".
 type listPicker struct {

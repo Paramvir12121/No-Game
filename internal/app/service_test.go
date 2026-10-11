@@ -2,6 +2,9 @@ package app
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -326,5 +329,70 @@ func TestConcurrentUse(t *testing.T) {
 	defer mu.Unlock()
 	if events == 0 {
 		t.Fatal("expected events")
+	}
+}
+
+func TestResolveTaskAndChecklist(t *testing.T) {
+	e := newEnv(t)
+	id, err := e.s.ResolveTask("  ")
+	if err != nil || id != 0 {
+		t.Fatalf("empty text → no task, got %d %v", id, err)
+	}
+	a, _ := e.s.ResolveTask("Speaking tâche 3 #french")
+	b, _ := e.s.ResolveTask("speaking TÂCHE 3")
+	if a == 0 || a != b {
+		t.Fatalf("same title should reuse the open task: %d %d", a, b)
+	}
+	if e.s.TaskTitle(a) != "Speaking tâche 3" {
+		t.Fatalf("title %q", e.s.TaskTitle(a))
+	}
+	c, _ := e.s.ResolveTask("Anki grammar")
+	e.s.CompleteTask(c)
+	d, _ := e.s.ResolveTask("Anki grammar")
+	if d == c {
+		t.Fatal("a done task is not reused; a new one is created")
+	}
+	list, _ := e.s.Checklist(-1)
+	if len(list) != 3 {
+		t.Fatalf("checklist = open + ticked today, got %d", len(list))
+	}
+	n, err := e.s.ResetChecks(-1)
+	if err != nil || n != 1 {
+		t.Fatalf("reset %d %v", n, err)
+	}
+	if task, _ := e.s.Task(c); task.Status != model.TaskTodo {
+		t.Fatal("ticked task should be unticked")
+	}
+}
+
+func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	dir := t.TempDir()
+	s, err := New(Options{Store: st, Controller: platform.NewFake(), DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "room.png")
+	os.WriteFile(src, []byte("png"), 0o644)
+	if err := s.SetBackground(filepath.Join(dir, "x.gif")); err == nil {
+		t.Fatal("unsupported format must be rejected")
+	}
+	if err := s.SetBackground(src); err != nil {
+		t.Fatal(err)
+	}
+	first := s.Settings().BackgroundImage
+	if !strings.HasPrefix(first, filepath.Join(dir, "backgrounds")) {
+		t.Fatalf("background should live in the data dir: %s", first)
+	}
+	os.Remove(src) // original moved away: copy still works
+	src2 := filepath.Join(t.TempDir(), "b.jpg")
+	os.WriteFile(src2, []byte("jpg"), 0o644)
+	s.SetBackground(src2)
+	if _, err := os.Stat(first); !os.IsNotExist(err) {
+		t.Fatal("previous copy should be deleted")
+	}
+	if err := s.ClearBackground(); err != nil || s.Settings().BackgroundImage != "" {
+		t.Fatal("clear failed")
 	}
 }

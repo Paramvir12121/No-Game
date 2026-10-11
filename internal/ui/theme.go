@@ -27,7 +27,9 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 	v = t.variant(v)
 	switch n {
 	case theme.ColorNamePrimary, theme.ColorNameFocus:
-		return pick(v, series1Light, series1Dark)
+		return accent
+	case theme.ColorNameForegroundOnPrimary:
+		return color.White
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
@@ -38,6 +40,10 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 func (t appTheme) Font(s fyne.TextStyle) fyne.Resource     { return theme.DefaultTheme().Font(s) }
 func (t appTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
 func (t appTheme) Size(n fyne.ThemeSizeName) float32       { return theme.DefaultTheme().Size(n) }
+
+// accent is the UI chrome color (buttons, selection): a soft violet that
+// reads with white text in both themes. Charts use the palette below.
+var accent = hex(0x7653bf)
 
 // Palette: the validated reference categorical slots (blue, orange, aqua)
 // plus chart chrome, each with a light and a dark step.

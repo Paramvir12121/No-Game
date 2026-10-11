@@ -74,6 +74,7 @@ type Service struct {
 	now      func() time.Time
 	log      *slog.Logger
 	notifier Notifier
+	dataDir  string
 
 	timer *focus.Timer
 	enf   *enforcer.Enforcer
@@ -105,6 +106,9 @@ type Options struct {
 	Notifier   Notifier
 	Now        func() time.Time
 	Logger     *slog.Logger
+	// DataDir holds files the app manages (background images). Defaults
+	// to %APPDATA%\NoGame.
+	DataDir string
 }
 
 type nopNotifier struct{}
@@ -123,7 +127,10 @@ func New(o Options) (*Service, error) {
 	if o.Notifier == nil {
 		o.Notifier = nopNotifier{}
 	}
-	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier,
+	if o.DataDir == "" {
+		o.DataDir, _ = system.DataDir()
+	}
+	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
 		schedEntry: map[int64]int64{}, cooldown: map[string]time.Time{}}
 
 	if err := s.seed(); err != nil {
@@ -394,7 +401,11 @@ func (s *Service) syncSchedules(now time.Time) {
 			s.notifier.Notify(sc.Title+" started", body)
 		}
 		if sc.AutoStartFocus && fresh && !s.timer.State().Active() {
-			s.timer.StartFocus(sc.TaskID)
+			id := sc.TaskID
+			if id == 0 {
+				id = -1 // keep the task typed on the Focus page
+			}
+			s.timer.StartFocus(id)
 		}
 	}
 	if len(ended) > 0 {

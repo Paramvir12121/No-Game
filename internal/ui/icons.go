@@ -1,0 +1,35 @@
+package ui
+
+import (
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/theme"
+)
+
+// Line icons for the Pomodoro cycle. They are themed resources, so Fyne
+// recolors them to the current foreground color.
+func svgIcon(name, body string) fyne.Resource {
+	return theme.NewThemedResource(fyne.NewStaticResource(name,
+		[]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">`+body+`</svg>`)))
+}
+
+// All shapes are filled (no strokes): Fyne recolors fills only. Rings are
+// drawn as two arcs wound in opposite directions, which leaves a hole.
+var (
+	// iconTomato is a focus session.
+	iconTomato = svgIcon("tomato.svg",
+		`<path fill="#000000" d="M3.8 14.3a8.2 6.8 0 1 0 16.4 0a8.2 6.8 0 1 0-16.4 0zM5.6 14.3a6.4 5.1 0 1 1 12.8 0a6.4 5.1 0 1 1-12.8 0z"/>`+
+			`<path fill="#000000" d="M12 5.4l1.5 1.7 2.6-.5-1.5 1.7 2.2 1.1-2.8.3L12 11l-2-1.3-2.8-.3 2.2-1.1-1.5-1.7 2.6.5z"/>`+
+			`<path fill="#000000" d="M11.1 6.4c0-1.7.5-2.9 1.7-3.8l1 1.2c-.8.6-1.2 1.4-1.2 2.6z"/>`)
+	// iconBreak is a short break (a clock).
+	iconBreak = svgIcon("break.svg",
+		`<path fill="#000000" d="M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0zM5.5 12a6.5 6.5 0 1 1 13 0a6.5 6.5 0 1 1-13 0z"/>`+
+			`<path fill="#000000" d="M11 7.5h2v4l3 1.8-1 1.7-4-2.4z"/>`)
+	// iconStar is the long break at the end of the cycle.
+	iconStar = svgIcon("star.svg",
+		`<path fill="#000000" d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>`)
+	// iconTomatoNav is the Focus page in the navigation rail.
+	iconTomatoNav = iconTomato
+	iconChevUp    = svgIcon("chev-up.svg", `<path fill="#000000" d="M12 8.4l6.6 6.6-1.7 1.7L12 11.8l-4.9 4.9-1.7-1.7z"/>`)
+	iconChevDown  = svgIcon("chev-down.svg", `<path fill="#000000" d="M12 15.6L5.4 9l1.7-1.7 4.9 4.9 4.9-4.9L18.6 9z"/>`)
+	iconSort      = svgIcon("sort.svg", `<path fill="#000000" d="M3 5h10v2H3zM3 11h7v2H3zM3 17h4v2H3zM17 4h2v11.2l2.3-2.3 1.4 1.4L18 19l-4.7-4.7 1.4-1.4 2.3 2.3z"/>`)
+)
