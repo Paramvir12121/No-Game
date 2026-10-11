@@ -111,6 +111,7 @@ func newDashPage(u *UI) *dashPage {
 		}
 		dp.btn = newNavButton(dp.icon, "", func() { p.toggle(dp) })
 		dp.btn.d = 48
+		dp.btn.onHover = func() { p.board.clearHot() }
 		dp.btn.setSelected(dp.on)
 		if !dp.on {
 			dp.obj.Hide()
@@ -129,7 +130,8 @@ func newDashPage(u *UI) *dashPage {
 
 	// A 10px margin to the window edge.
 	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), container.NewHBox(layout.NewSpacer(), dock))
-	p.root = container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj))
+	p.root = container.NewStack(p.board.catcher,
+		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
 }
 

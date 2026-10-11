@@ -39,16 +39,21 @@ type boardItem struct {
 }
 
 type board struct {
-	obj     *fyne.Container
-	items   []*boardItem
-	size    fyne.Size
-	place   func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
-	onMoved func(map[string]anchor)
+	obj      *fyne.Container
+	catcher  *hoverCatcher // put behind the board: hovering empty space hides the grips
+	items    []*boardItem
+	hot      *boardItem // the panel under the pointer
+	dragging bool
+	size     fyne.Size
+	place    func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
+	onMoved  func(map[string]anchor)
 }
 
 func newBoard() *board {
 	b := &board{}
 	b.obj = container.New(&boardLayout{b: b})
+	b.catcher = &hoverCatcher{b: b}
+	b.catcher.ExtendBaseWidget(b.catcher)
 	return b
 }
 
@@ -167,6 +172,24 @@ func (it *boardItem) fix() {
 	}
 }
 
+// setHot shows the grip of the panel under the pointer (nil: none).
+//
+// A panel's surface hears MouseOut whenever the pointer moves onto a button
+// or entry inside it, so leaving is detected the other way round: by the
+// pointer reaching empty space (the catcher) or another panel.
+func (b *board) setHot(it *boardItem) {
+	if b.hot == it {
+		return
+	}
+	if b.hot != nil {
+		b.hot.grip.setHot(false)
+	}
+	b.hot = it
+	if it != nil {
+		it.grip.setHot(true)
+	}
+}
+
 func (b *board) raise(it *boardItem) {
 	objs := b.obj.Objects
 	for i, o := range objs {
@@ -236,10 +259,10 @@ func (s *dragSurface) CreateRenderer() fyne.WidgetRenderer {
 func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 	b, it := s.b, s.it
 	if !s.dragging {
-		s.dragging = true
+		s.dragging, b.dragging = true, true
 		it.fix()
 		b.raise(it)
-		it.grip.setHot(true)
+		b.setHot(it)
 	}
 	pos, sz := b.clamp(it, it.obj.Position().Add(e.Dragged))
 	it.obj.Move(pos)
@@ -249,8 +272,7 @@ func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 }
 
 func (s *dragSurface) DragEnd() {
-	s.dragging = false
-	s.it.grip.setHot(false)
+	s.dragging, s.b.dragging = false, false
 	// Pin every visible panel where it is now, so moving one never makes
 	// another jump to a new default spot.
 	for _, it := range s.b.items {
@@ -265,16 +287,45 @@ func (s *dragSurface) DragEnd() {
 	}
 }
 
-func (s *dragSurface) MouseIn(*desktop.MouseEvent)    { s.it.grip.setHot(true) }
-func (s *dragSurface) MouseMoved(*desktop.MouseEvent) {}
-func (s *dragSurface) MouseOut() {
-	if !s.dragging {
-		s.it.grip.setHot(false)
+func (s *dragSurface) MouseIn(*desktop.MouseEvent) { s.hover() }
+func (s *dragSurface) MouseMoved(*desktop.MouseEvent) {
+	s.hover()
+}
+func (s *dragSurface) MouseOut() {}
+
+func (s *dragSurface) hover() {
+	if !s.b.dragging {
+		s.b.setHot(s.it)
 	}
 }
 
-// gripDots is the six-dot handle centred on a panel's top edge. It brightens
-// while the pointer is over the panel.
+// hoverCatcher covers the empty space around the panels.
+type hoverCatcher struct {
+	widget.BaseWidget
+	b *board
+}
+
+func (c *hoverCatcher) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+func (c *hoverCatcher) MouseIn(*desktop.MouseEvent) { c.clear() }
+func (c *hoverCatcher) MouseMoved(*desktop.MouseEvent) {
+	c.clear()
+}
+func (c *hoverCatcher) MouseOut() {}
+
+func (c *hoverCatcher) clear() { c.b.clearHot() }
+
+// clearHot hides the grip when the pointer has left the panels.
+func (b *board) clearHot() {
+	if !b.dragging {
+		b.setHot(nil)
+	}
+}
+
+// gripDots is the drag handle centred on a panel's top edge: two rows of
+// five dots, shown only while the pointer is over the panel.
 type gripDots struct {
 	widget.BaseWidget
 	hot  bool
@@ -282,11 +333,12 @@ type gripDots struct {
 }
 
 const (
-	gripDot = 3
-	gripGap = 3
-	gripW   = 3*gripDot + 2*gripGap
-	gripH   = 2*gripDot + gripGap
-	gripTop = 5
+	gripDot  = 3
+	gripGap  = 3
+	gripCols = 5
+	gripW    = gripCols*gripDot + (gripCols-1)*gripGap
+	gripH    = 2*gripDot + gripGap
+	gripTop  = 5
 
 	// boardPadTop is the top padding of a board panel: the grip plus a gap.
 	boardPadTop = gripTop + gripH + 6
@@ -294,8 +346,10 @@ const (
 
 func newGripDots() *gripDots {
 	g := &gripDots{}
-	for i := 0; i < 6; i++ {
-		g.dots = append(g.dots, canvas.NewCircle(color.Transparent))
+	for i := 0; i < 2*gripCols; i++ {
+		d := canvas.NewCircle(color.Transparent)
+		d.Hide()
+		g.dots = append(g.dots, d)
 	}
 	g.ExtendBaseWidget(g)
 	return g
@@ -325,7 +379,7 @@ type gripRenderer struct {
 
 func (r *gripRenderer) Layout(fyne.Size) {
 	for i, d := range r.g.dots {
-		d.Move(fyne.NewPos(float32(i%3)*(gripDot+gripGap), float32(i/3)*(gripDot+gripGap)))
+		d.Move(fyne.NewPos(float32(i%gripCols)*(gripDot+gripGap), float32(i/gripCols)*(gripDot+gripGap)))
 		d.Resize(fyne.NewSize(gripDot, gripDot))
 	}
 }
@@ -333,13 +387,14 @@ func (r *gripRenderer) Layout(fyne.Size) {
 func (r *gripRenderer) MinSize() fyne.Size { return fyne.NewSize(gripW, gripH) }
 
 func (r *gripRenderer) Refresh() {
-	a := uint8(0x50)
-	if r.g.hot {
-		a = 0xd0
-	}
-	c := pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: a}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: a})
+	c := pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: 0xc0}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: 0xc8})
 	for _, d := range r.g.dots {
 		d.FillColor = c
+		if r.g.hot {
+			d.Show()
+		} else {
+			d.Hide()
+		}
 		d.Refresh()
 	}
 }

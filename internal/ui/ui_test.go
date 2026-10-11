@@ -349,3 +349,42 @@ func TestChooseBackgroundOpensDialog(t *testing.T) {
 		t.Fatal("the file dialog should be showing")
 	}
 }
+
+func TestGripDotsShowOnlyOnHover(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	shown := func(key string) bool { return d.board.item(key).grip.dots[0].Visible() }
+	for _, it := range d.board.items {
+		if it.grip.dots[0].Visible() {
+			t.Fatalf("%s grip visible before any hover", it.key)
+		}
+	}
+	if n := len(d.board.item("today").grip.dots); n != 10 {
+		t.Fatalf("grip has %d dots, want 2 rows of 5", n)
+	}
+
+	today := d.board.item("today").obj
+	test.MoveMouse(u.w.Canvas(), abs(today).AddXY(4, 4))
+	if !shown("today") || shown("timer") {
+		t.Fatal("hovering a panel shows only its grip")
+	}
+	// Over a button inside the panel the grip stays.
+	test.MoveMouse(u.w.Canvas(), abs(d.focusNowBtn).AddXY(5, 5))
+	if !shown("today") {
+		t.Fatal("grip should stay while over a button in the panel")
+	}
+	// Another panel takes over; empty space hides them all.
+	test.MoveMouse(u.w.Canvas(), abs(d.board.item("timer").obj).AddXY(4, 4))
+	if shown("today") || !shown("timer") {
+		t.Fatal("moving to another panel should switch grips")
+	}
+	test.MoveMouse(u.w.Canvas(), abs(today).AddXY(today.Size().Width+40, today.Size().Height+120))
+	if shown("timer") || shown("today") {
+		t.Fatal("empty space should hide the grips")
+	}
+}

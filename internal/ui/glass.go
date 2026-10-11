@@ -192,6 +192,7 @@ type navButton struct {
 	selected bool
 	hovered  bool
 	onTap    func()
+	onHover  func() // optional, called when the pointer enters
 }
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
@@ -202,6 +203,9 @@ func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 
 func (b *navButton) Tapped(*fyne.PointEvent) { b.onTap() }
 func (b *navButton) MouseIn(*desktop.MouseEvent) {
+	if b.onHover != nil {
+		b.onHover()
+	}
 	b.hovered = true
 	b.Refresh()
 }

@@ -98,6 +98,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	for i, p := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
+		nb.onHover = func() {
+			if u.dash != nil {
+				u.dash.board.clearHot()
+			}
+		}
 		u.navs = append(u.navs, nb)
 		rail.Add(nb)
 		pageObjs[i] = p.content()
