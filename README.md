@@ -16,9 +16,10 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION;
   - a checklist where you write tasks, tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes;
   - a big clock with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
-  - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). The layout is remembered; hide everything for a clean screen.
+  - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). Hide everything for a clean screen.
+  - drag any panel by its background or the dots on its top edge. Positions stick to the nearest window edges, so they survive resizing and restarts; Settings → Appearance → **Reset panel positions** restores the default layout.
   - a notes panel, saved as you type.
-- **Backgrounds.** Pick any PNG or JPEG under Settings → Appearance or with the Background button on the dashboard. You can darken it for readability and turn the frosted-glass blur on or off.
+- **Backgrounds.** Pick a PNG, JPEG, WebP, GIF or BMP under Settings → Appearance, with the Background button on the dashboard, or by dropping the file onto the window. A copy (scaled down if it's huge) is kept in the data folder. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
 - **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
 - **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can start a focus session automatically, using whatever you're working on.

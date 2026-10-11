@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/base64"
 	"errors"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -365,6 +368,22 @@ func TestResolveTaskAndChecklist(t *testing.T) {
 	}
 }
 
+// A 4×2 lossless WebP (the format many wallpaper sites serve).
+const tinyWebP = "UklGRh4AAABXRUJQVlA4TBEAAAAvA0AAAAdQs86Uuf+BiOh/AAA="
+
+func writePNG(t *testing.T, path string, w, h int) {
+	t.Helper()
+	img := image.NewNRGBA(image.Rect(0, 0, w, h))
+	f, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := png.Encode(f, img); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
 	st, _ := store.Open(":memory:")
 	defer st.Close()
@@ -373,25 +392,48 @@ func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	src := filepath.Join(t.TempDir(), "room.png")
-	os.WriteFile(src, []byte("png"), 0o644)
-	if err := s.SetBackground(filepath.Join(dir, "x.gif")); err == nil {
-		t.Fatal("unsupported format must be rejected")
+	src := filepath.Join(t.TempDir(), "Room.PNG") // upper-case extension
+	writePNG(t, src, 64, 40)
+	if err := s.SetBackground(filepath.Join(dir, "x.txt")); err == nil {
+		t.Fatal("non-image files must be rejected")
+	}
+	bad := filepath.Join(t.TempDir(), "broken.jpg")
+	os.WriteFile(bad, []byte("not really a jpeg"), 0o644)
+	if err := s.SetBackground(bad); err == nil || s.Settings().BackgroundImage != "" {
+		t.Fatalf("an unreadable image must be rejected with a message, got %v", err)
 	}
 	if err := s.SetBackground(src); err != nil {
 		t.Fatal(err)
 	}
 	first := s.Settings().BackgroundImage
-	if !strings.HasPrefix(first, filepath.Join(dir, "backgrounds")) {
-		t.Fatalf("background should live in the data dir: %s", first)
+	if !strings.HasPrefix(first, filepath.Join(dir, "backgrounds")) || filepath.Ext(first) != ".jpg" {
+		t.Fatalf("background should be a JPEG in the data dir: %s", first)
 	}
 	os.Remove(src) // original moved away: copy still works
-	src2 := filepath.Join(t.TempDir(), "b.jpg")
-	os.WriteFile(src2, []byte("jpg"), 0o644)
-	s.SetBackground(src2)
+
+	webp := filepath.Join(t.TempDir(), "cozy room.webp")
+	raw, _ := base64.StdEncoding.DecodeString(tinyWebP)
+	os.WriteFile(webp, raw, 0o644)
+	if err := s.SetBackground(webp); err != nil {
+		t.Fatalf("webp: %v", err)
+	}
 	if _, err := os.Stat(first); !os.IsNotExist(err) {
 		t.Fatal("previous copy should be deleted")
 	}
+
+	// Huge photos are scaled down but still cover a large window.
+	big := filepath.Join(t.TempDir(), "big.png")
+	writePNG(t, big, 6000, 3000)
+	if err := s.SetBackground(big); err != nil {
+		t.Fatal(err)
+	}
+	f, _ := os.Open(s.Settings().BackgroundImage)
+	cfg, _, err := image.DecodeConfig(f)
+	f.Close()
+	if err != nil || cfg.Width != 3200 || cfg.Height != 1600 {
+		t.Fatalf("scaled to %dx%d (%v), want 3200x1600", cfg.Width, cfg.Height, err)
+	}
+
 	if err := s.ClearBackground(); err != nil || s.Settings().BackgroundImage != "" {
 		t.Fatal("clear failed")
 	}

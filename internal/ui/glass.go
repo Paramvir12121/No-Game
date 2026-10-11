@@ -41,7 +41,11 @@ func tileFill() color.Color {
 }
 
 // glass wraps content in a frosted panel.
-func glass(content fyne.CanvasObject) fyne.CanvasObject {
+func glass(content fyne.CanvasObject) fyne.CanvasObject { return glassTop(content, 8) }
+
+// glassTop is glass with a chosen top padding (dashboard panels leave room
+// for their drag grip).
+func glassTop(content fyne.CanvasObject, top float32) fyne.CanvasObject {
 	blur := canvas.NewBlur(16)
 	blur.CornerRadius = glassRadius
 	if !blurOn {
@@ -54,7 +58,7 @@ func glass(content fyne.CanvasObject) fyne.CanvasObject {
 	glassBlurs = append(glassBlurs, blur)
 	glassFills = append(glassFills, bg)
 	// Fixed inner padding so text never touches the rounded edge.
-	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(8, 8, 10, 10), content))
+	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(top, 8, 10, 10), content))
 }
 
 // tile is a slightly lighter rounded area inside a panel.
@@ -188,6 +192,7 @@ type navButton struct {
 	selected bool
 	hovered  bool
 	onTap    func()
+	onHover  func() // optional, called when the pointer enters
 }
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
@@ -198,6 +203,9 @@ func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 
 func (b *navButton) Tapped(*fyne.PointEvent) { b.onTap() }
 func (b *navButton) MouseIn(*desktop.MouseEvent) {
+	if b.onHover != nil {
+		b.onHover()
+	}
 	b.hovered = true
 	b.Refresh()
 }
@@ -280,34 +288,3 @@ func (r *navRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.circle, r.img, r.lbl}
 }
 func (r *navRenderer) Destroy() {}
-
-// ---------------------------------------------------------------- layouts
-
-// rightColumnLayout gives the second object a fixed width on the right and
-// the first object the rest.
-type rightColumnLayout struct{ width, gap float32 }
-
-func (l rightColumnLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	if !objs[1].Visible() { // right column hidden: left gets everything
-		objs[0].Move(fyne.NewPos(0, 0))
-		objs[0].Resize(size)
-		return
-	}
-	w := l.width
-	if w > size.Width*0.6 {
-		w = size.Width * 0.6
-	}
-	objs[0].Move(fyne.NewPos(0, 0))
-	objs[0].Resize(fyne.NewSize(size.Width-w-l.gap, size.Height))
-	objs[1].Move(fyne.NewPos(size.Width-w, 0))
-	objs[1].Resize(fyne.NewSize(w, size.Height))
-}
-
-func (l rightColumnLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
-	a, b := objs[0].MinSize(), objs[1].MinSize()
-	h := a.Height
-	if b.Height > h {
-		h = b.Height
-	}
-	return fyne.NewSize(a.Width+l.width+l.gap, h)
-}
