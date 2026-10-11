@@ -79,15 +79,7 @@ func (p *schedPage) refresh() {
 		} else {
 			bits = append(bits, "no blocking")
 		}
-		if sc.TaskID != 0 {
-			if t, err := p.u.svc.Task(sc.TaskID); err == nil {
-				s := "task: " + t.Title
-				if sc.AutoStartFocus {
-					s += " (auto-starts focus)"
-				}
-				bits = append(bits, s)
-			}
-		} else if sc.AutoStartFocus {
+		if sc.AutoStartFocus {
 			bits = append(bits, "auto-starts focus")
 		}
 		if sc.Strict {
@@ -303,8 +295,6 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	lists.load(svc.BlockLists(), sc.BlockListID)
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[sc.Action])
-	task := newTaskPicker(nil)
-	task.load(p.u.openTasks(), sc.TaskID)
 	auto := widget.NewCheck("Start a focus session when it begins", nil)
 	auto.SetChecked(sc.AutoStartFocus)
 	strict := widget.NewCheck("Strict: can't be paused, edited or quit while active", nil)
@@ -333,7 +323,6 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		widget.NewFormItem("To", end),
 		widget.NewFormItem("Block", lists.sel),
 		widget.NewFormItem("When a blocked app opens", action),
-		widget.NewFormItem("Task", task.sel),
 		widget.NewFormItem("", auto),
 		widget.NewFormItem("", strict),
 		widget.NewFormItem("", enabled),
@@ -359,7 +348,9 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 			}
 		}
 		sc.Title, sc.Color, sc.DaysMask, sc.StartMin, sc.EndMin = title.Text, colorSel.Selected, mask, s, e
-		sc.BlockListID, sc.Action, sc.TaskID = lists.selected(), actionFromLabel(action.Selected), task.selected()
+		// Schedules no longer carry a task; a focus session started by a
+		// schedule uses whatever you type on the Focus page.
+		sc.BlockListID, sc.Action, sc.TaskID = lists.selected(), actionFromLabel(action.Selected), 0
 		sc.AutoStartFocus, sc.Strict, sc.Enabled = auto.Checked, strict.Checked, enabled.Checked
 		sc.ValidFrom, sc.ValidUntil = strings.TrimSpace(from.Text), strings.TrimSpace(until.Text)
 		sc.Exceptions = nil

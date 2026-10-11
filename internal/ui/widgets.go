@@ -23,16 +23,14 @@ func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCen
 
 func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.NewHBox(items...) }
 
-// card is a titled panel.
+// card is a titled frosted-glass panel.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
-	bg := canvas.NewRectangle(theme.Color(theme.ColorNameInputBackground))
-	bg.CornerRadius = 8
 	var body fyne.CanvasObject = content
 	if title != "" {
 		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 		body = container.NewBorder(h, nil, nil, nil, content)
 	}
-	return container.NewStack(bg, container.NewPadded(body))
+	return glass(body)
 }
 
 // statTile is a hero number with a label. Labels use muted ink, not
@@ -65,17 +63,14 @@ func (t *statTile) set(value, sub string) {
 	t.sub.Refresh()
 }
 
+// header is a page title drawn on the backdrop (always light, shadowed).
 func header(title, subtitle string) fyne.CanvasObject {
-	t := canvas.NewText(title, theme.Color(theme.ColorNameForeground))
-	t.TextSize = theme.TextSize() * 1.5
-	t.TextStyle.Bold = true
+	_, _, t := shadowText(title, theme.TextSize()*1.7, true)
 	if subtitle == "" {
-		return t
+		return container.NewPadded(t)
 	}
-	s := widget.NewLabel(subtitle)
-	s.Importance = widget.LowImportance
-	s.Wrapping = fyne.TextWrapWord
-	return container.NewVBox(t, s)
+	_, _, s := shadowText(subtitle, theme.TextSize()*0.95, false)
+	return container.NewPadded(container.NewVBox(t, s))
 }
 
 // swatch is a small colored square for list colors.

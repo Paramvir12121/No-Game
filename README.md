@@ -4,7 +4,7 @@ A Windows productivity app written in Go. It blocks distracting apps on a schedu
 
 The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. All data stays in one SQLite file on your computer.
 
-![Dashboard](docs/screenshots/dash.png)
+![Dashboard](docs/screenshots/dash.jpg)
 
 ## Features
 
@@ -12,9 +12,14 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - **Actions:** close the app (with its child processes), keep it minimized, or just notify.
   - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
   - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
+- **Dashboard.** Frosted-glass panels over your own background image:
+  - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION;
+  - a checklist where you write tasks, tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes;
+  - a big clock with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
+- **Backgrounds.** Pick any PNG or JPEG under Settings → Appearance or with the Background button on the dashboard. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
-- **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`.
-- **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can attach a task and start a focus session automatically.
+- **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
+- **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can start a focus session automatically, using whatever you're working on.
 - **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
 - **Stats.** Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, breakdowns by project, task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
 - **Protection.**
@@ -26,7 +31,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 
 | Focus | Schedule | Stats |
 |---|---|---|
-| ![Focus](docs/screenshots/focus.png) | ![Schedule](docs/screenshots/sched.png) | ![Stats](docs/screenshots/stats.png) |
+| ![Focus](docs/screenshots/focus.jpg) | ![Schedule](docs/screenshots/sched.jpg) | ![Stats](docs/screenshots/stats.jpg) |
 
 ## Install
 

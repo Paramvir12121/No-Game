@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 	u.visible = true
 	names := []string{"dashboard", "focus", "tasks", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {
-		u.tabs.SelectIndex(i)
+		u.showPage(i)
 		p.refresh()
 		if tk, ok := p.(ticker); ok {
 			tk.tick(time.Now())
@@ -91,6 +92,79 @@ func TestNiceScale(t *testing.T) {
 		top, step := niceScale(c.max, c.steps)
 		if top != c.top || step != c.step {
 			t.Errorf("niceScale(%v) = %v,%v want %v,%v", c.max, top, step, c.top, c.step)
+		}
+	}
+}
+
+func TestDashboardTypedTasksAndChecklist(t *testing.T) {
+	u := newTestUI(t)
+	u.visible = true
+	d := u.dash
+	d.refresh()
+
+	// Write what you're working on, then start: the task is created and linked.
+	test.Type(d.working, "Speaking tâche 3")
+	test.Tap(d.startBtn)
+	fs := u.svc.Focus()
+	if !fs.Running() || u.svc.TaskTitle(fs.TaskID) != "Speaking tâche 3" {
+		t.Fatalf("typed task should start the session: %+v", fs)
+	}
+	d.tick(time.Now())
+	if d.runView.Hidden || !d.idleView.Hidden {
+		t.Fatal("running view should replace the steppers")
+	}
+
+	// Steppers change the settings.
+	u.svc.FocusStop("")
+	before := u.svc.Settings().FocusMin
+	d.refresh()
+	test.Tap(d.steppers[0].up)
+	if got := u.svc.Settings().FocusMin; got != before+5 {
+		t.Fatalf("session stepper: %d → %d", before, got)
+	}
+
+	// Add tasks by writing them; tick one; reset.
+	test.Type(d.addEntry, "Anki grammar")
+	d.addTask()
+	d.refreshChecklist()
+	var anki int64
+	for _, it := range d.items {
+		if it.Title == "Anki grammar" {
+			anki = it.ID
+		}
+	}
+	if anki == 0 || d.addEntry.Text != "" {
+		t.Fatal("written task should be added and the field cleared")
+	}
+	u.svc.CompleteTask(anki)
+	d.refreshChecklist()
+	if !strings.HasPrefix(d.doneLbl.Text, "1/") {
+		t.Fatalf("progress label %q", d.doneLbl.Text)
+	}
+	u.svc.ResetChecks(-1)
+	d.refreshChecklist()
+	if !strings.HasPrefix(d.doneLbl.Text, "0/") {
+		t.Fatalf("after reset %q", d.doneLbl.Text)
+	}
+}
+
+func TestCycleState(t *testing.T) {
+	cases := []struct {
+		cycle      int
+		phase, nxt model.Phase
+		done, cur  int
+	}{
+		{0, model.PhaseIdle, model.PhaseFocus, 0, 0},
+		{0, model.PhaseFocus, "", 0, 0},
+		{1, model.PhaseShortBreak, "", 1, 1},
+		{1, model.PhaseFocus, "", 2, 2},
+		{3, model.PhaseLongBreak, "", 5, 5},
+		{3, model.PhaseIdle, model.PhaseLongBreak, 5, 5},
+	}
+	for _, c := range cases {
+		got := cycleState(c.cycle, c.phase, c.nxt, 3)
+		if got.doneSteps != c.done || got.currentStep != c.cur {
+			t.Errorf("%+v → %+v", c, got)
 		}
 	}
 }

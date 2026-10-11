@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"path/filepath"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -34,6 +35,9 @@ type settingsPage struct {
 	autostart, watchdog, track, checkU *widget.Check
 	idle, poll                         *widget.Entry
 	themeSel                           *widget.Select
+	bgName                             *widget.Label
+	dim                                *widget.Slider
+	blur                               *widget.Check
 	apps                               *fyne.Container
 }
 
@@ -87,7 +91,36 @@ func newSettingsPage(u *UI) *settingsPage {
 	pwHelp.Importance = widget.LowImportance
 	protection := card("Protection", form(fi("Password", p.password), fi("", p.requirePw), fi("", pwHelp), fi("", p.allowOv),
 		fi("Longest pause (min)", p.maxOv), fi("Pauses per day (0 = no limit)", p.budget)))
-	sys := card("System", form(fi("", p.autostart), fi("", p.watchdog), fi("", p.checkU), fi("Check apps every (s)", p.poll), fi("Theme", p.themeSel)))
+	sys := card("System", form(fi("", p.autostart), fi("", p.watchdog), fi("", p.checkU), fi("Check apps every (s)", p.poll)))
+
+	// Appearance changes apply immediately (no need to press Save).
+	p.bgName = widget.NewLabel("")
+	p.bgName.Truncation = fyne.TextTruncateEllipsis
+	pickBg := widget.NewButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
+	resetBg := widget.NewButton("Use default", func() { showErr(u.w, u.svc.ClearBackground()) })
+	p.dim = widget.NewSlider(0, 80)
+	p.dim.Step = 5
+	p.dim.OnChanged = func(v float64) { // live preview
+		st := u.svc.Settings()
+		st.BackgroundDim = int(v)
+		u.bg.apply(st)
+	}
+	p.dim.OnChangeEnded = func(v float64) { p.saveAppearance(func(st *model.Settings) { st.BackgroundDim = int(v) }) }
+	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
+		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
+	})
+	p.themeSel.OnChanged = func(sel string) {
+		for k, l := range themeLabels {
+			if l == sel && k != u.svc.Settings().Theme {
+				p.saveAppearance(func(st *model.Settings) { st.Theme = k })
+			}
+		}
+	}
+	appearance := card("Appearance", form(
+		fi("Theme", p.themeSel),
+		fi("Background", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
+		fi("Darken background", p.dim),
+		fi("", p.blur)))
 
 	delHistory := widget.NewButtonWithIcon("Delete activity history", theme.DeleteIcon(), func() {
 		dialog.ShowConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
@@ -112,7 +145,7 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
 		container.NewBorder(nil, nil, nil, container.NewHBox(revert, save), header("Settings", "")),
-		pomodoro, focusBlock, goals, protection, sys, activity, data,
+		appearance, pomodoro, focusBlock, goals, protection, sys, activity, data,
 	)))
 	return p
 }
@@ -145,7 +178,21 @@ func (p *settingsPage) refresh() {
 	p.checkU.SetChecked(st.CheckUpdates)
 	set(p.idle, st.IdleMin)
 	set(p.poll, st.PollSeconds)
+	cb := p.themeSel.OnChanged
+	p.themeSel.OnChanged = nil
 	p.themeSel.SetSelected(themeLabels[st.Theme])
+	p.themeSel.OnChanged = cb
+	if st.BackgroundImage == "" {
+		p.bgName.SetText("Built-in gradient")
+	} else {
+		p.bgName.SetText(filepath.Base(st.BackgroundImage))
+	}
+	p.dim.Value = float64(st.BackgroundDim)
+	p.dim.Refresh()
+	bcb := p.blur.OnChanged
+	p.blur.OnChanged = nil
+	p.blur.SetChecked(st.GlassBlur)
+	p.blur.OnChanged = bcb
 
 	p.apps.RemoveAll()
 	apps, _ := p.u.svc.Apps()
@@ -230,6 +277,13 @@ func (p *settingsPage) importPython() {
 	}, p.u.w)
 	fd.SetFilter(storage.NewExtensionFileFilter([]string{".json"}))
 	fd.Show()
+}
+
+// saveAppearance saves one appearance change right away.
+func (p *settingsPage) saveAppearance(change func(*model.Settings)) {
+	st := p.u.svc.Settings()
+	change(&st)
+	showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
 }
 
 // checkUpdates queries GitHub; quiet suppresses "up to date" messages.

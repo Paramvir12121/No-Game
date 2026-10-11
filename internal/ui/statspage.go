@@ -101,7 +101,7 @@ func newStatsPage(u *UI) *statsPage {
 	tiles := container.NewGridWithColumns(3, p.focusT.obj, p.avgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
 	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
-		container.NewBorder(nil, nil, nil, container.NewHBox(widget.NewLabel("Range"), p.rng), header("Stats", "")),
+		container.NewBorder(nil, nil, nil, container.NewCenter(glass(container.NewHBox(widget.NewLabel("Range"), p.rng))), header("Stats", "")),
 		tiles,
 		card("Focus time per day", p.daily),
 		card("Last 12 months", p.year),

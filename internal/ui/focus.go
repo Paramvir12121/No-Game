@@ -20,15 +20,15 @@ type focusPage struct {
 
 	phase     *canvas.Text
 	time      *canvas.Text
-	cycle     *fyne.Container
-	task      *taskPicker
+	cycle     *chart
+	task      *taskEntry
 	startBtn  *widget.Button
 	skipBtn   *widget.Button
 	stopBtn   *widget.Button
 	extendBtn *widget.Button
 	blocking  *widget.Label
 
-	swTask  *taskPicker
+	swTask  *taskEntry
 	swLabel *widget.Label
 	swBtn   *widget.Button
 	log     *fyne.Container
@@ -43,12 +43,13 @@ func newFocusPage(u *UI) *focusPage {
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
 	p.time.TextSize = 84
-	p.time.TextStyle = fyne.TextStyle{Bold: true, Monospace: true}
+	p.time.TextStyle = fyne.TextStyle{Bold: true}
 	p.time.Alignment = fyne.TextAlignCenter
-	p.cycle = container.NewHBox()
+	p.cycle = newChart(fyne.NewSize(420, 58), nil)
 
-	p.task = newTaskPicker(func(id int64) { u.svc.FocusSetTask(id) })
-	p.startBtn = widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), u.trayFocusAction)
+	p.task = newTaskEntry(u.w, u.svc, "What are you working on?")
+	p.task.e.OnSubmitted = func(string) { p.linkTask() }
+	p.startBtn = widget.NewButtonWithIcon("Start", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 	p.skipBtn = widget.NewButtonWithIcon("Skip", theme.MediaSkipNextIcon(), u.svc.FocusSkip)
 	p.stopBtn = widget.NewButtonWithIcon("Stop", theme.MediaStopIcon(), p.stopDialog)
@@ -58,19 +59,19 @@ func newFocusPage(u *UI) *focusPage {
 	p.blocking.Alignment = fyne.TextAlignCenter
 
 	timer := container.NewVBox(
-		p.phase, p.time, container.NewCenter(p.cycle),
-		container.NewCenter(container.NewHBox(widget.NewLabel("Working on"), container.NewGridWrap(fyne.NewSize(280, 36), p.task.sel))),
+		p.phase, p.time, container.NewCenter(container.NewGridWrap(fyne.NewSize(460, 58), p.cycle)),
+		container.NewCenter(container.NewHBox(widget.NewLabel("Working on"), container.NewGridWrap(fyne.NewSize(320, 36), p.task.e))),
 		container.NewCenter(container.NewHBox(p.startBtn, p.skipBtn, p.stopBtn, p.extendBtn)),
 		p.blocking,
 	)
 
-	p.swTask = newTaskPicker(nil)
+	p.swTask = newTaskEntry(u.w, u.svc, "Task you're timing")
 	p.swLabel = widget.NewLabel("")
 	p.swBtn = widget.NewButtonWithIcon("Start timer", theme.MediaPlayIcon(), p.toggleStopwatch)
 	addTime := widget.NewButtonWithIcon("Add time…", theme.ContentAddIcon(), p.addTimeDialog)
 	stopwatch := card("Manual timer", container.NewVBox(
 		widget.NewLabel("Track work that doesn't fit a Pomodoro, or add time afterwards."),
-		container.NewBorder(nil, nil, nil, container.NewHBox(p.swBtn, addTime), p.swTask.sel),
+		container.NewBorder(nil, nil, nil, container.NewHBox(p.swBtn, addTime), p.swTask.e),
 		p.swLabel,
 	))
 	p.log = container.NewVBox()
@@ -88,14 +89,10 @@ func (p *focusPage) content() fyne.CanvasObject { return p.root }
 
 func (p *focusPage) refresh() {
 	fs := p.u.svc.Focus()
-	tasks := p.u.openTasks()
-	p.task.load(tasks, fs.TaskID)
-	sw, running := p.u.svc.Stopwatch()
-	cur := p.swTask.selected()
-	if running {
-		cur = sw.TaskID
+	p.task.show(fs.TaskID)
+	if sw, running := p.u.svc.Stopwatch(); running {
+		p.swTask.show(sw.TaskID)
 	}
-	p.swTask.load(tasks, cur)
 	p.refreshBlocking()
 	p.tick(time.Now())
 
@@ -149,7 +146,7 @@ func (p *focusPage) refreshBlocking() {
 	st := p.u.svc.Settings()
 	l, ok := p.u.svc.BlockList(st.FocusBlockListID)
 	if !ok {
-		p.blocking.SetText("Focus blocking is off. Choose a block list in Settings → Focus blocking.")
+		p.blocking.SetText("Focus blocking is off. Choose a block list in Settings, under Focus blocking.")
 		return
 	}
 	when := "during focus phases"
@@ -171,11 +168,7 @@ func (p *focusPage) tick(now time.Time) {
 			p.phase.Text += " · paused"
 		}
 		p.time.Text = clock(fs.Remaining(now))
-		if fs.Phase == model.PhaseFocus {
-			p.time.Color = cFocus()
-		} else {
-			p.time.Color = cProductive()
-		}
+
 	} else {
 		p.phase.Text = "Ready for " + fs.Next.Label()
 		d := time.Duration(st.FocusMin) * time.Minute
@@ -190,15 +183,7 @@ func (p *focusPage) tick(now time.Time) {
 	p.time.Refresh()
 	p.phase.Refresh()
 
-	p.cycle.RemoveAll()
-	for i := 0; i < st.LongBreakEvery; i++ {
-		c := canvas.NewCircle(cGrid())
-		if i < fs.Cycle {
-			c.FillColor = cFocus()
-		}
-		c.Resize(fyne.NewSize(12, 12))
-		p.cycle.Add(container.NewGridWrap(fyne.NewSize(14, 14), c))
-	}
+	p.cycle.setDraw(cycleDraw(st.LongBreakEvery, cycleState(fs.Cycle, fs.Phase, fs.Next, st.LongBreakEvery)))
 
 	switch {
 	case fs.Running():
@@ -255,12 +240,39 @@ func (p *focusPage) toggleStopwatch() {
 		showErr(p.u.w, p.u.svc.StopStopwatch())
 		return
 	}
-	showErr(p.u.w, p.u.svc.StartStopwatch(p.swTask.selected()))
+	id, err := p.swTask.resolve()
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	showErr(p.u.w, p.u.svc.StartStopwatch(id))
+}
+
+// linkTask attaches the typed task to the timer.
+func (p *focusPage) linkTask() int64 {
+	id, err := p.task.resolve()
+	if err != nil {
+		showErr(p.u.w, err)
+		return -1
+	}
+	p.u.svc.FocusSetTask(id)
+	return id
+}
+
+// start begins the next phase with the typed task, or pauses/resumes.
+func (p *focusPage) start() {
+	if p.u.svc.Focus().Active() {
+		p.u.trayFocusAction()
+		return
+	}
+	if id := p.linkTask(); id >= 0 {
+		p.u.svc.FocusStart(id)
+	}
 }
 
 func (p *focusPage) addTimeDialog() {
-	task := newTaskPicker(nil)
-	task.load(p.u.openTasks(), p.swTask.selected())
+	task := newTaskEntry(p.u.w, p.u.svc, "Task (optional)")
+	task.e.SetText(p.swTask.e.Text)
 	date := widget.NewDateEntry()
 	today := time.Now()
 	date.SetDate(&today)
@@ -269,7 +281,7 @@ func (p *focusPage) addTimeDialog() {
 	mins := widget.NewEntry()
 	mins.SetText("30")
 	dialog.ShowForm("Add time", "Add", "Cancel", []*widget.FormItem{
-		widget.NewFormItem("Task", task.sel),
+		widget.NewFormItem("Task", task.e),
 		widget.NewFormItem("Date", date),
 		widget.NewFormItem("Start (HH:MM)", start),
 		widget.NewFormItem("Minutes", mins),
@@ -288,6 +300,11 @@ func (p *focusPage) addTimeDialog() {
 		}
 		d := *date.Date
 		at := time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
-		showErr(p.u.w, p.u.svc.AddManualEntry(task.selected(), at, time.Duration(atoi(mins.Text, 0))*time.Minute))
+		id, err := task.resolve()
+		if err != nil {
+			showErr(p.u.w, err)
+			return
+		}
+		showErr(p.u.w, p.u.svc.AddManualEntry(id, at, time.Duration(atoi(mins.Text, 0))*time.Minute))
 	}, p.u.w)
 }
