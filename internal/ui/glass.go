@@ -41,7 +41,11 @@ func tileFill() color.Color {
 }
 
 // glass wraps content in a frosted panel.
-func glass(content fyne.CanvasObject) fyne.CanvasObject {
+func glass(content fyne.CanvasObject) fyne.CanvasObject { return glassTop(content, 8) }
+
+// glassTop is glass with a chosen top padding (dashboard panels leave room
+// for their drag grip).
+func glassTop(content fyne.CanvasObject, top float32) fyne.CanvasObject {
 	blur := canvas.NewBlur(16)
 	blur.CornerRadius = glassRadius
 	if !blurOn {
@@ -54,7 +58,7 @@ func glass(content fyne.CanvasObject) fyne.CanvasObject {
 	glassBlurs = append(glassBlurs, blur)
 	glassFills = append(glassFills, bg)
 	// Fixed inner padding so text never touches the rounded edge.
-	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(8, 8, 10, 10), content))
+	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(top, 8, 10, 10), content))
 }
 
 // tile is a slightly lighter rounded area inside a panel.

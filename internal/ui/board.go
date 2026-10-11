@@ -23,6 +23,7 @@ type anchor struct {
 	Bottom bool    `json:"bottom"`
 	X      float32 `json:"x"`
 	Y      float32 `json:"y"`
+	H      float32 `json:"h,omitempty"` // height of a stretching panel once moved
 }
 
 type boardItem struct {
@@ -31,8 +32,9 @@ type boardItem struct {
 	content fyne.CanvasObject
 	grip    *gripDots
 	width   func(boardW, minW float32) float32
-	fill    bool    // height reaches down to the bottom of the board
+	fill    bool    // until it is moved, the height reaches the bottom of the board
 	fillMin float32 // smallest height of a fill item
+	fixedH  float32 // height of a fill item that was moved (0 = still stretching)
 	saved   *anchor
 }
 
@@ -73,9 +75,13 @@ func (b *board) item(key string) *boardItem {
 // restore applies saved positions (unknown keys are ignored).
 func (b *board) restore(saved map[string]anchor) {
 	for _, it := range b.items {
+		it.fixedH = 0
 		if a, ok := saved[it.key]; ok {
 			a := a
 			it.saved = &a
+			if it.fill {
+				it.fixedH = a.H
+			}
 		} else {
 			it.saved = nil
 		}
@@ -112,9 +118,11 @@ func (b *board) sizeOf(it *boardItem, y float32) fyne.Size {
 		w = b.size.Width
 	}
 	h := min.Height
-	if it.fill {
-		fm := max(min.Height, it.fillMin)
-		h = max(fm, b.size.Height-y)
+	switch {
+	case it.fixedH > 0:
+		h = max(min.Height, it.fixedH)
+	case it.fill:
+		h = max(min.Height, it.fillMin, b.size.Height-y)
 	}
 	if h > b.size.Height {
 		h = b.size.Height
@@ -124,7 +132,7 @@ func (b *board) sizeOf(it *boardItem, y float32) fyne.Size {
 
 // clamp keeps a panel fully on the board.
 func (b *board) clamp(it *boardItem, pos fyne.Position) (fyne.Position, fyne.Size) {
-	if it.fill {
+	if it.stretching() {
 		fm := min(max(it.content.MinSize().Height, it.fillMin), b.size.Height)
 		pos.Y = min(pos.Y, b.size.Height-fm)
 	}
@@ -138,14 +146,25 @@ func (b *board) clamp(it *boardItem, pos fyne.Position) (fyne.Position, fyne.Siz
 // anchorFor stores a position relative to the closest edges.
 func (b *board) anchorFor(it *boardItem) anchor {
 	p, s := it.obj.Position(), it.obj.Size()
-	a := anchor{X: p.X, Y: p.Y}
+	a := anchor{X: p.X, Y: p.Y, H: it.fixedH}
 	if p.X+s.Width/2 > b.size.Width/2 {
 		a.Right, a.X = true, b.size.Width-p.X-s.Width
 	}
-	if !it.fill && p.Y+s.Height/2 > b.size.Height/2 {
+	if !it.stretching() && p.Y+s.Height/2 > b.size.Height/2 {
 		a.Bottom, a.Y = true, b.size.Height-p.Y-s.Height
 	}
 	return a
+}
+
+// stretching reports whether the panel's bottom follows the board's.
+func (it *boardItem) stretching() bool { return it.fill && it.fixedH == 0 }
+
+// fix stops a stretching panel from following the board's bottom edge, so
+// it keeps its height when moved.
+func (it *boardItem) fix() {
+	if it.stretching() {
+		it.fixedH = it.obj.Size().Height
+	}
 }
 
 func (b *board) raise(it *boardItem) {
@@ -218,6 +237,7 @@ func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 	b, it := s.b, s.it
 	if !s.dragging {
 		s.dragging = true
+		it.fix()
 		b.raise(it)
 		it.grip.setHot(true)
 	}
@@ -235,6 +255,7 @@ func (s *dragSurface) DragEnd() {
 	// another jump to a new default spot.
 	for _, it := range s.b.items {
 		if it == s.it || (it.saved == nil && it.obj.Visible()) {
+			it.fix()
 			a := s.b.anchorFor(it)
 			it.saved = &a
 		}
@@ -265,6 +286,10 @@ const (
 	gripGap = 3
 	gripW   = 3*gripDot + 2*gripGap
 	gripH   = 2*gripDot + gripGap
+	gripTop = 5
+
+	// boardPadTop is the top padding of a board panel: the grip plus a gap.
+	boardPadTop = gripTop + gripH + 6
 )
 
 func newGripDots() *gripDots {
@@ -328,7 +353,7 @@ type gripLayout struct{}
 func (gripLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	for _, o := range objs {
 		o.Resize(fyne.NewSize(gripW, gripH))
-		o.Move(fyne.NewPos((size.Width-gripW)/2, 2))
+		o.Move(fyne.NewPos((size.Width-gripW)/2, gripTop))
 	}
 }
 

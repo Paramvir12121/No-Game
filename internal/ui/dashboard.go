@@ -210,7 +210,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 		}
 	}
 	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	return glass(container.NewBorder(title, nil, nil, nil, p.notes))
+	return glassTop(container.NewBorder(title, nil, nil, nil, p.notes), boardPadTop)
 }
 
 func (p *dashPage) content() fyne.CanvasObject { return p.root }
@@ -297,7 +297,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
-	return glass(container.NewVBox(container.NewStack(p.idleView, p.runView), p.cycle, p.working, p.startBtn))
+	return glassTop(container.NewVBox(container.NewStack(p.idleView, p.runView), p.cycle, p.working, p.startBtn), boardPadTop)
 }
 
 // setWorkingTask links what was typed to a task (existing or new).
@@ -457,7 +457,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
 		p.addEntry, add, reset,
 	)
-	return glass(container.NewBorder(head, bottom, nil, nil, p.list))
+	return glassTop(container.NewBorder(head, bottom, nil, nil, p.list), boardPadTop)
 }
 
 func (p *dashPage) addTask() {
@@ -653,7 +653,7 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.dateFg, p.dateSh, d = shadowText("", 17, false)
 	p.timeFg, p.timeSh, t = shadowText("", 76, true)
 	p.taskFg, p.taskSh, k = shadowText("", 17, false)
-	p.clock = container.NewPadded(container.NewVBox(d, t, k))
+	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, t, k))
 	return p.clock
 }
 
@@ -695,13 +695,13 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	p.next = widget.NewLabel("")
 	p.next.Wrapping = fyne.TextWrapWord
 	p.next.Importance = widget.LowImportance
-	return glass(container.NewVBox(
+	return glassTop(container.NewVBox(
 		container.NewGridWithColumns(4, tiles...),
 		p.blockStatus,
 		container.NewHBox(p.focusNowBtn, p.pauseBlkBtn, layout.NewSpacer(),
 			widget.NewButtonWithIcon("Background", theme.FileImageIcon(), p.u.chooseBackground)),
 		p.next,
-	))
+	), boardPadTop)
 }
 
 // ---------------------------------------------------------------- refresh

@@ -260,6 +260,14 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 		t.Fatalf("moving the timer moved the checklist: %v → %v", tasksAt, at(d, "tasks"))
 	}
 
+	// The checklist moves as a whole: its bottom no longer follows the
+	// window's bottom edge once it has been dragged.
+	tasksSize := item(d, "tasks").obj.Size()
+	test.Drag(u.w.Canvas(), abs(item(d, "tasks").obj).AddXY(tasksSize.Width-4, tasksSize.Height-4), -200, -150)
+	if p, s := at(d, "tasks"), item(d, "tasks").obj.Size(); p != tasksAt.AddXY(-200, -150) || s != tasksSize {
+		t.Fatalf("tasks at %v size %v, want %v size %v", p, s, tasksAt.AddXY(-200, -150), tasksSize)
+	}
+
 	// Dragging never pushes a panel off the board.
 	test.Drag(u.w.Canvas(), abs(item(d, "clock").obj).AddXY(3, 3), -2000, 2000)
 	if p, s := at(d, "clock"), item(d, "clock").obj.Size(); p.X != 0 || p.Y+s.Height != d.board.size.Height {
