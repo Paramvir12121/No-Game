@@ -3,7 +3,27 @@
 A Windows productivity app that blocks distracting apps and also gives you a Pomodoro timer, task lists, scheduled focus blocks, work-time tracking and a stats dashboard.
 
 - **Backend:** Go, which replaces the Python/psutil engine from `No-Game-Python`.
-- **UI:** Wails v2 with React, Tailwind and Radix. This repo already has that scaffold.
+- **UI:** native Go with [Fyne](https://fyne.io). There is no web page or embedded browser: the original Wails/React plan was dropped because the UI must not be a web view.
+
+## Status
+
+Phases 0–5 are implemented. See the README for features, how to build, and the code layout. Where the build differs from the plan:
+
+- **UI toolkit:** Fyne in place of Wails/React (see above). This removed the Go↔JS bridge and the tray spike, because Fyne has a system tray and notifications built in.
+- **Notifications:** Fyne's built-in notifications in place of a separate toast library. On Windows Fyne shows them through PowerShell; that is acceptable because they are rare and rate-limited per app.
+- **Charts:** drawn with Fyne canvas primitives (bars, heatmaps, bar lists, progress ring), with hover tooltips. They use the validated reference palette in light and dark modes.
+- **Schedule week view:** custom-drawn and clickable to edit. Drag-to-create was not built; blocks are created through a form.
+- **Not built:**
+  - the "delay" action (a wait-30-seconds overlay);
+  - an always-on-top mini window (the tray menu shows the time left instead);
+  - picking apps from Start Menu shortcuts (running apps and browsing for an `.exe` are available).
+- **Idle and focus:** idle detection affects activity tracking only. It does not mark Pomodoro phases as "away", because studying often happens away from the keyboard.
+- **Phase 5 Windows service:** not built. The watchdog plus strict mode and the `--uninstall-check` hook in the installer provide the "friction" tier. A LocalSystem service remains the next step for stronger tamper resistance.
+- **Verification:**
+  - Tests run on Linux (including a real-process kill through `/proc`).
+  - The Windows build was cross-compiled and run under Wine. There, the Win32 snapshot/terminate path killed a real process, focus blocking closed a launched program within about a second, the watchdog relaunched a killed app, and the single-instance mutex and show event worked.
+  - The installer builds but was not run, because its stub is 32-bit.
+  - It has not been tried on a real Windows 10/11 machine yet.
 
 ---
 
@@ -32,7 +52,7 @@ I found these while reading the code. Each one becomes a test case in the Go ver
 5. **Sessions are left open after a crash.** `ActiveSession` rows end only on a clean stop. After a crash or power loss they stay `is_active=True`, and their duration is lost.
 6. **Shell-outs are slow and flash windows.** The Go prototype runs `tasklist`, `taskkill` and `powershell` as child processes on every tick. Each one takes tens to hundreds of ms and can flash a console window.
 7. **Only the parent process is killed.** Launchers such as Steam leave child processes (`steamwebhelper.exe`) running.
-8. **Single-instance detection uses port scanning** (`main.py:41`). Wails has a built-in `SingleInstanceLock` for this.
+8. **Single-instance detection uses port scanning** (`main.py:41`). A named Windows mutex does this reliably.
 9. **Too much timezone code.** About 150 lines handle Windows timezone conversion. Store UTC timestamps, use the OS local zone, and let Go's `time` package do the rest.
 
 ---
@@ -41,14 +61,14 @@ I found these while reading the code. Each one becomes a test case in the Go ver
 
 | Concern | Choice | Why |
 |---|---|---|
-| Desktop shell | **Wails v2** (already set up: `wails.json`, `main.go`) | Native Go↔JS bindings and a small binary. Uses WebView2, which ships with Windows 10 and 11. |
-| UI | React 18 + Tailwind + Radix/shadcn (already in `frontend/package.json`) | Already set up. Moving to TypeScript is worth it because Wails generates `.d.ts` files for the Go bindings. |
-| UI libraries to add | `react-router`, `zustand` (state), `recharts` (charts), `@fullcalendar/react` (schedule calendar, same as the Python UI), `@dnd-kit` (task ordering), `date-fns` | Small and well-maintained. |
+| UI | **Fyne v2** (`fyne.io/fyne/v2`) | Native Go widgets drawn with OpenGL; no web view. Built-in system tray, notifications, dialogs and theming. Needs cgo (a C compiler) to build. |
+| Charts | Custom widgets on Fyne canvas primitives | No chart library needed for bars, heatmaps and rings. |
 | Win32 | `golang.org/x/sys/windows` (+ `windows/registry`, `windows/svc` later) | Direct syscalls, no cgo. |
 | Database | SQLite via **`modernc.org/sqlite`** (pure Go) | No cgo, so cross-compiling from Linux CI to Windows stays simple. |
 | Migrations | Embedded `.sql` files plus a `schema_version` table (or `pressly/goose`) | Simple. |
-| Notifications | `git.sr.ht/~jackmordaunt/toast` (native WinRT toast, no PowerShell) | Fast. |
-| System tray | Spike needed (§12). Wails v2 has no tray API. Options are `fyne.io/systray` or `energye/systray` on a locked OS thread, or Wails v3 if it is stable by then. | |
+| Notifications and tray | Fyne (`SendNotification`, `desktop.App.SetSystemTrayMenu`) | Built in. |
+| Windows resources | `tc-hib/go-winres` | Icon, DPI-aware manifest and version info in the `.exe`. |
+| Installer | NSIS, per-user | No admin rights needed. |
 | Logging | `log/slog` writing to a rotating file in `%LOCALAPPDATA%\NoGame\logs` | Standard library. |
 
 All data lives in `%APPDATA%\NoGame\nogame.db` (`os.UserConfigDir()`), never in the repo.
@@ -58,12 +78,12 @@ All data lives in `%APPDATA%\NoGame\nogame.db` (`os.UserConfigDir()`), never in 
 ## 3. Architecture
 
 ```
-┌──────────────────────── Wails process (No-Game.exe) ────────────────────────┐
-│  React UI (WebView2)                                                         │
-│    Dashboard · Focus · Tasks · Schedules · Block lists · Stats · Settings    │
-│        ▲ bound Go methods (Promise)            ▲ runtime.EventsOn(...)       │
+┌────────────────────────────── NoGame.exe (one Go process) ──────────────────┐
+│  ui/  Fyne window + tray                                                     │
+│    Dashboard · Focus · Tasks · Schedule · Block lists · Stats · Settings     │
+│        ▲ direct Go method calls                ▲ Subscribe(Event) + fyne.Do  │
 ├────────┼───────────────────────────────────────┼─────────────────────────────┤
-│  app/  (thin Wails façade: validation, DTOs, emits events)                   │
+│  app/  service: validation, rules (strict, password, budgets), emits events  │
 │    │                                                                         │
 │    ├─ focus/      Pomodoro state machine (wall-clock based)                  │
 │    ├─ tasks/      tasks, projects, recurrence                                │
@@ -87,12 +107,11 @@ The core design rule: **`policy`, `schedule`, `focus` and `stats` are pure Go wi
 
 ```
 No-Game/
-  main.go, app.go           (Wails entry + bound façade)
+  cmd/nogame/               entry point + Windows resources
   internal/
-    platform/  enforcer/  policy/  schedule/  focus/
-    tasks/  tracker/  stats/  store/ (migrations/*.sql)  notify/  autostart/
-  frontend/src/
-    pages/ components/ stores/ lib/
+    platform/  enforcer/  policy/  schedule/  focus/  tasks/  tracker/
+    stats/  store/ (migrations/*.sql)  app/  ui/  system/  importer/  update/
+  build/windows/            NSIS installer
   docs/PLAN.md
 ```
 
@@ -188,7 +207,7 @@ Be honest in the UI: **a Windows administrator can always bypass a user-mode blo
 
 ## 5. Pomodoro / focus timer
 
-The timer runs in **Go, not in JS.** WebView timers are throttled when the window is hidden or minimized, and the timer must keep running when the UI is closed to the tray.
+The timer runs in the **engine, not in the UI**, so it keeps running while the window is closed to the tray.
 
 - **States:** `Idle → Focus → ShortBreak → Focus → … → LongBreak` (long break every N focus phases).
 - **Settings:**
@@ -271,7 +290,7 @@ All stats are computed with SQL aggregates over `time_entries`, `focus_sessions`
 - Weekly summary card comparing this week with last week (Δ%).
 - CSV/JSON export of `time_entries` and `focus_sessions`.
 
-Charts use Recharts. Respect light and dark themes using Tailwind CSS variables.
+Charts are drawn with Fyne canvas primitives in the validated palette, with separate light and dark steps.
 
 ---
 
@@ -348,7 +367,7 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);  -- JSON values
    - which block list is active
    - session log for today
 3. **Tasks:** list or board, project sidebar, quick-add, drag to reorder.
-4. **Schedule:** a FullCalendar week view. Drag to create a block, then pick a block list, action, task, auto-start and strict mode.
+4. **Schedule:** a custom-drawn week view (click a block to edit) plus a list. A form sets the block list, action, task, auto-start and strict mode.
 5. **Block lists:**
    - pick from running processes (live list from `ListProcesses()`), from installed apps (Start Menu shortcuts) or by browsing for an exe
    - preset lists: games, social, video
@@ -363,20 +382,17 @@ CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);  -- JSON values
    - data export and import
    - "import from No-Game-Python"
 
-### Wails bindings (Go → JS)
+### Service API (what the UI calls)
 
-```go
-// app.go (sketch)
-func (a *App) GetDashboard() (DashboardDTO, error)
-func (a *App) FocusStart(taskID *int64) error;  FocusPause() error;  FocusSkip() error;  FocusStop(reason string) error
-func (a *App) ListTasks(f TaskFilter) ([]Task, error); SaveTask(t Task) (Task, error); CompleteTask(id int64) error
-func (a *App) ListSchedules() ([]Schedule, error); SaveSchedule(s Schedule) (Schedule, error)
-func (a *App) ListBlockLists() ([]BlockList, error); SaveBlockList(b BlockList) error
-func (a *App) ListRunningApps() ([]RunningApp, error)
-func (a *App) RequestOverride(src Source, minutes int, password string) error
-func (a *App) GetStats(r Range) (StatsDTO, error)
-// events: "focus:state", "policy:changed", "block:event", "task:due"
-```
+The UI calls `internal/app.Service` directly. The main calls are:
+
+- **Focus:** `Focus()`, `FocusStart/Pause/Resume/Skip/Stop/Extend`.
+- **Tasks:** `QuickAdd`, `SaveTask`, `CompleteTask`, `MoveTask`.
+- **Blocking:** `SaveSchedule`, `SaveBlockList`, `RunningApps`, `StartManualFocus`, `PauseAll`, `RequestOverride`, `CanQuit`.
+- **Time:** `StartStopwatch`, `AddManualEntry`.
+- **Stats:** `Report`, `Today`, `ExportCSV`.
+
+Calls that would loosen an active block take a password argument and return `ErrPassword` when it is needed; strict blocks return `ErrStrict`. Changes are announced through `Subscribe(func(Event))`, and the UI hops to its thread with `fyne.Do`.
 
 ---
 
@@ -389,7 +405,7 @@ func (a *App) GetStats(r Range) (StatsDTO, error)
 | Idle CPU, no block active | ≈ 0 % | No scanning, only a timer to the next transition |
 | CPU while a block is active | < 0.5 % of one core | Snapshot at 1 s with a PID diff |
 | Time from launch to kill | ≤ 1 s | Poll interval |
-| Go-side memory | < 30 MB | (WebView2 adds roughly 60–100 MB while the window is open. Close to tray and free the webview.) |
+| Memory | Measure on Windows | No WebView2. Fyne's GL context is the main cost while the window is open. |
 | Startup | < 1 s to tray | Lazy-load the stats queries |
 
 ### Testing
@@ -402,7 +418,7 @@ func (a *App) GetStats(r Range) (StatsDTO, error)
   - `enforcer` against `platform_fake`
 - **Windows integration tests (`windows-latest` GitHub runner):** start `notepad.exe`, put it on a block list, and assert it is killed within 2 s. Also check the minimize path.
 - **Benchmarks:** `BenchmarkSnapshot` and `BenchmarkTickNoChange` on Windows, to keep the budget above honest.
-- **Frontend:** Vitest for stores and utilities. Playwright smoke tests against `wails dev`'s browser server (`localhost:34115`).
+- **UI:** smoke tests on Fyne's software test driver: every page builds, refreshes and fits a 1100 px window, and button flows drive the service.
 
 ---
 
@@ -413,9 +429,8 @@ Each phase ends with something usable.
 ### Phase 0: Foundations
 - Add TypeScript, a router, zustand and an app shell with sidebar navigation. Remove the `Greet` template.
 - Add `store/` with migrations, `settings`, and `slog` file logging.
-- Add `SingleInstanceLock` and close-to-tray.
-- **Tray spike:** make `fyne.io/systray` or `energye/systray` work alongside the Wails v2 window loop on Windows. If that is painful, decide now whether to move to Wails v3.
-- CI: `go test ./...` on Linux, plus `wails build` and the integration tests on `windows-latest`.
+- Add single instance (named mutex) and close-to-tray (Fyne tray).
+- CI: `go test -race ./...` on Linux, plus tests, the `.exe` and the installer on `windows-latest`.
 
 **Done when:** the app starts minimized in the tray, the DB is created in `%APPDATA%`, and CI is green.
 
@@ -434,7 +449,7 @@ Each phase ends with something usable.
 **Done when:** a Steam/Roblox schedule from the Python config blocks within 1 s, overnight schedules work, and every problem in §1 has a test.
 
 ### Phase 2: Pomodoro and tasks
-- `focus` state machine, Focus page, mini window and tray countdown.
+- `focus` state machine, Focus page and tray countdown.
 - Blocking during focus phases.
 - Tasks CRUD, projects, quick-add, recurrence, and linking a task to the timer.
 
@@ -454,7 +469,7 @@ Each phase ends with something usable.
 
 ### Phase 5: Hardening and distribution
 - Autostart in the registry, a watchdog, and optionally the **Windows service** enforcer with named-pipe IPC.
-- NSIS installer (`wails build -nsis`), app icon and versioning.
+- NSIS installer (`build/windows/installer.nsi`), app icon and versioning.
 - Code signing: an unsigned exe that kills processes will trigger SmartScreen and some antivirus tools, so budget for a certificate, or document how to allow it.
 - Auto-update by checking GitHub Releases.
 
@@ -473,7 +488,7 @@ Each phase ends with something usable.
 
 | Risk / decision | Recommendation |
 |---|---|
-| Wails v2 has no tray | Spike in Phase 0. Choose a systray library or Wails v3 before building the UI further. |
+| Fyne needs cgo | A C compiler is required to build (MSYS2 on Windows, MinGW for cross builds). CI covers both. |
 | Antivirus / SmartScreen flags the process killer | Code signing, a clear app description, and no obfuscation. Never inject into other processes. |
 | User is an admin and can bypass everything | Accept it. Offer the service plus strict mode as "friction", not "security". |
 | Game anti-cheat or elevated processes refuse `TerminateProcess` from a non-elevated app | Detect `ERROR_ACCESS_DENIED`, fall back to minimize and notify, and show it in the UI. The Phase 5 service (LocalSystem) fixes this. |

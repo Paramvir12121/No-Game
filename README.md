@@ -1,2 +1,90 @@
 # No-Game
-A Wails app that limits use of Gaming apps.
+
+A Windows productivity app written in Go. It blocks distracting apps on a schedule or during focus sessions, and includes a Pomodoro timer, tasks with due dates and repeats, scheduled study blocks, automatic work-time recording and a stats dashboard.
+
+The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. All data stays in one SQLite file on your computer.
+
+![Dashboard](docs/screenshots/dash.png)
+
+## Features
+
+- **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
+  - **Actions:** close the app (with its child processes), keep it minimized, or just notify.
+  - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
+  - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
+- **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
+- **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`.
+- **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can attach a task and start a focus session automatically.
+- **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
+- **Stats.** Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, breakdowns by project, task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
+- **Protection.**
+  - An optional password is needed to pause blocking or quit while blocking. It is stored in plain text on purpose; it adds friction, it isn't security.
+  - Pauses are limited by a maximum length and a daily budget.
+  - **Strict** blocks can't be paused, edited, quit or uninstalled until they end.
+  - A watchdog restarts the app if it's killed from Task Manager.
+- **System.** Tray icon with focus controls, start at login, a single instance (launching again shows the window), light/dark theme, an update check, and an importer for No-Game-Python's `config.json`.
+
+| Focus | Schedule | Stats |
+|---|---|---|
+| ![Focus](docs/screenshots/focus.png) | ![Schedule](docs/screenshots/sched.png) | ![Stats](docs/screenshots/stats.png) |
+
+## Install
+
+Download `NoGame-<version>-setup.exe` from Releases and run it.
+
+- It installs for your user only (no admin rights), into `%LOCALAPPDATA%\Programs\NoGame`.
+- Data lives in `%APPDATA%\NoGame\nogame.db`; logs are in `%LOCALAPPDATA%\NoGame\logs`.
+
+> The executable isn't code-signed yet, so Windows SmartScreen may warn on first run ("More info → Run anyway").
+
+## Build
+
+You need Go 1.26+ and a C compiler, because Fyne uses OpenGL through cgo.
+
+**On Windows:** install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-ucrt-x86_64-gcc`, and add `C:\msys64\ucrt64\bin` to `PATH`. Then:
+
+```powershell
+.\build.ps1                 # tests + dist\NoGame.exe
+.\build.ps1 -Installer      # also dist\NoGame-0.1.0-setup.exe (needs NSIS's makensis on PATH)
+```
+
+**On Linux, cross-compiling for Windows:**
+
+```sh
+sudo apt install gcc gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev nsis
+make test        # vet + race tests
+make windows     # dist/NoGame.exe
+make installer   # dist/NoGame-0.1.0-setup.exe
+make run         # run the app on Linux (development: blocking works via /proc; minimize and tray don't)
+```
+
+CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows and builds the installer. Pushing a `v*` tag publishes a release.
+
+## Layout
+
+```
+cmd/nogame/          entry point, flags (--minimized, --watchdog, --uninstall-check), Windows resources
+internal/platform/   OS layer: process snapshot, terminate, minimize, foreground app, idle time (Win32 / Linux / fake)
+internal/schedule/   when a weekly schedule is active (overnight, DST, date ranges, skip dates)
+internal/policy/     merges schedules, focus, "focus now" and overrides into the set of blocked apps
+internal/enforcer/   the blocking loop: snapshot → diff → match → act
+internal/focus/      Pomodoro state machine (wall-clock based, persisted)
+internal/tasks/      quick-add parser, repeat rules
+internal/tracker/    foreground-app sampling
+internal/stats/      aggregation for the dashboard, CSV export
+internal/store/      SQLite (pure Go, modernc.org/sqlite) + migrations
+internal/app/        the service the UI talks to: owns the engine goroutines and the rules (strict, password, budgets)
+internal/ui/         Fyne UI: pages, tray, custom-drawn charts
+internal/system/     start at login, single instance, watchdog
+internal/importer/   No-Game-Python config import, preset lists
+build/windows/       NSIS installer
+docs/PLAN.md         design and roadmap
+```
+
+## Importing from No-Game-Python
+
+Go to Settings → Data → **Import from No-Game-Python…** and pick its `data/config.json` (or `config_backup.json`). This imports:
+
+- schedules, including overnight ones;
+- blocked apps, as block lists (schedules with the same apps share one list);
+- the override password.
