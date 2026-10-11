@@ -42,10 +42,10 @@ func newFocusPage(u *UI) *focusPage {
 	p.phase.TextSize = theme.TextSize() * 1.4
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	p.time.TextSize = 84
+	p.time.TextSize = 70
 	p.time.TextStyle = fyne.TextStyle{Bold: true}
 	p.time.Alignment = fyne.TextAlignCenter
-	p.cycle = newChart(fyne.NewSize(420, 58), nil)
+	p.cycle = newChart(fyne.NewSize(380, 48), nil)
 
 	p.task = newTaskEntry(u.w, u.svc, "What are you working on?")
 	p.task.e.OnSubmitted = func(string) { p.linkTask() }
@@ -59,7 +59,7 @@ func newFocusPage(u *UI) *focusPage {
 	p.blocking.Alignment = fyne.TextAlignCenter
 
 	timer := container.NewVBox(
-		p.phase, p.time, container.NewCenter(container.NewGridWrap(fyne.NewSize(460, 58), p.cycle)),
+		p.phase, p.time, container.NewCenter(container.NewGridWrap(fyne.NewSize(400, 48), p.cycle)),
 		container.NewCenter(container.NewHBox(widget.NewLabel("Working on"), container.NewGridWrap(fyne.NewSize(320, 36), p.task.e))),
 		container.NewCenter(container.NewHBox(p.startBtn, p.skipBtn, p.stopBtn, p.extendBtn)),
 		p.blocking,

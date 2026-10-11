@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -18,7 +19,7 @@ import (
 // with frosted-glass panels floating on it. Panels are registered so a theme
 // or appearance change can recolor them in place.
 
-const glassRadius = 14
+const glassRadius = 12
 
 var (
 	glassFills []*canvas.Rectangle
@@ -52,15 +53,16 @@ func glass(content fyne.CanvasObject) fyne.CanvasObject {
 	bg.StrokeWidth = 1
 	glassBlurs = append(glassBlurs, blur)
 	glassFills = append(glassFills, bg)
-	return container.NewStack(blur, bg, container.NewPadded(content))
+	// Fixed inner padding so text never touches the rounded edge.
+	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(8, 8, 10, 10), content))
 }
 
 // tile is a slightly lighter rounded area inside a panel.
 func tile(content fyne.CanvasObject) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
-	bg.CornerRadius = 10
+	bg.CornerRadius = 8
 	tileFills = append(tileFills, bg)
-	return container.NewStack(bg, container.NewPadded(content))
+	return container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
 }
 
 // restyleGlass recolors every panel after a theme change and applies the
@@ -219,7 +221,7 @@ func (b *navButton) CreateRenderer() fyne.WidgetRenderer {
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
 	lbl := canvas.NewText(b.label, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0})
-	lbl.TextSize = theme.CaptionTextSize() - 1
+	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
 	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl}
 	r.Refresh()
@@ -233,7 +235,7 @@ type navRenderer struct {
 	lbl    *canvas.Text
 }
 
-const navD = 46
+const navD = 40
 
 func (r *navRenderer) Layout(size fyne.Size) {
 	d := r.b.d
