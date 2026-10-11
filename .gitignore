@@ -1,0 +1,6 @@
+dist/
+*.exe
+*.test
+*.db
+*.db-shm
+*.db-wal

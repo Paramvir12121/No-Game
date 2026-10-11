@@ -1,0 +1,145 @@
+package platform
+
+import (
+	"errors"
+	"sort"
+	"sync"
+	"time"
+)
+
+// FakeProc is a process in a Fake.
+type FakeProc struct {
+	Proc
+	Path      string
+	Created   time.Time
+	Windows   int  // visible windows (for Minimize)
+	Protected bool // Terminate fails with access denied
+}
+
+// Fake is an in-memory Controller for tests.
+type Fake struct {
+	mu         sync.Mutex
+	procs      map[uint32]*FakeProc
+	Killed     []uint32
+	Minimized  []uint32
+	Foreground uint32
+	Idle       time.Duration
+	Snapshots  int
+}
+
+// ErrAccessDenied mimics ERROR_ACCESS_DENIED.
+var ErrAccessDenied = errors.New("access denied")
+
+// NewFake returns an empty fake.
+func NewFake() *Fake { return &Fake{procs: map[uint32]*FakeProc{}} }
+
+// Add adds or replaces a process.
+func (f *Fake) Add(p FakeProc) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p.Created.IsZero() {
+		p.Created = time.Unix(int64(p.PID), 0)
+	}
+	f.procs[p.PID] = &p
+}
+
+// Alive reports whether pid is still running.
+func (f *Fake) Alive(pid uint32) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, ok := f.procs[pid]
+	return ok
+}
+
+func (f *Fake) Snapshot() ([]Proc, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Snapshots++
+	out := make([]Proc, 0, len(f.procs))
+	for _, p := range f.procs {
+		out = append(out, p.Proc)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].PID < out[j].PID })
+	return out, nil
+}
+
+func (f *Fake) get(pid uint32) (*FakeProc, error) {
+	p, ok := f.procs[pid]
+	if !ok {
+		return nil, errors.New("no such process")
+	}
+	return p, nil
+}
+
+func (f *Fake) ImagePath(pid uint32) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, err := f.get(pid)
+	if err != nil {
+		return "", err
+	}
+	return p.Path, nil
+}
+
+func (f *Fake) CreateTime(pid uint32) (time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, err := f.get(pid)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return p.Created, nil
+}
+
+func (f *Fake) Terminate(pid uint32) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, err := f.get(pid)
+	if err != nil {
+		return err
+	}
+	if p.Protected {
+		return ErrAccessDenied
+	}
+	delete(f.procs, pid)
+	f.Killed = append(f.Killed, pid)
+	return nil
+}
+
+func (f *Fake) Minimize(pid uint32) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, err := f.get(pid)
+	if err != nil {
+		return 0, err
+	}
+	n := p.Windows
+	p.Windows = 0
+	if n > 0 {
+		f.Minimized = append(f.Minimized, pid)
+	}
+	return n, nil
+}
+
+// Restore makes pid's windows visible again (the user un-minimized it).
+func (f *Fake) Restore(pid uint32, n int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if p, ok := f.procs[pid]; ok {
+		p.Windows = n
+	}
+}
+
+func (f *Fake) ForegroundPID() uint32 {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Foreground
+}
+
+func (f *Fake) IdleTime() time.Duration {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Idle
+}
+
+func (f *Fake) Beep() {}

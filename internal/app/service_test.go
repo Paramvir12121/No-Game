@@ -1,0 +1,330 @@
+package app
+
+import (
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/policy"
+	"nogame/internal/store"
+)
+
+type notes struct {
+	mu  sync.Mutex
+	got []string
+}
+
+func (n *notes) Notify(title, body string) {
+	n.mu.Lock()
+	n.got = append(n.got, title+": "+body)
+	n.mu.Unlock()
+}
+
+type env struct {
+	s    *Service
+	st   *store.Store
+	fake *platform.Fake
+	now  time.Time
+	n    *notes
+}
+
+func newEnv(t *testing.T) *env {
+	t.Helper()
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	e := &env{st: st, fake: platform.NewFake(), now: time.Date(2026, 10, 6, 9, 59, 0, 0, time.Local), n: &notes{}}
+	e.s, err = New(Options{Store: st, Controller: e.fake, Notifier: e.n, Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) games(t *testing.T) model.BlockList {
+	for _, l := range e.s.BlockLists() {
+		if l.Name == "Games" {
+			return l
+		}
+	}
+	t.Fatal("Games list should be seeded")
+	return model.BlockList{}
+}
+
+func TestScheduleBlocksAndRecordsTime(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	sc, err := e.s.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 600, EndMin: 660, BlockListID: g.ID, Enabled: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 50, Exe: "steam.exe"}})
+	e.s.enf.Tick()
+	if !e.fake.Alive(50) {
+		t.Fatal("not blocked before the schedule starts")
+	}
+	e.now = e.now.Add(2 * time.Minute) // 10:01
+	e.s.syncSchedules(e.now)
+	e.s.enf.Tick()
+	if e.fake.Alive(50) {
+		t.Fatal("steam should be killed during the schedule")
+	}
+	if len(e.n.got) < 2 {
+		t.Fatalf("expected start + block notifications, got %v", e.n.got)
+	}
+	e.now = e.now.Add(time.Hour) // 11:01, ended
+	e.s.syncSchedules(e.now)
+	r, _ := e.s.Report(e.now, e.now.AddDate(0, 0, 1))
+	if r.ScheduledSec[0] != 3600 || r.TotalBlocks != 1 || r.BlocksBySource[0].Name != sc.Title {
+		t.Fatalf("scheduled %v blocks %d by source %+v", r.ScheduledSec, r.TotalBlocks, r.BlocksBySource)
+	}
+}
+
+func TestOverridesPasswordBudgetAndStrict(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	st := e.s.Settings()
+	st.Password, st.RequirePassword, st.DailyOverrideBudget = "1234", true, 1
+	e.s.SaveSettings(st, "")
+	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
+		t.Fatal(err)
+	}
+	if !e.s.PasswordNeeded() || !errors.Is(e.s.CanQuit(""), ErrPassword) || e.s.CanQuit("1234") != nil {
+		t.Fatal("password should guard quitting while blocking")
+	}
+	if err := e.s.PauseAll(10, "nope"); !errors.Is(err, ErrPassword) {
+		t.Fatalf("got %v", err)
+	}
+	if err := e.s.PauseAll(10, "1234"); err != nil {
+		t.Fatal(err)
+	}
+	if !e.s.Policy().Empty() {
+		t.Fatal("pause should suspend blocking")
+	}
+	e.s.ResumeBlocking()
+	if e.s.Policy().Empty() {
+		t.Fatal("resume should restore blocking")
+	}
+	src := e.s.Policy().Active[0]
+	if err := e.s.RequestOverride(src, 5, "1234", ""); !errors.Is(err, ErrBudget) {
+		t.Fatalf("budget of 1 used by pause, got %v", err)
+	}
+
+	// Strict "focus now": nothing can stop it.
+	e.s.StopManualFocus("1234")
+	if err := e.s.StartManualFocus(g.ID, 30, model.ActionTerminate, true); err != nil {
+		t.Fatal(err)
+	}
+	if !errors.Is(e.s.CanQuit("1234"), ErrStrict) || !errors.Is(e.s.StopManualFocus("1234"), ErrStrict) ||
+		!errors.Is(e.s.PauseAll(5, "1234"), ErrStrict) || !errors.Is(e.s.DeleteBlockList(g.ID, "1234"), ErrStrict) {
+		t.Fatal("strict block must refuse quit/stop/pause/delete")
+	}
+	g.Rules = g.Rules[1:]
+	if _, err := e.s.SaveBlockList(g, "1234"); !errors.Is(err, ErrStrict) {
+		t.Fatalf("removing rules from a strict list must fail, got %v", err)
+	}
+	e.now = e.now.Add(31 * time.Minute)
+	e.s.refreshOverrides(e.now)
+	if e.s.CanQuit("1234") != nil {
+		t.Fatal("after the strict block ends quitting works")
+	}
+}
+
+func TestStrictScheduleCannotBeEdited(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	sc, _ := e.s.SaveSchedule(model.Schedule{Title: "Exam", DaysMask: model.AllDays, StartMin: 9 * 60, EndMin: 11 * 60, BlockListID: g.ID, Enabled: true, Strict: true}, "")
+	sc.Enabled = false
+	if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrStrict) {
+		t.Fatalf("got %v", err)
+	}
+	if err := e.s.DeleteSchedule(sc.ID, ""); !errors.Is(err, ErrStrict) {
+		t.Fatalf("got %v", err)
+	}
+	if err := e.s.RequestOverride(policy.Source{Kind: model.SourceSchedule, ID: sc.ID, Strict: true}, 5, "", ""); !errors.Is(err, ErrStrict) {
+		t.Fatalf("got %v", err)
+	}
+}
+
+func TestFocusBlocksAndTasks(t *testing.T) {
+	e := newEnv(t)
+	task, err := e.s.QuickAdd("Vocab #french ~2 *daily today 9pm")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.s.FocusStart(task.ID)
+	if pol := e.s.Policy(); pol.Empty() || pol.Active[0].Kind != model.SourceFocus {
+		t.Fatal("focus should block the seeded Games list")
+	}
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "epicgameslauncher.exe"}})
+	e.s.enf.Tick()
+	if e.fake.Alive(7) {
+		t.Fatal("focus should kill games")
+	}
+	e.now = e.now.Add(25 * time.Minute)
+	e.s.timer.Tick()
+	if e.s.Focus().Phase != model.PhaseShortBreak || !e.s.Policy().Empty() {
+		t.Fatal("break should not block")
+	}
+	today, err := e.s.Today()
+	if err != nil || today.FocusSec != 1500 || today.Pomodoros != 1 {
+		t.Fatalf("today %+v err %v", today, err)
+	}
+	if err := e.s.CompleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := e.s.Tasks()
+	if len(all) != 2 || all[1].Status != model.TaskTodo || all[1].DueAt.Day() != 7 {
+		t.Fatalf("recurring task should spawn tomorrow's copy: %+v", all)
+	}
+}
+
+func TestStopwatchAndCrashRecovery(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.StartStopwatch(0); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(90 * time.Second)
+	e.s.heartbeat(e.now)
+	e.now = e.now.Add(10 * time.Minute) // crash: no stop, no more heartbeats
+	e.s.FocusStart(0)
+	e.now = e.now.Add(3 * time.Minute)
+	e.s.timer.Tick()
+
+	// Restart on the same database.
+	s2, err := New(Options{Store: e.st, Controller: e.fake, Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, _ := s2.EntriesOn(e.now)
+	if len(entries) != 1 || entries[0].Seconds != 90 {
+		t.Fatalf("dangling stopwatch should close at its heartbeat: %+v", entries)
+	}
+	if fs := s2.Focus(); fs.Phase != model.PhaseFocus {
+		t.Fatalf("running focus should resume, got %+v", fs)
+	}
+}
+
+func TestImportPythonAndValidation(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.s.SaveBlockList(model.BlockList{Name: "x", Rules: []model.BlockRule{{Value: "explorer.exe"}}}, ""); err == nil {
+		t.Fatal("system processes must be rejected")
+	}
+	if _, err := e.s.SaveSchedule(model.Schedule{Title: "x"}, ""); err == nil {
+		t.Fatal("schedule without days must be rejected")
+	}
+	if err := e.s.AddManualEntry(0, e.now.Add(time.Hour), time.Minute); err == nil {
+		t.Fatal("future entries must be rejected")
+	}
+}
+
+func TestLooseningNeedsPasswordWhileBlocking(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	st := e.s.Settings()
+	st.Password, st.RequirePassword = "1234", true
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err) // nothing blocking yet: no password needed
+	}
+	sc, _ := e.s.SaveSchedule(model.Schedule{Title: "Now", DaysMask: model.AllDays, StartMin: 9 * 60, EndMin: 11 * 60, BlockListID: g.ID, Enabled: true}, "")
+	sc.Enabled = false
+	if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrPassword) {
+		t.Fatalf("disabling an active schedule needs the password, got %v", err)
+	}
+	if _, err := e.s.SaveSchedule(sc, "1234"); err != nil {
+		t.Fatal(err)
+	}
+	sc.Enabled = true
+	e.s.SaveSchedule(sc, "1234")
+	st.RequirePassword = false
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrPassword) {
+		t.Fatalf("turning the password off while blocking needs it, got %v", err)
+	}
+	st.RequirePassword, st.DailyGoalMin = true, 60
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatalf("harmless change should not need the password: %v", err)
+	}
+	g.Rules = append(g.Rules, model.BlockRule{Value: "extra.exe"})
+	if _, err := e.s.SaveBlockList(g, ""); err != nil {
+		t.Fatalf("adding rules is always allowed: %v", err)
+	}
+	g.Rules = g.Rules[:1]
+	if _, err := e.s.SaveBlockList(g, ""); !errors.Is(err, ErrPassword) {
+		t.Fatalf("removing rules from an active list needs the password, got %v", err)
+	}
+	if err := e.s.DeleteBlockList(g.ID, ""); !errors.Is(err, ErrPassword) {
+		t.Fatalf("deleting an active list needs the password, got %v", err)
+	}
+}
+
+func TestStrictActiveReadOnly(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	if on, _ := StrictActive(e.st, e.now); on {
+		t.Fatal("nothing strict yet")
+	}
+	e.s.StartManualFocus(g.ID, 30, model.ActionTerminate, true)
+	if on, err := StrictActive(e.st, e.now); err != nil || !on {
+		t.Fatalf("strict focus-now should be seen from the database: %v %v", on, err)
+	}
+	if on, _ := StrictActive(e.st, e.now.Add(31*time.Minute)); on {
+		t.Fatal("expired strict block must not count")
+	}
+}
+
+// TestConcurrentUse runs the engine goroutines while the "UI" calls the API.
+func TestConcurrentUse(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	fake := platform.NewFake()
+	s, err := New(Options{Store: st, Controller: fake})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events int
+	var mu sync.Mutex
+	s.Subscribe(func(Event) { mu.Lock(); events++; mu.Unlock() })
+	s.Start()
+	g := s.BlockLists()[0]
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	var wg sync.WaitGroup
+	for w := 0; w < 3; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			for i := 0; time.Now().Before(deadline); i++ {
+				switch (i + w) % 6 {
+				case 0:
+					s.FocusStart(-1)
+				case 1:
+					s.FocusPause()
+				case 2:
+					s.StartManualFocus(g.ID, 5, model.ActionTerminate, false)
+				case 3:
+					s.StopManualFocus("")
+				case 4:
+					fake.Add(platform.FakeProc{Proc: platform.Proc{PID: uint32(1000 + i), Exe: "steam.exe"}})
+				case 5:
+					s.Today()
+				}
+				s.Policy()
+				time.Sleep(5 * time.Millisecond)
+			}
+		}(w)
+	}
+	wg.Wait()
+	s.Shutdown()
+	mu.Lock()
+	defer mu.Unlock()
+	if events == 0 {
+		t.Fatal("expected events")
+	}
+}

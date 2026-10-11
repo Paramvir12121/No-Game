@@ -1,0 +1,103 @@
+; No-Game installer (per-user, no admin rights needed).
+; Build: makensis -DVERSION=0.1.0 -DEXE=..\..\dist\NoGame.exe -DOUTFILE=..\..\dist\NoGame-0.1.0-setup.exe installer.nsi
+
+Unicode true
+!include "MUI2.nsh"
+
+!ifndef VERSION
+  !define VERSION "0.0.0"
+!endif
+!ifndef EXE
+  !define EXE "..\..\dist\NoGame.exe"
+!endif
+!ifndef OUTFILE
+  !define OUTFILE "..\..\dist\NoGame-${VERSION}-setup.exe"
+!endif
+
+!define APPNAME "No-Game"
+!define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoGame"
+
+Name "${APPNAME}"
+OutFile "${OUTFILE}"
+InstallDir "$LOCALAPPDATA\Programs\NoGame"
+InstallDirRegKey HKCU "Software\NoGame" "InstallDir"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+VIProductVersion "${VERSION}.0"
+VIAddVersionKey "ProductName" "${APPNAME}"
+VIAddVersionKey "FileDescription" "${APPNAME} installer"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "LegalCopyright" "Paramvir Singh"
+
+!define MUI_ICON "..\..\assets\icon.ico"
+!define MUI_UNICON "..\..\assets\icon.ico"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\NoGame.exe"
+!define MUI_FINISHPAGE_RUN_TEXT "Start No-Game"
+
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+
+; Stop a running copy unless a strict block forbids it. --uninstall-check
+; exits 1 during a strict block and otherwise tells the watchdog not to
+; restart the app.
+!macro StopApp UN
+Function ${UN}StopApp
+  IfFileExists "$INSTDIR\NoGame.exe" 0 done
+  ExecWait '"$INSTDIR\NoGame.exe" --uninstall-check' $0
+  StrCmp $0 "1" 0 kill
+    MessageBox MB_ICONSTOP "A strict block is active. No-Game can't be updated or removed until it ends."
+    Abort
+  kill:
+  nsExec::Exec 'taskkill /F /T /IM NoGame.exe'
+  Pop $0
+  Sleep 800
+  done:
+FunctionEnd
+!macroend
+!insertmacro StopApp ""
+!insertmacro StopApp "un."
+
+Section "Install"
+  Call StopApp
+  SetOutPath "$INSTDIR"
+  File "/oname=NoGame.exe" "${EXE}"
+  File "..\..\assets\icon.ico"
+  WriteUninstaller "$INSTDIR\Uninstall.exe"
+
+  CreateDirectory "$SMPROGRAMS\${APPNAME}"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk" "$INSTDIR\NoGame.exe" "" "$INSTDIR\icon.ico"
+  CreateShortcut "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk" "$INSTDIR\Uninstall.exe"
+
+  WriteRegStr HKCU "Software\NoGame" "InstallDir" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayName" "${APPNAME}"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINSTKEY}" "Publisher" "Paramvir Singh"
+  WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\icon.ico"
+  WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
+SectionEnd
+
+Section "Uninstall"
+  Call un.StopApp
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "NoGame"
+  Delete "$INSTDIR\NoGame.exe"
+  Delete "$INSTDIR\icon.ico"
+  Delete "$INSTDIR\Uninstall.exe"
+  RMDir "$INSTDIR"
+  Delete "$SMPROGRAMS\${APPNAME}\${APPNAME}.lnk"
+  Delete "$SMPROGRAMS\${APPNAME}\Uninstall ${APPNAME}.lnk"
+  RMDir "$SMPROGRAMS\${APPNAME}"
+  DeleteRegKey HKCU "${UNINSTKEY}"
+  DeleteRegKey HKCU "Software\NoGame"
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also delete your tasks, schedules and stats?" IDNO keep
+    RMDir /r "$APPDATA\NoGame"
+    RMDir /r "$LOCALAPPDATA\NoGame"
+  keep:
+SectionEnd

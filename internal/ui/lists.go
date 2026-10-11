@@ -1,0 +1,326 @@
+package ui
+
+import (
+	"fmt"
+	"path/filepath"
+	"strings"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/importer"
+	"nogame/internal/model"
+	"nogame/internal/policy"
+)
+
+var ruleKindLabels = map[model.RuleKind]string{
+	model.RuleExeName: "Program name",
+	model.RuleExePath: "Full path",
+	model.RuleGlob:    "Pattern",
+}
+
+type listsPage struct {
+	u    *UI
+	root fyne.CanvasObject
+
+	lists    []model.BlockList
+	selected int64
+	sideList *widget.List
+
+	editor   *fyne.Container
+	name     *widget.Entry
+	color    *widget.Select
+	rules    []model.BlockRule
+	rulesBox *fyne.Container
+	usedBy   *widget.Label
+	dirty    bool
+}
+
+func newListsPage(u *UI) *listsPage {
+	p := &listsPage{u: u}
+	p.sideList = widget.NewList(func() int { return len(p.lists) },
+		func() fyne.CanvasObject {
+			sw := canvas.NewRectangle(mutedInk)
+			sw.CornerRadius = 3
+			sw.SetMinSize(fyne.NewSize(12, 12))
+			return container.NewBorder(nil, nil, container.NewCenter(sw), nil, widget.NewLabel(""))
+		},
+		func(i widget.ListItemID, o fyne.CanvasObject) {
+			c := o.(*fyne.Container)
+			l := p.lists[i]
+			c.Objects[0].(*widget.Label).SetText(fmt.Sprintf("%s (%d)", l.Name, len(l.Rules)))
+			sw := c.Objects[1].(*fyne.Container).Objects[0].(*canvas.Rectangle)
+			sw.FillColor = parseHex(l.Color)
+			sw.Refresh()
+		})
+	p.sideList.OnSelected = func(i widget.ListItemID) {
+		if i < len(p.lists) {
+			p.selected = p.lists[i].ID
+			p.loadEditor(p.lists[i])
+		}
+	}
+
+	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
+		l, err := u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: userColors[len(p.lists)%len(userColors)]}, "")
+		if err != nil {
+			showErr(u.w, err)
+			return
+		}
+		p.selected = l.ID
+	})
+	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), p.presetDialog)
+
+	p.name = widget.NewEntry()
+	p.name.OnChanged = func(string) { p.dirty = true }
+	p.color = widget.NewSelect(userColors, func(string) { p.dirty = true })
+	p.rulesBox = container.NewVBox()
+	p.usedBy = widget.NewLabel("")
+	p.usedBy.Importance = widget.LowImportance
+	p.usedBy.Wrapping = fyne.TextWrapWord
+
+	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob]}, nil)
+	kind.SetSelected(ruleKindLabels[model.RuleExeName])
+	value := widget.NewEntry()
+	value.SetPlaceHolder("steam.exe")
+	addRule := func() {
+		k := model.RuleExeName
+		for rk, l := range ruleKindLabels {
+			if l == kind.Selected {
+				k = rk
+			}
+		}
+		if err := p.addRule(model.BlockRule{Kind: k, Value: value.Text}); err != nil {
+			showErr(u.w, err)
+			return
+		}
+		value.SetText("")
+	}
+	value.OnSubmitted = func(string) { addRule() }
+	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
+	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
+	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
+	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked.")
+	help.Wrapping = fyne.TextWrapWord
+	help.Importance = widget.LowImportance
+
+	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), p.save)
+	save.Importance = widget.HighImportance
+	del := widget.NewButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
+		dialog.ShowConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
+			if ok {
+				id := p.selected
+				withPassword(u.w, u.svc, "Delete an active list", func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
+			}
+		}, u.w)
+	})
+	del.Importance = widget.DangerImportance
+
+	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color))
+	p.editor = container.NewVBox(
+		form,
+		widget.NewLabelWithStyle("Blocked programs", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		p.rulesBox,
+		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
+		container.NewHBox(pick, browse),
+		help,
+		p.usedBy,
+		container.NewHBox(save, spacer(), del),
+	)
+
+	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
+	split := container.NewHSplit(card("Lists", side), card("", container.NewVScroll(container.NewPadded(p.editor))))
+	split.Offset = 0.28
+	p.root = container.NewPadded(container.NewBorder(header("Block lists", "Reusable groups of programs. Schedules, focus sessions and “Focus now” each pick a list."), nil, nil, nil, split))
+	return p
+}
+
+func (p *listsPage) content() fyne.CanvasObject { return p.root }
+
+func (p *listsPage) refresh() {
+	p.lists = p.u.svc.BlockLists()
+	p.sideList.Refresh()
+	idx := -1
+	for i, l := range p.lists {
+		if l.ID == p.selected {
+			idx = i
+		}
+	}
+	if idx < 0 && len(p.lists) > 0 {
+		idx = 0
+	}
+	if idx >= 0 {
+		p.sideList.Select(idx)
+		p.selected = p.lists[idx].ID
+		p.loadEditor(p.lists[idx])
+		p.editor.Show()
+	} else {
+		p.editor.Hide()
+	}
+}
+
+func (p *listsPage) loadEditor(l model.BlockList) {
+	p.name.SetText(l.Name)
+	p.color.Options = userColors
+	if l.Color != "" && !contains(userColors, l.Color) {
+		p.color.Options = append([]string{l.Color}, userColors...)
+	}
+	p.color.SetSelected(l.Color)
+	p.rules = append([]model.BlockRule(nil), l.Rules...)
+	p.renderRules()
+	var used []string
+	for _, sc := range p.u.svc.Schedules() {
+		if sc.BlockListID == l.ID {
+			used = append(used, "schedule “"+sc.Title+"”")
+		}
+	}
+	if p.u.svc.Settings().FocusBlockListID == l.ID {
+		used = append(used, "Pomodoro focus sessions")
+	}
+	if len(used) == 0 {
+		p.usedBy.SetText("Not used yet.")
+	} else {
+		p.usedBy.SetText("Used by " + strings.Join(used, ", ") + ".")
+	}
+	p.dirty = false
+}
+
+func (p *listsPage) renderRules() {
+	p.rulesBox.RemoveAll()
+	if len(p.rules) == 0 {
+		l := widget.NewLabel("No programs yet.")
+		l.Importance = widget.LowImportance
+		p.rulesBox.Add(l)
+	}
+	for i, r := range p.rules {
+		i := i
+		k := widget.NewLabel(ruleKindLabels[r.Kind])
+		k.Importance = widget.LowImportance
+		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
+			p.rules = append(p.rules[:i], p.rules[i+1:]...)
+			p.dirty = true
+			p.renderRules()
+		})
+		rm.Importance = widget.LowImportance
+		p.rulesBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, widget.NewLabel(r.Value)))
+	}
+}
+
+func (p *listsPage) addRule(r model.BlockRule) error {
+	r.Value = strings.TrimSpace(r.Value)
+	if err := policy.ValidateRule(r); err != nil {
+		return err
+	}
+	for _, x := range p.rules {
+		if x.Kind == r.Kind && strings.EqualFold(x.Value, r.Value) {
+			return nil
+		}
+	}
+	p.rules = append(p.rules, r)
+	p.dirty = true
+	p.renderRules()
+	return nil
+}
+
+func (p *listsPage) save() {
+	l, ok := p.u.svc.BlockList(p.selected)
+	if !ok {
+		return
+	}
+	l.Name, l.Color, l.Rules = p.name.Text, p.color.Selected, p.rules
+	withPassword(p.u.w, p.u.svc, "Change an active list", func(pw string) error {
+		_, err := p.u.svc.SaveBlockList(l, pw)
+		if err == nil {
+			p.dirty = false
+		}
+		return err
+	})
+}
+
+func (p *listsPage) pickRunning() {
+	apps, err := p.u.svc.RunningApps()
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	filter := widget.NewEntry()
+	filter.SetPlaceHolder("Filter")
+	shown := apps
+	list := widget.NewList(func() int { return len(shown) },
+		func() fyne.CanvasObject { return widget.NewLabel("") },
+		func(i widget.ListItemID, o fyne.CanvasObject) { o.(*widget.Label).SetText(shown[i]) })
+	added := widget.NewLabel("Tap a program to add it.")
+	added.Importance = widget.LowImportance
+	list.OnSelected = func(i widget.ListItemID) {
+		if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: shown[i]}); err != nil {
+			showErr(p.u.w, err)
+		} else {
+			added.SetText("Added " + shown[i] + ". Remember to Save.")
+		}
+		list.UnselectAll()
+	}
+	filter.OnChanged = func(s string) {
+		s = strings.ToLower(s)
+		shown = shown[:0:0]
+		for _, a := range apps {
+			if strings.Contains(a, s) {
+				shown = append(shown, a)
+			}
+		}
+		list.Refresh()
+	}
+	d := dialog.NewCustom("Running programs", "Done", container.NewBorder(filter, added, nil, nil, list), p.u.w)
+	d.Resize(fyne.NewSize(420, 520))
+	d.Show()
+}
+
+func (p *listsPage) browse() {
+	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
+		if err != nil || r == nil {
+			return
+		}
+		r.Close()
+		name := strings.ToLower(filepath.Base(r.URI().Path()))
+		showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: name}))
+	}, p.u.w)
+	fd.SetFilter(storage.NewExtensionFileFilter([]string{".exe", ".EXE"}))
+	fd.Show()
+}
+
+func (p *listsPage) presetDialog() {
+	presets := importer.Presets()
+	var names []string
+	for _, l := range presets {
+		names = append(names, fmt.Sprintf("%s (%d programs)", l.Name, len(l.Rules)))
+	}
+	sel := widget.NewRadioGroup(names, nil)
+	sel.SetSelected(names[0])
+	dialog.ShowForm("Add a preset list", "Add", "Cancel", []*widget.FormItem{widget.NewFormItem("", sel)}, func(ok bool) {
+		if !ok {
+			return
+		}
+		for i, n := range names {
+			if n == sel.Selected {
+				l, err := p.u.svc.SaveBlockList(presets[i], "")
+				if err != nil {
+					showErr(p.u.w, err)
+					return
+				}
+				p.selected = l.ID
+			}
+		}
+	}, p.u.w)
+}
+
+func contains(xs []string, s string) bool {
+	for _, x := range xs {
+		if strings.EqualFold(x, s) {
+			return true
+		}
+	}
+	return false
+}

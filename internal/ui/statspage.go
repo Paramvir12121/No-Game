@@ -1,0 +1,334 @@
+package ui
+
+import (
+	"fmt"
+	"image/color"
+	"strings"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/stats"
+)
+
+var ranges = []struct {
+	label string
+	days  int
+}{{"7 days", 7}, {"30 days", 30}, {"90 days", 90}, {"Year", 365}}
+
+type statsPage struct {
+	u    *UI
+	root fyne.CanvasObject
+
+	rng                                     *widget.Select
+	focusT, avgT, pomoT, rateT, taskT, blkT *statTile
+	daily, year, hours, usage               *chart
+	projects, taskBars, reasons             *chart
+	blockApps, blockSrc, topApps            *chart
+	usageLegend                             *fyne.Container
+	table                                   *widget.Table
+	report                                  *stats.Report
+}
+
+func newStatsPage(u *UI) *statsPage {
+	p := &statsPage{u: u}
+	var opts []string
+	for _, r := range ranges {
+		opts = append(opts, r.label)
+	}
+	p.rng = widget.NewSelect(opts, nil)
+	p.rng.SetSelected("30 days")
+	p.rng.OnChanged = func(string) { p.refresh() }
+
+	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average"), newStatTile("Pomodoros")
+	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Blocked launches")
+
+	p.daily = newChart(fyne.NewSize(400, 220), nil)
+	p.year = newChart(fyne.NewSize(600, 130), nil)
+	p.hours = newChart(fyne.NewSize(400, 190), nil)
+	p.usage = newChart(fyne.NewSize(400, 200), nil)
+	p.projects = newChart(fyne.NewSize(300, 40), nil)
+	p.taskBars = newChart(fyne.NewSize(300, 40), nil)
+	p.reasons = newChart(fyne.NewSize(300, 40), nil)
+	p.blockApps = newChart(fyne.NewSize(300, 40), nil)
+	p.blockSrc = newChart(fyne.NewSize(300, 40), nil)
+	p.topApps = newChart(fyne.NewSize(300, 40), nil)
+	p.usageLegend = container.NewHBox()
+
+	p.table = widget.NewTable(
+		func() (int, int) {
+			if p.report == nil {
+				return 1, 5
+			}
+			return len(p.report.Days) + 1, 5
+		},
+		func() fyne.CanvasObject { return widget.NewLabel("00h 00m 00") },
+		func(id widget.TableCellID, o fyne.CanvasObject) {
+			l := o.(*widget.Label)
+			if id.Row == 0 {
+				l.TextStyle.Bold = true
+				l.SetText([]string{"Day", "Focus", "Pomodoros", "Tasks", "Blocks"}[id.Col])
+				return
+			}
+			l.TextStyle.Bold = false
+			r := p.report
+			i := len(r.Days) - id.Row // newest first
+			switch id.Col {
+			case 0:
+				l.SetText(r.Days[i].Format("Mon 2 Jan"))
+			case 1:
+				l.SetText(fmtDur(r.FocusSec[i]))
+			case 2:
+				l.SetText(fmt.Sprint(r.Pomodoros[i]))
+			case 3:
+				l.SetText(fmt.Sprint(r.TasksDone[i]))
+			case 4:
+				l.SetText(fmt.Sprint(r.Blocks[i]))
+			}
+		})
+	for c, w := range []float32{130, 100, 100, 80, 80} {
+		p.table.SetColumnWidth(c, w)
+	}
+	tableBox := container.NewGridWrap(fyne.NewSize(520, 300), p.table)
+
+	exportEntries := widget.NewButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
+	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
+
+	tiles := container.NewGridWithColumns(3, p.focusT.obj, p.avgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
+	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
+	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
+		container.NewBorder(nil, nil, nil, container.NewHBox(widget.NewLabel("Range"), p.rng), header("Stats", "")),
+		tiles,
+		card("Focus time per day", p.daily),
+		card("Last 12 months", p.year),
+		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
+		two(card("By project", p.projects), card("By task (time · pomodoros done / estimated)", p.taskBars)),
+		two(card("Why sessions were stopped", p.reasons), card("Most-used apps", p.topApps)),
+		two(card("Blocked apps", p.blockApps), card("Blocks by source", p.blockSrc)),
+		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
+		container.NewHBox(exportEntries, exportSessions),
+	)))
+	return p
+}
+
+func (p *statsPage) content() fyne.CanvasObject { return p.root }
+
+func (p *statsPage) days() int {
+	for _, r := range ranges {
+		if r.label == p.rng.Selected {
+			return r.days
+		}
+	}
+	return 30
+}
+
+func (p *statsPage) refresh() {
+	now := time.Now()
+	n := p.days()
+	to := stats.AddDays(stats.StartOfDay(now), 1)
+	from := stats.AddDays(to, -n)
+	r, err := p.u.svc.Report(from, to)
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	prev, _ := p.u.svc.Report(stats.AddDays(from, -n), from)
+	p.report = r
+
+	delta := func(cur, old int) string {
+		if prev == nil || old == 0 {
+			if cur > 0 {
+				return "new this period"
+			}
+			return ""
+		}
+		d := float64(cur-old) / float64(old) * 100
+		return fmt.Sprintf("%+.0f%% vs previous %d days", d, n)
+	}
+	p.focusT.set(fmtDur(r.TotalFocusSec), delta(r.TotalFocusSec, prevVal(prev, func(x *stats.Report) int { return x.TotalFocusSec })))
+	best := ""
+	if r.BestDaySec > 0 {
+		best = "best: " + r.BestDay.Format("Mon 2 Jan") + " (" + fmtDur(r.BestDaySec) + ")"
+	}
+	p.avgT.set(fmtDur(r.AvgFocusPerDay), best)
+	p.pomoT.set(fmt.Sprint(r.TotalPomodoros), delta(r.TotalPomodoros, prevVal(prev, func(x *stats.Report) int { return x.TotalPomodoros })))
+	rate := "–"
+	if r.FocusPhases > 0 {
+		rate = fmt.Sprintf("%.0f%%", r.CompletionRate*100)
+	}
+	p.rateT.set(rate, fmt.Sprintf("%d of %d focus sessions ran to the end", r.TotalPomodoros, r.FocusPhases))
+	p.taskT.set(fmt.Sprint(r.TotalTasksDone), delta(r.TotalTasksDone, prevVal(prev, func(x *stats.Report) int { return x.TotalTasksDone })))
+	p.blkT.set(fmt.Sprint(r.TotalBlocks), "")
+
+	// Daily focus bars (minutes) with goal line.
+	vals := make([]float64, len(r.Days))
+	labels := make([]string, len(r.Days))
+	tips := make([]string, len(r.Days))
+	for i, d := range r.Days {
+		vals[i] = float64(r.FocusSec[i]) / 60
+		if n <= 7 {
+			labels[i] = d.Format("Mon")
+		} else {
+			labels[i] = d.Format("2 Jan")
+		}
+		tips[i] = fmt.Sprintf("%s: %s focus, %d pomodoros", d.Format("Mon 2 Jan"), fmtDur(r.FocusSec[i]), r.Pomodoros[i])
+	}
+	goal := float64(p.u.svc.Settings().DailyGoalMin)
+	p.daily.setDraw(barSpec{values: vals, labels: labels, tips: tips, color: cFocus(), goal: goal, fmtY: minutesAxis, steps: minuteSteps}.draw)
+
+	// Year heatmap: 53 week columns × 7 weekday rows (Mon first).
+	yearTo := to
+	yr, _ := p.u.svc.Report(stats.AddDays(yearTo, -371), yearTo)
+	if yr != nil {
+		p.year.setDraw(yearDraw(yr))
+	}
+
+	// Hour × weekday heatmap (rows Mon..Sun, cols 0..23).
+	hw := r.HourWeekday
+	p.hours.setDraw(heatSpec{rows: 7, cols: 24,
+		value: func(row, c int) float64 { return float64(hw[weekOrder[row]][c]) },
+		tip: func(row, c int) string {
+			return fmt.Sprintf("%s %02d:00–%02d:00: %s", weekOrder[row].String()[:3], c, c+1, fmtDur(hw[weekOrder[row]][c]))
+		},
+		rowLabel: func(row int) string { return weekOrder[row].String()[:3] },
+		colLabel: func(c int) string {
+			if c%6 == 0 {
+				return fmt.Sprintf("%02d", c)
+			}
+			return ""
+		},
+	}.draw)
+
+	// Usage: stacked productive / neutral / distracting, hours per day.
+	stacks := make([][]float64, len(r.Days))
+	utips := make([]string, len(r.Days))
+	for i, u := range r.Usage {
+		stacks[i] = []float64{float64(u.Productive) / 3600, float64(u.Neutral) / 3600, float64(u.Distracting) / 3600}
+		utips[i] = fmt.Sprintf("%s: productive %s, neutral %s, distracting %s", r.Days[i].Format("Mon 2 Jan"),
+			fmtDur(u.Productive), fmtDur(u.Neutral), fmtDur(u.Distracting))
+	}
+	ucolors := []color.Color{cProductive(), cNeutral(), cDistracting()}
+	p.usage.setDraw(barSpec{stacks: stacks, colors: ucolors, labels: labels, tips: utips, fmtY: hoursAxis}.draw)
+	p.usageLegend.Objects = []fyne.CanvasObject{legend([]string{"Productive", "Neutral", "Distracting"}, ucolors)}
+	p.usageLegend.Refresh()
+
+	setBars := func(c *chart, items []hbarItem, col color.Color) {
+		c.min = fyne.NewSize(300, hbarHeight(len(items)))
+		c.setDraw(hbarDraw(items, col))
+		c.Refresh()
+	}
+	var items []hbarItem
+	for _, x := range r.ByProject {
+		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
+	}
+	setBars(p.projects, items, cFocus())
+	items = nil
+	for i, x := range r.ByTask {
+		if i == 10 {
+			break
+		}
+		t := fmtDur(x.Seconds) + fmt.Sprintf(" · %d", x.Pomodoros)
+		if x.EstimatePomos > 0 {
+			t += fmt.Sprintf("/%d", x.EstimatePomos)
+		}
+		items = append(items, hbarItem{x.Title, float64(x.Seconds), t})
+	}
+	setBars(p.taskBars, items, cFocus())
+	setBars(p.reasons, countItems(r.Interruptions), cFocus())
+	setBars(p.blockApps, countItems(r.BlocksByApp), cBlocks())
+	setBars(p.blockSrc, countItems(r.BlocksBySource), cBlocks())
+	items = nil
+	for _, x := range r.TopApps {
+		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
+	}
+	setBars(p.topApps, items, cNeutral())
+	p.table.Refresh()
+}
+
+func prevVal(r *stats.Report, f func(*stats.Report) int) int {
+	if r == nil {
+		return 0
+	}
+	return f(r)
+}
+
+func countItems(xs []stats.Named) []hbarItem {
+	var out []hbarItem
+	for _, x := range xs {
+		out = append(out, hbarItem{x.Name, float64(x.Value), fmt.Sprint(x.Value)})
+	}
+	return out
+}
+
+func minutesAxis(v float64) string {
+	if v >= 60 {
+		return strings.TrimSuffix(fmt.Sprintf("%.1f", v/60), ".0") + "h"
+	}
+	return fmt.Sprintf("%.0fm", v)
+}
+
+func hoursAxis(v float64) string { return strings.TrimSuffix(fmt.Sprintf("%.1f", v), ".0") + "h" }
+
+// yearDraw draws a GitHub-style calendar: columns are weeks, rows Mon..Sun.
+func yearDraw(r *stats.Report) drawFunc {
+	byDay := map[string]int{}
+	for i, d := range r.Days {
+		byDay[d.Format(stats.DayLayout)] = r.FocusSec[i]
+	}
+	last := r.Days[len(r.Days)-1]
+	// Start on the Monday 52 weeks before the current week's Monday.
+	off := (int(last.Weekday()) + 6) % 7
+	start := stats.AddDays(last, -off-52*7)
+	day := func(row, col int) time.Time { return stats.AddDays(start, col*7+row) }
+	return heatSpec{rows: 7, cols: 53, cell: 14,
+		value: func(row, col int) float64 {
+			d := day(row, col)
+			if d.After(last) {
+				return -1
+			}
+			return float64(byDay[d.Format(stats.DayLayout)])
+		},
+		tip: func(row, col int) string {
+			d := day(row, col)
+			return d.Format("Mon 2 Jan 2006") + ": " + fmtDur(byDay[d.Format(stats.DayLayout)])
+		},
+		rowLabel: func(row int) string {
+			if row%2 == 0 {
+				return weekOrder[row].String()[:3]
+			}
+			return ""
+		},
+		colLabel: func(col int) string {
+			d := day(0, col)
+			if col == 0 || d.Day() <= 7 {
+				return d.Format("Jan")
+			}
+			return ""
+		},
+	}.draw
+}
+
+func (p *statsPage) export(sessions bool) {
+	name := "nogame-time-entries.csv"
+	if sessions {
+		name = "nogame-pomodoro-sessions.csv"
+	}
+	d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
+		if err != nil || w == nil {
+			return
+		}
+		defer w.Close()
+		to := stats.AddDays(stats.StartOfDay(time.Now()), 1)
+		if err := p.u.svc.ExportCSV(w, stats.AddDays(to, -p.days()), to, sessions); err != nil {
+			showErr(p.u.w, err)
+			return
+		}
+		dialog.ShowInformation("Exported", "Saved "+w.URI().Path(), p.u.w)
+	}, p.u.w)
+	d.SetFileName(name)
+	d.Show()
+}
