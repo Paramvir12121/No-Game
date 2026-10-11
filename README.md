@@ -43,6 +43,8 @@ You need Go 1.26+ and a C compiler, because Fyne uses OpenGL through cgo.
 
 **On Windows:** install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-ucrt-x86_64-gcc`, and add `C:\msys64\ucrt64\bin` to `PATH`. Then:
 
+> If the build fails with `build constraints exclude all Go files in …/go-gl/gl/v2.1/gl`, Go couldn't find `gcc` and turned cgo off. Make sure `gcc --version` works in that terminal and set `$env:CGO_ENABLED = "1"`. `build.ps1` sets it for you and checks for gcc.
+
 ```powershell
 .\build.ps1                 # tests + dist\NoGame.exe
 .\build.ps1 -Installer      # also dist\NoGame-0.1.0-setup.exe (needs NSIS's makensis on PATH)
