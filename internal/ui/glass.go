@@ -182,13 +182,14 @@ type navButton struct {
 	widget.BaseWidget
 	icon     fyne.Resource
 	label    string
+	d        float32 // circle diameter
 	selected bool
 	hovered  bool
 	onTap    func()
 }
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
-	b := &navButton{icon: icon, label: label, onTap: onTap}
+	b := &navButton{icon: icon, label: label, onTap: onTap, d: navD}
 	b.ExtendBaseWidget(b)
 	return b
 }
@@ -235,16 +236,23 @@ type navRenderer struct {
 const navD = 46
 
 func (r *navRenderer) Layout(size fyne.Size) {
-	x := (size.Width - navD) / 2
+	d := r.b.d
+	x := (size.Width - d) / 2
+	pad := d * 0.27
 	r.circle.Move(fyne.NewPos(x, 2))
-	r.circle.Resize(fyne.NewSize(navD, navD))
-	r.img.Move(fyne.NewPos(x+12, 14))
-	r.img.Resize(fyne.NewSize(navD-24, navD-24))
-	r.lbl.Move(fyne.NewPos(0, navD+4))
+	r.circle.Resize(fyne.NewSize(d, d))
+	r.img.Move(fyne.NewPos(x+pad, 2+pad))
+	r.img.Resize(fyne.NewSize(d-2*pad, d-2*pad))
+	r.lbl.Move(fyne.NewPos(0, d+4))
 	r.lbl.Resize(fyne.NewSize(size.Width, r.lbl.TextSize+2))
 }
 
-func (r *navRenderer) MinSize() fyne.Size { return fyne.NewSize(64, navD+r.lbl.TextSize+8) }
+func (r *navRenderer) MinSize() fyne.Size {
+	if r.b.label == "" { // dock buttons have no caption
+		return fyne.NewSize(r.b.d+8, r.b.d+4)
+	}
+	return fyne.NewSize(64, r.b.d+r.lbl.TextSize+8)
+}
 
 func (r *navRenderer) Refresh() {
 	switch {
@@ -278,6 +286,11 @@ func (r *navRenderer) Destroy() {}
 type rightColumnLayout struct{ width, gap float32 }
 
 func (l rightColumnLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if !objs[1].Visible() { // right column hidden: left gets everything
+		objs[0].Move(fyne.NewPos(0, 0))
+		objs[0].Resize(size)
+		return
+	}
 	w := l.width
 	if w > size.Width*0.6 {
 		w = size.Width * 0.6

@@ -168,3 +168,43 @@ func TestCycleState(t *testing.T) {
 		}
 	}
 }
+
+func TestDockTogglesPanelsAndRemembers(t *testing.T) {
+	u := newTestUI(t)
+	d := u.dash
+	panel := func(key string) *dockPanel {
+		for _, p := range d.panels {
+			if p.key == key {
+				return p
+			}
+		}
+		t.Fatalf("no panel %s", key)
+		return nil
+	}
+	if !panel("timer").obj.Visible() || panel("notes").obj.Visible() {
+		t.Fatal("defaults: timer shown, notes hidden")
+	}
+	test.Tap(panel("timer").btn)
+	test.Tap(panel("tasks").btn)
+	test.Tap(panel("notes").btn)
+	if panel("timer").obj.Visible() || !panel("notes").obj.Visible() {
+		t.Fatal("dock buttons should toggle panels")
+	}
+	if d.rightCol.Visible() {
+		t.Fatal("with timer and tasks hidden the right column should collapse")
+	}
+	test.Type(d.notes, "Read ch. 5")
+
+	// A new window over the same data restores the layout and the notes.
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	d2 := u2.dash
+	for _, p := range d2.panels {
+		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true}[p.key]
+		if p.obj.Visible() != want || p.btn.selected != want {
+			t.Errorf("%s visible=%v want %v", p.key, p.obj.Visible(), want)
+		}
+	}
+	if d2.notes.Text != "Read ch. 5" {
+		t.Fatalf("notes not restored: %q", d2.notes.Text)
+	}
+}
