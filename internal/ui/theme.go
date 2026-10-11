@@ -39,7 +39,38 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 
 func (t appTheme) Font(s fyne.TextStyle) fyne.Resource     { return theme.DefaultTheme().Font(s) }
 func (t appTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
-func (t appTheme) Size(n fyne.ThemeSizeName) float32       { return theme.DefaultTheme().Size(n) }
+
+// Size is a compact scale: every text size is 2 points smaller than Fyne's
+// default and spacing is a little tighter, with slightly rounder inputs.
+func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
+	switch n {
+	case theme.SizeNameText:
+		return 12
+	case theme.SizeNameCaptionText:
+		return 9
+	case theme.SizeNameHeadingText:
+		return 22
+	case theme.SizeNameSubHeadingText:
+		return 16
+	case theme.SizeNamePadding:
+		return 3
+	case theme.SizeNameInnerPadding:
+		return 6
+	case theme.SizeNameLineSpacing:
+		return 3
+	case theme.SizeNameInlineIcon:
+		return 17
+	case theme.SizeNameInputRadius:
+		return 7
+	case theme.SizeNameSelectionRadius:
+		return 5
+	case theme.SizeNameScrollBar:
+		return 8
+	case theme.SizeNameScrollBarSmall:
+		return 3
+	}
+	return theme.DefaultTheme().Size(n)
+}
 
 // accent is the UI chrome color (buttons, selection): a soft violet that
 // reads with white text in both themes. Charts use the palette below.

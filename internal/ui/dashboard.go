@@ -72,8 +72,13 @@ type dashPage struct {
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
-	pomo, tasks := p.buildPomodoro(), p.buildChecklist()
-	status, notes, clock := p.buildStatus(), p.buildNotes(), p.buildClock()
+	// Even 8px gaps between stacked panels; the gap belongs to the panel so
+	// it disappears when the dock hides the panel.
+	gap := func(o fyne.CanvasObject) fyne.CanvasObject {
+		return container.New(layout.NewCustomPaddedLayout(0, 8, 0, 0), o)
+	}
+	pomo, tasks := gap(p.buildPomodoro()), p.buildChecklist()
+	status, notes, clock := gap(p.buildStatus()), gap(p.buildNotes()), p.buildClock()
 
 	// Panels the bottom dock shows and hides (like the reference app).
 	p.panels = []*dockPanel{
@@ -92,7 +97,7 @@ func newDashPage(u *UI) *dashPage {
 			dp.on = v
 		}
 		dp.btn = newNavButton(dp.icon, "", func() { p.toggle(dp) })
-		dp.btn.d = 58
+		dp.btn.d = 48
 		dp.btn.setSelected(dp.on)
 		if !dp.on {
 			dp.obj.Hide()
@@ -100,10 +105,12 @@ func newDashPage(u *UI) *dashPage {
 		dock.Add(dp.btn)
 	}
 
+	// A 10px margin to the window edge.
 	p.rightCol = container.NewBorder(pomo, nil, nil, nil, tasks)
 	left := container.NewBorder(container.NewVBox(status, notes), clock, nil, nil, layout.NewSpacer())
-	body := container.New(rightColumnLayout{width: 420, gap: 16}, left, p.rightCol)
-	p.root = container.NewPadded(container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), dock), nil, nil, body))
+	body := container.New(rightColumnLayout{width: 370, gap: 14}, left, p.rightCol)
+	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), container.NewHBox(layout.NewSpacer(), dock))
+	p.root = container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, body))
 	p.layoutPanels()
 	return p
 }
@@ -172,7 +179,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 		}
 	}
 	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	return container.New(&maxWidthLayout{max: 560}, glass(container.NewBorder(title, nil, nil, nil, p.notes)))
+	return container.New(&maxWidthLayout{max: 480}, glass(container.NewBorder(title, nil, nil, nil, p.notes)))
 }
 
 func (p *dashPage) content() fyne.CanvasObject { return p.root }
@@ -190,7 +197,7 @@ type stepper struct {
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get}
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
-	s.value.TextSize = 40
+	s.value.TextSize = 32
 	s.value.TextStyle.Bold = true
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
@@ -237,7 +244,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.phase.TextStyle.Bold = true
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.countdown = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	p.countdown.TextSize = 64
+	p.countdown.TextSize = 52
 	p.countdown.TextStyle = fyne.TextStyle{Bold: true}
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.phaseBar = newChart(fyne.NewSize(100, 6), nil)
@@ -252,7 +259,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 		container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more))
 	p.runView.Hide()
 
-	p.cycle = newChart(fyne.NewSize(300, 58), nil)
+	p.cycle = newChart(fyne.NewSize(260, 46), nil)
 	p.working = widget.NewEntry()
 	p.working.SetPlaceHolder("What are you working on?")
 	p.working.OnSubmitted = func(string) { p.setWorkingTask() }
@@ -317,7 +324,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 		for i, s := range steps {
 			w := unit * s.units
 			bg := canvas.NewRectangle(tileFill())
-			bg.CornerRadius = 10
+			bg.CornerRadius = 8
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
@@ -612,9 +619,9 @@ func barLine(frac float64) drawFunc {
 
 func (p *dashPage) buildClock() fyne.CanvasObject {
 	var d, t, k fyne.CanvasObject
-	p.dateFg, p.dateSh, d = shadowText("", 20, false)
-	p.timeFg, p.timeSh, t = shadowText("", 92, true)
-	p.taskFg, p.taskSh, k = shadowText("", 20, false)
+	p.dateFg, p.dateSh, d = shadowText("", 17, false)
+	p.timeFg, p.timeSh, t = shadowText("", 76, true)
+	p.taskFg, p.taskSh, k = shadowText("", 17, false)
 	return container.NewPadded(container.NewVBox(d, t, k))
 }
 
@@ -628,7 +635,7 @@ type miniStat struct {
 
 func newMiniStat(label string) *miniStat {
 	m := &miniStat{value: canvas.NewText("–", theme.Color(theme.ColorNameForeground)), label: canvas.NewText(label, cMuted())}
-	m.value.TextSize = theme.TextSize() * 1.6
+	m.value.TextSize = theme.TextSize() * 1.55
 	m.value.TextStyle.Bold = true
 	m.label.TextSize = theme.CaptionTextSize() + 1
 	m.obj = tile(container.NewVBox(m.value, m.label))
@@ -663,7 +670,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 			widget.NewButtonWithIcon("Background", theme.FileImageIcon(), p.u.chooseBackground)),
 		p.next,
 	))
-	return container.New(&maxWidthLayout{max: 560}, panel)
+	return container.New(&maxWidthLayout{max: 480}, panel)
 }
 
 // maxWidthLayout caps the width of its single child (left-aligned).
