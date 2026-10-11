@@ -16,7 +16,7 @@ A Windows productivity app that blocks distracting apps and also gives you a Pom
 | `core/process_monitor.py` | Lists every process with `psutil.process_iter(['pid','name','exe','cmdline'])` every 5 s | **Change.** Use one Win32 `CreateToolhelp32Snapshot` call. Only examine PIDs that are new since the last snapshot. |
 | `core/blocker.py` `_enforce_schedule` | Matches blocked identifiers against `cmdline[0]`, then the process name, then the exe path, all by **substring** | **Change.** Match the exe name exactly (case-insensitive). Add optional full-path and glob rules. |
 | `core/blocker.py` actions | `terminate`, plus `minimize` and `notify`, which are stubs that only log | **Keep all three and implement them.** Terminate the whole process tree, minimize through `EnumWindows`/`ShowWindow`, and send real toast notifications. |
-| Overrides and password | `set_override(schedule_id, minutes)` with a max duration; a password is needed to stop blocking | **Keep the idea.** Hash the password and store overrides in the DB so they survive a restart. |
+| Overrides and password | `set_override(schedule_id, minutes)` with a max duration; a password is needed to stop blocking | **Keep the idea.** Store the password in plain text in the local `settings` table, and store overrides in the DB so they survive a restart. |
 | `core/models.py` | Schedules, days of week, blocked apps, exceptions, block events, `UserStats`, `ActiveSession` | **Keep the concepts, simplify the schema** (§9). |
 | `Go/` prototype in that repo | Go port that calls `tasklist`, `taskkill` and a PowerShell minimize | **Reuse the config and schedule types and the overnight-window logic.** Replace the shell-outs with direct syscalls. |
 | `service.py` tray and background mode | pystray tray icon, `--background` flag | **Keep.** Close-to-tray and start at login. |
@@ -27,7 +27,7 @@ I found these while reading the code. Each one becomes a test case in the Go ver
 
 1. **Substring matching causes false kills.** The check `app_lower in process_exe` (`core/blocker.py:288`) matches any process whose full path contains the identifier. A short entry such as `code` or `origin` can kill unrelated programs.
 2. **Overnight schedules never fire.** The SQL query requires `start_time <= now AND end_time >= now` (`core/database_manager.py:679-680`), so a 22:00–02:00 schedule is never active. The Go prototype handles the time wrap. However, it checks the *current* weekday for the part after midnight, which should belong to the previous day's schedule.
-3. **The password is stored and committed in plain text.** `data/config.json` is tracked in git and contains `"override_password": 1234`.
+3. **User data is committed to git.** `data/config.json` is tracked in the repo, including `"override_password": 1234`. The Go version keeps all data in `%APPDATA%`, outside the repo. The password stays plain text because the app is local only.
 4. **Block stats are inflated.** `record_block_event` runs for every match on every 5 s tick. Under `notify` or `minimize` the process keeps running, so it is counted again on every tick. It also runs even when termination failed.
 5. **Sessions are left open after a crash.** `ActiveSession` rows end only on a clean stop. After a crash or power loss they stay `is_active=True`, and their duration is lost.
 6. **Shell-outs are slow and flash windows.** The Go prototype runs `tasklist`, `taskkill` and `powershell` as child processes on every tick. Each one takes tens to hundreds of ms and can flash a console window.
@@ -49,7 +49,6 @@ I found these while reading the code. Each one becomes a test case in the Go ver
 | Migrations | Embedded `.sql` files plus a `schema_version` table (or `pressly/goose`) | Simple. |
 | Notifications | `git.sr.ht/~jackmordaunt/toast` (native WinRT toast, no PowerShell) | Fast. |
 | System tray | Spike needed (§12). Wails v2 has no tray API. Options are `fyne.io/systray` or `energye/systray` on a locked OS thread, or Wails v3 if it is stable by then. | |
-| Password hashing | `golang.org/x/crypto/bcrypt` | |
 | Logging | `log/slog` writing to a rotating file in `%LOCALAPPDATA%\NoGame\logs` | Standard library. |
 
 All data lives in `%APPDATA%\NoGame\nogame.db` (`os.UserConfigDir()`), never in the repo.
