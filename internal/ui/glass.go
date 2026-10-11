@@ -280,34 +280,3 @@ func (r *navRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.circle, r.img, r.lbl}
 }
 func (r *navRenderer) Destroy() {}
-
-// ---------------------------------------------------------------- layouts
-
-// rightColumnLayout gives the second object a fixed width on the right and
-// the first object the rest.
-type rightColumnLayout struct{ width, gap float32 }
-
-func (l rightColumnLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	if !objs[1].Visible() { // right column hidden: left gets everything
-		objs[0].Move(fyne.NewPos(0, 0))
-		objs[0].Resize(size)
-		return
-	}
-	w := l.width
-	if w > size.Width*0.6 {
-		w = size.Width * 0.6
-	}
-	objs[0].Move(fyne.NewPos(0, 0))
-	objs[0].Resize(fyne.NewSize(size.Width-w-l.gap, size.Height))
-	objs[1].Move(fyne.NewPos(size.Width-w, 0))
-	objs[1].Resize(fyne.NewSize(w, size.Height))
-}
-
-func (l rightColumnLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
-	a, b := objs[0].MinSize(), objs[1].MinSize()
-	h := a.Height
-	if b.Height > h {
-		h = b.Height
-	}
-	return fyne.NewSize(a.Width+l.width+l.gap, h)
-}

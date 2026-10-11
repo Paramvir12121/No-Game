@@ -1,0 +1,335 @@
+package ui
+
+import (
+	"image/color"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/widget"
+)
+
+// board is the dashboard's free-form surface: every panel can be dragged
+// anywhere by its background (or the grip dots on top). Positions are kept
+// relative to the nearest window edges, so a panel dropped in the
+// bottom-right corner stays there when the window is resized. Panels that
+// were never moved use the default arrangement.
+
+// anchor is a saved panel position: offsets from the left or right edge and
+// from the top or bottom edge.
+type anchor struct {
+	Right  bool    `json:"right"`
+	Bottom bool    `json:"bottom"`
+	X      float32 `json:"x"`
+	Y      float32 `json:"y"`
+}
+
+type boardItem struct {
+	key     string
+	obj     *fyne.Container // surface, content, grip
+	content fyne.CanvasObject
+	grip    *gripDots
+	width   func(boardW, minW float32) float32
+	fill    bool    // height reaches down to the bottom of the board
+	fillMin float32 // smallest height of a fill item
+	saved   *anchor
+}
+
+type board struct {
+	obj     *fyne.Container
+	items   []*boardItem
+	size    fyne.Size
+	place   func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
+	onMoved func(map[string]anchor)
+}
+
+func newBoard() *board {
+	b := &board{}
+	b.obj = container.New(&boardLayout{b: b})
+	return b
+}
+
+// add puts a panel on the board.
+func (b *board) add(key string, content fyne.CanvasObject, width func(boardW, minW float32) float32) *boardItem {
+	it := &boardItem{key: key, content: content, width: width, grip: newGripDots()}
+	s := &dragSurface{b: b, it: it}
+	s.ExtendBaseWidget(s)
+	it.obj = container.NewStack(s, content, container.New(&gripLayout{}, it.grip))
+	b.items = append(b.items, it)
+	b.obj.Add(it.obj)
+	return it
+}
+
+func (b *board) item(key string) *boardItem {
+	for _, it := range b.items {
+		if it.key == key {
+			return it
+		}
+	}
+	return nil
+}
+
+// restore applies saved positions (unknown keys are ignored).
+func (b *board) restore(saved map[string]anchor) {
+	for _, it := range b.items {
+		if a, ok := saved[it.key]; ok {
+			a := a
+			it.saved = &a
+		} else {
+			it.saved = nil
+		}
+	}
+	b.relayout()
+}
+
+func (b *board) positions() map[string]anchor {
+	out := map[string]anchor{}
+	for _, it := range b.items {
+		if it.saved != nil {
+			out[it.key] = *it.saved
+		}
+	}
+	return out
+}
+
+// relayout places the panels again without refreshing their contents.
+func (b *board) relayout() {
+	if b.size.IsZero() {
+		return
+	}
+	b.obj.Layout.Layout(b.obj.Objects, b.size)
+}
+
+// sizeOf is the size a panel gets at a given top edge.
+func (b *board) sizeOf(it *boardItem, y float32) fyne.Size {
+	min := it.content.MinSize()
+	w := it.width(b.size.Width, min.Width)
+	if w < min.Width {
+		w = min.Width
+	}
+	if w > b.size.Width {
+		w = b.size.Width
+	}
+	h := min.Height
+	if it.fill {
+		fm := max(min.Height, it.fillMin)
+		h = max(fm, b.size.Height-y)
+	}
+	if h > b.size.Height {
+		h = b.size.Height
+	}
+	return fyne.NewSize(w, h)
+}
+
+// clamp keeps a panel fully on the board.
+func (b *board) clamp(it *boardItem, pos fyne.Position) (fyne.Position, fyne.Size) {
+	if it.fill {
+		fm := min(max(it.content.MinSize().Height, it.fillMin), b.size.Height)
+		pos.Y = min(pos.Y, b.size.Height-fm)
+	}
+	pos.Y = max(pos.Y, 0)
+	sz := b.sizeOf(it, pos.Y)
+	pos.X = max(min(pos.X, b.size.Width-sz.Width), 0)
+	pos.Y = max(min(pos.Y, b.size.Height-sz.Height), 0)
+	return pos, sz
+}
+
+// anchorFor stores a position relative to the closest edges.
+func (b *board) anchorFor(it *boardItem) anchor {
+	p, s := it.obj.Position(), it.obj.Size()
+	a := anchor{X: p.X, Y: p.Y}
+	if p.X+s.Width/2 > b.size.Width/2 {
+		a.Right, a.X = true, b.size.Width-p.X-s.Width
+	}
+	if !it.fill && p.Y+s.Height/2 > b.size.Height/2 {
+		a.Bottom, a.Y = true, b.size.Height-p.Y-s.Height
+	}
+	return a
+}
+
+func (b *board) raise(it *boardItem) {
+	objs := b.obj.Objects
+	for i, o := range objs {
+		if o == it.obj && i != len(objs)-1 {
+			copy(objs[i:], objs[i+1:])
+			objs[len(objs)-1] = o
+			b.obj.Refresh()
+			return
+		}
+	}
+}
+
+type boardLayout struct{ b *board }
+
+func (l *boardLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
+	b := l.b
+	b.size = size
+	for _, it := range b.items {
+		if !it.obj.Visible() {
+			continue
+		}
+		var pos fyne.Position
+		if a := it.saved; a != nil {
+			pos = fyne.NewPos(a.X, a.Y)
+			sz := b.sizeOf(it, pos.Y)
+			if a.Right {
+				pos.X = size.Width - sz.Width - a.X
+			}
+			if a.Bottom {
+				pos.Y = size.Height - sz.Height - a.Y
+			}
+		} else {
+			min := it.content.MinSize()
+			pos = b.place(b, it, it.width(size.Width, min.Width), min.Height)
+		}
+		pos, sz := b.clamp(it, pos)
+		it.obj.Move(pos)
+		it.obj.Resize(sz)
+	}
+}
+
+func (l *boardLayout) MinSize([]fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for _, it := range l.b.items {
+		if it.obj.Visible() {
+			s = s.Max(it.content.MinSize())
+		}
+	}
+	return s
+}
+
+// ---------------------------------------------------------------- dragging
+
+// dragSurface sits under a panel's content and moves the panel when its
+// background is dragged. Buttons, entries and lists on top keep working.
+type dragSurface struct {
+	widget.BaseWidget
+	b        *board
+	it       *boardItem
+	dragging bool
+}
+
+func (s *dragSurface) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+func (s *dragSurface) Dragged(e *fyne.DragEvent) {
+	b, it := s.b, s.it
+	if !s.dragging {
+		s.dragging = true
+		b.raise(it)
+		it.grip.setHot(true)
+	}
+	pos, sz := b.clamp(it, it.obj.Position().Add(e.Dragged))
+	it.obj.Move(pos)
+	if sz != it.obj.Size() {
+		it.obj.Resize(sz)
+	}
+}
+
+func (s *dragSurface) DragEnd() {
+	s.dragging = false
+	s.it.grip.setHot(false)
+	// Pin every visible panel where it is now, so moving one never makes
+	// another jump to a new default spot.
+	for _, it := range s.b.items {
+		if it == s.it || (it.saved == nil && it.obj.Visible()) {
+			a := s.b.anchorFor(it)
+			it.saved = &a
+		}
+	}
+	if s.b.onMoved != nil {
+		s.b.onMoved(s.b.positions())
+	}
+}
+
+func (s *dragSurface) MouseIn(*desktop.MouseEvent)    { s.it.grip.setHot(true) }
+func (s *dragSurface) MouseMoved(*desktop.MouseEvent) {}
+func (s *dragSurface) MouseOut() {
+	if !s.dragging {
+		s.it.grip.setHot(false)
+	}
+}
+
+// gripDots is the six-dot handle centred on a panel's top edge. It brightens
+// while the pointer is over the panel.
+type gripDots struct {
+	widget.BaseWidget
+	hot  bool
+	dots []*canvas.Circle
+}
+
+const (
+	gripDot = 3
+	gripGap = 3
+	gripW   = 3*gripDot + 2*gripGap
+	gripH   = 2*gripDot + gripGap
+)
+
+func newGripDots() *gripDots {
+	g := &gripDots{}
+	for i := 0; i < 6; i++ {
+		g.dots = append(g.dots, canvas.NewCircle(color.Transparent))
+	}
+	g.ExtendBaseWidget(g)
+	return g
+}
+
+func (g *gripDots) setHot(on bool) {
+	if g.hot != on {
+		g.hot = on
+		g.Refresh()
+	}
+}
+
+func (g *gripDots) CreateRenderer() fyne.WidgetRenderer {
+	objs := make([]fyne.CanvasObject, len(g.dots))
+	for i, d := range g.dots {
+		objs[i] = d
+	}
+	r := &gripRenderer{g: g, objs: objs}
+	r.Refresh()
+	return r
+}
+
+type gripRenderer struct {
+	g    *gripDots
+	objs []fyne.CanvasObject
+}
+
+func (r *gripRenderer) Layout(fyne.Size) {
+	for i, d := range r.g.dots {
+		d.Move(fyne.NewPos(float32(i%3)*(gripDot+gripGap), float32(i/3)*(gripDot+gripGap)))
+		d.Resize(fyne.NewSize(gripDot, gripDot))
+	}
+}
+
+func (r *gripRenderer) MinSize() fyne.Size { return fyne.NewSize(gripW, gripH) }
+
+func (r *gripRenderer) Refresh() {
+	a := uint8(0x50)
+	if r.g.hot {
+		a = 0xd0
+	}
+	c := pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: a}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: a})
+	for _, d := range r.g.dots {
+		d.FillColor = c
+		d.Refresh()
+	}
+}
+
+func (r *gripRenderer) Objects() []fyne.CanvasObject { return r.objs }
+func (r *gripRenderer) Destroy()                     {}
+
+// gripLayout centres the grip on the top edge of the panel.
+type gripLayout struct{}
+
+func (gripLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Resize(fyne.NewSize(gripW, gripH))
+		o.Move(fyne.NewPos((size.Width-gripW)/2, 2))
+	}
+}
+
+func (gripLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }

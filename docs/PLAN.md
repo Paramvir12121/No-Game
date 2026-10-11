@@ -12,7 +12,7 @@ Phases 0–5 are implemented. See the README for features, how to build, and the
 - **UI toolkit:** Fyne in place of Wails/React (see above). This removed the Go↔JS bridge and the tray spike, because Fyne has a system tray and notifications built in.
 - **Notifications:** Fyne's built-in notifications in place of a separate toast library. On Windows Fyne shows them through PowerShell; that is acceptable because they are rare and rate-limited per app.
 - **Charts:** drawn with Fyne canvas primitives (bars, heatmaps, bar lists, progress ring), with hover tooltips. They use the validated reference palette in light and dark modes.
-- **Dashboard redesign:** the dashboard follows a reference design, with frosted-glass panels on a user background image. It has a Pomodoro panel with steppers and a cycle row, a written checklist with progress and reset, and a big clock. Navigation is a rail of round icon buttons.
+- **Dashboard redesign:** the dashboard follows a reference design, with frosted-glass panels on a user background image. It has a Pomodoro panel with steppers and a cycle row, a written checklist with progress and reset, and a big clock. Navigation is a rail of round icon buttons. Panels can be shown or hidden from a bottom dock and dragged anywhere; positions are saved relative to the nearest window edges. Backgrounds can be PNG, JPEG, WebP, GIF or BMP and are stored as a scaled JPEG copy.
 - **Tasks are written, not picked:** task fields are text entries. Typed text resolves to an open task with the same title, or creates one. Schedules no longer have a task option.
 - **Schedule week view:** custom-drawn and clickable to edit. Drag-to-create was not built; blocks are created through a form.
 - **Not built:**

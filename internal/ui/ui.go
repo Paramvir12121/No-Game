@@ -5,6 +5,9 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -34,6 +37,8 @@ type UI struct {
 	svc     *app.Service
 	version string
 	onQuit  func()
+
+	background func(func()) // runs slow work off the UI thread
 
 	pages   []page
 	navs    []*navButton
@@ -105,6 +110,8 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.applyAppearance()
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
 	u.w.SetContent(container.NewStack(u.bg.obj, shell))
+	u.w.SetOnDropped(u.onDropped)
+	u.background = func(f func()) { go f() }
 
 	u.setupTray(icon)
 	svc.Subscribe(func(e app.Event) { fyne.Do(func() { u.onEvent(e) }) })
@@ -138,19 +145,66 @@ func (u *UI) showPage(i int) {
 	u.pages[i].refresh()
 }
 
-// chooseBackground lets the user pick a background image.
+// chooseBackground lets the user pick a background image. It opens in the
+// Pictures folder and lists every format the app can read.
 func (u *UI) chooseBackground() {
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
-		if err != nil || r == nil {
+		if err != nil {
+			showErr(u.w, err)
 			return
 		}
-		path := r.URI().Path()
+		if r == nil { // cancelled
+			return
+		}
+		path := localPath(r.URI())
 		r.Close()
-		showErr(u.w, u.svc.SetBackground(path))
+		u.setBackground(path)
 	}, u.w)
-	fd.SetFilter(storage.NewExtensionFileFilter([]string{".png", ".jpg", ".jpeg", ".PNG", ".JPG", ".JPEG"}))
-	fd.Resize(fyne.NewSize(820, 560))
+	fd.SetFilter(storage.NewExtensionFileFilter(app.BackgroundExts))
+	if home, err := os.UserHomeDir(); err == nil {
+		for _, dir := range []string{filepath.Join(home, "Pictures"), filepath.Join(home, "OneDrive", "Pictures"), home} {
+			if l, err := storage.ListerForURI(storage.NewFileURI(dir)); err == nil {
+				fd.SetLocation(l)
+				break
+			}
+		}
+	}
 	fd.Show()
+	// Resize only after Show: on Fyne 2.8 resizing a file dialog that
+	// isn't showing yet dereferences nil and crashes the app.
+	fd.Resize(fyne.NewSize(820, 560))
+}
+
+// setBackground imports the image off the UI thread (big photos take a
+// moment to scale) and reports any problem.
+func (u *UI) setBackground(path string) {
+	u.background(func() {
+		err := u.svc.SetBackground(path)
+		fyne.Do(func() { showErr(u.w, err) })
+	})
+}
+
+// onDropped sets the background when an image file is dropped on the
+// window.
+func (u *UI) onDropped(_ fyne.Position, uris []fyne.URI) {
+	for _, uri := range uris {
+		if p := localPath(uri); app.IsBackgroundFile(p) {
+			u.setBackground(p)
+			return
+		}
+	}
+}
+
+// localPath turns a file URI into an OS path ("/C:/x" → "C:\x" on Windows).
+func localPath(uri fyne.URI) string {
+	p := uri.Path()
+	if runtime.GOOS == "windows" {
+		if len(p) > 2 && p[0] == '/' && p[2] == ':' {
+			p = p[1:]
+		}
+		p = filepath.FromSlash(p)
+	}
+	return p
 }
 
 // applyAppearance applies the background and glass settings.
@@ -213,6 +267,7 @@ func (u *UI) onEvent(e app.Event) {
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
 		u.applyAppearance()
+		u.settings.refreshAppearance()
 	}
 	if !u.visible {
 		return

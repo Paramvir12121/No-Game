@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"path/filepath"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -116,11 +115,22 @@ func newSettingsPage(u *UI) *settingsPage {
 			}
 		}
 	}
+	bgHelp := widget.NewLabel("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")
+	bgHelp.Wrapping = fyne.TextWrapWord
+	bgHelp.Importance = widget.LowImportance
+	resetLayout := widget.NewButtonWithIcon("Reset panel positions", theme.ViewRestoreIcon(), func() {
+		u.dash.resetLayout()
+		u.showPage(pageDash)
+	})
+	layoutHelp := widget.NewLabel("Drag dashboard panels by their background or the dots on top.")
+	layoutHelp.Importance = widget.LowImportance
 	appearance := card("Appearance", form(
 		fi("Theme", p.themeSel),
 		fi("Background", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
+		fi("", bgHelp),
 		fi("Darken background", p.dim),
-		fi("", p.blur)))
+		fi("", p.blur),
+		fi("Dashboard", container.NewBorder(nil, nil, resetLayout, nil, layoutHelp))))
 
 	delHistory := widget.NewButtonWithIcon("Delete activity history", theme.DeleteIcon(), func() {
 		dialog.ShowConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
@@ -152,6 +162,27 @@ func newSettingsPage(u *UI) *settingsPage {
 
 func (p *settingsPage) content() fyne.CanvasObject { return p.root }
 
+// refreshAppearance shows the current theme and background. It runs on
+// every settings change, since appearance applies without pressing Save.
+func (p *settingsPage) refreshAppearance() {
+	st := p.u.svc.Settings()
+	cb := p.themeSel.OnChanged
+	p.themeSel.OnChanged = nil
+	p.themeSel.SetSelected(themeLabels[st.Theme])
+	p.themeSel.OnChanged = cb
+	if st.BackgroundImage == "" {
+		p.bgName.SetText("Built-in gradient")
+	} else {
+		p.bgName.SetText("Your image")
+	}
+	p.dim.Value = float64(st.BackgroundDim)
+	p.dim.Refresh()
+	bcb := p.blur.OnChanged
+	p.blur.OnChanged = nil
+	p.blur.SetChecked(st.GlassBlur)
+	p.blur.OnChanged = bcb
+}
+
 func (p *settingsPage) refresh() {
 	st := p.u.svc.Settings()
 	set := func(e *widget.Entry, v int) { e.SetText(fmt.Sprint(v)) }
@@ -178,21 +209,7 @@ func (p *settingsPage) refresh() {
 	p.checkU.SetChecked(st.CheckUpdates)
 	set(p.idle, st.IdleMin)
 	set(p.poll, st.PollSeconds)
-	cb := p.themeSel.OnChanged
-	p.themeSel.OnChanged = nil
-	p.themeSel.SetSelected(themeLabels[st.Theme])
-	p.themeSel.OnChanged = cb
-	if st.BackgroundImage == "" {
-		p.bgName.SetText("Built-in gradient")
-	} else {
-		p.bgName.SetText(filepath.Base(st.BackgroundImage))
-	}
-	p.dim.Value = float64(st.BackgroundDim)
-	p.dim.Refresh()
-	bcb := p.blur.OnChanged
-	p.blur.OnChanged = nil
-	p.blur.SetChecked(st.GlassBlur)
-	p.blur.OnChanged = bcb
+	p.refreshAppearance()
 
 	p.apps.RemoveAll()
 	apps, _ := p.u.svc.Apps()
@@ -259,7 +276,7 @@ func (p *settingsPage) importPython() {
 		if err != nil || r == nil {
 			return
 		}
-		path := r.URI().Path()
+		path := localPath(r.URI())
 		r.Close()
 		res, err := p.u.svc.ImportPython(path)
 		if err != nil {

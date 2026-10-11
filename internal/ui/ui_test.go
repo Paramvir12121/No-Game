@@ -1,11 +1,16 @@
 package ui
 
 import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 
 	"nogame/assets"
@@ -24,7 +29,7 @@ func newTestUI(t *testing.T) *UI {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
-	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake()})
+	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,9 +195,6 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	if panel("timer").obj.Visible() || !panel("notes").obj.Visible() {
 		t.Fatal("dock buttons should toggle panels")
 	}
-	if d.rightCol.Visible() {
-		t.Fatal("with timer and tasks hidden the right column should collapse")
-	}
 	test.Type(d.notes, "Read ch. 5")
 
 	// A new window over the same data restores the layout and the notes.
@@ -206,5 +208,136 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	}
 	if d2.notes.Text != "Read ch. 5" {
 		t.Fatalf("notes not restored: %q", d2.notes.Text)
+	}
+}
+
+func TestDashboardPanelsDragAndRemember(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	item := func(d *dashPage, key string) *boardItem { return d.board.item(key) }
+	at := func(d *dashPage, key string) fyne.Position { return item(d, key).obj.Position() }
+
+	// Default: the checklist sits under the timer in the right column and
+	// moves up when the timer is hidden.
+	W := d.board.size.Width
+	timerH := item(d, "timer").obj.Size().Height
+	if p := at(d, "tasks"); p.X != W-dashRightW || p.Y != timerH+dashGap {
+		t.Fatalf("tasks at %v, want under the timer", p)
+	}
+	var timer *dockPanel
+	for _, dp := range d.panels {
+		if dp.key == "timer" {
+			timer = dp
+		}
+	}
+	test.Tap(timer.btn)
+	if p := at(d, "tasks"); p.Y != 0 {
+		t.Fatalf("tasks at %v, want top once the timer is hidden", p)
+	}
+	test.Tap(timer.btn)
+
+	// Drag "today" by its background into the lower right area.
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	before := at(d, "today")
+	test.Drag(u.w.Canvas(), abs(item(d, "today").obj).AddXY(3, 3), 500, 300)
+	after := at(d, "today")
+	if after.X != before.X+500 || after.Y != before.Y+300 {
+		t.Fatalf("today moved %v → %v, want +500,+300", before, after)
+	}
+	a := item(d, "today").saved
+	if a == nil || !a.Right || !a.Bottom {
+		t.Fatalf("a panel dropped bottom-right should anchor there, got %+v", a)
+	}
+
+	// The other panels are pinned where they were.
+	tasksAt := at(d, "tasks")
+	test.Drag(u.w.Canvas(), abs(item(d, "timer").obj).AddXY(3, 3), -300, 100)
+	if at(d, "tasks") != tasksAt {
+		t.Fatalf("moving the timer moved the checklist: %v → %v", tasksAt, at(d, "tasks"))
+	}
+
+	// Dragging never pushes a panel off the board.
+	test.Drag(u.w.Canvas(), abs(item(d, "clock").obj).AddXY(3, 3), -2000, 2000)
+	if p, s := at(d, "clock"), item(d, "clock").obj.Size(); p.X != 0 || p.Y+s.Height != d.board.size.Height {
+		t.Fatalf("clock at %v size %v, want clamped to the bottom-left corner", p, s)
+	}
+
+	// A wider window keeps the dropped panel the same distance from the
+	// right and bottom edges.
+	gapR := W - after.X - item(d, "today").obj.Size().Width
+	u.w.Resize(fyne.NewSize(1300, 860))
+	W2 := d.board.size.Width
+	if got := W2 - at(d, "today").X - item(d, "today").obj.Size().Width; got != gapR {
+		t.Fatalf("right gap %v after resize, want %v", got, gapR)
+	}
+
+	// A new window over the same data restores the positions.
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	u2.Show()
+	u2.w.Resize(fyne.NewSize(1300, 860))
+	if got, want := at(u2.dash, "today"), at(d, "today"); got != want {
+		t.Fatalf("restored today at %v, want %v", got, want)
+	}
+
+	d.resetLayout()
+	if p := at(d, "today"); p != (fyne.Position{}) {
+		t.Fatalf("after reset today at %v, want top-left", p)
+	}
+	saved := map[string]anchor{}
+	u.svc.LoadPref("dash.layout", &saved)
+	if len(saved) != 0 {
+		t.Fatalf("reset should clear saved positions, got %v", saved)
+	}
+}
+
+func TestDroppedImageBecomesBackground(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	dir := t.TempDir()
+	src := filepath.Join(dir, "room.png")
+	img := image.NewNRGBA(image.Rect(0, 0, 40, 30))
+	for i := range img.Pix { // opaque green
+		img.Pix[i] = []uint8{0, 255, 0, 255}[i%4]
+	}
+	f, _ := os.Create(src)
+	png.Encode(f, img)
+	f.Close()
+	st := u.svc.Settings()
+	st.BackgroundDim = 0
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	u.background = func(f func()) { f() } // the test driver has no UI thread to hand back to
+	u.onDropped(fyne.Position{}, []fyne.URI{storage.NewFileURI(filepath.Join(dir, "notes.txt")), storage.NewFileURI(src)})
+	if u.svc.Settings().BackgroundImage == "" {
+		t.Fatal("dropping an image should set the background")
+	}
+	if !u.bg.img.Visible() || u.bg.img.File != u.svc.Settings().BackgroundImage {
+		t.Fatal("backdrop should show the new image")
+	}
+	if u.settings.bgName.Text != "Your image" {
+		t.Fatalf("settings still says %q", u.settings.bgName.Text)
+	}
+	// Empty space between the panels shows the image.
+	if r, g, b, _ := u.w.Canvas().Capture().At(600, 400).RGBA(); g>>8 < 200 || r>>8 > 60 || b>>8 > 60 {
+		t.Fatalf("background pixel is %d,%d,%d; want the green image", r>>8, g>>8, b>>8)
+	}
+}
+
+// Regression: the background picker used to crash the app (Resize before
+// Show on a Fyne file dialog).
+func TestChooseBackgroundOpensDialog(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.chooseBackground()
+	if len(u.w.Canvas().Overlays().List()) == 0 {
+		t.Fatal("the file dialog should be showing")
 	}
 }

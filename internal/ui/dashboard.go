@@ -26,11 +26,12 @@ const allTasksList = "All tasks"
 var sortModes = []string{"My order", "Due date", "Priority"}
 
 type dashPage struct {
-	u        *UI
-	root     *fyne.Container
-	rightCol *fyne.Container
-	panels   []*dockPanel
-	notes    *widget.Entry
+	u      *UI
+	root   *fyne.Container
+	board  *board
+	panels []*dockPanel
+	notes  *widget.Entry
+	clockW float32 // clock width at the last layout
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -60,6 +61,7 @@ type dashPage struct {
 	renameBtn *widget.Button
 
 	// Clock
+	clock                                          fyne.CanvasObject
 	dateFg, dateSh, timeFg, timeSh, taskFg, taskSh *canvas.Text
 
 	// Status panel
@@ -70,29 +72,40 @@ type dashPage struct {
 	next        *widget.Label
 }
 
+// Default arrangement: timer and checklist in a 370px column on the right,
+// today's status and notes top-left, the clock bottom-left.
+const (
+	dashRightW = 370
+	dashGap    = 8
+)
+
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
-	// Even 8px gaps between stacked panels; the gap belongs to the panel so
-	// it disappears when the dock hides the panel.
-	gap := func(o fyne.CanvasObject) fyne.CanvasObject {
-		return container.New(layout.NewCustomPaddedLayout(0, 8, 0, 0), o)
-	}
-	pomo, tasks := gap(p.buildPomodoro()), p.buildChecklist()
-	status, notes, clock := gap(p.buildStatus()), gap(p.buildNotes()), p.buildClock()
+	p.board = newBoard()
+	p.board.place = dashPlace
+	right := func(float32, float32) float32 { return dashRightW }
+	left := func(w, _ float32) float32 { return min(480, w-dashRightW-14) }
+	tasks := p.board.add("tasks", p.buildChecklist(), right)
+	tasks.fill, tasks.fillMin = true, 300
+	p.board.add("timer", p.buildPomodoro(), right)
+	p.board.add("today", p.buildStatus(), left)
+	p.board.add("notes", p.buildNotes(), left)
+	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, 420) })
 
 	// Panels the bottom dock shows and hides (like the reference app).
 	p.panels = []*dockPanel{
-		{key: "tasks", icon: iconTasksDock, obj: tasks, on: true},
-		{key: "timer", icon: iconTomato, obj: pomo, on: true},
-		{key: "today", icon: theme.CalendarIcon(), obj: status, on: true},
-		{key: "notes", icon: theme.DocumentCreateIcon(), obj: notes, on: false},
-		{key: "clock", icon: iconBreak, obj: clock, on: true},
+		{key: "tasks", icon: iconTasksDock, on: true},
+		{key: "timer", icon: iconTomato, on: true},
+		{key: "today", icon: theme.CalendarIcon(), on: true},
+		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
+		{key: "clock", icon: iconBreak, on: true},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
 	dock := container.NewHBox()
 	for _, dp := range p.panels {
 		dp := dp
+		dp.obj = p.board.item(dp.key).obj
 		if v, ok := saved[dp.key]; ok {
 			dp.on = v
 		}
@@ -105,14 +118,50 @@ func newDashPage(u *UI) *dashPage {
 		dock.Add(dp.btn)
 	}
 
+	positions := map[string]anchor{}
+	u.svc.LoadPref("dash.layout", &positions)
+	p.board.restore(positions)
+	p.board.onMoved = func(pos map[string]anchor) {
+		if err := u.svc.SavePref("dash.layout", pos); err != nil {
+			showErr(u.w, err)
+		}
+	}
+
 	// A 10px margin to the window edge.
-	p.rightCol = container.NewBorder(pomo, nil, nil, nil, tasks)
-	left := container.NewBorder(container.NewVBox(status, notes), clock, nil, nil, layout.NewSpacer())
-	body := container.New(rightColumnLayout{width: 370, gap: 14}, left, p.rightCol)
 	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), container.NewHBox(layout.NewSpacer(), dock))
-	p.root = container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, body))
-	p.layoutPanels()
+	p.root = container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj))
 	return p
+}
+
+// dashPlace is where a panel goes until it is dragged somewhere else.
+// The first drag pins every visible panel, so defaults only matter until then.
+func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
+	W, H := b.size.Width, b.size.Height
+	below := func(key string) float32 {
+		if o := b.item(key); o != nil && o.obj.Visible() && o.saved == nil {
+			return o.content.MinSize().Height + dashGap
+		}
+		return 0
+	}
+	switch it.key {
+	case "timer":
+		return fyne.NewPos(W-w, 0)
+	case "tasks":
+		return fyne.NewPos(W-w, below("timer"))
+	case "notes":
+		return fyne.NewPos(0, below("today"))
+	case "clock":
+		return fyne.NewPos(0, H-h)
+	}
+	return fyne.NewPos(0, 0)
+}
+
+// resetLayout puts every panel back in its default place.
+func (p *dashPage) resetLayout() {
+	p.board.restore(nil)
+	if err := p.u.svc.SavePref("dash.layout", map[string]anchor{}); err != nil {
+		showErr(p.u.w, err)
+	}
 }
 
 // dockPanel is one dashboard panel and its dock button.
@@ -140,28 +189,10 @@ func (p *dashPage) toggle(dp *dockPanel) {
 	if err := p.u.svc.SavePref("dash.panels", state); err != nil {
 		showErr(p.u.w, err)
 	}
-	p.layoutPanels()
+	p.board.relayout()
 	if dp.on {
 		p.refresh()
 	}
-}
-
-// layoutPanels gives the left side the full width when both right-hand
-// panels (timer and tasks) are hidden.
-func (p *dashPage) layoutPanels() {
-	right := false
-	for _, dp := range p.panels {
-		if (dp.key == "timer" || dp.key == "tasks") && dp.on {
-			right = true
-		}
-	}
-	if right {
-		p.rightCol.Show()
-	} else {
-		p.rightCol.Hide()
-	}
-	p.rightCol.Refresh()
-	p.root.Refresh()
 }
 
 // buildNotes is a free-text scratchpad saved as you type.
@@ -179,7 +210,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 		}
 	}
 	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	return container.New(&maxWidthLayout{max: 480}, glass(container.NewBorder(title, nil, nil, nil, p.notes)))
+	return glass(container.NewBorder(title, nil, nil, nil, p.notes))
 }
 
 func (p *dashPage) content() fyne.CanvasObject { return p.root }
@@ -622,7 +653,8 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.dateFg, p.dateSh, d = shadowText("", 17, false)
 	p.timeFg, p.timeSh, t = shadowText("", 76, true)
 	p.taskFg, p.taskSh, k = shadowText("", 17, false)
-	return container.NewPadded(container.NewVBox(d, t, k))
+	p.clock = container.NewPadded(container.NewVBox(d, t, k))
+	return p.clock
 }
 
 // ---------------------------------------------------------------- Status
@@ -663,36 +695,13 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	p.next = widget.NewLabel("")
 	p.next.Wrapping = fyne.TextWrapWord
 	p.next.Importance = widget.LowImportance
-	panel := glass(container.NewVBox(
+	return glass(container.NewVBox(
 		container.NewGridWithColumns(4, tiles...),
 		p.blockStatus,
 		container.NewHBox(p.focusNowBtn, p.pauseBlkBtn, layout.NewSpacer(),
 			widget.NewButtonWithIcon("Background", theme.FileImageIcon(), p.u.chooseBackground)),
 		p.next,
 	))
-	return container.New(&maxWidthLayout{max: 480}, panel)
-}
-
-// maxWidthLayout caps the width of its single child (left-aligned).
-type maxWidthLayout struct{ max float32 }
-
-func (l *maxWidthLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	w := size.Width
-	if w > l.max {
-		w = l.max
-	}
-	for _, o := range objs {
-		o.Move(fyne.NewPos(0, 0))
-		o.Resize(fyne.NewSize(w, size.Height))
-	}
-}
-
-func (l *maxWidthLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
-	var s fyne.Size
-	for _, o := range objs {
-		s = s.Max(o.MinSize())
-	}
-	return s
 }
 
 // ---------------------------------------------------------------- refresh
@@ -802,6 +811,10 @@ func (p *dashPage) tick(now time.Time) {
 		}
 	}
 	setShadowText(p.taskFg, p.taskSh, task)
+	if w := p.clock.MinSize().Width; w != p.clockW { // the clock grew or shrank
+		p.clockW = w
+		p.board.relayout()
+	}
 
 	n := st.LongBreakEvery
 	p.cycle.setDraw(cycleDraw(n, cycleState(fs.Cycle, fs.Phase, fs.Next, n)))
