@@ -1,0 +1,615 @@
+// Package app is the application service: it owns the engine goroutines and
+// exposes the operations the UI calls. The UI never touches the store or the
+// OS directly.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"sync"
+	"time"
+
+	"nogame/internal/enforcer"
+	"nogame/internal/focus"
+	"nogame/internal/importer"
+	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/policy"
+	"nogame/internal/schedule"
+	"nogame/internal/store"
+	"nogame/internal/system"
+	"nogame/internal/tracker"
+)
+
+// EventKind says what changed.
+type EventKind int
+
+const (
+	EvFocus     EventKind = iota // timer state changed
+	EvPolicy                     // blocking sources changed
+	EvBlock                      // a process was blocked
+	EvTasks                      // tasks or projects changed
+	EvSchedules                  // schedules changed
+	EvLists                      // block lists changed
+	EvSettings                   // settings changed
+	EvTime                       // time entries changed (stopwatch, manual entries)
+)
+
+// Event is delivered to subscribers. Handlers run on a service goroutine:
+// UI code must hop to the UI thread (fyne.Do).
+type Event struct {
+	Kind       EventKind
+	Focus      focus.State
+	Transition *focus.Transition
+	Block      *enforcer.Event
+}
+
+// Notifier shows desktop notifications.
+type Notifier interface {
+	Notify(title, body string)
+}
+
+// Errors surfaced to the UI.
+var (
+	ErrStrict        = errors.New("a strict block is active; it cannot be changed or stopped until it ends")
+	ErrPassword      = errors.New("wrong password")
+	ErrNoOverrides   = errors.New("overrides are turned off in Settings")
+	ErrBudget        = errors.New("you have used all of today's overrides")
+	ErrNothingActive = errors.New("nothing is being blocked right now")
+)
+
+const (
+	kvFocusState = "focus.state"
+	kvManual     = "manual.focus"
+	kvSeeded     = "seeded"
+)
+
+// Service is the application core.
+type Service struct {
+	st       *store.Store
+	ctl      platform.Controller
+	now      func() time.Time
+	log      *slog.Logger
+	notifier Notifier
+
+	timer *focus.Timer
+	enf   *enforcer.Enforcer
+	trk   *tracker.Tracker
+
+	mu         sync.RWMutex
+	settings   model.Settings
+	schedules  []model.Schedule
+	lists      map[int64]model.BlockList
+	overrides  []model.Override
+	manual     *policy.ManualInput
+	lastFP     string
+	lastActive string
+	schedEntry map[int64]int64 // active schedule ID → running time entry ID
+	stopwatch  *model.TimeEntry
+	cooldown   map[string]time.Time // exe → last block notification
+
+	subMu sync.Mutex
+	subs  []func(Event)
+
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+}
+
+// Options configures New.
+type Options struct {
+	Store      *store.Store
+	Controller platform.Controller
+	Notifier   Notifier
+	Now        func() time.Time
+	Logger     *slog.Logger
+}
+
+type nopNotifier struct{}
+
+func (nopNotifier) Notify(string, string) {}
+
+// New loads state, repairs anything left open by a crash and prepares the
+// engine. Call Start to run it.
+func New(o Options) (*Service, error) {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	if o.Notifier == nil {
+		o.Notifier = nopNotifier{}
+	}
+	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier,
+		schedEntry: map[int64]int64{}, cooldown: map[string]time.Time{}}
+
+	if err := s.seed(); err != nil {
+		return nil, fmt.Errorf("seed: %w", err)
+	}
+	if err := s.reload(); err != nil {
+		return nil, err
+	}
+	var m policy.ManualInput
+	if ok, err := s.st.GetJSON(kvManual, &m); err == nil && ok && m.Until.After(s.now()) {
+		s.manual = &m
+	}
+
+	// Crash repair: close entries left running, then restore the timer.
+	if n, err := s.st.CloseDanglingTimeEntries(); err != nil {
+		return nil, err
+	} else if n > 0 {
+		s.log.Info("closed dangling time entries", "count", n)
+	}
+	var fs focus.State
+	hasState, _ := s.st.GetJSON(kvFocusState, &fs)
+	open, err := s.st.OpenFocusSessions()
+	if err != nil {
+		return nil, err
+	}
+	var lastBeat time.Time
+	for _, f := range open {
+		if hasState && f.ID == fs.SessionID && fs.Active() {
+			lastBeat = f.HeartbeatAt
+			continue
+		}
+		s.closeOrphanSession(f)
+	}
+
+	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st}, s.now, s.onFocus)
+	if hasState {
+		s.timer.Restore(fs, lastBeat)
+	}
+	s.enf = enforcer.New(enforcer.Options{
+		Controller: s.ctl,
+		Resolve:    s.resolve,
+		Now:        s.now,
+		OnEvent:    s.onBlock,
+		Interval:   time.Duration(s.settings.PollSeconds) * time.Second,
+		SelfPID:    uint32(os.Getpid()),
+		Logger:     s.log,
+	})
+	s.trk = tracker.New(s.ctl, s.st, s.now)
+	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
+	return s, nil
+}
+
+// closeOrphanSession finishes a phase whose state was lost.
+func (s *Service) closeOrphanSession(f model.FocusSession) {
+	end := f.HeartbeatAt
+	if end.IsZero() || end.Before(f.StartedAt) {
+		end = f.StartedAt
+	}
+	worked := int(end.Sub(f.StartedAt).Seconds())
+	if worked > f.PlannedSec {
+		worked = f.PlannedSec
+	}
+	f.EndedAt, f.ActualSec, f.InterruptReason = end, worked, "app closed"
+	s.st.FinishFocusSession(f)
+	if f.Kind == model.PhaseFocus && worked > 0 {
+		s.st.StartTimeEntry(model.TimeEntry{TaskID: f.TaskID, Source: model.EntryPomodoro, SourceID: f.ID,
+			Start: f.StartedAt, End: end, Seconds: worked})
+	}
+}
+
+// seed creates the default "Games" list on first run and points focus
+// blocking at it.
+func (s *Service) seed() error {
+	if _, ok, err := s.st.GetKV(kvSeeded); err != nil || ok {
+		return err
+	}
+	l, err := s.st.SaveBlockList(importer.DefaultGames())
+	if err != nil {
+		return err
+	}
+	st, err := s.st.Settings()
+	if err != nil {
+		return err
+	}
+	st.FocusBlockListID = l.ID
+	if err := s.st.SaveSettings(st); err != nil {
+		return err
+	}
+	return s.st.SetKV(kvSeeded, "1")
+}
+
+// reload refreshes the in-memory copies used by the resolver.
+func (s *Service) reload() error {
+	st, err := s.st.Settings()
+	if err != nil {
+		return err
+	}
+	scheds, err := s.st.Schedules()
+	if err != nil {
+		return err
+	}
+	ls, err := s.st.BlockLists()
+	if err != nil {
+		return err
+	}
+	ov, err := s.st.ActiveOverrides(s.now())
+	if err != nil {
+		return err
+	}
+	lists := make(map[int64]model.BlockList, len(ls))
+	for _, l := range ls {
+		lists[l.ID] = l
+	}
+	s.mu.Lock()
+	s.settings, s.schedules, s.lists, s.overrides = st, scheds, lists, ov
+	s.mu.Unlock()
+	return nil
+}
+
+// Start runs the enforcer, the tracker and the service loop.
+func (s *Service) Start() {
+	ctx, cancel := context.WithCancel(context.Background())
+	s.cancel = cancel
+	s.wg.Add(3)
+	go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
+	go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
+	go func() { defer s.wg.Done(); s.loop(ctx) }()
+}
+
+// Shutdown stops the goroutines and closes running entries at now. The
+// Pomodoro state stays saved so a restart resumes it.
+func (s *Service) Shutdown() {
+	if s.cancel != nil {
+		s.cancel()
+		s.wg.Wait()
+	}
+	now := s.now()
+	s.mu.Lock()
+	for id, eid := range s.schedEntry {
+		s.st.FinishTimeEntry(eid, now, -1)
+		delete(s.schedEntry, id)
+	}
+	if s.stopwatch != nil {
+		s.st.FinishTimeEntry(s.stopwatch.ID, now, -1)
+		s.stopwatch = nil
+	}
+	s.mu.Unlock()
+}
+
+// Subscribe registers fn for all events.
+func (s *Service) Subscribe(fn func(Event)) {
+	s.subMu.Lock()
+	s.subs = append(s.subs, fn)
+	s.subMu.Unlock()
+}
+
+func (s *Service) emit(e Event) {
+	s.subMu.Lock()
+	subs := append([]func(Event){}, s.subs...)
+	s.subMu.Unlock()
+	for _, fn := range subs {
+		fn(e)
+	}
+}
+
+// resolve builds the current policy. It is called by the enforcer every
+// poll and by the service loop every second, so it only reads memory.
+func (s *Service) resolve(now time.Time) policy.Policy {
+	s.mu.RLock()
+	st := s.settings
+	in := policy.Input{Now: now, Schedules: s.schedules, Lists: s.lists, Overrides: s.overrides, Manual: s.manual}
+	s.mu.RUnlock()
+	fs := s.timer.State()
+	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), EndsAt: fs.EndsAt,
+		ListID: st.FocusBlockListID, Action: st.FocusAction, BlockDuringBreaks: st.BlockDuringBreaks}
+	return policy.Resolve(in)
+}
+
+// Policy returns the current blocking state.
+func (s *Service) Policy() policy.Policy { return s.resolve(s.now()) }
+
+func (s *Service) loop(ctx context.Context) {
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	var lastBeat, lastRemind, lastOverrides time.Time
+	for {
+		now := s.now()
+		s.timer.Tick()
+		s.syncSchedules(now)
+		if now.Sub(lastBeat) >= time.Minute {
+			lastBeat = now
+			s.heartbeat(now)
+		}
+		if now.Sub(lastRemind) >= 30*time.Second {
+			lastRemind = now
+			s.remind(now)
+		}
+		if now.Sub(lastOverrides) >= 30*time.Second {
+			lastOverrides = now
+			s.refreshOverrides(now)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (s *Service) refreshOverrides(now time.Time) {
+	ov, err := s.st.ActiveOverrides(now)
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	s.overrides = ov
+	if s.manual != nil && !s.manual.Until.After(now) {
+		s.manual = nil
+		s.st.DeleteKV(kvManual)
+	}
+	s.mu.Unlock()
+}
+
+// syncSchedules starts and ends schedule time entries, auto-starts focus
+// for scheduled tasks and announces policy changes.
+func (s *Service) syncSchedules(now time.Time) {
+	pol := s.resolve(now)
+	current := map[int64]policy.Source{}
+	for _, src := range pol.Scheduled {
+		current[src.ID] = src
+	}
+	s.mu.Lock()
+	var started []model.Schedule
+	var ended []int64
+	for id := range current {
+		if _, ok := s.schedEntry[id]; ok {
+			continue
+		}
+		sc, ok := s.scheduleByID(id)
+		if !ok {
+			continue
+		}
+		e, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: sc.TaskID, Source: model.EntrySchedule, SourceID: id, Start: now})
+		if err != nil {
+			s.log.Error("start schedule entry", "err", err)
+			continue
+		}
+		s.schedEntry[id] = e.ID
+		started = append(started, sc)
+	}
+	for id, eid := range s.schedEntry {
+		if _, ok := current[id]; !ok {
+			s.st.FinishTimeEntry(eid, now, -1)
+			delete(s.schedEntry, id)
+			ended = append(ended, id)
+		}
+	}
+	s.mu.Unlock()
+
+	for _, sc := range started {
+		w, _ := schedule.ActiveWindow(sc, now)
+		fresh := now.Sub(w.Start) < 2*time.Minute // don't re-announce after a restart mid-block
+		if fresh {
+			body := fmt.Sprintf("Until %s.", w.End.Format("15:04"))
+			if sc.BlockListID != 0 {
+				body = fmt.Sprintf("Blocking is on until %s.", w.End.Format("15:04"))
+			}
+			s.notifier.Notify(sc.Title+" started", body)
+		}
+		if sc.AutoStartFocus && fresh && !s.timer.State().Active() {
+			s.timer.StartFocus(sc.TaskID)
+		}
+	}
+	if len(ended) > 0 {
+		s.emit(Event{Kind: EvTime})
+	}
+
+	active := ""
+	for _, src := range pol.Active {
+		active += src.Key() + ";"
+	}
+	s.mu.Lock()
+	changed := pol.Fingerprint != s.lastFP || active != s.lastActive
+	s.lastFP, s.lastActive = pol.Fingerprint, active
+	s.mu.Unlock()
+	if changed || len(started) > 0 {
+		s.enf.Wake()
+		s.emit(Event{Kind: EvPolicy})
+	}
+}
+
+func (s *Service) scheduleByID(id int64) (model.Schedule, bool) {
+	for _, sc := range s.schedules {
+		if sc.ID == id {
+			return sc, true
+		}
+	}
+	return model.Schedule{}, false
+}
+
+func (s *Service) heartbeat(now time.Time) {
+	s.mu.RLock()
+	ids := make([]int64, 0, len(s.schedEntry)+1)
+	for _, id := range s.schedEntry {
+		ids = append(ids, id)
+	}
+	if s.stopwatch != nil {
+		ids = append(ids, s.stopwatch.ID)
+	}
+	s.mu.RUnlock()
+	if len(ids) > 0 {
+		if err := s.st.HeartbeatTimeEntries(ids, now); err != nil {
+			s.log.Error("heartbeat", "err", err)
+		}
+	}
+}
+
+func (s *Service) remind(now time.Time) {
+	due, err := s.st.DueForReminder(now)
+	if err != nil {
+		return
+	}
+	for _, t := range due {
+		s.notifier.Notify("Task due", t.Title)
+		s.st.MarkReminded(t.ID, now)
+	}
+}
+
+func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
+	if tr != nil {
+		s.mu.RLock()
+		sound := s.settings.Sound
+		s.mu.RUnlock()
+		if sound && tr.Completed {
+			s.ctl.Beep()
+		}
+		if tr.Completed {
+			switch {
+			case tr.From == model.PhaseFocus && st.Phase.IsBreak():
+				s.notifier.Notify("Focus session done", fmt.Sprintf("%s: %s.", st.Phase.Label(), st.EndsAt.Sub(st.StartedAt).Round(time.Minute)))
+			case tr.From == model.PhaseFocus:
+				s.notifier.Notify("Focus session done", "Time for a "+st.Next.Label()+".")
+			case tr.From.IsBreak():
+				s.notifier.Notify("Break over", "Ready for the next focus session?")
+			}
+		}
+		if s.enf != nil {
+			s.enf.Wake()
+		}
+	}
+	s.emit(Event{Kind: EvFocus, Focus: st, Transition: tr})
+}
+
+func (s *Service) onBlock(ev enforcer.Event) {
+	inserted, err := s.st.RecordBlockEvent(ev.BlockEvent)
+	if err != nil {
+		s.log.Error("record block event", "err", err)
+	}
+	if !inserted {
+		return
+	}
+	now := s.now()
+	s.mu.Lock()
+	quiet := now.Sub(s.cooldown[ev.Exe]) < time.Minute // relaunch loops would spam
+	if !quiet {
+		s.cooldown[ev.Exe] = now
+	}
+	s.mu.Unlock()
+	if !quiet {
+		var body string
+		switch {
+		case ev.Action == model.ActionTerminate && ev.OK:
+			body = fmt.Sprintf("Closed %s (%s).", ev.Exe, ev.Title)
+		case ev.Action == model.ActionTerminate:
+			body = fmt.Sprintf("Couldn't close %s (it may need admin rights), so it was minimized instead.", ev.Exe)
+		case ev.Action == model.ActionMinimize:
+			body = fmt.Sprintf("Minimized %s (%s).", ev.Exe, ev.Title)
+		default:
+			body = fmt.Sprintf("%s is on your block list (%s).", ev.Exe, ev.Title)
+		}
+		s.notifier.Notify("Blocked", body)
+	}
+	e := ev
+	s.emit(Event{Kind: EvBlock, Block: &e})
+}
+
+// focusStore adapts the store to focus.Store.
+type focusStore struct{ *store.Store }
+
+func (f focusStore) SaveFocusState(st focus.State) error { return f.SetJSON(kvFocusState, st) }
+
+// ---------------------------------------------------------------- settings
+
+// Settings returns the current settings.
+func (s *Service) Settings() model.Settings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.settings
+}
+
+// SaveSettings validates, stores and applies settings. While blocking is
+// active, loosening protection (password, overrides) or focus blocking needs
+// the current password.
+func (s *Service) SaveSettings(st model.Settings, password string) error {
+	st.Sanitize()
+	old := s.Settings()
+	focusChanged := old.FocusBlockListID != st.FocusBlockListID || old.FocusAction != st.FocusAction || old.BlockDuringBreaks != st.BlockDuringBreaks
+	if focusChanged && s.focusBlocking() && s.Policy().Strict() {
+		return ErrStrict
+	}
+	loosened := st.Password != old.Password || (old.RequirePassword && !st.RequirePassword) ||
+		(!old.AllowOverrides && st.AllowOverrides) || st.MaxOverrideMin > old.MaxOverrideMin ||
+		(old.DailyOverrideBudget > 0 && (st.DailyOverrideBudget == 0 || st.DailyOverrideBudget > old.DailyOverrideBudget)) ||
+		(focusChanged && s.focusBlocking())
+	if loosened {
+		if err := s.guard(password); err != nil {
+			return err
+		}
+	}
+	if err := s.st.SaveSettings(st); err != nil {
+		return err
+	}
+	if old.Autostart != st.Autostart || st.Autostart {
+		if err := system.SetAutostart(st.Autostart); err != nil {
+			s.log.Error("autostart", "err", err)
+		}
+	}
+	s.mu.Lock()
+	s.settings = st
+	s.mu.Unlock()
+	s.timer.SetConfig(focus.ConfigFrom(st))
+	s.trk.Configure(st.TrackActivity, time.Duration(st.IdleMin)*time.Minute)
+	s.enf.SetInterval(time.Duration(st.PollSeconds) * time.Second)
+	s.enf.Wake()
+	s.emit(Event{Kind: EvSettings})
+	return nil
+}
+
+func (s *Service) focusBlocking() bool {
+	for _, src := range s.Policy().Active {
+		if src.Kind == model.SourceFocus {
+			return true
+		}
+	}
+	return false
+}
+
+// CheckPassword reports whether pw matches the configured password. With no
+// password configured, anything matches.
+func (s *Service) CheckPassword(pw string) bool {
+	st := s.Settings()
+	return st.Password == "" || pw == st.Password
+}
+
+// PasswordNeeded reports whether stopping blocking needs the password now.
+func (s *Service) PasswordNeeded() bool {
+	st := s.Settings()
+	return st.RequirePassword && st.Password != "" && len(s.Policy().Active) > 0
+}
+
+// CanQuit decides whether the app may exit now.
+func (s *Service) CanQuit(password string) error {
+	pol := s.Policy()
+	if pol.Strict() {
+		return ErrStrict
+	}
+	if s.PasswordNeeded() && !s.CheckPassword(password) {
+		return ErrPassword
+	}
+	return nil
+}
+
+// ImportPython imports a No-Game-Python config file.
+func (s *Service) ImportPython(path string) (importer.Result, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return importer.Result{}, err
+	}
+	defer f.Close()
+	res, err := importer.Import(f, s.st)
+	if rerr := s.reload(); err == nil {
+		err = rerr
+	}
+	s.enf.Wake()
+	s.emit(Event{Kind: EvSchedules})
+	s.emit(Event{Kind: EvLists})
+	s.emit(Event{Kind: EvSettings})
+	return res, err
+}

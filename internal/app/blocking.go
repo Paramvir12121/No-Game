@@ -1,0 +1,460 @@
+package app
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/policy"
+	"nogame/internal/schedule"
+	"nogame/internal/stats"
+)
+
+// BlockLists returns all block lists.
+func (s *Service) BlockLists() []model.BlockList {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]model.BlockList, 0, len(s.lists))
+	for _, l := range s.lists {
+		out = append(out, l)
+	}
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+	return out
+}
+
+// BlockList returns one list.
+func (s *Service) BlockList(id int64) (model.BlockList, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	l, ok := s.lists[id]
+	return l, ok
+}
+
+// strictLists returns the list IDs used by active strict sources.
+func (s *Service) strictLists() map[int64]bool {
+	out := map[int64]bool{}
+	for _, src := range s.Policy().Active {
+		if src.Strict {
+			out[src.ListID] = true
+		}
+	}
+	return out
+}
+
+// activeLists returns the list IDs used by active sources (strict or not).
+func (s *Service) activeLists() map[int64]bool {
+	out := map[int64]bool{}
+	for _, src := range s.Policy().Active {
+		out[src.ListID] = true
+	}
+	return out
+}
+
+// guard requires the password when blocking is active and one is set.
+func (s *Service) guard(password string) error {
+	if s.PasswordNeeded() && !s.CheckPassword(password) {
+		return ErrPassword
+	}
+	return nil
+}
+
+// SaveBlockList validates and stores a list. Removing rules from a list that
+// is blocking right now needs the password, and is refused while strict.
+func (s *Service) SaveBlockList(l model.BlockList, password string) (model.BlockList, error) {
+	l.Name = strings.TrimSpace(l.Name)
+	if l.Name == "" {
+		return l, fmt.Errorf("a block list needs a name")
+	}
+	seen := map[string]bool{}
+	rules := make([]model.BlockRule, 0, len(l.Rules))
+	for _, r := range l.Rules {
+		r.Value = strings.TrimSpace(r.Value)
+		if r.Kind == "" {
+			r.Kind = model.RuleExeName
+		}
+		if err := policy.ValidateRule(r); err != nil {
+			return l, err
+		}
+		key := string(r.Kind) + "|" + strings.ToLower(r.Value)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		rules = append(rules, r)
+	}
+	l.Rules = rules
+	if l.ID != 0 && s.activeLists()[l.ID] {
+		old, _ := s.BlockList(l.ID)
+		for _, r := range old.Rules {
+			if !seen[string(r.Kind)+"|"+strings.ToLower(r.Value)] {
+				if s.strictLists()[l.ID] {
+					return l, ErrStrict
+				}
+				if err := s.guard(password); err != nil {
+					return l, err
+				}
+				break
+			}
+		}
+	}
+	l, err := s.st.SaveBlockList(l)
+	if err != nil {
+		return l, err
+	}
+	s.afterChange(EvLists)
+	return l, nil
+}
+
+// DeleteBlockList removes a list.
+func (s *Service) DeleteBlockList(id int64, password string) error {
+	if s.strictLists()[id] {
+		return ErrStrict
+	}
+	if s.activeLists()[id] {
+		if err := s.guard(password); err != nil {
+			return err
+		}
+	}
+	if err := s.st.DeleteBlockList(id); err != nil {
+		return err
+	}
+	st := s.Settings()
+	if st.FocusBlockListID == id {
+		st.FocusBlockListID = 0
+		s.SaveSettings(st, password)
+	}
+	s.afterChange(EvLists)
+	s.emit(Event{Kind: EvSchedules})
+	return nil
+}
+
+func (s *Service) afterChange(kind EventKind) {
+	if err := s.reload(); err != nil {
+		s.log.Error("reload", "err", err)
+	}
+	s.enf.Wake()
+	s.emit(Event{Kind: kind})
+	s.emit(Event{Kind: EvPolicy})
+}
+
+// RunningApps lists exe names of running processes (deduplicated, sorted),
+// excluding system processes, for the "pick a running app" dialog.
+func (s *Service) RunningApps() ([]string, error) {
+	procs, err := s.ctl.Snapshot()
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range procs {
+		if p.Exe == "" || seen[p.Exe] || platform.IsProtected(p.Exe) || p.PID == 0 {
+			continue
+		}
+		seen[p.Exe] = true
+		out = append(out, p.Exe)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+// Schedules returns all schedules.
+func (s *Service) Schedules() []model.Schedule {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]model.Schedule(nil), s.schedules...)
+}
+
+// activeSchedule reports whether schedule id is blocking now.
+func (s *Service) activeSchedule(id int64) bool {
+	for _, src := range s.Policy().Active {
+		if src.Kind == model.SourceSchedule && src.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// activeStrictSchedule reports whether schedule id is active and strict now.
+func (s *Service) activeStrictSchedule(id int64) bool {
+	for _, src := range s.Policy().Active {
+		if src.Kind == model.SourceSchedule && src.ID == id && src.Strict {
+			return true
+		}
+	}
+	return false
+}
+
+// SaveSchedule validates and stores a schedule. A schedule that is blocking
+// right now needs the password to edit, and cannot be edited while strict.
+func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedule, error) {
+	sc.Title = strings.TrimSpace(sc.Title)
+	if sc.Title == "" {
+		return sc, fmt.Errorf("a schedule needs a title")
+	}
+	if sc.DaysMask&model.AllDays == 0 {
+		return sc, fmt.Errorf("pick at least one day")
+	}
+	if sc.StartMin < 0 || sc.StartMin >= 24*60 || sc.EndMin < 0 || sc.EndMin >= 24*60 {
+		return sc, fmt.Errorf("times must be between 00:00 and 23:59")
+	}
+	for _, d := range []string{sc.ValidFrom, sc.ValidUntil} {
+		if d != "" {
+			if _, err := time.Parse(stats.DayLayout, d); err != nil {
+				return sc, fmt.Errorf("dates must look like 2026-10-31")
+			}
+		}
+	}
+	if sc.ValidFrom != "" && sc.ValidUntil != "" && sc.ValidUntil < sc.ValidFrom {
+		return sc, fmt.Errorf("the end date is before the start date")
+	}
+	if !sc.Action.Valid() {
+		sc.Action = model.ActionTerminate
+	}
+	if sc.ID != 0 && s.activeStrictSchedule(sc.ID) {
+		return sc, ErrStrict
+	}
+	if sc.ID != 0 && s.activeSchedule(sc.ID) {
+		if err := s.guard(password); err != nil {
+			return sc, err
+		}
+	}
+	sc, err := s.st.SaveSchedule(sc)
+	if err != nil {
+		return sc, err
+	}
+	s.afterChange(EvSchedules)
+	return sc, nil
+}
+
+// DeleteSchedule removes a schedule.
+func (s *Service) DeleteSchedule(id int64, password string) error {
+	if s.activeStrictSchedule(id) {
+		return ErrStrict
+	}
+	if s.activeSchedule(id) {
+		if err := s.guard(password); err != nil {
+			return err
+		}
+	}
+	if err := s.st.DeleteSchedule(id); err != nil {
+		return err
+	}
+	s.afterChange(EvSchedules)
+	return nil
+}
+
+// SkipScheduleToday adds today's date as an exception.
+func (s *Service) SkipScheduleToday(id int64, password string) error {
+	for _, sc := range s.Schedules() {
+		if sc.ID != id {
+			continue
+		}
+		if s.activeStrictSchedule(id) {
+			return ErrStrict
+		}
+		if s.activeSchedule(id) {
+			if err := s.guard(password); err != nil {
+				return err
+			}
+		}
+		w, ok := schedule.ActiveWindow(sc, s.now())
+		day := s.now()
+		if ok {
+			day = w.Start
+		}
+		sc.Exceptions = append(sc.Exceptions, day.Format(stats.DayLayout))
+		_, err := s.st.SaveSchedule(sc)
+		if err == nil {
+			s.afterChange(EvSchedules)
+		}
+		return err
+	}
+	return fmt.Errorf("schedule not found")
+}
+
+// UpcomingBlock returns the next scheduled window (active or future) within a week.
+func (s *Service) UpcomingBlock() (model.Schedule, schedule.Window, bool) {
+	now := s.now()
+	var best model.Schedule
+	var bw schedule.Window
+	found := false
+	for _, sc := range s.Schedules() {
+		for _, w := range schedule.Windows(sc, now, now.AddDate(0, 0, 8)) {
+			if !w.End.After(now) {
+				continue
+			}
+			if !found || w.Start.Before(bw.Start) {
+				best, bw, found = sc, w, true
+			}
+		}
+	}
+	return best, bw, found
+}
+
+// RequestOverride suspends one non-strict source for minutes.
+func (s *Service) RequestOverride(src policy.Source, minutes int, password, reason string) error {
+	st := s.Settings()
+	if src.Strict {
+		return ErrStrict
+	}
+	if !st.AllowOverrides {
+		return ErrNoOverrides
+	}
+	if st.RequirePassword && st.Password != "" && password != st.Password {
+		return ErrPassword
+	}
+	now := s.now()
+	if st.DailyOverrideBudget > 0 {
+		n, err := s.st.CountOverridesSince(stats.StartOfDay(now))
+		if err != nil {
+			return err
+		}
+		if n >= st.DailyOverrideBudget {
+			return ErrBudget
+		}
+	}
+	if minutes <= 0 {
+		minutes = st.MaxOverrideMin
+	}
+	if minutes > st.MaxOverrideMin {
+		minutes = st.MaxOverrideMin
+	}
+	if _, err := s.st.AddOverride(model.Override{Source: src.Kind, SourceID: src.ID, CreatedAt: now,
+		Until: now.Add(time.Duration(minutes) * time.Minute), Reason: reason}); err != nil {
+		return err
+	}
+	s.refreshOverrides(now)
+	s.enf.Wake()
+	s.emit(Event{Kind: EvPolicy})
+	return nil
+}
+
+// PauseAll overrides every active, non-strict source (one budget unit).
+func (s *Service) PauseAll(minutes int, password string) error {
+	pol := s.Policy()
+	if len(pol.Active) == 0 {
+		return ErrNothingActive
+	}
+	if pol.Strict() {
+		return ErrStrict
+	}
+	st := s.Settings()
+	if !st.AllowOverrides {
+		return ErrNoOverrides
+	}
+	if st.RequirePassword && st.Password != "" && password != st.Password {
+		return ErrPassword
+	}
+	now := s.now()
+	if st.DailyOverrideBudget > 0 {
+		n, err := s.st.CountOverridesSince(stats.StartOfDay(now))
+		if err != nil {
+			return err
+		}
+		if n >= st.DailyOverrideBudget {
+			return ErrBudget
+		}
+	}
+	if minutes <= 0 || minutes > st.MaxOverrideMin {
+		minutes = st.MaxOverrideMin
+	}
+	until := now.Add(time.Duration(minutes) * time.Minute)
+	for i, src := range pol.Active {
+		created := now
+		if i > 0 {
+			created = time.Unix(0, 0) // count the whole pause as one override in the budget
+		}
+		if _, err := s.st.AddOverride(model.Override{Source: src.Kind, SourceID: src.ID, CreatedAt: created, Until: until, Reason: "pause all"}); err != nil {
+			return err
+		}
+	}
+	s.refreshOverrides(now)
+	s.enf.Wake()
+	s.emit(Event{Kind: EvPolicy})
+	return nil
+}
+
+// ResumeBlocking ends all overrides now.
+func (s *Service) ResumeBlocking() {
+	now := s.now()
+	for _, src := range s.Policy().Overridden {
+		s.st.EndOverrides(src.Kind, src.ID, now)
+	}
+	s.refreshOverrides(now)
+	s.enf.Wake()
+	s.emit(Event{Kind: EvPolicy})
+}
+
+// StartManualFocus blocks a list for minutes ("Focus now").
+func (s *Service) StartManualFocus(listID int64, minutes int, action model.Action, strict bool) error {
+	if _, ok := s.BlockList(listID); !ok {
+		return fmt.Errorf("pick a block list")
+	}
+	if minutes < 1 || minutes > 12*60 {
+		return fmt.Errorf("duration must be 1 minute to 12 hours")
+	}
+	if !action.Valid() {
+		action = model.ActionTerminate
+	}
+	s.mu.Lock()
+	if s.manual != nil && s.manual.Strict && s.manual.Until.After(s.now()) {
+		s.mu.Unlock()
+		return ErrStrict
+	}
+	m := policy.ManualInput{ListID: listID, Action: action, Until: s.now().Add(time.Duration(minutes) * time.Minute), Strict: strict}
+	s.manual = &m
+	s.mu.Unlock()
+	if err := s.st.SetJSON(kvManual, m); err != nil {
+		return err
+	}
+	s.enf.Wake()
+	s.emit(Event{Kind: EvPolicy})
+	return nil
+}
+
+// ManualFocus returns the running "Focus now" block, if any.
+func (s *Service) ManualFocus() (policy.ManualInput, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.manual == nil || !s.manual.Until.After(s.now()) {
+		return policy.ManualInput{}, false
+	}
+	return *s.manual, true
+}
+
+// StopManualFocus ends "Focus now" (not possible while strict).
+func (s *Service) StopManualFocus(password string) error {
+	s.mu.Lock()
+	m := s.manual
+	s.mu.Unlock()
+	if m == nil {
+		return nil
+	}
+	if m.Strict && m.Until.After(s.now()) {
+		return ErrStrict
+	}
+	if s.PasswordNeeded() && !s.CheckPassword(password) {
+		return ErrPassword
+	}
+	s.mu.Lock()
+	s.manual = nil
+	s.mu.Unlock()
+	s.st.DeleteKV(kvManual)
+	s.enf.Wake()
+	s.emit(Event{Kind: EvPolicy})
+	return nil
+}
+
+// Apps returns apps seen by the activity tracker with their categories.
+func (s *Service) Apps() ([]model.App, error) { return s.st.Apps() }
+
+// SetAppCategory classifies an app for the activity charts.
+func (s *Service) SetAppCategory(exe string, c model.Category) error {
+	return s.st.SetAppCategory(exe, c)
+}
+
+// DeleteActivityHistory removes foreground-app history.
+func (s *Service) DeleteActivityHistory() error { return s.st.DeleteActivityHistory() }

@@ -1,0 +1,275 @@
+// Package enforcer runs the blocking loop: snapshot → diff → match → act.
+//
+// Cost model: when nothing is blocked it does not scan at all and sleeps
+// until the policy can next change. While a block is active it takes one
+// process snapshot per interval (≈1 ms on Windows) and only examines PIDs it
+// has not seen under the current policy.
+package enforcer
+
+import (
+	"context"
+	"log/slog"
+	"sort"
+	"time"
+
+	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/policy"
+)
+
+// MaxIdleWait caps how long the loop sleeps when nothing is blocked, as a
+// safety net against a missed wake-up.
+const MaxIdleWait = time.Minute
+
+// Event is reported for every new enforcement action.
+type Event struct {
+	model.BlockEvent
+	Title string // source title, for notifications
+	Err   error
+}
+
+// Enforcer applies a Policy to running processes.
+type Enforcer struct {
+	ctl      platform.Controller
+	resolve  func(time.Time) policy.Policy
+	now      func() time.Time
+	onEvent  func(Event)
+	interval time.Duration
+	selfPID  uint32
+	log      *slog.Logger
+	wake     chan struct{}
+
+	known   map[uint32]string // pid → exe examined under lastFP
+	lastFP  string
+	tracked map[uint32]tracked // minimize targets that stay alive
+}
+
+type tracked struct {
+	exe     string
+	created time.Time
+}
+
+// Options configures an Enforcer.
+type Options struct {
+	Controller platform.Controller
+	Resolve    func(time.Time) policy.Policy
+	Now        func() time.Time
+	OnEvent    func(Event)
+	Interval   time.Duration
+	SelfPID    uint32
+	Logger     *slog.Logger
+}
+
+// New creates an Enforcer.
+func New(o Options) *Enforcer {
+	if o.Now == nil {
+		o.Now = time.Now
+	}
+	if o.Interval <= 0 {
+		o.Interval = time.Second
+	}
+	if o.OnEvent == nil {
+		o.OnEvent = func(Event) {}
+	}
+	if o.Logger == nil {
+		o.Logger = slog.Default()
+	}
+	return &Enforcer{ctl: o.Controller, resolve: o.Resolve, now: o.Now, onEvent: o.OnEvent, interval: o.Interval,
+		selfPID: o.SelfPID, log: o.Logger, wake: make(chan struct{}, 1),
+		known: map[uint32]string{}, tracked: map[uint32]tracked{}}
+}
+
+// SetInterval changes the poll interval used while a block is active.
+// Call Wake afterwards; it is read by the loop goroutine only via Wake.
+func (e *Enforcer) SetInterval(d time.Duration) {
+	if d > 0 {
+		e.interval = d
+	}
+}
+
+// Wake makes the loop re-evaluate the policy immediately (call it after any
+// change to schedules, lists, focus state or overrides).
+func (e *Enforcer) Wake() {
+	select {
+	case e.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Run loops until ctx is cancelled.
+func (e *Enforcer) Run(ctx context.Context) {
+	timer := time.NewTimer(0)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-e.wake:
+		case <-timer.C:
+		}
+		wait := e.Tick()
+		if !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+		timer.Reset(wait)
+	}
+}
+
+// Tick runs one evaluation and returns how long to wait before the next.
+func (e *Enforcer) Tick() time.Duration {
+	now := e.now()
+	pol := e.resolve(now)
+	if pol.Empty() {
+		e.reset()
+		wait := MaxIdleWait
+		if !pol.Next.IsZero() {
+			if d := pol.Next.Sub(now); d < wait {
+				wait = d
+			}
+		}
+		if wait < 50*time.Millisecond {
+			wait = 50 * time.Millisecond
+		}
+		return wait
+	}
+	e.enforce(now, pol)
+	wait := e.interval
+	if !pol.Next.IsZero() {
+		if d := pol.Next.Sub(now); d > 0 && d < wait {
+			wait = d
+		}
+	}
+	return wait
+}
+
+func (e *Enforcer) reset() {
+	if len(e.known) > 0 || len(e.tracked) > 0 || e.lastFP != "" {
+		e.known = map[uint32]string{}
+		e.tracked = map[uint32]tracked{}
+		e.lastFP = ""
+	}
+}
+
+func (e *Enforcer) enforce(now time.Time, pol policy.Policy) {
+	procs, err := e.ctl.Snapshot()
+	if err != nil {
+		e.log.Warn("snapshot failed", "err", err)
+		return
+	}
+	if pol.Fingerprint != e.lastFP {
+		// Rules changed: everything running must be examined again.
+		e.known = map[uint32]string{}
+		e.tracked = map[uint32]tracked{}
+		e.lastFP = pol.Fingerprint
+	}
+	children := map[uint32][]platform.Proc{}
+	alive := make(map[uint32]string, len(procs))
+	for _, p := range procs {
+		alive[p.PID] = p.Exe
+		if p.PPID != p.PID {
+			children[p.PPID] = append(children[p.PPID], p)
+		}
+	}
+	for _, p := range procs {
+		if p.PID == 0 || p.PID == e.selfPID {
+			continue
+		}
+		if prev, ok := e.known[p.PID]; ok && prev == p.Exe {
+			continue // already examined under this policy
+		}
+		e.examine(now, pol, p, children)
+	}
+	// Remember what we saw; dead PIDs drop out so a reused PID is re-examined.
+	e.known = make(map[uint32]string, len(alive))
+	for pid, exe := range alive {
+		e.known[pid] = exe
+	}
+	// Keep minimized apps minimized when the user restores them.
+	for pid, t := range e.tracked {
+		if exe, ok := alive[pid]; !ok || exe != t.exe {
+			delete(e.tracked, pid)
+			continue
+		}
+		if n, err := e.ctl.Minimize(pid); err == nil && n > 0 {
+			e.log.Info("re-minimized", "exe", t.exe, "pid", pid, "windows", n)
+		}
+	}
+}
+
+func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, children map[uint32][]platform.Proc) {
+	path := ""
+	if pol.NeedsPath() {
+		path, _ = e.ctl.ImagePath(p.PID)
+	}
+	d, ok := pol.Match(p.Exe, path)
+	if !ok {
+		return
+	}
+	created, err := e.ctl.CreateTime(p.PID)
+	if err != nil {
+		created = time.Unix(0, 0) // still act; dedupe falls back to PID only
+	}
+	ev := Event{BlockEvent: model.BlockEvent{At: now, Exe: p.Exe, PID: p.PID, ProcCreatedAt: created,
+		Action: d.Action, Source: d.Source.Kind, SourceID: d.Source.ID}, Title: d.Source.Title}
+
+	switch d.Action {
+	case model.ActionTerminate:
+		err := e.killTree(p, created, children)
+		ev.OK, ev.Err = err == nil, err
+		if err != nil {
+			// Typically access denied (elevated or anti-cheat protected
+			// process). Fall back to keeping it minimized.
+			e.log.Warn("terminate failed, falling back to minimize", "exe", p.Exe, "pid", p.PID, "err", err)
+			e.onEvent(ev)
+			e.ctl.Minimize(p.PID)
+			e.tracked[p.PID] = tracked{exe: p.Exe, created: created}
+			return
+		}
+		e.log.Info("terminated", "exe", p.Exe, "pid", p.PID, "source", d.Source.Title)
+	case model.ActionMinimize:
+		_, err := e.ctl.Minimize(p.PID)
+		ev.OK, ev.Err = err == nil, err
+		e.tracked[p.PID] = tracked{exe: p.Exe, created: created}
+	case model.ActionNotify:
+		ev.OK = true
+	}
+	e.onEvent(ev)
+}
+
+// killTree terminates p and its descendants, children first. A child only
+// counts if it started after its parent: Windows reuses PIDs, so a PPID can
+// point at an unrelated newer process.
+func (e *Enforcer) killTree(root platform.Proc, rootCreated time.Time, children map[uint32][]platform.Proc) error {
+	type node struct {
+		p     platform.Proc
+		depth int
+	}
+	var order []node
+	seen := map[uint32]bool{root.PID: true}
+	var walk func(pid uint32, created time.Time, depth int)
+	walk = func(pid uint32, created time.Time, depth int) {
+		for _, c := range children[pid] {
+			if seen[c.PID] || c.PID == e.selfPID || platform.IsProtected(c.Exe) {
+				continue
+			}
+			cc, err := e.ctl.CreateTime(c.PID)
+			if err != nil || cc.Before(created) {
+				continue
+			}
+			seen[c.PID] = true
+			order = append(order, node{c, depth})
+			walk(c.PID, cc, depth+1)
+		}
+	}
+	walk(root.PID, rootCreated, 1)
+	sort.SliceStable(order, func(i, j int) bool { return order[i].depth > order[j].depth })
+	for _, n := range order {
+		if err := e.ctl.Terminate(n.p.PID); err != nil {
+			e.log.Debug("child terminate failed", "exe", n.p.Exe, "pid", n.p.PID, "err", err)
+		}
+	}
+	return e.ctl.Terminate(root.PID)
+}

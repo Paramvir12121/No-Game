@@ -1,0 +1,458 @@
+// Package stats aggregates recorded data for the dashboard. All bucketing
+// is by local day/hour in the location of the times passed in; data volumes
+// for one person are small, so it aggregates in Go rather than in SQL.
+package stats
+
+import (
+	"encoding/csv"
+	"fmt"
+	"io"
+	"sort"
+	"strconv"
+	"time"
+
+	"nogame/internal/model"
+	"nogame/internal/store"
+)
+
+// DayLayout is the key format for days.
+const DayLayout = "2006-01-02"
+
+// StartOfDay returns local midnight of t.
+func StartOfDay(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+}
+
+// AddDays adds n calendar days (DST-safe).
+func AddDays(t time.Time, n int) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+}
+
+// Named is a labelled number.
+type Named struct {
+	Name  string
+	Value int
+}
+
+// TaskStat is time and pomodoros per task.
+type TaskStat struct {
+	TaskID        int64
+	Title         string
+	Seconds       int
+	Pomodoros     int
+	EstimatePomos int
+}
+
+// UsageDay is foreground time by category for one day.
+type UsageDay struct {
+	Productive, Neutral, Distracting int
+}
+
+// Report is everything the Stats page shows for a range of days.
+type Report struct {
+	From, To time.Time // [From, To) local midnights
+	Days     []time.Time
+
+	FocusSec     []int // pomodoro + manual time per day
+	ScheduledSec []int // time inside scheduled blocks per day
+	Pomodoros    []int // completed focus phases per day
+	TasksDone    []int
+	Blocks       []int
+	Usage        []UsageDay
+
+	HourWeekday [7][24]int // focus seconds by weekday (0=Sun) and hour
+
+	ByProject      []Named
+	ByTask         []TaskStat
+	Interruptions  []Named
+	BlocksByApp    []Named
+	BlocksBySource []Named
+	TopApps        []Named
+
+	TotalFocusSec  int
+	TotalPomodoros int
+	TotalTasksDone int
+	TotalBlocks    int
+	FocusPhases    int // all focus phases, completed or not
+	CompletionRate float64
+	AvgFocusPerDay int
+	BestDay        time.Time
+	BestDaySec     int
+}
+
+// Source is what Compute reads. *store.Store satisfies it.
+type Source interface {
+	TimeEntriesOverlapping(from, to time.Time) ([]model.TimeEntry, error)
+	FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, error)
+	BlockEventsBetween(from, to time.Time) ([]model.BlockEvent, error)
+	AppUsageBetween(fromDay, toDay string) ([]store.AppUsage, error)
+	Tasks() ([]model.Task, error)
+	Projects() ([]model.Project, error)
+	Apps() ([]model.App, error)
+	Schedules() ([]model.Schedule, error)
+}
+
+// Compute builds a report for local days [from, to). extra are live entries
+// not yet in the database (the running Pomodoro phase). now caps running
+// entries.
+func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Report, error) {
+	from, to = StartOfDay(from), StartOfDay(to)
+	r := &Report{From: from, To: to}
+	idx := map[string]int{}
+	for d := from; d.Before(to); d = AddDays(d, 1) {
+		idx[d.Format(DayLayout)] = len(r.Days)
+		r.Days = append(r.Days, d)
+	}
+	n := len(r.Days)
+	r.FocusSec, r.ScheduledSec, r.Pomodoros = make([]int, n), make([]int, n), make([]int, n)
+	r.TasksDone, r.Blocks, r.Usage = make([]int, n), make([]int, n), make([]UsageDay, n)
+
+	tasks, err := src.Tasks()
+	if err != nil {
+		return nil, err
+	}
+	taskByID := map[int64]model.Task{}
+	for _, t := range tasks {
+		taskByID[t.ID] = t
+	}
+	projects, err := src.Projects()
+	if err != nil {
+		return nil, err
+	}
+	projName := map[int64]string{}
+	for _, p := range projects {
+		projName[p.ID] = p.Name
+	}
+
+	entries, err := src.TimeEntriesOverlapping(from, to)
+	if err != nil {
+		return nil, err
+	}
+	entries = append(entries, extra...)
+	byProject, byTask := map[string]int{}, map[int64]*TaskStat{}
+	for _, e := range entries {
+		end, secs := e.End, e.Seconds
+		if end.IsZero() { // still running
+			end = now
+			secs = int(now.Sub(e.Start).Seconds())
+		}
+		if secs <= 0 || !end.After(e.Start) {
+			continue
+		}
+		var counted int
+		Distribute(e.Start, end, secs, func(h time.Time, s int) {
+			if h.Before(from) || !h.Before(to) {
+				return
+			}
+			i, ok := idx[h.Format(DayLayout)]
+			if !ok {
+				return
+			}
+			counted += s
+			if e.Source == model.EntrySchedule {
+				r.ScheduledSec[i] += s
+				return
+			}
+			r.FocusSec[i] += s
+			r.HourWeekday[h.Weekday()][h.Hour()] += s
+		})
+		if e.Source == model.EntrySchedule || counted == 0 {
+			continue
+		}
+		t, hasTask := taskByID[e.TaskID]
+		pname := "No project"
+		if hasTask && t.ProjectID != 0 {
+			pname = projName[t.ProjectID]
+		}
+		byProject[pname] += counted
+		if hasTask {
+			ts := byTask[t.ID]
+			if ts == nil {
+				ts = &TaskStat{TaskID: t.ID, Title: t.Title, EstimatePomos: t.EstimatePomos}
+				byTask[t.ID] = ts
+			}
+			ts.Seconds += counted
+		}
+	}
+
+	sessions, err := src.FocusSessionsBetween(from, to)
+	if err != nil {
+		return nil, err
+	}
+	reasons := map[string]int{}
+	for _, f := range sessions {
+		if f.Kind != model.PhaseFocus || f.EndedAt.IsZero() {
+			continue
+		}
+		r.FocusPhases++
+		if f.Completed {
+			if i, ok := idx[f.StartedAt.Format(DayLayout)]; ok {
+				r.Pomodoros[i]++
+			}
+			if ts := byTask[f.TaskID]; ts != nil {
+				ts.Pomodoros++
+			}
+		} else if f.InterruptReason != "" {
+			reasons[f.InterruptReason]++
+		}
+	}
+
+	for _, t := range tasks {
+		if t.CompletedAt.IsZero() {
+			continue
+		}
+		if i, ok := idx[t.CompletedAt.Format(DayLayout)]; ok {
+			r.TasksDone[i]++
+		}
+	}
+
+	events, err := src.BlockEventsBetween(from, to)
+	if err != nil {
+		return nil, err
+	}
+	schedTitle := map[int64]string{}
+	if scheds, err := src.Schedules(); err == nil {
+		for _, s := range scheds {
+			schedTitle[s.ID] = s.Title
+		}
+	}
+	byApp, bySource := map[string]int{}, map[string]int{}
+	for _, ev := range events {
+		if i, ok := idx[ev.At.Format(DayLayout)]; ok {
+			r.Blocks[i]++
+		}
+		byApp[ev.Exe]++
+		name := "Focus session"
+		switch ev.Source {
+		case model.SourceSchedule:
+			name = schedTitle[ev.SourceID]
+			if name == "" {
+				name = "Deleted schedule"
+			}
+		case model.SourceManual:
+			name = "Focus now"
+		}
+		bySource[name]++
+	}
+
+	if n > 0 {
+		usage, err := src.AppUsageBetween(r.Days[0].Format(DayLayout), r.Days[n-1].Format(DayLayout))
+		if err != nil {
+			return nil, err
+		}
+		apps, err := src.Apps()
+		if err != nil {
+			return nil, err
+		}
+		cat := map[string]model.Category{}
+		for _, a := range apps {
+			cat[a.ExeName] = a.Category
+		}
+		top := map[string]int{}
+		for _, u := range usage {
+			i, ok := idx[u.Day]
+			if !ok {
+				continue
+			}
+			switch cat[u.Exe] {
+			case model.CategoryProductive:
+				r.Usage[i].Productive += u.Seconds
+			case model.CategoryDistracting:
+				r.Usage[i].Distracting += u.Seconds
+			default:
+				r.Usage[i].Neutral += u.Seconds
+			}
+			top[u.Exe] += u.Seconds
+		}
+		r.TopApps = sorted(top, 10)
+	}
+
+	r.ByProject = sorted(byProject, 0)
+	r.Interruptions = sorted(reasons, 0)
+	r.BlocksByApp = sorted(byApp, 10)
+	r.BlocksBySource = sorted(bySource, 0)
+	for _, ts := range byTask {
+		r.ByTask = append(r.ByTask, *ts)
+	}
+	sort.Slice(r.ByTask, func(i, j int) bool { return r.ByTask[i].Seconds > r.ByTask[j].Seconds })
+
+	for i := range r.Days {
+		r.TotalFocusSec += r.FocusSec[i]
+		r.TotalPomodoros += r.Pomodoros[i]
+		r.TotalTasksDone += r.TasksDone[i]
+		r.TotalBlocks += r.Blocks[i]
+		if r.FocusSec[i] > r.BestDaySec {
+			r.BestDaySec, r.BestDay = r.FocusSec[i], r.Days[i]
+		}
+	}
+	if r.FocusPhases > 0 {
+		completed := 0
+		for _, f := range sessions {
+			if f.Kind == model.PhaseFocus && f.Completed {
+				completed++
+			}
+		}
+		r.CompletionRate = float64(completed) / float64(r.FocusPhases)
+	}
+	if n > 0 {
+		r.AvgFocusPerDay = r.TotalFocusSec / n
+	}
+	return r, nil
+}
+
+// Distribute spreads secs over the local hours of [start, end) in
+// proportion to overlap, calling fn with each hour's start. Long spans are
+// capped at 8 days to bound the work.
+func Distribute(start, end time.Time, secs int, fn func(hour time.Time, secs int)) {
+	total := end.Sub(start)
+	if total <= 0 || secs <= 0 {
+		return
+	}
+	if total > 8*24*time.Hour {
+		start = end.Add(-8 * 24 * time.Hour)
+		total = end.Sub(start)
+	}
+	assigned := 0
+	cur := start
+	for cur.Before(end) {
+		y, m, d := cur.Date()
+		hStart := time.Date(y, m, d, cur.Hour(), 0, 0, 0, cur.Location())
+		next := time.Date(y, m, d, cur.Hour()+1, 0, 0, 0, cur.Location())
+		if !next.After(cur) { // DST oddity; step one real hour
+			next = cur.Add(time.Hour)
+		}
+		if next.After(end) {
+			next = end
+		}
+		var s int
+		if next.Equal(end) {
+			s = secs - assigned // remainder avoids rounding loss
+		} else {
+			s = int(float64(secs) * float64(next.Sub(cur)) / float64(total))
+		}
+		assigned += s
+		if s > 0 {
+			fn(hStart, s)
+		}
+		cur = next
+	}
+}
+
+func sorted(m map[string]int, limit int) []Named {
+	out := make([]Named, 0, len(m))
+	for k, v := range m {
+		out = append(out, Named{k, v})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Value != out[j].Value {
+			return out[i].Value > out[j].Value
+		}
+		return out[i].Name < out[j].Name
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
+// Streak returns the current and longest run of days with at least minSec
+// of focus, looking back up to a year from now. Today counts toward the
+// current streak only once it qualifies; an unfinished today does not break it.
+func Streak(src Source, now time.Time, minSec int, extra []model.TimeEntry) (current, longest int, err error) {
+	to := AddDays(StartOfDay(now), 1)
+	r, err := Compute(src, AddDays(to, -366), to, now, extra)
+	if err != nil {
+		return 0, 0, err
+	}
+	run := 0
+	for _, s := range r.FocusSec {
+		if s >= minSec {
+			run++
+			if run > longest {
+				longest = run
+			}
+		} else {
+			run = 0
+		}
+	}
+	last := len(r.FocusSec) - 1
+	i := last
+	if i >= 0 && r.FocusSec[i] < minSec {
+		i-- // today not reached yet
+	}
+	for ; i >= 0 && r.FocusSec[i] >= minSec; i-- {
+		current++
+	}
+	return current, longest, nil
+}
+
+// FormatDuration renders seconds as "1h 05m" / "25m" / "40s".
+func FormatDuration(secs int) string {
+	if secs < 0 {
+		secs = 0
+	}
+	h, m := secs/3600, (secs%3600)/60
+	switch {
+	case h > 0:
+		return fmt.Sprintf("%dh %02dm", h, m)
+	case m > 0:
+		return fmt.Sprintf("%dm", m)
+	}
+	return fmt.Sprintf("%ds", secs)
+}
+
+// ExportTimeEntriesCSV writes the entries overlapping [from, to).
+func ExportTimeEntriesCSV(w io.Writer, src Source, from, to time.Time) error {
+	entries, err := src.TimeEntriesOverlapping(from, to)
+	if err != nil {
+		return err
+	}
+	tasks, _ := src.Tasks()
+	projects, _ := src.Projects()
+	tt, pn := map[int64]model.Task{}, map[int64]string{}
+	for _, t := range tasks {
+		tt[t.ID] = t
+	}
+	for _, p := range projects {
+		pn[p.ID] = p.Name
+	}
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"start", "end", "seconds", "source", "task", "project"})
+	for _, e := range entries {
+		end := ""
+		if !e.End.IsZero() {
+			end = e.End.Format(time.RFC3339)
+		}
+		t := tt[e.TaskID]
+		cw.Write([]string{e.Start.Format(time.RFC3339), end, strconv.Itoa(e.Seconds), string(e.Source), t.Title, pn[t.ProjectID]})
+	}
+	cw.Flush()
+	return cw.Error()
+}
+
+// ExportFocusSessionsCSV writes the Pomodoro phases started in [from, to).
+func ExportFocusSessionsCSV(w io.Writer, src Source, from, to time.Time) error {
+	sessions, err := src.FocusSessionsBetween(from, to)
+	if err != nil {
+		return err
+	}
+	tasks, _ := src.Tasks()
+	tt := map[int64]string{}
+	for _, t := range tasks {
+		tt[t.ID] = t.Title
+	}
+	cw := csv.NewWriter(w)
+	cw.Write([]string{"started", "ended", "kind", "planned_sec", "actual_sec", "paused_sec", "completed", "interrupt_reason", "task"})
+	for _, f := range sessions {
+		end := ""
+		if !f.EndedAt.IsZero() {
+			end = f.EndedAt.Format(time.RFC3339)
+		}
+		cw.Write([]string{f.StartedAt.Format(time.RFC3339), end, string(f.Kind), strconv.Itoa(f.PlannedSec), strconv.Itoa(f.ActualSec),
+			strconv.Itoa(f.PausedSec), strconv.FormatBool(f.Completed), f.InterruptReason, tt[f.TaskID]})
+	}
+	cw.Flush()
+	return cw.Error()
+}

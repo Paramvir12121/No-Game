@@ -1,0 +1,207 @@
+package focus
+
+import (
+	"testing"
+	"time"
+
+	"nogame/internal/model"
+)
+
+type memStore struct {
+	sessions map[int64]model.FocusSession
+	entries  []model.TimeEntry
+	saved    State
+	nextID   int64
+	beats    int
+}
+
+func newMem() *memStore { return &memStore{sessions: map[int64]model.FocusSession{}} }
+
+func (m *memStore) StartFocusSession(f model.FocusSession) (model.FocusSession, error) {
+	m.nextID++
+	f.ID = m.nextID
+	m.sessions[f.ID] = f
+	return f, nil
+}
+func (m *memStore) FinishFocusSession(f model.FocusSession) error {
+	cur := m.sessions[f.ID]
+	cur.EndedAt, cur.ActualSec, cur.PausedSec, cur.Completed, cur.InterruptReason = f.EndedAt, f.ActualSec, f.PausedSec, f.Completed, f.InterruptReason
+	m.sessions[f.ID] = cur
+	return nil
+}
+func (m *memStore) HeartbeatFocusSession(int64, time.Time, int64) error { m.beats++; return nil }
+func (m *memStore) StartTimeEntry(e model.TimeEntry) (model.TimeEntry, error) {
+	m.entries = append(m.entries, e)
+	return e, nil
+}
+func (m *memStore) SaveFocusState(s State) error { m.saved = s; return nil }
+
+type clock struct{ t time.Time }
+
+func (c *clock) now() time.Time      { return c.t }
+func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
+
+var cfg = Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, Long: 15 * time.Minute, LongEvery: 2, AutoStartBreaks: true}
+
+func setup(c Config) (*Timer, *memStore, *clock, *[]Transition) {
+	m := newMem()
+	cl := &clock{time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)}
+	var trs []Transition
+	tm := New(c, m, cl.now, func(_ State, tr *Transition) {
+		if tr != nil {
+			trs = append(trs, *tr)
+		}
+	})
+	return tm, m, cl, &trs
+}
+
+func TestFullCycleWithLongBreak(t *testing.T) {
+	tm, m, cl, trs := setup(cfg)
+	finish := func() {
+		cl.add(tm.State().Remaining(cl.t))
+		tm.Tick()
+	}
+	expect := func(step string, phase, next model.Phase, cycle int) {
+		t.Helper()
+		st := tm.State()
+		if st.Phase != phase || (phase == model.PhaseIdle && st.Next != next) || st.Cycle != cycle {
+			t.Fatalf("%s: got %s/%s cycle %d, want %s/%s cycle %d", step, st.Phase, st.Next, st.Cycle, phase, next, cycle)
+		}
+	}
+	tm.Start(42)
+	expect("start", model.PhaseFocus, "", 0)
+	finish()
+	expect("focus 1 done", model.PhaseShortBreak, "", 1) // breaks auto-start
+	finish()
+	expect("break done", model.PhaseIdle, model.PhaseFocus, 1) // focus does not
+	tm.Start(-1)
+	finish()
+	expect("focus 2 done", model.PhaseLongBreak, "", 2) // long break every 2
+	finish()
+	expect("long break done", model.PhaseIdle, model.PhaseFocus, 0)
+
+	if len(m.entries) != 2 || m.entries[0].Seconds != 1500 || m.entries[0].TaskID != 42 || m.entries[0].Source != model.EntryPomodoro {
+		t.Fatalf("time entries %+v", m.entries)
+	}
+	if len(*trs) != 6 {
+		t.Fatalf("transitions %+v", *trs)
+	}
+}
+
+func TestPauseShiftsEndAndIsNotCredited(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	tm.Start(0)
+	cl.add(10 * time.Minute)
+	tm.Pause()
+	cl.add(7 * time.Minute)
+	if r := tm.State().Remaining(cl.t); r != 15*time.Minute {
+		t.Fatalf("remaining while paused = %v", r)
+	}
+	tm.Tick() // paused: nothing happens
+	tm.Resume()
+	st := tm.State()
+	if !st.EndsAt.Equal(cl.t.Add(15 * time.Minute)) {
+		t.Fatalf("end not shifted: %v", st.EndsAt)
+	}
+	cl.add(15 * time.Minute)
+	tm.Tick()
+	s := m.sessions[1]
+	if !s.Completed || s.ActualSec != 1500 || s.PausedSec != 420 {
+		t.Fatalf("session %+v", s)
+	}
+}
+
+func TestStopRecordsPartialWithReason(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	tm.Start(7)
+	cl.add(12 * time.Minute)
+	tm.Stop("phone")
+	s := m.sessions[1]
+	if s.Completed || s.ActualSec != 720 || s.InterruptReason != "phone" {
+		t.Fatalf("session %+v", s)
+	}
+	if st := tm.State(); st.Phase != model.PhaseIdle || st.Cycle != 0 {
+		t.Fatalf("state %+v", st)
+	}
+	if len(m.entries) != 1 || m.entries[0].Seconds != 720 {
+		t.Fatal("partial focus still counts as work time")
+	}
+}
+
+func TestSleepThroughEndCreditsPlannedOnly(t *testing.T) {
+	tm, m, cl, _ := setup(Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, Long: 15 * time.Minute, LongEvery: 4, AutoStartBreaks: true})
+	tm.Start(0)
+	cl.add(3 * time.Hour) // laptop lid closed
+	tm.Tick()
+	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
+		t.Fatalf("session %+v", s)
+	}
+	st := tm.State()
+	if st.Phase != model.PhaseShortBreak || !st.StartedAt.Equal(cl.t) {
+		t.Fatalf("break should start now, got %+v", st)
+	}
+}
+
+func TestExtendAndSkip(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	tm.Start(0)
+	tm.Extend(5 * time.Minute)
+	cl.add(30 * time.Minute)
+	tm.Tick()
+	if s := m.sessions[1]; s.ActualSec != 1800 {
+		t.Fatalf("extension should be credited: %+v", s)
+	}
+	if tm.State().Phase != model.PhaseShortBreak {
+		t.Fatal("expected break")
+	}
+	tm.Skip()
+	if st := tm.State(); st.Phase != model.PhaseIdle || st.Next != model.PhaseFocus {
+		t.Fatalf("skip break → idle/focus, got %+v", st)
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	tm.Start(0)
+	for i := 0; i < 125; i++ {
+		cl.add(time.Second)
+		tm.Tick()
+	}
+	if m.beats != 2 {
+		t.Fatalf("beats = %d", m.beats)
+	}
+}
+
+func TestRestore(t *testing.T) {
+	// Still running: continue.
+	tm, _, cl, _ := setup(cfg)
+	st := State{Phase: model.PhaseFocus, StartedAt: cl.t.Add(-5 * time.Minute), EndsAt: cl.t.Add(20 * time.Minute), Planned: 25 * time.Minute, SessionID: 1, Next: model.PhaseShortBreak}
+	tm.Restore(st, cl.t.Add(-time.Minute))
+	if tm.State().Phase != model.PhaseFocus {
+		t.Fatal("running phase should resume")
+	}
+
+	// Ended while closed, app died 10 minutes in: interrupted at heartbeat.
+	tm, m, cl, _ := setup(cfg)
+	m.sessions[1] = model.FocusSession{ID: 1}
+	start := cl.t.Add(-time.Hour)
+	st = State{Phase: model.PhaseFocus, StartedAt: start, EndsAt: start.Add(25 * time.Minute), Planned: 25 * time.Minute, SessionID: 1}
+	tm.Restore(st, start.Add(10*time.Minute))
+	if s := m.sessions[1]; s.Completed || s.ActualSec != 600 || s.InterruptReason != "app closed" {
+		t.Fatalf("session %+v", s)
+	}
+	if got := tm.State(); got.Phase != model.PhaseIdle {
+		t.Fatalf("state %+v", got)
+	}
+
+	// Ended while closed, but app was alive until the end: completed.
+	tm, m, cl, _ = setup(Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, LongEvery: 4})
+	m.sessions[1] = model.FocusSession{ID: 1}
+	tm.Restore(st, start.Add(24*time.Minute+30*time.Second))
+	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
+		t.Fatalf("session %+v", s)
+	}
+	if got := tm.State(); got.Phase != model.PhaseIdle || got.Next != model.PhaseShortBreak || got.Cycle != 1 {
+		t.Fatalf("state %+v", got)
+	}
+}

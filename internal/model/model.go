@@ -1,0 +1,240 @@
+// Package model holds the plain data types shared by the store, the engine
+// packages and the UI. It has no dependencies on Windows or on Fyne.
+package model
+
+import (
+	"strings"
+	"time"
+)
+
+// Action is what the enforcer does to a blocked process.
+type Action string
+
+const (
+	ActionTerminate Action = "terminate"
+	ActionMinimize  Action = "minimize"
+	ActionNotify    Action = "notify"
+)
+
+// Actions lists the valid actions, strongest first.
+var Actions = []Action{ActionTerminate, ActionMinimize, ActionNotify}
+
+// Strength orders actions so that the strongest one wins when several
+// sources block the same app: terminate > minimize > notify.
+func (a Action) Strength() int {
+	switch a {
+	case ActionTerminate:
+		return 3
+	case ActionMinimize:
+		return 2
+	case ActionNotify:
+		return 1
+	}
+	return 0
+}
+
+// Valid reports whether a is a known action.
+func (a Action) Valid() bool { return a.Strength() > 0 }
+
+// RuleKind says how a block rule matches a process.
+type RuleKind string
+
+const (
+	RuleExeName RuleKind = "exe_name" // exact, case-insensitive image name, e.g. steam.exe
+	RuleExePath RuleKind = "exe_path" // exact, case-insensitive full path
+	RuleGlob    RuleKind = "glob"     // glob on the image name, or on the path if it contains a separator
+)
+
+// BlockRule is one entry of a block list.
+type BlockRule struct {
+	ID     int64
+	ListID int64
+	Kind   RuleKind
+	Value  string
+}
+
+// BlockList is a reusable named group of rules ("Games", "Social").
+type BlockList struct {
+	ID    int64
+	Name  string
+	Color string
+	Rules []BlockRule
+}
+
+// Weekday bits for Schedule.DaysMask (bit0 = Sunday … bit6 = Saturday).
+const AllDays uint8 = 0x7f
+
+// Schedule is a recurring weekly window. It can block apps, start a focus
+// session on a task, or both. EndMin < StartMin means the window runs past
+// midnight into the next day; EndMin == StartMin means a full 24 hours.
+type Schedule struct {
+	ID             int64
+	Title          string
+	Color          string
+	DaysMask       uint8
+	StartMin       int    // minutes from local midnight
+	EndMin         int    // minutes from local midnight
+	ValidFrom      string // YYYY-MM-DD, empty = no limit
+	ValidUntil     string // YYYY-MM-DD, empty = no limit
+	BlockListID    int64  // 0 = no blocking
+	Action         Action
+	TaskID         int64 // 0 = none
+	AutoStartFocus bool
+	Strict         bool
+	Enabled        bool
+	Priority       int
+	Exceptions     []string // YYYY-MM-DD dates on which the schedule is skipped
+}
+
+// HasDay reports whether the schedule runs on weekday d.
+func (s Schedule) HasDay(d time.Weekday) bool { return s.DaysMask&(1<<uint(d)) != 0 }
+
+// SourceKind identifies what caused a block.
+type SourceKind string
+
+const (
+	SourceSchedule SourceKind = "schedule"
+	SourceFocus    SourceKind = "focus"
+	SourceManual   SourceKind = "manual"
+)
+
+// Override suspends one blocking source until Until.
+type Override struct {
+	ID        int64
+	Source    SourceKind
+	SourceID  int64
+	CreatedAt time.Time
+	Until     time.Time
+	Reason    string
+}
+
+// Project groups tasks.
+type Project struct {
+	ID       int64
+	Name     string
+	Color    string
+	Archived bool
+}
+
+// TaskStatus is the lifecycle state of a task.
+type TaskStatus string
+
+const (
+	TaskTodo     TaskStatus = "todo"
+	TaskDoing    TaskStatus = "doing"
+	TaskDone     TaskStatus = "done"
+	TaskArchived TaskStatus = "archived"
+)
+
+// Task is a to-do item. Zero times mean "not set".
+type Task struct {
+	ID            int64
+	ProjectID     int64
+	Title         string
+	Notes         string
+	Priority      int // 0 none, 1 low, 2 medium, 3 high
+	EstimatePomos int
+	DueAt         time.Time
+	Status        TaskStatus
+	SortOrder     float64
+	Recurrence    string
+	CreatedAt     time.Time
+	CompletedAt   time.Time
+	RemindedAt    time.Time
+}
+
+// Phase is a Pomodoro phase.
+type Phase string
+
+const (
+	PhaseIdle       Phase = "idle"
+	PhaseFocus      Phase = "focus"
+	PhaseShortBreak Phase = "short_break"
+	PhaseLongBreak  Phase = "long_break"
+)
+
+// Label is a human-readable phase name.
+func (p Phase) Label() string {
+	switch p {
+	case PhaseFocus:
+		return "Focus"
+	case PhaseShortBreak:
+		return "Short break"
+	case PhaseLongBreak:
+		return "Long break"
+	}
+	return "Idle"
+}
+
+// IsBreak reports whether p is a break phase.
+func (p Phase) IsBreak() bool { return p == PhaseShortBreak || p == PhaseLongBreak }
+
+// FocusSession is one Pomodoro phase as recorded in the database.
+type FocusSession struct {
+	ID              int64
+	TaskID          int64
+	Kind            Phase
+	PlannedSec      int
+	StartedAt       time.Time
+	EndedAt         time.Time
+	ActualSec       int
+	PausedSec       int
+	Completed       bool
+	InterruptReason string
+	HeartbeatAt     time.Time
+}
+
+// EntrySource says where a time entry came from.
+type EntrySource string
+
+const (
+	EntryPomodoro EntrySource = "pomodoro"
+	EntryManual   EntrySource = "manual"
+	EntrySchedule EntrySource = "schedule"
+)
+
+// TimeEntry is a recorded span of work. Seconds is the time actually worked,
+// which can be less than End-Start when a Pomodoro was paused.
+type TimeEntry struct {
+	ID          int64
+	TaskID      int64
+	Source      EntrySource
+	SourceID    int64
+	Start       time.Time
+	End         time.Time // zero while still running
+	Seconds     int
+	HeartbeatAt time.Time
+}
+
+// BlockEvent is one enforcement action against one process.
+type BlockEvent struct {
+	ID            int64
+	At            time.Time
+	Exe           string
+	PID           uint32
+	ProcCreatedAt time.Time
+	Action        Action
+	Source        SourceKind
+	SourceID      int64
+	OK            bool
+}
+
+// Category classifies an app for activity stats.
+type Category string
+
+const (
+	CategoryProductive  Category = "productive"
+	CategoryNeutral     Category = "neutral"
+	CategoryDistracting Category = "distracting"
+)
+
+// App is a known executable with an activity category.
+type App struct {
+	ID          int64
+	DisplayName string
+	ExeName     string
+	Category    Category
+}
+
+// NormalizeExe lower-cases and trims an executable name for comparisons.
+func NormalizeExe(s string) string { return strings.ToLower(strings.TrimSpace(s)) }

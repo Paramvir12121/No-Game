@@ -1,0 +1,134 @@
+package stats
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+
+	"nogame/internal/model"
+	"nogame/internal/store"
+)
+
+func newStore(t *testing.T) *store.Store {
+	s, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.Close() })
+	return s
+}
+
+func TestDistributeAcrossMidnight(t *testing.T) {
+	start := time.Date(2026, 10, 6, 23, 30, 0, 0, time.UTC)
+	end := start.Add(time.Hour)
+	days := map[string]int{}
+	Distribute(start, end, 3600, func(h time.Time, s int) { days[h.Format(DayLayout)] += s })
+	if days["2026-10-06"] != 1800 || days["2026-10-07"] != 1800 {
+		t.Fatalf("got %v", days)
+	}
+	// Paused entry: 25 min worked over 40 min wall time keeps the total.
+	total := 0
+	Distribute(start, start.Add(40*time.Minute), 1500, func(_ time.Time, s int) { total += s })
+	if total != 1500 {
+		t.Fatalf("total %d", total)
+	}
+}
+
+func TestComputeReport(t *testing.T) {
+	s := newStore(t)
+	loc := time.UTC
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, loc)
+	p, _ := s.ProjectByName("French")
+	task, _ := s.SaveTask(model.Task{Title: "Vocab", ProjectID: p.ID, EstimatePomos: 4})
+	done, _ := s.SaveTask(model.Task{Title: "Done", Status: model.TaskDone, CompletedAt: day.Add(10 * time.Hour)})
+	_ = done
+
+	f, _ := s.StartFocusSession(model.FocusSession{TaskID: task.ID, Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: day.Add(9 * time.Hour)})
+	f.EndedAt, f.ActualSec, f.Completed = day.Add(9*time.Hour+25*time.Minute), 1500, true
+	s.FinishFocusSession(f)
+	s.StartTimeEntry(model.TimeEntry{TaskID: task.ID, Source: model.EntryPomodoro, SourceID: f.ID, Start: day.Add(9 * time.Hour), End: day.Add(9*time.Hour + 25*time.Minute), Seconds: 1500})
+
+	g, _ := s.StartFocusSession(model.FocusSession{Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: day.Add(14 * time.Hour)})
+	g.EndedAt, g.ActualSec, g.InterruptReason = day.Add(14*time.Hour+10*time.Minute), 600, "phone"
+	s.FinishFocusSession(g)
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryPomodoro, Start: day.Add(14 * time.Hour), End: day.Add(14*time.Hour + 10*time.Minute), Seconds: 600})
+
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, SourceID: 1, Start: day.Add(8 * time.Hour), End: day.Add(12 * time.Hour), Seconds: 4 * 3600})
+	s.RecordBlockEvent(model.BlockEvent{At: day.Add(9 * time.Hour), Exe: "steam.exe", PID: 1, ProcCreatedAt: day, Action: model.ActionTerminate, Source: model.SourceSchedule, SourceID: 1, OK: true})
+	s.SetAppCategory("code.exe", model.CategoryProductive)
+	s.AddAppUsage("2026-10-06", map[string]int{"code.exe": 3000, "steam.exe": 60})
+
+	// Live running manual entry: 5 minutes so far.
+	now := day.Add(20 * time.Hour)
+	extra := []model.TimeEntry{{Source: model.EntryManual, Start: now.Add(-5 * time.Minute)}}
+	r, err := Compute(s, day, AddDays(day, 1), now, extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.TotalFocusSec != 1500+600+300 || r.ScheduledSec[0] != 4*3600 {
+		t.Fatalf("focus %d scheduled %v", r.TotalFocusSec, r.ScheduledSec)
+	}
+	if r.TotalPomodoros != 1 || r.FocusPhases != 2 || r.CompletionRate != 0.5 {
+		t.Fatalf("pomodoros %d phases %d rate %v", r.TotalPomodoros, r.FocusPhases, r.CompletionRate)
+	}
+	if r.TotalTasksDone != 1 || r.TotalBlocks != 1 || r.BlocksByApp[0].Name != "steam.exe" {
+		t.Fatalf("tasks %d blocks %d", r.TotalTasksDone, r.TotalBlocks)
+	}
+	if len(r.Interruptions) != 1 || r.Interruptions[0].Name != "phone" {
+		t.Fatalf("interruptions %+v", r.Interruptions)
+	}
+	if r.ByProject[0].Name != "French" || r.ByProject[0].Value != 1500 {
+		t.Fatalf("by project %+v", r.ByProject)
+	}
+	if len(r.ByTask) != 1 || r.ByTask[0].Pomodoros != 1 || r.ByTask[0].EstimatePomos != 4 {
+		t.Fatalf("by task %+v", r.ByTask)
+	}
+	if r.HourWeekday[time.Tuesday][9] != 1500 {
+		t.Fatalf("heatmap 9h = %d", r.HourWeekday[time.Tuesday][9])
+	}
+	if r.Usage[0].Productive != 3000 || r.Usage[0].Neutral != 60 {
+		t.Fatalf("usage %+v", r.Usage[0])
+	}
+	if r.BlocksBySource[0].Name != "Deleted schedule" {
+		t.Fatalf("by source %+v", r.BlocksBySource)
+	}
+
+	var buf bytes.Buffer
+	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if lines := strings.Count(buf.String(), "\n"); lines != 4 || !strings.Contains(buf.String(), "Vocab,French") {
+		t.Fatalf("csv:\n%s", buf.String())
+	}
+	buf.Reset()
+	ExportFocusSessionsCSV(&buf, s, day, AddDays(day, 1))
+	if !strings.Contains(buf.String(), "phone") {
+		t.Fatalf("csv:\n%s", buf.String())
+	}
+}
+
+func TestEmptyRangeAndStreak(t *testing.T) {
+	s := newStore(t)
+	now := time.Date(2026, 10, 6, 15, 0, 0, 0, time.UTC)
+	r, err := Compute(s, now, now, now, nil)
+	if err != nil || len(r.Days) != 0 {
+		t.Fatalf("empty range: %v %v", r, err)
+	}
+	for _, back := range []int{1, 2, 3, 5, 6} { // 3-day run ending yesterday, older 2-day run
+		d := StartOfDay(AddDays(now, -back)).Add(10 * time.Hour)
+		s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: d, End: d.Add(30 * time.Minute), Seconds: 1800})
+	}
+	cur, longest, err := Streak(s, now, 25*60, nil)
+	if err != nil || cur != 3 || longest != 3 {
+		t.Fatalf("streak cur=%d longest=%d err=%v", cur, longest, err)
+	}
+	// Today qualifying extends it.
+	cur, _, _ = Streak(s, now, 25*60, []model.TimeEntry{{Source: model.EntryManual, Start: now.Add(-time.Hour), End: now, Seconds: 3600}})
+	if cur != 4 {
+		t.Fatalf("with today cur=%d", cur)
+	}
+	if FormatDuration(3900) != "1h 05m" || FormatDuration(1500) != "25m" || FormatDuration(5) != "5s" {
+		t.Fatal("FormatDuration")
+	}
+}
