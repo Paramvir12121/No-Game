@@ -13,8 +13,8 @@ import (
 )
 
 // board is the dashboard's free-form surface. Panels can be dragged by
-// their background (or the grip dots on top), resized from the bottom-right
-// corner, and moved with the arrow keys once clicked. Panels never overlap:
+// their background (or the grip dots on top), resized from any corner,
+// and moved with the arrow keys once clicked. Panels never overlap:
 // a dragged panel slides along the others or jumps to the nearest free
 // space, and a resize stops at its neighbours.
 //
@@ -65,11 +65,11 @@ func collides(r rect, others []rect) (rect, bool) {
 
 type boardItem struct {
 	key     string
-	obj     *fyne.Container // surface, content, focus ring, grip, resize handle
+	obj     *fyne.Container // surface, content, focus ring, grip, resize handles
 	content fyne.CanvasObject
 	surface *dragSurface
 	grip    *gripDots
-	handle  *resizeHandle // nil when the panel can't be resized
+	handles []*resizeHandle // one per corner; none when the panel can't be resized
 	ring    *canvas.Rectangle
 	width   func(boardW, minW float32) float32
 
@@ -123,11 +123,14 @@ func (b *board) add(key string, content fyne.CanvasObject, width func(boardW, mi
 	return it
 }
 
-// resizable adds a resize handle in the bottom-right corner.
+// resizable adds a resize handle in each corner.
 func (it *boardItem) resizable(b *board, w, h bool) {
 	it.resizeW, it.resizeH = w, h
-	it.handle = newResizeHandle(b, it)
-	it.obj.Add(container.New(&handleLayout{}, it.handle))
+	for _, c := range corners {
+		h := newResizeHandle(b, it, c)
+		it.handles = append(it.handles, h)
+		it.obj.Add(container.New(handleLayout{c: c}, h))
+	}
 }
 
 func (b *board) item(key string) *boardItem {
@@ -438,8 +441,8 @@ func (b *board) setHot(it *boardItem) {
 
 func (it *boardItem) showHandles(on bool) {
 	it.grip.setHot(on)
-	if it.handle != nil {
-		it.handle.setHot(on)
+	for _, h := range it.handles {
+		h.setHot(on)
 	}
 }
 
@@ -647,22 +650,30 @@ func (c *hoverCatcher) MouseOut() {}
 
 // ---------------------------------------------------------------- resizing
 
-// resizeHandle is the corner a panel is resized from. It stops at the
+// corner is where a resize handle sits; dragging it moves the edges that
+// meet there while the opposite corner stays put.
+type corner struct{ left, top bool }
+
+var corners = []corner{{left: true, top: true}, {top: true}, {left: true}, {}}
+
+// resizeHandle is one corner a panel is resized from. It stops at the
 // panel's minimum size, the board edge and the neighbouring panels, and
 // snaps to their edges.
 type resizeHandle struct {
 	widget.BaseWidget
-	b    *board
-	it   *boardItem
-	hot  bool
-	dots []*canvas.Circle
-	want fyne.Size
+	b     *board
+	it    *boardItem
+	c     corner
+	hot   bool
+	dots  []*canvas.Circle
+	start rect       // the panel when the drag began
+	moved fyne.Delta // how far the pointer has gone since
 }
 
 const handleSize = 16
 
-func newResizeHandle(b *board, it *boardItem) *resizeHandle {
-	h := &resizeHandle{b: b, it: it}
+func newResizeHandle(b *board, it *boardItem, c corner) *resizeHandle {
+	h := &resizeHandle{b: b, it: it, c: c}
 	for i := 0; i < 3; i++ {
 		d := canvas.NewCircle(color.Transparent)
 		d.Hide()
@@ -681,8 +692,10 @@ func (h *resizeHandle) setHot(on bool) {
 
 func (h *resizeHandle) Cursor() desktop.Cursor {
 	switch {
-	case h.it.resizeW && h.it.resizeH:
+	case h.it.resizeW && h.it.resizeH && h.c.left == h.c.top:
 		return desktop.NWSEResizeCursor
+	case h.it.resizeW && h.it.resizeH:
+		return desktop.NESWResizeCursor
 	case h.it.resizeW:
 		return desktop.HResizeCursor
 	}
@@ -705,18 +718,18 @@ func (h *resizeHandle) Dragged(e *fyne.DragEvent) {
 	if b.active != it {
 		b.active = it
 		it.fix()
-		h.want = it.obj.Size()
+		h.start, h.moved = it.rect(), fyne.Delta{}
 		b.setHot(it)
 	}
-	h.want = h.want.Add(fyne.NewSize(e.Dragged.DX, e.Dragged.DY))
-	w, ht := b.resizeTo(it, h.want)
+	h.moved = fyne.NewDelta(h.moved.DX+e.Dragged.DX, h.moved.DY+e.Dragged.DY)
+	r := b.resizeFrom(it, h.c, h.start, h.moved)
 	if it.resizeW {
-		it.fixedW = w
+		it.fixedW = r.w
 	}
 	if it.resizeH {
-		it.fixedH = ht
+		it.fixedH = r.h
 	}
-	b.put(it, b.at(it, it.obj.Position().X, it.obj.Position().Y))
+	b.put(it, b.at(it, r.x, r.y))
 }
 
 func (h *resizeHandle) DragEnd() {
@@ -727,21 +740,16 @@ func (h *resizeHandle) DragEnd() {
 	h.b.commit(h.it)
 }
 
-// resizeTo is the size closest to want that fits: at least the minimum,
-// inside the board and clear of the other panels.
-func (b *board) resizeTo(it *boardItem, want fyne.Size) (float32, float32) {
-	r := it.rect()
+// resizeFrom is the rectangle closest to start with corner c moved by d
+// that fits: at least the minimum size, inside the board and clear of the
+// other panels. Only the edges meeting at c move.
+func (b *board) resizeFrom(it *boardItem, c corner, start rect, d fyne.Delta) rect {
 	m := it.content.MinSize()
-	w, h := r.w, r.h
-	if it.resizeW {
-		w = min(max(want.Width, m.Width), b.size.Width-r.x)
-	}
-	if it.resizeH {
-		h = min(max(want.Height, m.Height), b.size.Height-r.y)
-	}
+	W, H := b.size.Width, b.size.Height
+	l, t, r, bt := start.x, start.y, start.x+start.w, start.y+start.h
 	others := b.others(it)
-	// Snap the right and bottom edges.
-	edge := func(v float32, cands []float32) float32 {
+	// snap returns the candidate within snapDist of v, if any.
+	snap := func(v float32, cands ...float32) float32 {
 		for _, c := range cands {
 			if math.Abs(float64(c-v)) < snapDist {
 				return c
@@ -749,34 +757,54 @@ func (b *board) resizeTo(it *boardItem, want fyne.Size) (float32, float32) {
 		}
 		return v
 	}
-	rights, bottoms := []float32{b.size.Width}, []float32{b.size.Height}
+	var ls, rs, ts, bs []float32
+	ls, rs, ts, bs = append(ls, 0), append(rs, W), append(ts, 0), append(bs, H)
 	for _, o := range others {
-		rights = append(rights, o.x-boardGap, o.x+o.w)
-		bottoms = append(bottoms, o.y-boardGap, o.y+o.h)
+		ls = append(ls, o.x+o.w+boardGap, o.x)
+		rs = append(rs, o.x-boardGap, o.x+o.w)
+		ts = append(ts, o.y+o.h+boardGap, o.y)
+		bs = append(bs, o.y-boardGap, o.y+o.h)
 	}
 	if it.resizeW {
-		w = max(edge(r.x+w, rights)-r.x, m.Width)
+		if c.left {
+			l = min(max(snap(l+d.DX, ls...), 0), r-m.Width)
+		} else {
+			r = max(min(snap(r+d.DX, rs...), W), l+m.Width)
+		}
 	}
 	if it.resizeH {
-		h = max(edge(r.y+h, bottoms)-r.y, m.Height)
-	}
-	// Stop at neighbours. The panel was clear before, so anything it now
-	// touches is to its right or below it.
-	for range others {
-		o, hit := collides(rect{r.x, r.y, w, h}, others)
-		if !hit {
-			return w, h
-		}
-		if o.x >= r.x+r.w+boardGap-1 {
-			w = o.x - boardGap - r.x
+		if c.top {
+			t = min(max(snap(t+d.DY, ts...), 0), bt-m.Height)
 		} else {
-			h = o.y - boardGap - r.y
+			bt = max(min(snap(bt+d.DY, bs...), H), t+m.Height)
 		}
 	}
-	if _, hit := collides(rect{r.x, r.y, w, h}, others); hit || w < m.Width || h < m.Height {
-		return r.w, r.h
+	// Stop at neighbours. The panel was clear at the start, so anything it
+	// now touches lies beyond one of the edges being moved.
+	const eps = 1
+	for range len(others) + 1 {
+		o, hit := collides(rect{l, t, r - l, bt - t}, others)
+		if !hit {
+			break
+		}
+		switch {
+		case it.resizeW && !c.left && o.x >= start.x+start.w+boardGap-eps:
+			r = o.x - boardGap
+		case it.resizeW && c.left && o.x+o.w+boardGap <= start.x+eps:
+			l = o.x + o.w + boardGap
+		case it.resizeH && !c.top && o.y >= start.y+start.h+boardGap-eps:
+			bt = o.y - boardGap
+		case it.resizeH && c.top && o.y+o.h+boardGap <= start.y+eps:
+			t = o.y + o.h + boardGap
+		default:
+			return start
+		}
 	}
-	return w, h
+	out := rect{l, t, r - l, bt - t}
+	if _, hit := collides(out, others); hit || out.w < m.Width || out.h < m.Height {
+		return start
+	}
+	return out
 }
 
 func (h *resizeHandle) CreateRenderer() fyne.WidgetRenderer {
@@ -794,12 +822,19 @@ type handleRenderer struct {
 	objs []fyne.CanvasObject
 }
 
-// Layout draws three dots in the corner: ⋰ turned into a small triangle.
+// Layout draws three dots forming a small triangle that points into the
+// corner.
 func (r *handleRenderer) Layout(fyne.Size) {
-	pts := [][2]float32{{10, 4}, {10, 10}, {4, 10}}
-	for i, d := range r.h.dots {
-		d.Move(fyne.NewPos(pts[i][0], pts[i][1]))
-		d.Resize(fyne.NewSize(gripDot, gripDot))
+	for i, p := range [][2]float32{{10, 4}, {10, 10}, {4, 10}} { // bottom-right
+		x, y := p[0], p[1]
+		if r.h.c.left {
+			x = handleSize - gripDot - x
+		}
+		if r.h.c.top {
+			y = handleSize - gripDot - y
+		}
+		r.h.dots[i].Move(fyne.NewPos(x, y))
+		r.h.dots[i].Resize(fyne.NewSize(gripDot, gripDot))
 	}
 }
 
@@ -820,13 +855,20 @@ func (r *handleRenderer) Refresh() {
 func (r *handleRenderer) Objects() []fyne.CanvasObject { return r.objs }
 func (r *handleRenderer) Destroy()                     {}
 
-// handleLayout puts the resize handle in the bottom-right corner.
-type handleLayout struct{}
+// handleLayout puts a resize handle in its corner of the panel.
+type handleLayout struct{ c corner }
 
-func (handleLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+func (l handleLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	x, y := size.Width-handleSize-2, size.Height-handleSize-2
+	if l.c.left {
+		x = 2
+	}
+	if l.c.top {
+		y = 2
+	}
 	for _, o := range objs {
 		o.Resize(fyne.NewSize(handleSize, handleSize))
-		o.Move(fyne.NewPos(size.Width-handleSize-2, size.Height-handleSize-2))
+		o.Move(fyne.NewPos(x, y))
 	}
 }
 

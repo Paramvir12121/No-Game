@@ -134,7 +134,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.dash.resetLayout()
 		u.showPage(pageDash)
 	})
-	layoutHelp := widget.NewLabel("Drag panels by their background or the dots on top; resize from the bottom-right corner. Click a panel to move it with the arrow keys. The lock in the dock stops changes.")
+	layoutHelp := widget.NewLabel("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. The lock in the dock stops changes.")
 	layoutHelp.Wrapping = fyne.TextWrapWord
 	layoutHelp.Importance = widget.LowImportance
 	appearance := card("Appearance", form(

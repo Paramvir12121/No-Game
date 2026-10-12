@@ -259,7 +259,10 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	grab := func(key string) fyne.Position { return abs(item(d, key).obj).AddXY(3, 3) }
+	grab := func(key string) fyne.Position { // the grip, top centre
+		it := item(d, key)
+		return abs(it.obj).AddXY(it.obj.Size().Width/2, 4)
+	}
 	dock := func(key string) *dockPanel {
 		for _, dp := range d.panels {
 			if dp.key == key {
@@ -310,15 +313,69 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	noOverlap(t, d, "notes shown")
 	notes := item(d, "notes")
 	before := notes.obj.Size()
-	test.Drag(u.w.Canvas(), abs(notes.handle).AddXY(4, 4), 2000, 2000)
+	br := notes.handles[3]
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 2000, 2000)
 	if s := notes.obj.Size(); s.Width <= before.Width || s.Height <= before.Height {
 		t.Fatalf("notes %v → %v, want it to grow", before, s)
 	}
 	noOverlap(t, d, "notes resized")
-	test.Drag(u.w.Canvas(), abs(notes.handle).AddXY(4, 4), -2000, -2000)
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), -2000, -2000)
 	if s, m := notes.obj.Size(), notes.content.MinSize(); s.Width != m.Width || s.Height != m.Height {
 		t.Fatalf("notes shrunk to %v, want its minimum %v", s, m)
 	}
+
+	// Every corner resizes: the edges meeting there move, the opposite
+	// ones stay, and the panel never overlaps another or leaves the board.
+	// Give notes room on every side first.
+	test.Tap(dock("today").btn)
+	test.Tap(dock("clock").btn)
+	d.board.put(notes, d.board.at(notes, 150, 150))
+	d.board.commit(notes)
+	for _, h := range notes.handles {
+		name := map[corner]string{{true, true}: "top-left", {false, true}: "top-right", {true, false}: "bottom-left", {}: "bottom-right"}[h.c]
+		sx, sy := float32(1), float32(1)
+		if h.c.left {
+			sx = -1
+		}
+		if h.c.top {
+			sy = -1
+		}
+		r0 := notes.rect()
+		test.Drag(u.w.Canvas(), abs(h).AddXY(4, 4), 60*sx, 40*sy)
+		r1 := notes.rect()
+		noOverlap(t, d, name+" corner grown")
+		if r1.w <= r0.w || r1.h <= r0.h {
+			t.Errorf("%s: %+v → %+v, want it to grow", name, r0, r1)
+		}
+		fixedX, fixedY := r0.x, r0.y // the opposite corner stays put
+		gotX, gotY := r1.x, r1.y
+		if h.c.left {
+			fixedX, gotX = r0.x+r0.w, r1.x+r1.w
+		}
+		if h.c.top {
+			fixedY, gotY = r0.y+r0.h, r1.y+r1.h
+		}
+		if gotX != fixedX || gotY != fixedY {
+			t.Errorf("%s: opposite corner moved from %v,%v to %v,%v", name, fixedX, fixedY, gotX, gotY)
+		}
+		// Shrinking past the minimum stops at the minimum.
+		test.Drag(u.w.Canvas(), abs(h).AddXY(4, 4), -2000*sx, -2000*sy)
+		if s, m := notes.obj.Size(), notes.content.MinSize(); s.Width != m.Width || s.Height != m.Height {
+			t.Errorf("%s: shrunk to %v, want minimum %v", name, s, m)
+		}
+	}
+	test.Tap(dock("today").btn)
+	test.Tap(dock("clock").btn)
+	noOverlap(t, d, "today and clock shown again")
+
+	// Width-only panels ignore vertical movement at any corner.
+	today := item(d, "today")
+	h0 := today.obj.Size().Height
+	test.Drag(u.w.Canvas(), abs(today.handles[0]).AddXY(4, 4), -10, -50)
+	if today.obj.Size().Height != h0 {
+		t.Fatalf("today's height changed to %v", today.obj.Size().Height)
+	}
+	noOverlap(t, d, "today resized")
 
 	// Snapping: dropped a few px from the board's left edge it lands on it.
 	test.Drag(u.w.Canvas(), grab("clock"), 6, 0)
