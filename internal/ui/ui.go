@@ -116,6 +116,9 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
 	u.w.SetContent(container.NewStack(u.bg.obj, shell))
 	u.w.SetOnDropped(u.onDropped)
+	// The pointer can leave the window without any panel hearing it; hide
+	// the drag grips when the window loses focus.
+	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
 	u.background = func(f func()) { go f() }
 
 	u.setupTray(icon)

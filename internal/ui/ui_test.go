@@ -211,6 +211,28 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	}
 }
 
+// noOverlap fails the test if two visible dashboard panels touch.
+func noOverlap(t *testing.T, d *dashPage, when string) {
+	t.Helper()
+	var vis []*boardItem
+	for _, it := range d.board.items {
+		if it.obj.Visible() {
+			vis = append(vis, it)
+		}
+	}
+	for i, a := range vis {
+		ra := a.rect()
+		if ra.x < 0 || ra.y < 0 || ra.x+ra.w > d.board.size.Width+0.5 || ra.y+ra.h > d.board.size.Height+0.5 {
+			t.Errorf("%s: %s %+v is off the board %v", when, a.key, ra, d.board.size)
+		}
+		for _, b := range vis[i+1:] {
+			if ra.overlaps(b.rect()) {
+				t.Errorf("%s: %s %+v and %s %+v overlap", when, a.key, ra, b.key, b.rect())
+			}
+		}
+	}
+}
+
 func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -218,6 +240,19 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	d := u.dash
 	item := func(d *dashPage, key string) *boardItem { return d.board.item(key) }
 	at := func(d *dashPage, key string) fyne.Position { return item(d, key).obj.Position() }
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	grab := func(key string) fyne.Position { return abs(item(d, key).obj).AddXY(3, 3) }
+	dock := func(key string) *dockPanel {
+		for _, dp := range d.panels {
+			if dp.key == key {
+				return dp
+			}
+		}
+		return nil
+	}
+	noOverlap(t, d, "default layout")
 
 	// Default: the checklist sits under the timer in the right column and
 	// moves up when the timer is hidden.
@@ -226,70 +261,98 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if p := at(d, "tasks"); p.X != W-dashRightW || p.Y != timerH+dashGap {
 		t.Fatalf("tasks at %v, want under the timer", p)
 	}
-	var timer *dockPanel
-	for _, dp := range d.panels {
-		if dp.key == "timer" {
-			timer = dp
-		}
-	}
-	test.Tap(timer.btn)
+	test.Tap(dock("timer").btn)
 	if p := at(d, "tasks"); p.Y != 0 {
 		t.Fatalf("tasks at %v, want top once the timer is hidden", p)
 	}
-	test.Tap(timer.btn)
+	test.Tap(dock("timer").btn)
+	noOverlap(t, d, "timer shown again")
 
-	// Drag "today" by its background into the lower right area.
-	abs := func(o fyne.CanvasObject) fyne.Position {
-		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	// Dragging "today" into the right column stops it beside the column.
+	test.Drag(u.w.Canvas(), grab("today"), 500, 300)
+	noOverlap(t, d, "today dragged right")
+	if p := at(d, "today"); p.X == 0 || p.Y == 0 {
+		t.Fatalf("today should still have moved, is at %v", p)
 	}
-	before := at(d, "today")
-	test.Drag(u.w.Canvas(), abs(item(d, "today").obj).AddXY(3, 3), 500, 300)
-	after := at(d, "today")
-	if after.X != before.X+500 || after.Y != before.Y+300 {
-		t.Fatalf("today moved %v → %v, want +500,+300", before, after)
+	// Dropped on top of the checklist it goes to the nearest free spot.
+	test.Drag(u.w.Canvas(), grab("today"), 700, -100)
+	noOverlap(t, d, "today dropped on the checklist")
+
+	// The checklist moves as a whole and keeps its height; the others stay.
+	todayAt, tasksSize := at(d, "today"), item(d, "tasks").obj.Size()
+	test.Drag(u.w.Canvas(), abs(item(d, "tasks").obj).AddXY(tasksSize.Width-30, tasksSize.Height-30), 0, -40)
+	if s := item(d, "tasks").obj.Size(); s != tasksSize {
+		t.Fatalf("tasks resized to %v while moving, want %v", s, tasksSize)
 	}
-	a := item(d, "today").saved
-	if a == nil || !a.Right || !a.Bottom {
-		t.Fatalf("a panel dropped bottom-right should anchor there, got %+v", a)
+	if at(d, "today") != todayAt {
+		t.Fatal("moving the checklist moved another panel")
+	}
+	noOverlap(t, d, "tasks moved")
+
+	// Resizing stops at the neighbours and the board edge.
+	test.Tap(dock("notes").btn)
+	noOverlap(t, d, "notes shown")
+	notes := item(d, "notes")
+	before := notes.obj.Size()
+	test.Drag(u.w.Canvas(), abs(notes.handle).AddXY(4, 4), 2000, 2000)
+	if s := notes.obj.Size(); s.Width <= before.Width || s.Height <= before.Height {
+		t.Fatalf("notes %v → %v, want it to grow", before, s)
+	}
+	noOverlap(t, d, "notes resized")
+	test.Drag(u.w.Canvas(), abs(notes.handle).AddXY(4, 4), -2000, -2000)
+	if s, m := notes.obj.Size(), notes.content.MinSize(); s.Width != m.Width || s.Height != m.Height {
+		t.Fatalf("notes shrunk to %v, want its minimum %v", s, m)
 	}
 
-	// The other panels are pinned where they were.
-	tasksAt := at(d, "tasks")
-	test.Drag(u.w.Canvas(), abs(item(d, "timer").obj).AddXY(3, 3), -300, 100)
-	if at(d, "tasks") != tasksAt {
-		t.Fatalf("moving the timer moved the checklist: %v → %v", tasksAt, at(d, "tasks"))
+	// Snapping: dropped a few px from the board's left edge it lands on it.
+	test.Drag(u.w.Canvas(), grab("clock"), 6, 0)
+	if p := at(d, "clock"); p.X != 0 {
+		t.Fatalf("clock at %v, want snapped to the left edge", p)
 	}
 
-	// The checklist moves as a whole: its bottom no longer follows the
-	// window's bottom edge once it has been dragged.
-	tasksSize := item(d, "tasks").obj.Size()
-	test.Drag(u.w.Canvas(), abs(item(d, "tasks").obj).AddXY(tasksSize.Width-4, tasksSize.Height-4), -200, -150)
-	if p, s := at(d, "tasks"), item(d, "tasks").obj.Size(); p != tasksAt.AddXY(-200, -150) || s != tasksSize {
-		t.Fatalf("tasks at %v size %v, want %v size %v", p, s, tasksAt.AddXY(-200, -150), tasksSize)
-	}
-
-	// Dragging never pushes a panel off the board.
-	test.Drag(u.w.Canvas(), abs(item(d, "clock").obj).AddXY(3, 3), -2000, 2000)
-	if p, s := at(d, "clock"), item(d, "clock").obj.Size(); p.X != 0 || p.Y+s.Height != d.board.size.Height {
-		t.Fatalf("clock at %v size %v, want clamped to the bottom-left corner", p, s)
-	}
-
-	// A wider window keeps the dropped panel the same distance from the
-	// right and bottom edges.
-	gapR := W - after.X - item(d, "today").obj.Size().Width
+	// A smaller window pushes panels aside instead of stacking them.
+	u.w.Resize(fyne.NewSize(1000, 700))
+	noOverlap(t, d, "smaller window")
 	u.w.Resize(fyne.NewSize(1300, 860))
-	W2 := d.board.size.Width
-	if got := W2 - at(d, "today").X - item(d, "today").obj.Size().Width; got != gapR {
-		t.Fatalf("right gap %v after resize, want %v", got, gapR)
+	noOverlap(t, d, "bigger window")
+
+	// Arrow keys move the clicked panel.
+	clock := item(d, "clock")
+	test.Tap(clock.surface)
+	if u.w.Canvas().Focused() != fyne.Focusable(clock.surface) || !clock.ring.Visible() {
+		t.Fatal("clicking a panel should select it")
+	}
+	p0 := clock.obj.Position()
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
+	if p := clock.obj.Position(); p != p0.AddXY(10, -10) {
+		t.Fatalf("clock at %v after → ↑, want %v", p, p0.AddXY(10, -10))
 	}
 
-	// A new window over the same data restores the positions.
+	// A new window over the same data restores positions and sizes.
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
 	u2.Show()
 	u2.w.Resize(fyne.NewSize(1300, 860))
-	if got, want := at(u2.dash, "today"), at(d, "today"); got != want {
-		t.Fatalf("restored today at %v, want %v", got, want)
+	for _, it := range d.board.items {
+		if it.obj.Visible() && item(u2.dash, it.key).rect() != it.rect() {
+			t.Errorf("restored %s at %+v, want %+v", it.key, item(u2.dash, it.key).rect(), it.rect())
+		}
 	}
+
+	// Locked: nothing moves, no grips.
+	test.Tap(d.lock)
+	before2 := at(d, "today")
+	test.Drag(u.w.Canvas(), grab("today"), 50, 50)
+	test.MoveMouse(u.w.Canvas(), grab("today"))
+	if at(d, "today") != before2 || item(d, "today").grip.hot {
+		t.Fatal("a locked layout must not move or show grips")
+	}
+	var locked bool
+	u.svc.LoadPref("dash.locked", &locked)
+	if !locked {
+		t.Fatal("the lock should be remembered")
+	}
+	test.Tap(d.lock)
 
 	d.resetLayout()
 	if p := at(d, "today"); p != (fyne.Position{}) {
@@ -299,6 +362,30 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	u.svc.LoadPref("dash.layout", &saved)
 	if len(saved) != 0 {
 		t.Fatalf("reset should clear saved positions, got %v", saved)
+	}
+	noOverlap(t, d, "after reset")
+}
+
+func TestClockOptions(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	d := u.dash
+	st := u.svc.Settings()
+	st.Clock12h, st.ClockSize = true, model.ClockLarge
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 1, 5, 15, 4, 0, 0, time.Local)
+	d.tick(now)
+	if d.timeFg.Text != "3:04" || d.ampmFg.Text != "PM" || !d.ampm.Visible() {
+		t.Fatalf("12-hour clock shows %q %q", d.timeFg.Text, d.ampmFg.Text)
+	}
+	if d.timeFg.TextSize < 98.7 || d.timeFg.TextSize > 98.9 {
+		t.Fatalf("large clock text is %v", d.timeFg.TextSize)
+	}
+	long := strings.Repeat("Write the literature review chapter ", 4)
+	if got := fitText(long, 17, false, 200); !strings.HasSuffix(got, "…") || fyne.MeasureText(got, 17, fyne.TextStyle{}).Width > 200 {
+		t.Fatalf("fitText gave %q", got)
 	}
 }
 

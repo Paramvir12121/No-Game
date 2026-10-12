@@ -31,7 +31,8 @@ type dashPage struct {
 	board  *board
 	panels []*dockPanel
 	notes  *widget.Entry
-	clockW float32 // clock width at the last layout
+	lock   *navButton
+	clockM fyne.Size // clock size at the last layout
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -63,6 +64,9 @@ type dashPage struct {
 	// Clock
 	clock                                          fyne.CanvasObject
 	dateFg, dateSh, timeFg, timeSh, taskFg, taskSh *canvas.Text
+	ampmFg, ampmSh                                 *canvas.Text
+	ampm                                           fyne.CanvasObject
+	clockScale                                     float32
 
 	// Status panel
 	stats       []*miniStat
@@ -76,21 +80,23 @@ type dashPage struct {
 // today's status and notes top-left, the clock bottom-left.
 const (
 	dashRightW = 370
-	dashGap    = 8
+	dashGap    = boardGap
 )
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
 	p.board = newBoard()
 	p.board.place = dashPlace
+	p.board.minSize = p.minBoardSize
 	right := func(float32, float32) float32 { return dashRightW }
 	left := func(w, _ float32) float32 { return min(480, w-dashRightW-14) }
 	tasks := p.board.add("tasks", p.buildChecklist(), right)
 	tasks.fill, tasks.fillMin = true, 300
-	p.board.add("timer", p.buildPomodoro(), right)
-	p.board.add("today", p.buildStatus(), left)
-	p.board.add("notes", p.buildNotes(), left)
-	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, 420) })
+	tasks.resizable(p.board, true, true)
+	p.board.add("timer", p.buildPomodoro(), right).resizable(p.board, true, false)
+	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
+	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
+	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, clockBaseW*p.clockScale) })
 
 	// Panels the bottom dock shows and hides (like the reference app).
 	p.panels = []*dockPanel{
@@ -119,6 +125,14 @@ func newDashPage(u *UI) *dashPage {
 		dock.Add(dp.btn)
 	}
 
+	// The lock keeps panels from being moved or resized by accident.
+	p.lock = newNavButton(iconUnlock, "", p.toggleLock)
+	p.lock.d = 36
+	p.lock.onHover = func() { p.board.clearHot() }
+	var locked bool
+	u.svc.LoadPref("dash.locked", &locked)
+	p.setLocked(locked)
+
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
 	p.board.restore(positions)
@@ -129,7 +143,8 @@ func newDashPage(u *UI) *dashPage {
 	}
 
 	// A 10px margin to the window edge.
-	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), container.NewHBox(layout.NewSpacer(), dock))
+	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
+		container.NewHBox(layout.NewSpacer(), container.NewCenter(p.lock), container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock)))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
@@ -140,7 +155,7 @@ func newDashPage(u *UI) *dashPage {
 func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 	W, H := b.size.Width, b.size.Height
 	below := func(key string) float32 {
-		if o := b.item(key); o != nil && o.obj.Visible() && o.saved == nil {
+		if o := b.item(key); o != nil && o.obj.Visible() && (o.saved == nil || b.defaults) {
 			return o.content.MinSize().Height + dashGap
 		}
 		return 0
@@ -156,6 +171,64 @@ func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 		return fyne.NewPos(0, H-h)
 	}
 	return fyne.NewPos(0, 0)
+}
+
+// toggleLock locks or unlocks the layout and remembers it.
+func (p *dashPage) toggleLock() {
+	p.setLocked(!p.board.locked)
+	if err := p.u.svc.SavePref("dash.locked", p.board.locked); err != nil {
+		showErr(p.u.w, err)
+	}
+}
+
+func (p *dashPage) setLocked(on bool) {
+	p.board.setLocked(on)
+	p.lock.setSelected(on)
+	if on {
+		p.lock.icon = iconLock
+		if c := p.u.w.Canvas(); c != nil {
+			for _, it := range p.board.items {
+				if c.Focused() == fyne.Focusable(it.surface) {
+					c.Unfocus()
+				}
+			}
+		}
+	} else {
+		p.lock.icon = iconUnlock
+	}
+	p.lock.Refresh()
+}
+
+// minBoardSize is the room the default arrangement needs: the left and
+// right columns side by side, each as tall as its visible panels stacked.
+// The window can't get smaller, so panels always fit without overlapping.
+func (p *dashPage) minBoardSize() fyne.Size {
+	column := func(keys ...string) (w, h float32) {
+		n := 0
+		for _, k := range keys {
+			it := p.board.item(k)
+			if !it.obj.Visible() {
+				continue
+			}
+			m := it.content.MinSize()
+			if it.fill {
+				m.Height = max(m.Height, it.fillMin)
+			}
+			w, h = max(w, m.Width), h+m.Height
+			n++
+		}
+		if n > 1 {
+			h += float32(n-1) * dashGap
+		}
+		return w, h
+	}
+	lw, lh := column("today", "notes", "clock")
+	rw, rh := column("timer", "tasks")
+	w := lw + rw
+	if lw > 0 && rw > 0 {
+		w = lw + 14 + max(rw, dashRightW)
+	}
+	return fyne.NewSize(w, max(lh, rh))
 }
 
 // resetLayout puts every panel back in its default place.
@@ -190,6 +263,9 @@ func (p *dashPage) toggle(dp *dockPanel) {
 	}
 	if err := p.u.svc.SavePref("dash.panels", state); err != nil {
 		showErr(p.u.w, err)
+	}
+	if dp.on {
+		p.board.yield(p.board.item(dp.key)) // take free space, don't push others
 	}
 	p.board.relayout()
 	if dp.on {
@@ -650,13 +726,52 @@ func barLine(frac float64) drawFunc {
 
 // ---------------------------------------------------------------- Clock
 
+// clockBaseW is the clock panel's width at 100 %; longer text is cut.
+const clockBaseW = 420
+
 func (p *dashPage) buildClock() fyne.CanvasObject {
 	var d, t, k fyne.CanvasObject
 	p.dateFg, p.dateSh, d = shadowText("", 17, false)
 	p.timeFg, p.timeSh, t = shadowText("", 76, true)
 	p.taskFg, p.taskSh, k = shadowText("", 17, false)
-	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, t, k))
+	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, true)
+	p.ampm.Hide()
+	// AM/PM sits small next to the time, on its baseline.
+	timeRow := container.NewHBox(t, container.NewVBox(layout.NewSpacer(), p.ampm, layout.NewSpacer()))
+	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, k))
+	p.applyClock(p.u.svc.Settings())
 	return p.clock
+}
+
+// applyClock sets the clock's size from the settings.
+func (p *dashPage) applyClock(st model.Settings) {
+	scale := float32(st.ClockSize) / 100
+	if scale == p.clockScale {
+		return
+	}
+	p.clockScale = scale
+	for _, x := range []struct {
+		t    []*canvas.Text
+		size float32
+	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
+		for _, t := range x.t {
+			t.TextSize = x.size * scale
+			t.Refresh()
+		}
+	}
+}
+
+// fitText cuts s with "…" so it is at most w wide.
+func fitText(s string, size float32, bold bool, w float32) string {
+	style := fyne.TextStyle{Bold: bold}
+	if fyne.MeasureText(s, size, style).Width <= w {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && fyne.MeasureText(string(r)+"…", size, style).Width > w {
+		r = r[:len(r)-1]
+	}
+	return strings.TrimSpace(string(r)) + "…"
 }
 
 // ---------------------------------------------------------------- Status
@@ -711,6 +826,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
+	p.applyClock(st)
 	for _, s := range p.steppers {
 		v := s.get(st)
 		if s == p.steppers[3] {
@@ -801,8 +917,16 @@ func (p *dashPage) tick(now time.Time) {
 	fs := svc.Focus()
 	st := svc.Settings()
 
-	setShadowText(p.dateFg, p.dateSh, now.Format("Monday January 2"))
-	setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
+	textW := clockBaseW*p.clockScale - 12
+	setShadowText(p.dateFg, p.dateSh, fitText(now.Format("Monday January 2"), p.dateFg.TextSize, false, textW))
+	if st.Clock12h {
+		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
+		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))
+		p.ampm.Show()
+	} else {
+		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
+		p.ampm.Hide()
+	}
 	task := svc.TaskTitle(fs.TaskID)
 	if task == "" {
 		for _, t := range p.items {
@@ -812,9 +936,9 @@ func (p *dashPage) tick(now time.Time) {
 			}
 		}
 	}
-	setShadowText(p.taskFg, p.taskSh, task)
-	if w := p.clock.MinSize().Width; w != p.clockW { // the clock grew or shrank
-		p.clockW = w
+	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
+	if m := p.clock.MinSize(); m != p.clockM { // the clock grew or shrank
+		p.clockM = m
 		p.board.relayout()
 	}
 

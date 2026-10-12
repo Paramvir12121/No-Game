@@ -2,6 +2,8 @@ package ui
 
 import (
 	"image/color"
+	"math"
+	"sort"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -10,43 +12,90 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// board is the dashboard's free-form surface: every panel can be dragged
-// anywhere by its background (or the grip dots on top). Positions are kept
-// relative to the nearest window edges, so a panel dropped in the
-// bottom-right corner stays there when the window is resized. Panels that
-// were never moved use the default arrangement.
+// board is the dashboard's free-form surface. Panels can be dragged by
+// their background (or the grip dots on top), resized from the bottom-right
+// corner, and moved with the arrow keys once clicked. Panels never overlap:
+// a dragged panel slides along the others or jumps to the nearest free
+// space, and a resize stops at its neighbours.
+//
+// Positions are kept relative to the nearest window edges, so a panel
+// dropped in the bottom-right corner stays there when the window is
+// resized. Each layout places panels in priority order (the most recently
+// moved first); a panel whose spot is taken, say after the window shrank,
+// moves to the nearest free spot and returns when there is room again.
+
+// boardGap is the smallest distance between two panels.
+const boardGap = 8
+
+// snapDist is how close (px) an edge must come to another edge to snap.
+const snapDist = 10
 
 // anchor is a saved panel position: offsets from the left or right edge and
-// from the top or bottom edge.
+// from the top or bottom edge, plus the size if the panel was resized.
 type anchor struct {
 	Right  bool    `json:"right"`
 	Bottom bool    `json:"bottom"`
 	X      float32 `json:"x"`
 	Y      float32 `json:"y"`
-	H      float32 `json:"h,omitempty"` // height of a stretching panel once moved
+	W      float32 `json:"w,omitempty"`
+	H      float32 `json:"h,omitempty"`
+	Seq    int     `json:"seq,omitempty"` // priority: higher keeps its place
+}
+
+type rect struct{ x, y, w, h float32 }
+
+func (r rect) pos() fyne.Position { return fyne.NewPos(r.x, r.y) }
+func (r rect) size() fyne.Size    { return fyne.NewSize(r.w, r.h) }
+
+// overlaps reports whether two panels are closer than boardGap.
+func (r rect) overlaps(o rect) bool {
+	const eps = 0.5
+	return r.x < o.x+o.w+boardGap-eps && o.x < r.x+r.w+boardGap-eps &&
+		r.y < o.y+o.h+boardGap-eps && o.y < r.y+r.h+boardGap-eps
+}
+
+func collides(r rect, others []rect) (rect, bool) {
+	for _, o := range others {
+		if r.overlaps(o) {
+			return o, true
+		}
+	}
+	return rect{}, false
 }
 
 type boardItem struct {
 	key     string
-	obj     *fyne.Container // surface, content, grip
+	obj     *fyne.Container // surface, content, focus ring, grip, resize handle
 	content fyne.CanvasObject
+	surface *dragSurface
 	grip    *gripDots
+	handle  *resizeHandle // nil when the panel can't be resized
+	ring    *canvas.Rectangle
 	width   func(boardW, minW float32) float32
-	fill    bool    // until it is moved, the height reaches the bottom of the board
-	fillMin float32 // smallest height of a fill item
-	fixedH  float32 // height of a fill item that was moved (0 = still stretching)
-	saved   *anchor
+
+	fill             bool    // until it is moved, the height reaches the bottom of the board
+	fillMin          float32 // smallest height of a fill item
+	resizeW, resizeH bool
+	fixedW, fixedH   float32 // size after a move or resize (0 = automatic)
+	seq              int
+	saved            *anchor
 }
 
 type board struct {
-	obj      *fyne.Container
-	catcher  *hoverCatcher // put behind the board: hovering empty space hides the grips
-	items    []*boardItem
-	hot      *boardItem // the panel under the pointer
-	dragging bool
-	size     fyne.Size
-	place    func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
-	onMoved  func(map[string]anchor)
+	obj     *fyne.Container
+	catcher *hoverCatcher // put behind the board: hovering empty space hides the grips
+	items   []*boardItem
+	hot     *boardItem // the panel under the pointer
+	active  *boardItem // the panel being dragged or resized
+	locked  bool
+	size    fyne.Size
+	place   func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
+	minSize func() fyne.Size                                          // room the default arrangement needs
+	onMoved func(map[string]anchor)
+
+	// defaults is set while laying out the default arrangement because the
+	// saved one doesn't fit the window.
+	defaults bool
 }
 
 func newBoard() *board {
@@ -57,15 +106,27 @@ func newBoard() *board {
 	return b
 }
 
-// add puts a panel on the board.
+// add puts a panel on the board. Earlier panels win when space is short
+// and nothing was moved yet.
 func (b *board) add(key string, content fyne.CanvasObject, width func(boardW, minW float32) float32) *boardItem {
 	it := &boardItem{key: key, content: content, width: width, grip: newGripDots()}
-	s := &dragSurface{b: b, it: it}
-	s.ExtendBaseWidget(s)
-	it.obj = container.NewStack(s, content, container.New(&gripLayout{}, it.grip))
+	it.surface = &dragSurface{b: b, it: it}
+	it.surface.ExtendBaseWidget(it.surface)
+	it.ring = canvas.NewRectangle(color.Transparent)
+	it.ring.StrokeWidth = 2
+	it.ring.CornerRadius = glassRadius
+	it.ring.Hide()
+	it.obj = container.NewStack(it.surface, content, it.ring, container.New(&gripLayout{}, it.grip))
 	b.items = append(b.items, it)
 	b.obj.Add(it.obj)
 	return it
+}
+
+// resizable adds a resize handle in the bottom-right corner.
+func (it *boardItem) resizable(b *board, w, h bool) {
+	it.resizeW, it.resizeH = w, h
+	it.handle = newResizeHandle(b, it)
+	it.obj.Add(container.New(&handleLayout{}, it.handle))
 }
 
 func (b *board) item(key string) *boardItem {
@@ -77,18 +138,19 @@ func (b *board) item(key string) *boardItem {
 	return nil
 }
 
-// restore applies saved positions (unknown keys are ignored).
+// restore applies saved positions (unknown keys are ignored); nil resets.
 func (b *board) restore(saved map[string]anchor) {
 	for _, it := range b.items {
-		it.fixedH = 0
+		it.fixedW, it.fixedH, it.seq, it.saved = 0, 0, 0, nil
 		if a, ok := saved[it.key]; ok {
 			a := a
-			it.saved = &a
-			if it.fill {
+			it.saved, it.seq = &a, a.Seq
+			if it.resizeW {
+				it.fixedW = a.W
+			}
+			if it.resizeH || it.fill {
 				it.fixedH = a.H
 			}
-		} else {
-			it.saved = nil
 		}
 	}
 	b.relayout()
@@ -112,53 +174,11 @@ func (b *board) relayout() {
 	b.obj.Layout.Layout(b.obj.Objects, b.size)
 }
 
-// sizeOf is the size a panel gets at a given top edge.
-func (b *board) sizeOf(it *boardItem, y float32) fyne.Size {
-	min := it.content.MinSize()
-	w := it.width(b.size.Width, min.Width)
-	if w < min.Width {
-		w = min.Width
-	}
-	if w > b.size.Width {
-		w = b.size.Width
-	}
-	h := min.Height
-	switch {
-	case it.fixedH > 0:
-		h = max(min.Height, it.fixedH)
-	case it.fill:
-		h = max(min.Height, it.fillMin, b.size.Height-y)
-	}
-	if h > b.size.Height {
-		h = b.size.Height
-	}
-	return fyne.NewSize(w, h)
-}
-
-// clamp keeps a panel fully on the board.
-func (b *board) clamp(it *boardItem, pos fyne.Position) (fyne.Position, fyne.Size) {
-	if it.stretching() {
-		fm := min(max(it.content.MinSize().Height, it.fillMin), b.size.Height)
-		pos.Y = min(pos.Y, b.size.Height-fm)
-	}
-	pos.Y = max(pos.Y, 0)
-	sz := b.sizeOf(it, pos.Y)
-	pos.X = max(min(pos.X, b.size.Width-sz.Width), 0)
-	pos.Y = max(min(pos.Y, b.size.Height-sz.Height), 0)
-	return pos, sz
-}
-
-// anchorFor stores a position relative to the closest edges.
-func (b *board) anchorFor(it *boardItem) anchor {
-	p, s := it.obj.Position(), it.obj.Size()
-	a := anchor{X: p.X, Y: p.Y, H: it.fixedH}
-	if p.X+s.Width/2 > b.size.Width/2 {
-		a.Right, a.X = true, b.size.Width-p.X-s.Width
-	}
-	if !it.stretching() && p.Y+s.Height/2 > b.size.Height/2 {
-		a.Bottom, a.Y = true, b.size.Height-p.Y-s.Height
-	}
-	return a
+// priority lists the panels, the one that keeps its place first.
+func (b *board) priority() []*boardItem {
+	order := append([]*boardItem(nil), b.items...)
+	sort.SliceStable(order, func(i, j int) bool { return order[i].seq > order[j].seq })
+	return order
 }
 
 // stretching reports whether the panel's bottom follows the board's.
@@ -172,66 +192,311 @@ func (it *boardItem) fix() {
 	}
 }
 
+func (it *boardItem) rect() rect {
+	p, s := it.obj.Position(), it.obj.Size()
+	return rect{p.X, p.Y, s.Width, s.Height}
+}
+
+// sizeOf is the size a panel gets with its top edge at y.
+func (b *board) sizeOf(it *boardItem, y float32) fyne.Size {
+	m := it.content.MinSize()
+	w := it.fixedW
+	if w == 0 {
+		w = it.width(b.size.Width, m.Width)
+	}
+	w = min(max(w, m.Width), b.size.Width)
+	h := m.Height
+	switch {
+	case it.fixedH > 0:
+		h = max(m.Height, it.fixedH)
+	case it.fill:
+		h = max(m.Height, it.fillMin, b.size.Height-y)
+	}
+	return fyne.NewSize(w, min(h, b.size.Height))
+}
+
+// at is the panel's rectangle with its top-left corner at x, y, kept on
+// the board.
+func (b *board) at(it *boardItem, x, y float32) rect {
+	if it.stretching() {
+		fm := min(max(it.content.MinSize().Height, it.fillMin), b.size.Height)
+		y = min(y, b.size.Height-fm)
+	}
+	y = max(y, 0)
+	s := b.sizeOf(it, y)
+	x = max(min(x, b.size.Width-s.Width), 0)
+	y = max(min(y, b.size.Height-s.Height), 0)
+	s = b.sizeOf(it, y)
+	return rect{x, y, s.Width, s.Height}
+}
+
+// wanted is where the panel would like to be: its saved spot or default.
+func (b *board) wanted(it *boardItem) rect {
+	W, H := b.size.Width, b.size.Height
+	if a := it.saved; a != nil {
+		y := a.Y
+		if a.Bottom {
+			y = H - b.sizeOf(it, a.Y).Height - a.Y
+		}
+		x := a.X
+		if a.Right {
+			x = W - b.sizeOf(it, y).Width - a.X
+		}
+		return b.at(it, x, y)
+	}
+	s := b.sizeOf(it, 0)
+	p := b.place(b, it, s.Width, it.content.MinSize().Height)
+	return b.at(it, p.X, p.Y)
+}
+
+// free returns the spot closest to want that doesn't touch any of the
+// others. Candidates are want itself, the board edges and the positions
+// just beside each other panel. If nothing fits (a tiny window) the panel
+// stays at want.
+func (b *board) free(it *boardItem, want rect, others []rect) rect {
+	if _, hit := collides(want, others); !hit {
+		return want
+	}
+	xs := []float32{want.x, 0, b.size.Width - want.w}
+	ys := []float32{want.y, 0, b.size.Height - want.h}
+	for _, o := range others {
+		xs = append(xs, o.x-boardGap-want.w, o.x+o.w+boardGap, o.x)
+		ys = append(ys, o.y-boardGap-want.h, o.y+o.h+boardGap, o.y)
+	}
+	best, bestD := want, float32(math.MaxFloat32)
+	for _, x := range xs {
+		for _, y := range ys {
+			r := b.at(it, x, y)
+			if _, hit := collides(r, others); hit {
+				continue
+			}
+			dx, dy := r.x-want.x, r.y-want.y
+			if d := dx*dx + dy*dy; d < bestD {
+				best, bestD = r, d
+			}
+		}
+	}
+	return best
+}
+
+// snap lines a free spot up with the board edges and the other panels'
+// edges when it is within snapDist of them.
+func (b *board) snap(it *boardItem, r rect, others []rect) rect {
+	xs := []float32{0, b.size.Width - r.w}
+	ys := []float32{0, b.size.Height - r.h}
+	for _, o := range others {
+		xs = append(xs, o.x, o.x+o.w-r.w, o.x-boardGap-r.w, o.x+o.w+boardGap)
+		ys = append(ys, o.y, o.y+o.h-r.h, o.y-boardGap-r.h, o.y+o.h+boardGap)
+	}
+	closest := func(v float32, cands []float32) float32 {
+		best, bd := v, float32(snapDist)
+		for _, c := range cands {
+			if d := float32(math.Abs(float64(c - v))); d < bd {
+				best, bd = c, d
+			}
+		}
+		return best
+	}
+	sx, sy := closest(r.x, xs), closest(r.y, ys)
+	for _, c := range []rect{b.at(it, sx, sy), b.at(it, sx, r.y), b.at(it, r.x, sy)} {
+		if _, hit := collides(c, others); !hit {
+			return c
+		}
+	}
+	return r
+}
+
+// others are the rectangles of the visible panels other than it.
+func (b *board) others(it *boardItem) []rect {
+	var out []rect
+	for _, o := range b.items {
+		if o != it && o.obj.Visible() {
+			out = append(out, o.rect())
+		}
+	}
+	return out
+}
+
+func (b *board) put(it *boardItem, r rect) {
+	if it.obj.Position() != r.pos() {
+		it.obj.Move(r.pos())
+	}
+	if it.obj.Size() != r.size() {
+		it.obj.Resize(r.size())
+	}
+}
+
+// commit saves every visible panel where it is now, with it on top of the
+// priority list, so moving one panel never makes another jump.
+func (b *board) commit(it *boardItem) {
+	order := b.priority()
+	if it != nil {
+		for i, o := range order {
+			if o == it {
+				order = append(append([]*boardItem{it}, order[:i]...), order[i+1:]...)
+				break
+			}
+		}
+	}
+	for i, o := range order {
+		o.seq = len(order) - i
+		if o.saved != nil {
+			o.saved.Seq = o.seq
+		}
+		if o.obj.Visible() {
+			o.fix()
+			a := b.anchorFor(o)
+			o.saved = &a
+		}
+	}
+	if b.onMoved != nil {
+		b.onMoved(b.positions())
+	}
+}
+
+// yield gives a panel the lowest priority, e.g. when the dock shows it
+// again: it then takes the nearest free spot instead of pushing others.
+func (b *board) yield(it *boardItem) {
+	lowest := 0
+	for _, o := range b.items {
+		if o != it {
+			lowest = min(lowest, o.seq)
+		}
+	}
+	it.seq = lowest - 1
+	if it.saved != nil {
+		it.saved.Seq = it.seq
+		if b.onMoved != nil {
+			b.onMoved(b.positions())
+		}
+	}
+}
+
+// anchorFor stores a position relative to the closest edges.
+func (b *board) anchorFor(it *boardItem) anchor {
+	r := it.rect()
+	a := anchor{X: r.x, Y: r.y, Seq: it.seq}
+	if it.resizeW {
+		a.W = it.fixedW
+	}
+	if it.resizeH || it.fill {
+		a.H = it.fixedH
+	}
+	if r.x+r.w/2 > b.size.Width/2 {
+		a.Right, a.X = true, b.size.Width-r.x-r.w
+	}
+	if !it.stretching() && r.y+r.h/2 > b.size.Height/2 {
+		a.Bottom, a.Y = true, b.size.Height-r.y-r.h
+	}
+	return a
+}
+
+// setLocked turns dragging, resizing and the grips off or on.
+func (b *board) setLocked(on bool) {
+	b.locked = on
+	b.setHot(nil)
+}
+
 // setHot shows the grip of the panel under the pointer (nil: none).
 //
 // A panel's surface hears MouseOut whenever the pointer moves onto a button
 // or entry inside it, so leaving is detected the other way round: by the
 // pointer reaching empty space (the catcher) or another panel.
 func (b *board) setHot(it *boardItem) {
+	if b.locked {
+		it = nil
+	}
 	if b.hot == it {
 		return
 	}
 	if b.hot != nil {
-		b.hot.grip.setHot(false)
+		b.hot.showHandles(false)
 	}
 	b.hot = it
 	if it != nil {
-		it.grip.setHot(true)
+		it.showHandles(true)
 	}
 }
 
-func (b *board) raise(it *boardItem) {
-	objs := b.obj.Objects
-	for i, o := range objs {
-		if o == it.obj && i != len(objs)-1 {
-			copy(objs[i:], objs[i+1:])
-			objs[len(objs)-1] = o
-			b.obj.Refresh()
-			return
-		}
+func (it *boardItem) showHandles(on bool) {
+	it.grip.setHot(on)
+	if it.handle != nil {
+		it.handle.setHot(on)
+	}
+}
+
+// clearHot hides the grip when the pointer has left the panels.
+func (b *board) clearHot() {
+	if b.active == nil {
+		b.setHot(nil)
 	}
 }
 
 type boardLayout struct{ b *board }
 
+// Layout places the saved arrangement. If the window is too small for it
+// to fit without overlaps, the default arrangement (which the board's
+// minimum size guarantees room for) is shown instead, without forgetting
+// the saved one.
 func (l *boardLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 	b := l.b
 	b.size = size
-	for _, it := range b.items {
-		if !it.obj.Visible() {
-			continue
+	rects, ok := b.pass(false)
+	if !ok && b.active == nil {
+		if def, ok := b.pass(true); ok {
+			rects = def
 		}
-		var pos fyne.Position
-		if a := it.saved; a != nil {
-			pos = fyne.NewPos(a.X, a.Y)
-			sz := b.sizeOf(it, pos.Y)
-			if a.Right {
-				pos.X = size.Width - sz.Width - a.X
-			}
-			if a.Bottom {
-				pos.Y = size.Height - sz.Height - a.Y
-			}
-		} else {
-			min := it.content.MinSize()
-			pos = b.place(b, it, it.width(size.Width, min.Width), min.Height)
-		}
-		pos, sz := b.clamp(it, pos)
-		it.obj.Move(pos)
-		it.obj.Resize(sz)
+	}
+	for it, r := range rects {
+		b.put(it, r)
 	}
 }
 
+// pass computes every visible panel's rectangle: the saved arrangement, or
+// with defaults the default one at default sizes. ok is false if some
+// panel found no free spot.
+func (b *board) pass(defaults bool) (map[*boardItem]rect, bool) {
+	out := map[*boardItem]rect{}
+	var placed []rect
+	ok := true
+	if a := b.active; a != nil && a.obj.Visible() { // being dragged: stays put
+		r := b.at(a, a.obj.Position().X, a.obj.Position().Y)
+		out[a] = r
+		placed = append(placed, r)
+	}
+	order := b.priority()
+	if defaults {
+		b.defaults = true
+		order = b.items
+		defer func() { b.defaults = false }()
+	}
+	for _, it := range order {
+		if !it.obj.Visible() || it == b.active {
+			continue
+		}
+		var want rect
+		if defaults {
+			fw, fh, saved := it.fixedW, it.fixedH, it.saved
+			it.fixedW, it.fixedH, it.saved = 0, 0, nil
+			want = b.wanted(it)
+			it.fixedW, it.fixedH, it.saved = fw, fh, saved
+		} else {
+			want = b.wanted(it)
+		}
+		r := b.free(it, want, placed)
+		if _, hit := collides(r, placed); hit {
+			ok = false
+		}
+		out[it] = r
+		placed = append(placed, r)
+	}
+	return out, ok
+}
+
 func (l *boardLayout) MinSize([]fyne.CanvasObject) fyne.Size {
+	if l.b.minSize != nil {
+		return l.b.minSize()
+	}
 	var s fyne.Size
 	for _, it := range l.b.items {
 		if it.obj.Visible() {
@@ -245,11 +510,13 @@ func (l *boardLayout) MinSize([]fyne.CanvasObject) fyne.Size {
 
 // dragSurface sits under a panel's content and moves the panel when its
 // background is dragged. Buttons, entries and lists on top keep working.
+// Clicking the background selects the panel for the arrow keys.
 type dragSurface struct {
 	widget.BaseWidget
-	b        *board
-	it       *boardItem
-	dragging bool
+	b       *board
+	it      *boardItem
+	want    fyne.Position // where the pointer would put the panel
+	focused bool
 }
 
 func (s *dragSurface) CreateRenderer() fyne.WidgetRenderer {
@@ -258,33 +525,78 @@ func (s *dragSurface) CreateRenderer() fyne.WidgetRenderer {
 
 func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 	b, it := s.b, s.it
-	if !s.dragging {
-		s.dragging, b.dragging = true, true
+	if b.locked {
+		return
+	}
+	if b.active != it {
+		b.active = it
 		it.fix()
-		b.raise(it)
+		s.want = it.obj.Position()
 		b.setHot(it)
 	}
-	pos, sz := b.clamp(it, it.obj.Position().Add(e.Dragged))
-	it.obj.Move(pos)
-	if sz != it.obj.Size() {
-		it.obj.Resize(sz)
-	}
+	s.want = s.want.Add(e.Dragged)
+	others := b.others(it)
+	r := b.free(it, b.at(it, s.want.X, s.want.Y), others)
+	b.put(it, b.snap(it, r, others))
 }
 
 func (s *dragSurface) DragEnd() {
-	s.dragging, s.b.dragging = false, false
-	// Pin every visible panel where it is now, so moving one never makes
-	// another jump to a new default spot.
-	for _, it := range s.b.items {
-		if it == s.it || (it.saved == nil && it.obj.Visible()) {
-			it.fix()
-			a := s.b.anchorFor(it)
-			it.saved = &a
+	if s.b.active != s.it {
+		return
+	}
+	s.b.active = nil
+	s.b.commit(s.it)
+}
+
+func (s *dragSurface) Tapped(*fyne.PointEvent) {
+	if c := fyne.CurrentApp().Driver().CanvasForObject(s); c != nil && !s.b.locked {
+		c.Focus(s)
+	}
+}
+
+func (s *dragSurface) FocusGained() {
+	s.focused = true
+	s.it.ring.StrokeColor = accent
+	s.it.ring.Show()
+	s.it.ring.Refresh()
+	s.b.setHot(s.it)
+}
+
+func (s *dragSurface) FocusLost() {
+	s.focused = false
+	s.it.ring.Hide()
+}
+
+func (s *dragSurface) TypedRune(rune) {}
+
+// TypedKey moves the selected panel 10px per arrow key press.
+func (s *dragSurface) TypedKey(e *fyne.KeyEvent) {
+	var dx, dy float32
+	switch e.Name {
+	case fyne.KeyLeft:
+		dx = -10
+	case fyne.KeyRight:
+		dx = 10
+	case fyne.KeyUp:
+		dy = -10
+	case fyne.KeyDown:
+		dy = 10
+	case fyne.KeyEscape:
+		if c := fyne.CurrentApp().Driver().CanvasForObject(s); c != nil {
+			c.Unfocus()
 		}
+		return
+	default:
+		return
 	}
-	if s.b.onMoved != nil {
-		s.b.onMoved(s.b.positions())
+	b, it := s.b, s.it
+	if b.locked {
+		return
 	}
+	it.fix()
+	p := it.obj.Position()
+	b.put(it, b.free(it, b.at(it, p.X+dx, p.Y+dy), b.others(it)))
+	b.commit(it)
 }
 
 func (s *dragSurface) MouseIn(*desktop.MouseEvent) { s.hover() }
@@ -294,7 +606,7 @@ func (s *dragSurface) MouseMoved(*desktop.MouseEvent) {
 func (s *dragSurface) MouseOut() {}
 
 func (s *dragSurface) hover() {
-	if !s.b.dragging {
+	if s.b.active == nil {
 		s.b.setHot(s.it)
 	}
 }
@@ -309,20 +621,200 @@ func (c *hoverCatcher) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }
 
-func (c *hoverCatcher) MouseIn(*desktop.MouseEvent) { c.clear() }
+func (c *hoverCatcher) MouseIn(*desktop.MouseEvent) { c.b.clearHot() }
 func (c *hoverCatcher) MouseMoved(*desktop.MouseEvent) {
-	c.clear()
+	c.b.clearHot()
 }
 func (c *hoverCatcher) MouseOut() {}
 
-func (c *hoverCatcher) clear() { c.b.clearHot() }
+// ---------------------------------------------------------------- resizing
 
-// clearHot hides the grip when the pointer has left the panels.
-func (b *board) clearHot() {
-	if !b.dragging {
-		b.setHot(nil)
+// resizeHandle is the corner a panel is resized from. It stops at the
+// panel's minimum size, the board edge and the neighbouring panels, and
+// snaps to their edges.
+type resizeHandle struct {
+	widget.BaseWidget
+	b    *board
+	it   *boardItem
+	hot  bool
+	dots []*canvas.Circle
+	want fyne.Size
+}
+
+const handleSize = 16
+
+func newResizeHandle(b *board, it *boardItem) *resizeHandle {
+	h := &resizeHandle{b: b, it: it}
+	for i := 0; i < 3; i++ {
+		d := canvas.NewCircle(color.Transparent)
+		d.Hide()
+		h.dots = append(h.dots, d)
+	}
+	h.ExtendBaseWidget(h)
+	return h
+}
+
+func (h *resizeHandle) setHot(on bool) {
+	if h.hot != on {
+		h.hot = on
+		h.Refresh()
 	}
 }
+
+func (h *resizeHandle) Cursor() desktop.Cursor {
+	switch {
+	case h.it.resizeW && h.it.resizeH:
+		return desktop.NWSEResizeCursor
+	case h.it.resizeW:
+		return desktop.HResizeCursor
+	}
+	return desktop.VResizeCursor
+}
+
+func (h *resizeHandle) MouseIn(*desktop.MouseEvent) {
+	if h.b.active == nil {
+		h.b.setHot(h.it)
+	}
+}
+func (h *resizeHandle) MouseMoved(*desktop.MouseEvent) {}
+func (h *resizeHandle) MouseOut()                      {}
+
+func (h *resizeHandle) Dragged(e *fyne.DragEvent) {
+	b, it := h.b, h.it
+	if b.locked {
+		return
+	}
+	if b.active != it {
+		b.active = it
+		it.fix()
+		h.want = it.obj.Size()
+		b.setHot(it)
+	}
+	h.want = h.want.Add(fyne.NewSize(e.Dragged.DX, e.Dragged.DY))
+	w, ht := b.resizeTo(it, h.want)
+	if it.resizeW {
+		it.fixedW = w
+	}
+	if it.resizeH {
+		it.fixedH = ht
+	}
+	b.put(it, b.at(it, it.obj.Position().X, it.obj.Position().Y))
+}
+
+func (h *resizeHandle) DragEnd() {
+	if h.b.active != h.it {
+		return
+	}
+	h.b.active = nil
+	h.b.commit(h.it)
+}
+
+// resizeTo is the size closest to want that fits: at least the minimum,
+// inside the board and clear of the other panels.
+func (b *board) resizeTo(it *boardItem, want fyne.Size) (float32, float32) {
+	r := it.rect()
+	m := it.content.MinSize()
+	w, h := r.w, r.h
+	if it.resizeW {
+		w = min(max(want.Width, m.Width), b.size.Width-r.x)
+	}
+	if it.resizeH {
+		h = min(max(want.Height, m.Height), b.size.Height-r.y)
+	}
+	others := b.others(it)
+	// Snap the right and bottom edges.
+	edge := func(v float32, cands []float32) float32 {
+		for _, c := range cands {
+			if math.Abs(float64(c-v)) < snapDist {
+				return c
+			}
+		}
+		return v
+	}
+	rights, bottoms := []float32{b.size.Width}, []float32{b.size.Height}
+	for _, o := range others {
+		rights = append(rights, o.x-boardGap, o.x+o.w)
+		bottoms = append(bottoms, o.y-boardGap, o.y+o.h)
+	}
+	if it.resizeW {
+		w = max(edge(r.x+w, rights)-r.x, m.Width)
+	}
+	if it.resizeH {
+		h = max(edge(r.y+h, bottoms)-r.y, m.Height)
+	}
+	// Stop at neighbours. The panel was clear before, so anything it now
+	// touches is to its right or below it.
+	for range others {
+		o, hit := collides(rect{r.x, r.y, w, h}, others)
+		if !hit {
+			return w, h
+		}
+		if o.x >= r.x+r.w+boardGap-1 {
+			w = o.x - boardGap - r.x
+		} else {
+			h = o.y - boardGap - r.y
+		}
+	}
+	if _, hit := collides(rect{r.x, r.y, w, h}, others); hit || w < m.Width || h < m.Height {
+		return r.w, r.h
+	}
+	return w, h
+}
+
+func (h *resizeHandle) CreateRenderer() fyne.WidgetRenderer {
+	objs := make([]fyne.CanvasObject, len(h.dots))
+	for i, d := range h.dots {
+		objs[i] = d
+	}
+	r := &handleRenderer{h: h, objs: objs}
+	r.Refresh()
+	return r
+}
+
+type handleRenderer struct {
+	h    *resizeHandle
+	objs []fyne.CanvasObject
+}
+
+// Layout draws three dots in the corner: ⋰ turned into a small triangle.
+func (r *handleRenderer) Layout(fyne.Size) {
+	pts := [][2]float32{{10, 4}, {10, 10}, {4, 10}}
+	for i, d := range r.h.dots {
+		d.Move(fyne.NewPos(pts[i][0], pts[i][1]))
+		d.Resize(fyne.NewSize(gripDot, gripDot))
+	}
+}
+
+func (r *handleRenderer) MinSize() fyne.Size { return fyne.NewSize(handleSize, handleSize) }
+
+func (r *handleRenderer) Refresh() {
+	for _, d := range r.h.dots {
+		d.FillColor = gripColor()
+		if r.h.hot {
+			d.Show()
+		} else {
+			d.Hide()
+		}
+		d.Refresh()
+	}
+}
+
+func (r *handleRenderer) Objects() []fyne.CanvasObject { return r.objs }
+func (r *handleRenderer) Destroy()                     {}
+
+// handleLayout puts the resize handle in the bottom-right corner.
+type handleLayout struct{}
+
+func (handleLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Resize(fyne.NewSize(handleSize, handleSize))
+		o.Move(fyne.NewPos(size.Width-handleSize-2, size.Height-handleSize-2))
+	}
+}
+
+func (handleLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+
+// ---------------------------------------------------------------- grip
 
 // gripDots is the drag handle centred on a panel's top edge: two rows of
 // five dots, shown only while the pointer is over the panel.
@@ -343,6 +835,10 @@ const (
 	// boardPadTop is the top padding of a board panel: the grip plus a gap.
 	boardPadTop = gripTop + gripH + 6
 )
+
+func gripColor() color.Color {
+	return pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: 0xc0}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: 0xc8})
+}
 
 func newGripDots() *gripDots {
 	g := &gripDots{}
@@ -387,7 +883,7 @@ func (r *gripRenderer) Layout(fyne.Size) {
 func (r *gripRenderer) MinSize() fyne.Size { return fyne.NewSize(gripW, gripH) }
 
 func (r *gripRenderer) Refresh() {
-	c := pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: 0xc0}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: 0xc8})
+	c := gripColor()
 	for _, d := range r.g.dots {
 		d.FillColor = c
 		if r.g.hot {

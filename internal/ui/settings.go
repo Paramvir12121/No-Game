@@ -37,6 +37,8 @@ type settingsPage struct {
 	bgName                             *widget.Label
 	dim                                *widget.Slider
 	blur                               *widget.Check
+	clock12                            *widget.Check
+	clockSize                          *widget.Select
 	apps                               *fyne.Container
 }
 
@@ -105,6 +107,16 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.bg.apply(st)
 	}
 	p.dim.OnChangeEnded = func(v float64) { p.saveAppearance(func(st *model.Settings) { st.BackgroundDim = int(v) }) }
+	p.clock12 = widget.NewCheck("12-hour clock", func(on bool) {
+		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
+	})
+	p.clockSize = widget.NewSelect([]string{"Small", "Medium", "Large"}, func(sel string) {
+		for size, l := range clockSizes {
+			if l == sel && size != u.svc.Settings().ClockSize {
+				p.saveAppearance(func(st *model.Settings) { st.ClockSize = size })
+			}
+		}
+	})
 	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
@@ -122,7 +134,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.dash.resetLayout()
 		u.showPage(pageDash)
 	})
-	layoutHelp := widget.NewLabel("Drag dashboard panels by their background or the dots on top.")
+	layoutHelp := widget.NewLabel("Drag panels by their background or the dots on top; resize from the bottom-right corner. Click a panel to move it with the arrow keys. The lock in the dock stops changes.")
+	layoutHelp.Wrapping = fyne.TextWrapWord
 	layoutHelp.Importance = widget.LowImportance
 	appearance := card("Appearance", form(
 		fi("Theme", p.themeSel),
@@ -130,7 +143,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", bgHelp),
 		fi("Darken background", p.dim),
 		fi("", p.blur),
-		fi("Dashboard", container.NewBorder(nil, nil, resetLayout, nil, layoutHelp))))
+		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
+		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
 
 	delHistory := widget.NewButtonWithIcon("Delete activity history", theme.DeleteIcon(), func() {
 		dialog.ShowConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
@@ -181,6 +195,14 @@ func (p *settingsPage) refreshAppearance() {
 	p.blur.OnChanged = nil
 	p.blur.SetChecked(st.GlassBlur)
 	p.blur.OnChanged = bcb
+	ccb := p.clock12.OnChanged
+	p.clock12.OnChanged = nil
+	p.clock12.SetChecked(st.Clock12h)
+	p.clock12.OnChanged = ccb
+	scb := p.clockSize.OnChanged
+	p.clockSize.OnChanged = nil
+	p.clockSize.SetSelected(clockSizes[st.ClockSize])
+	p.clockSize.OnChanged = scb
 }
 
 func (p *settingsPage) refresh() {
@@ -331,3 +353,5 @@ func (u *UI) CheckUpdatesQuietly() {
 		u.settings.checkUpdates(false)
 	}
 }
+
+var clockSizes = map[int]string{model.ClockSmall: "Small", model.ClockMedium: "Medium", model.ClockLarge: "Large"}
