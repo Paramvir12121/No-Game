@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/focus"
 	"nogame/internal/model"
 )
 
@@ -32,7 +33,6 @@ type dashPage struct {
 	panels []*dockPanel
 	notes  *widget.Entry
 	lock   *navButton
-	clockM fyne.Size // clock size at the last layout
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -41,9 +41,8 @@ type dashPage struct {
 	phase     *canvas.Text
 	countdown *canvas.Text
 	runSub    *widget.Label
-	phaseBar  *chart
 	cycle     *chart
-	working   *widget.Entry
+	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
@@ -356,7 +355,6 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.TextSize = 52
 	p.countdown.TextStyle = fyne.TextStyle{Bold: true}
 	p.countdown.Alignment = fyne.TextAlignCenter
-	p.phaseBar = newChart(fyne.NewSize(100, 6), nil)
 	p.runSub = widget.NewLabel("")
 	p.runSub.Alignment = fyne.TextAlignCenter
 	p.runSub.Truncation = fyne.TextTruncateEllipsis
@@ -364,42 +362,51 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), func() { p.u.focus.stopDialog() })
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
-	p.runView = container.NewVBox(p.phase, p.countdown, p.phaseBar, p.runSub,
-		container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more))
+	p.runView = container.NewVBox(layout.NewSpacer(), p.phase, p.countdown, p.runSub, layout.NewSpacer())
 	p.runView.Hide()
+	p.controls = container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more)
+	p.controls.Hide()
 
 	p.cycle = newChart(fyne.NewSize(260, 46), nil)
-	p.working = widget.NewEntry()
-	p.working.SetPlaceHolder("What are you working on?")
-	p.working.OnSubmitted = func(string) { p.setWorkingTask() }
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
-	return glassTop(container.NewVBox(container.NewStack(p.idleView, p.runView), p.cycle, p.working, p.startBtn), boardPadTop)
+	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
+	// (with the current step filling up) and the controls. Each area keeps
+	// the size of its larger view, so the panel doesn't change height.
+	top := container.New(maxStack{}, p.idleView, p.runView)
+	bottom := container.New(maxStack{}, p.startBtn, p.controls)
+	return glassTop(container.NewVBox(top, p.cycle, bottom), boardPadTop)
 }
 
-// setWorkingTask links what was typed to a task (existing or new).
-func (p *dashPage) setWorkingTask() int64 {
-	id, err := p.u.svc.ResolveTask(p.working.Text)
-	if err != nil {
-		showErr(p.u.w, err)
-		return -1
+// maxStack stacks its objects and is as big as the largest one, hidden or
+// not, so switching between them never changes the size.
+type maxStack struct{}
+
+func (maxStack) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Move(fyne.Position{})
+		o.Resize(size)
 	}
-	p.u.svc.FocusSetTask(id)
-	return id
 }
 
+func (maxStack) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for _, o := range objs {
+		s = s.Max(o.MinSize())
+	}
+	return s
+}
+
+// start begins the next phase with the task last used by the timer (set
+// on the Focus page), or pauses/resumes a running one.
 func (p *dashPage) start() {
 	fs := p.u.svc.Focus()
 	if fs.Active() {
 		p.u.trayFocusAction()
 		return
 	}
-	id := p.setWorkingTask()
-	if id < 0 {
-		return
-	}
-	p.u.svc.FocusStart(id)
+	p.u.svc.FocusStart(fs.TaskID)
 }
 
 // cycleDraw draws the sessions of one cycle: a tomato per focus session,
@@ -445,6 +452,14 @@ func cycleDraw(n int, fs focusView) drawFunc {
 				state = "now"
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
+			if i == fs.currentStep && fs.progress > 0 {
+				// The running step fills up from the left.
+				fw := w * float32(fs.progress)
+				fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
+				fill.CornerRadius = min(8, fw/2)
+				objs = append(objs, place(fill, x, 0, fw, h))
+				state = fmt.Sprintf("now · %d%%", int(fs.progress*100))
+			}
 			d := h * 0.6
 			if s.units == 1 {
 				d = h * 0.36
@@ -464,7 +479,21 @@ func cycleDraw(n int, fs focusView) drawFunc {
 
 // focusView marks progress through the cycle's steps. Steps are indexed
 // session i → 2i, the break after it → 2i+1, and the long break → 2n-1.
-type focusView struct{ doneSteps, currentStep int }
+type focusView struct {
+	doneSteps, currentStep int
+	progress               float64 // 0–1 through the current step while it runs
+}
+
+// cycleProgress is cycleState plus how far the running phase has got.
+func cycleProgress(fs focus.State, n int, now time.Time) focusView {
+	v := cycleState(fs.Cycle, fs.Phase, fs.Next, n)
+	if fs.Active() {
+		if total := fs.EndsAt.Sub(fs.StartedAt) - fs.PausedTotal; total > 0 {
+			v.progress = min(max(1-float64(fs.Remaining(now))/float64(total), 0), 1)
+		}
+	}
+	return v
+}
 
 func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 	if cycle > n {
@@ -472,23 +501,23 @@ func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 	}
 	switch phase {
 	case model.PhaseFocus:
-		return focusView{2 * cycle, 2 * cycle}
+		return focusView{doneSteps: 2 * cycle, currentStep: 2 * cycle}
 	case model.PhaseShortBreak:
-		return focusView{2*cycle - 1, 2*cycle - 1}
+		return focusView{doneSteps: 2*cycle - 1, currentStep: 2*cycle - 1}
 	case model.PhaseLongBreak:
-		return focusView{2*n - 1, 2*n - 1}
+		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}
 	// Idle: outline what Start will begin.
 	switch next {
 	case model.PhaseShortBreak:
-		return focusView{2*cycle - 1, 2*cycle - 1}
+		return focusView{doneSteps: 2*cycle - 1, currentStep: 2*cycle - 1}
 	case model.PhaseLongBreak:
-		return focusView{2*n - 1, 2*n - 1}
+		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}
 	if cycle >= n {
-		return focusView{0, 0}
+		return focusView{doneSteps: 0, currentStep: 0}
 	}
-	return focusView{2 * cycle, 2 * cycle}
+	return focusView{doneSteps: 2 * cycle, currentStep: 2 * cycle}
 }
 
 // ---------------------------------------------------------------- Checklist
@@ -837,10 +866,6 @@ func (p *dashPage) refresh() {
 		s.value.Color = theme.Color(theme.ColorNameForeground)
 		s.value.Refresh()
 	}
-	fs := svc.Focus()
-	if p.u.w.Canvas().Focused() != p.working { // don't overwrite what is being typed
-		p.working.SetText(svc.TaskTitle(fs.TaskID))
-	}
 	if t, err := svc.Today(); err == nil {
 		p.stats[0].set(fmtDur(t.FocusSec))
 		p.stats[1].set(fmt.Sprint(t.Pomodoros))
@@ -937,13 +962,8 @@ func (p *dashPage) tick(now time.Time) {
 		}
 	}
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
-	if m := p.clock.MinSize(); m != p.clockM { // the clock grew or shrank
-		p.clockM = m
-		p.board.relayout()
-	}
-
 	n := st.LongBreakEvery
-	p.cycle.setDraw(cycleDraw(n, cycleState(fs.Cycle, fs.Phase, fs.Next, n)))
+	p.cycle.setDraw(cycleDraw(n, cycleProgress(fs, n, now)))
 
 	if fs.Active() {
 		p.idleView.Hide()
@@ -958,12 +978,6 @@ func (p *dashPage) tick(now time.Time) {
 		p.countdown.Text = clock(fs.Remaining(now))
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
-		total := fs.EndsAt.Sub(fs.StartedAt) - fs.PausedTotal
-		frac := 0.0
-		if total > 0 {
-			frac = 1 - float64(fs.Remaining(now))/float64(total)
-		}
-		p.phaseBar.setDraw(barLine(frac))
 		sub := fmt.Sprintf("Session %d of %d", min(fs.Cycle+1, n), n)
 		if fs.Phase.IsBreak() {
 			sub = "Breathe. Stretch. Drink water."
@@ -977,12 +991,12 @@ func (p *dashPage) tick(now time.Time) {
 			p.pauseBtn.SetIcon(theme.MediaPauseIcon())
 		}
 		p.startBtn.Hide()
-		p.working.Disable()
+		p.controls.Show()
 	} else {
 		p.runView.Hide()
 		p.idleView.Show()
+		p.controls.Hide()
 		p.startBtn.Show()
-		p.working.Enable()
 		switch fs.Next {
 		case model.PhaseShortBreak, model.PhaseLongBreak:
 			p.startBtn.SetText("START " + strings.ToUpper(fs.Next.Label()))
@@ -990,6 +1004,7 @@ func (p *dashPage) tick(now time.Time) {
 			p.startBtn.SetText("START SESSION")
 		}
 	}
+	p.board.refit() // a panel's content may have grown or shrunk
 }
 
 // focusNowDialog starts a manual block ("Focus now for N minutes").

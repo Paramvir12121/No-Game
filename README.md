@@ -13,7 +13,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
   - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
 - **Dashboard.** Frosted-glass panels over your own background image:
-  - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION;
+  - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION. While a session runs, the current tomato or break fills up as a progress bar and Pause / Skip / Stop / +5 replace the start button;
   - a checklist where you write tasks, tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes;
   - a big clock (12- or 24-hour, three sizes) with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
   - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). Hide everything for a clean screen.

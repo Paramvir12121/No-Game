@@ -79,6 +79,7 @@ type boardItem struct {
 	fixedW, fixedH   float32 // size after a move or resize (0 = automatic)
 	seq              int
 	saved            *anchor
+	lastMin          fyne.Size // content size at the last refit
 }
 
 type board struct {
@@ -164,6 +165,23 @@ func (b *board) positions() map[string]anchor {
 		}
 	}
 	return out
+}
+
+// refit lays the board out again if any visible panel's minimum size
+// changed since the last call (text grew, a view switched).
+func (b *board) refit() {
+	changed := false
+	for _, it := range b.items {
+		if !it.obj.Visible() {
+			continue
+		}
+		if m := it.content.MinSize(); m != it.lastMin {
+			it.lastMin, changed = m, true
+		}
+	}
+	if changed {
+		b.relayout()
+	}
 }
 
 // relayout places the panels again without refreshing their contents.

@@ -107,16 +107,29 @@ func TestDashboardTypedTasksAndChecklist(t *testing.T) {
 	d := u.dash
 	d.refresh()
 
-	// Write what you're working on, then start: the task is created and linked.
-	test.Type(d.working, "Speaking tâche 3")
+	// START begins a session; the running view and the controls replace
+	// the steppers and START without changing the panel's height.
+	timer := d.board.item("timer").content
+	idleH := timer.MinSize().Height
 	test.Tap(d.startBtn)
 	fs := u.svc.Focus()
-	if !fs.Running() || u.svc.TaskTitle(fs.TaskID) != "Speaking tâche 3" {
-		t.Fatalf("typed task should start the session: %+v", fs)
+	if !fs.Running() {
+		t.Fatalf("START should start the session: %+v", fs)
 	}
 	d.tick(time.Now())
-	if d.runView.Hidden || !d.idleView.Hidden {
-		t.Fatal("running view should replace the steppers")
+	if d.runView.Hidden || !d.idleView.Hidden || d.controls.Hidden || !d.startBtn.Hidden {
+		t.Fatal("running view and controls should replace the steppers and START")
+	}
+	if h := timer.MinSize().Height; h != idleH {
+		t.Fatalf("timer panel height %v while running, %v idle", h, idleH)
+	}
+	// The running step fills up as time passes.
+	half := fs.StartedAt.Add(fs.EndsAt.Sub(fs.StartedAt) / 2)
+	if v := cycleProgress(fs, u.svc.Settings().LongBreakEvery, half); v.progress < 0.45 || v.progress > 0.55 || v.currentStep != 0 {
+		t.Fatalf("half way through the first session: %+v", v)
+	}
+	if v := cycleProgress(fs, 4, fs.EndsAt.Add(time.Minute)); v.progress != 1 {
+		t.Fatalf("progress should stop at 1, got %v", v.progress)
 	}
 
 	// Steppers change the settings.
