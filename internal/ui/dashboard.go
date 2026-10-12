@@ -453,11 +453,15 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
 			if i == fs.currentStep && fs.progress > 0 {
-				// The running step fills up from the left.
-				fw := w * float32(fs.progress)
+				// The running step fills up from the left, inside the outline.
+				// It starts as a small pill, so its rounded ends always sit
+				// within the tile's rounded corners.
+				const inset, r = 2, 6
+				iw, ih := w-2*inset, h-2*inset
+				fw := min(2*r+(iw-2*r)*float32(fs.progress), iw)
 				fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
-				fill.CornerRadius = min(8, fw/2)
-				objs = append(objs, place(fill, x, 0, fw, h))
+				fill.CornerRadius = min(r, fw/2, ih/2)
+				objs = append(objs, place(fill, x+inset, inset, fw, ih))
 				state = fmt.Sprintf("now · %d%%", int(fs.progress*100))
 			}
 			d := h * 0.6
@@ -499,18 +503,21 @@ func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 	if cycle > n {
 		cycle = n
 	}
+	// A short break always follows at least one session (a session stopped
+	// early leaves the count at 0); otherwise no tile would be marked.
+	brk := max(cycle, 1)
 	switch phase {
 	case model.PhaseFocus:
 		return focusView{doneSteps: 2 * cycle, currentStep: 2 * cycle}
 	case model.PhaseShortBreak:
-		return focusView{doneSteps: 2*cycle - 1, currentStep: 2*cycle - 1}
+		return focusView{doneSteps: 2*brk - 1, currentStep: 2*brk - 1}
 	case model.PhaseLongBreak:
 		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}
 	// Idle: outline what Start will begin.
 	switch next {
 	case model.PhaseShortBreak:
-		return focusView{doneSteps: 2*cycle - 1, currentStep: 2*cycle - 1}
+		return focusView{doneSteps: 2*brk - 1, currentStep: 2*brk - 1}
 	case model.PhaseLongBreak:
 		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}

@@ -843,12 +843,12 @@ type gripDots struct {
 }
 
 const (
-	gripDot  = 3
+	gripDot  = 2.5
 	gripGap  = 3
 	gripCols = 5
 	gripW    = gripCols*gripDot + (gripCols-1)*gripGap
 	gripH    = 2*gripDot + gripGap
-	gripTop  = 5
+	gripTop  = 7
 
 	// boardPadTop is the top padding of a board panel: the grip plus a gap.
 	boardPadTop = gripTop + gripH + 6

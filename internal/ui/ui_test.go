@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 
@@ -178,6 +179,8 @@ func TestCycleState(t *testing.T) {
 		{1, model.PhaseFocus, "", 2, 2},
 		{3, model.PhaseLongBreak, "", 5, 5},
 		{3, model.PhaseIdle, model.PhaseLongBreak, 5, 5},
+		{0, model.PhaseShortBreak, "", 1, 1},
+		{0, model.PhaseIdle, model.PhaseShortBreak, 1, 1},
 	}
 	for _, c := range cases {
 		got := cycleState(c.cycle, c.phase, c.nxt, 3)
@@ -486,5 +489,22 @@ func TestGripDotsShowOnlyOnHover(t *testing.T) {
 	test.MoveMouse(u.w.Canvas(), abs(today).AddXY(today.Size().Width+40, today.Size().Height+120))
 	if shown("timer") || shown("today") {
 		t.Fatal("empty space should hide the grips")
+	}
+}
+
+// The progress fill stays inside the running step's tile at any progress.
+func TestCycleProgressFillStaysInside(t *testing.T) {
+	test.NewTempApp(t)
+	for _, pr := range []float64{0.01, 0.5, 1} {
+		objs, _ := cycleDraw(2, focusView{progress: pr})(fyne.NewSize(300, 46))
+		bg, fill := objs[0], objs[1].(*canvas.Rectangle)
+		b, f := bg.Position(), fill.Position()
+		bs, fs := bg.Size(), fill.Size()
+		if f.X < b.X+2 || f.Y < b.Y+2 || f.X+fs.Width > b.X+bs.Width-2+0.01 || f.Y+fs.Height > b.Y+bs.Height-2+0.01 {
+			t.Errorf("progress %v: fill %v+%v outside tile %v+%v", pr, f, fs, b, bs)
+		}
+		if fill.CornerRadius > fs.Width/2 || fill.CornerRadius > 6 {
+			t.Errorf("progress %v: corner radius %v for width %v", pr, fill.CornerRadius, fs.Width)
+		}
 	}
 }
