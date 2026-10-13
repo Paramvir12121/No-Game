@@ -550,6 +550,7 @@ func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 		return
 	}
 	if b.active != it {
+		heldCursor = grabbingCursor
 		b.active = it
 		it.fix()
 		s.want = it.obj.Position()
@@ -562,6 +563,7 @@ func (s *dragSurface) Dragged(e *fyne.DragEvent) {
 }
 
 func (s *dragSurface) DragEnd() {
+	heldCursor = nil
 	if s.b.active != s.it {
 		return
 	}
@@ -620,6 +622,14 @@ func (s *dragSurface) TypedKey(e *fyne.KeyEvent) {
 	b.commit(it)
 }
 
+// Cursor keeps the closed hand while a panel or task is being dragged.
+func (s *dragSurface) Cursor() desktop.Cursor {
+	if heldCursor != nil {
+		return heldCursor
+	}
+	return desktop.DefaultCursor
+}
+
 func (s *dragSurface) MouseIn(*desktop.MouseEvent) { s.hover() }
 func (s *dragSurface) MouseMoved(*desktop.MouseEvent) {
 	s.hover()
@@ -640,6 +650,13 @@ type hoverCatcher struct {
 
 func (c *hoverCatcher) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+func (c *hoverCatcher) Cursor() desktop.Cursor {
+	if heldCursor != nil {
+		return heldCursor
+	}
+	return desktop.DefaultCursor
 }
 
 func (c *hoverCatcher) MouseIn(*desktop.MouseEvent) { c.b.clearHot() }

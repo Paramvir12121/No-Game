@@ -58,8 +58,7 @@ type dashPage struct {
 	items      []model.Task // shown, in order
 	rows       *fyne.Container
 	rowsScroll *container.Scroll
-	dropLine   *canvas.Rectangle
-	drag       *rowDrag
+	drag       *rowDrag       // a task being dragged to a new place
 	expanded   map[int64]bool // tasks whose steps are open
 	stepFocus  int64          // task whose "Add a step" field keeps focus
 	doneBar    *chart

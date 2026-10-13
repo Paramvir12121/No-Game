@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -183,29 +185,79 @@ func TestChecklistUndo(t *testing.T) {
 }
 
 func TestChecklistReorderByDragging(t *testing.T) {
-	_, d := newChecklistUI(t)
+	u, d := newChecklistUI(t)
 	if titles(d) != "Alpha,Bravo,Charlie" {
 		t.Fatalf("start %s", titles(d))
 	}
-	h := findAll[*rowHandle](d.rows.Objects[0])
-	if len(h) != 1 {
-		t.Fatal("rows should have a drag handle")
+	surface := func(i int) *rowSurface { return findAll[*rowSurface](d.rows.Objects[i])[0] }
+	alpha := surface(0)
+	if alpha.Cursor() != grabCursor {
+		t.Fatal("a task shows an open hand: it can be picked up")
 	}
 	rowH := d.rows.Objects[0].Size().Height
-	for range 5 { // a few pointer moves, past the last row
-		h[0].Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, rowH*0.5)})
+	// Pick Alpha up by its middle and move it down past Bravo.
+	alpha.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}, Dragged: fyne.NewDelta(0, 0)})
+	if heldCursor != grabbingCursor || alpha.Cursor() != grabbingCursor || surface(1).Cursor() != grabbingCursor {
+		t.Fatal("while held, the pointer is a closed hand everywhere on the list")
 	}
-	if !d.dropLine.Visible() {
-		t.Fatal("a line should show where the task will land")
+	if alpha.bg.StrokeWidth != 2 || !alpha.grip.held {
+		t.Fatal("the held task should lift (outline, accent grip)")
 	}
-	h[0].DragEnd()
-	if titles(d) != "Bravo,Charlie,Alpha" || d.dropLine.Visible() {
-		t.Fatalf("after drag %s", titles(d))
+	step := rowH + 8 // past the middle of the next row (rows have a small gap)
+	alpha.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, step)})
+	if d.rows.Objects[1] != alpha.box {
+		t.Fatal("the held task moves into place while dragging, the others make room")
+	}
+	// A refresh during the drag waits for the drop.
+	d.refreshChecklist()
+	if d.rows.Objects[1] != alpha.box {
+		t.Fatal("refreshing must not rebuild the list under a drag")
+	}
+	alpha.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, step)})
+	if d.rows.Objects[2] != alpha.box {
+		t.Fatal("…and further down past Charlie")
+	}
+	alpha.DragEnd()
+	if titles(d) != "Bravo,Charlie,Alpha" || heldCursor != nil {
+		t.Fatalf("after the drop: %s (cursor %v)", titles(d), heldCursor)
+	}
+	all, _ := u.svc.Tasks()
+	if all[2].Title != "Alpha" {
+		t.Fatal("the new order is saved")
+	}
+	// Dropping where it started changes nothing.
+	b := surface(0)
+	b.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
+	b.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, 3)})
+	b.DragEnd()
+	if titles(d) != "Bravo,Charlie,Alpha" {
+		t.Fatalf("small move: %s", titles(d))
 	}
 	// Sorted by due date or priority there is no own order to change.
 	test.Tap(d.sortBtn)
-	if len(findAll[*rowHandle](d.rows)) != 0 {
-		t.Fatal("handles should hide when the list is sorted")
+	if len(findAll[*rowGrip](d.rows)) != 0 || surface(0).Cursor() != desktop.DefaultCursor {
+		t.Fatal("no grab hand or grip when the list is sorted")
+	}
+}
+
+func TestChecklistAutoScroll(t *testing.T) {
+	u, d := newChecklistUI(t)
+	for i := range 20 {
+		u.svc.QuickAdd(fmt.Sprintf("Task %02d", i))
+	}
+	d.refresh()
+	sc := d.rowsScroll
+	first := findAll[*rowSurface](d.rows.Objects[0])[0]
+	first.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, 5)}})
+	for range 150 { // hold it at the bottom edge of the list
+		first.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, sc.Size().Height-d.drag.y+sc.Offset.Y-6)})
+	}
+	if sc.Offset.Y == 0 {
+		t.Fatal("dragging at the bottom edge should scroll the list")
+	}
+	first.DragEnd()
+	if d.items[len(d.items)-1].ID != first.id {
+		t.Fatalf("the task should land at the end, got %s", titles(d))
 	}
 }
 
