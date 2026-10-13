@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"image/color"
-	"sort"
 	"strings"
 	"time"
 
@@ -41,24 +40,33 @@ type dashPage struct {
 	phase     *canvas.Text
 	countdown *canvas.Text
 	runSub    *widget.Label
+	workingOn *widget.Label
 	cycle     *chart
 	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
 
-	// Checklist panel
-	listSel   *widget.Select
-	listIDs   map[string]int64
-	listID    int64 // -1 = all tasks
-	sortMode  int
-	sortBtn   *widget.Button
-	items     []model.Task
-	list      *widget.List
-	doneBar   *chart
-	doneLbl   *widget.Label
-	addEntry  *widget.Entry
-	renameBtn *widget.Button
+	// Checklist panel (checklist.go)
+	listSel    *widget.Select
+	listIDs    map[string]int64
+	listID     int64 // -1 = all tasks
+	sortMode   int
+	sortBtn    *widget.Button
+	filter     string
+	filterBtns map[string]*widget.Button
+	items      []model.Task // shown, in order
+	rows       *fyne.Container
+	rowsScroll *container.Scroll
+	dropLine   *canvas.Rectangle
+	drag       *rowDrag
+	expanded   map[int64]bool // tasks whose steps are open
+	stepFocus  int64          // task whose "Add a step" field keeps focus
+	doneBar    *chart
+	doneLbl    *widget.Label
+	addEntry   *widget.Entry
+	preview    *widget.Label
+	renameBtn  *widget.Button
 
 	// Clock
 	clock                                          fyne.CanvasObject
@@ -83,7 +91,7 @@ const (
 )
 
 func newDashPage(u *UI) *dashPage {
-	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
+	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}, expanded: map[int64]bool{}}
 	p.board = newBoard()
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize
@@ -362,7 +370,9 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), func() { p.u.focus.stopDialog() })
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
-	p.runView = container.NewVBox(layout.NewSpacer(), p.phase, p.countdown, p.runSub, layout.NewSpacer())
+	p.workingOn = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
+	p.workingOn.Truncation = fyne.TextTruncateEllipsis // empty when no task, but keeps its line so the panel doesn't grow
+	p.runView = container.NewVBox(layout.NewSpacer(), p.phase, p.countdown, p.runSub, p.workingOn, layout.NewSpacer())
 	p.runView.Hide()
 	p.controls = container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more)
 	p.controls.Hide()
@@ -529,51 +539,6 @@ func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 
 // ---------------------------------------------------------------- Checklist
 
-func (p *dashPage) buildChecklist() fyne.CanvasObject {
-	p.listSel = widget.NewSelect([]string{allTasksList}, nil)
-	p.listSel.SetSelected(allTasksList)
-	p.listSel.OnChanged = func(s string) {
-		p.listID = -1
-		if id, ok := p.listIDs[s]; ok {
-			p.listID = id
-		}
-		p.refreshChecklist()
-	}
-	p.renameBtn = widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), p.renameList)
-	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
-	p.sortBtn = widget.NewButtonWithIcon("", iconSort, func() {
-		p.sortMode = (p.sortMode + 1) % len(sortModes)
-		p.refreshChecklist()
-	})
-	for _, b := range []*widget.Button{p.renameBtn, manage, p.sortBtn} {
-		b.Importance = widget.LowImportance
-	}
-	head := container.NewBorder(nil, nil, nil, container.NewHBox(p.renameBtn, manage, p.sortBtn), p.listSel)
-
-	p.list = widget.NewList(func() int { return len(p.items) }, newCheckRow, p.updateCheckRow)
-	p.doneBar = newChart(fyne.NewSize(100, 8), nil)
-	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
-
-	p.addEntry = widget.NewEntry()
-	p.addEntry.SetPlaceHolder("Write a task, e.g. Anki grammar ~2 tomorrow 9am")
-	p.addEntry.OnSubmitted = func(string) { p.addTask() }
-	add := widget.NewButtonWithIcon("ADD NEW TASK", theme.ContentAddIcon(), func() {
-		if strings.TrimSpace(p.addEntry.Text) == "" {
-			p.u.w.Canvas().Focus(p.addEntry)
-			return
-		}
-		p.addTask()
-	})
-	reset := widget.NewButton("RESET ALL CHECKBOXES", p.resetChecks)
-	reset.Importance = widget.LowImportance
-
-	bottom := container.NewVBox(
-		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
-		p.addEntry, add, reset,
-	)
-	return glassTop(container.NewBorder(head, bottom, nil, nil, p.list), boardPadTop)
-}
-
 func (p *dashPage) addTask() {
 	text := strings.TrimSpace(p.addEntry.Text)
 	if text == "" {
@@ -624,123 +589,6 @@ func (p *dashPage) renameList() {
 			}
 		}
 	}, p.u.w)
-}
-
-// checkRow: [check] task text (struck through when done) [delete]
-func newCheckRow() fyne.CanvasObject {
-	chk := widget.NewCheck("", nil)
-	del := widget.NewButtonWithIcon("", theme.ContentClearIcon(), nil)
-	del.Importance = widget.LowImportance
-	return container.NewBorder(nil, nil, chk, del, newStrikeText())
-}
-
-func (p *dashPage) updateCheckRow(i widget.ListItemID, o fyne.CanvasObject) {
-	if i >= len(p.items) {
-		return
-	}
-	t := p.items[i]
-	row := o.(*fyne.Container)
-	var chk *widget.Check
-	var del *widget.Button
-	var txt *strikeText
-	for _, obj := range row.Objects {
-		switch v := obj.(type) {
-		case *widget.Check:
-			chk = v
-		case *widget.Button:
-			del = v
-		case *strikeText:
-			txt = v
-		}
-	}
-	done := t.Status == model.TaskDone
-	label := t.Title
-	if !t.DueAt.IsZero() && !done {
-		label += "  · " + dueText(t.DueAt, time.Now())
-	}
-	txt.set(label, done)
-	chk.OnChanged = nil
-	chk.SetChecked(done)
-	chk.OnChanged = func(on bool) {
-		if on {
-			showErr(p.u.w, p.u.svc.CompleteTask(t.ID))
-		} else {
-			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
-		}
-	}
-	del.OnTapped = func() {
-		dialog.ShowConfirm("Delete task", fmt.Sprintf("Delete “%s”?", t.Title), func(ok bool) {
-			if ok {
-				showErr(p.u.w, p.u.svc.DeleteTask(t.ID))
-			}
-		}, p.u.w)
-	}
-}
-
-func (p *dashPage) refreshChecklist() {
-	projects, _ := p.u.svc.Projects()
-	opts := []string{allTasksList}
-	p.listIDs = map[string]int64{}
-	for _, pr := range projects {
-		if !pr.Archived {
-			opts = append(opts, pr.Name)
-			p.listIDs[pr.Name] = pr.ID
-		}
-	}
-	p.listSel.Options = opts
-	sel := allTasksList
-	for name, id := range p.listIDs {
-		if id == p.listID {
-			sel = name
-		}
-	}
-	if sel == allTasksList {
-		p.listID = -1
-	}
-	p.listSel.Selected = sel
-	p.listSel.Refresh()
-	if p.listID > 0 {
-		p.renameBtn.Enable()
-	} else {
-		p.renameBtn.Disable()
-	}
-
-	items, err := p.u.svc.Checklist(p.listID)
-	if err != nil {
-		showErr(p.u.w, err)
-		return
-	}
-	switch sortModes[p.sortMode] {
-	case "Due date":
-		sort.SliceStable(items, func(i, j int) bool {
-			a, b := items[i].DueAt, items[j].DueAt
-			if a.IsZero() != b.IsZero() {
-				return !a.IsZero()
-			}
-			return a.Before(b)
-		})
-	case "Priority":
-		sort.SliceStable(items, func(i, j int) bool { return items[i].Priority > items[j].Priority })
-	}
-	p.items = items
-	p.list.Refresh()
-	done := 0
-	for _, t := range items {
-		if t.Status == model.TaskDone {
-			done++
-		}
-	}
-	p.doneLbl.SetText(fmt.Sprintf("%d/%d", done, len(items)))
-	frac := 0.0
-	if len(items) > 0 {
-		frac = float64(done) / float64(len(items))
-	}
-	p.doneBar.setDraw(barLine(frac))
-	if p.sortMode == 0 {
-		p.sortBtn.SetText("")
-	} else {
-		p.sortBtn.SetText(sortModes[p.sortMode])
-	}
 }
 
 // barLine is a thin rounded progress bar.
@@ -959,15 +807,8 @@ func (p *dashPage) tick(now time.Time) {
 		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
 		p.ampm.Hide()
 	}
+	// Under the clock: the current task, if one is chosen.
 	task := svc.TaskTitle(fs.TaskID)
-	if task == "" {
-		for _, t := range p.items {
-			if t.Status != model.TaskDone {
-				task = "Next: " + t.Title
-				break
-			}
-		}
-	}
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
 	p.cycle.setDraw(cycleDraw(n, cycleProgress(fs, n, now)))
@@ -990,6 +831,11 @@ func (p *dashPage) tick(now time.Time) {
 			sub = "Breathe. Stretch. Drink water."
 		}
 		p.runSub.SetText(sub)
+		if task != "" {
+			p.workingOn.SetText("Working on: " + task)
+		} else {
+			p.workingOn.SetText("")
+		}
 		if fs.Paused {
 			p.pauseBtn.SetText("RESUME")
 			p.pauseBtn.SetIcon(theme.MediaPlayIcon())

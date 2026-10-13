@@ -36,6 +36,7 @@ type tasksPage struct {
 	empty   *widget.Label
 
 	shown    []model.Task
+	steps    map[int64][2]int // done/total steps per task
 	projects map[int64]model.Project
 	projIDs  map[string]int64
 }
@@ -67,9 +68,26 @@ func newTasksPage(u *UI) *tasksPage {
 	}
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.quick.OnSubmitted(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
-	hint := widget.NewLabel("#project   !1–!3 priority   ~N pomodoros   today/tomorrow/mon…/2026-10-31   9am/14:30   *daily *weekdays *weekly *every3")
+	const syntax = "#project   !1–!3 priority   ~N pomodoros   today/tomorrow/mon…/2026-10-31   9am/14:30   *daily *weekdays *weekly *every3"
+	hint := widget.NewLabel(syntax)
 	hint.Importance = widget.LowImportance
 	hint.Wrapping = fyne.TextWrapWord
+	// While typing, the hint becomes a preview of the task.
+	p.quick.OnChanged = func(s string) {
+		if strings.TrimSpace(s) == "" {
+			hint.Importance = widget.LowImportance
+			hint.SetText(syntax)
+			return
+		}
+		parsed, err := u.svc.QuickAddPreview(s)
+		if err != nil {
+			hint.Importance = widget.DangerImportance
+			hint.SetText(capitalize(err.Error()))
+			return
+		}
+		hint.Importance = widget.LowImportance
+		hint.SetText(previewText(parsed, parsed.Project, u.svc.Now()))
+	}
 
 	p.list = widget.NewList(func() int { return len(p.shown) }, p.newRow, p.updateRow)
 	p.empty = widget.NewLabel("")
@@ -114,9 +132,10 @@ func (p *tasksPage) refresh() {
 	now := time.Now()
 	endToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
 	proj := p.projIDs[sel]
+	p.steps, _ = p.u.svc.SubtaskCounts()
 	p.shown = p.shown[:0]
 	for _, t := range all {
-		if proj >= 0 && t.ProjectID != proj {
+		if (proj >= 0 && t.ProjectID != proj) || p.u.pendingDelete[t.ID] {
 			continue
 		}
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
@@ -213,6 +232,9 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 	if t.EstimatePomos > 0 {
 		parts = append(parts, fmt.Sprintf("~%d pomodoros", t.EstimatePomos))
 	}
+	if c := p.steps[t.ID]; c[1] > 0 {
+		parts = append(parts, fmt.Sprintf("%d/%d steps", c[0], c[1]))
+	}
 	if r := tasks.DescribeRecurrence(t.Recurrence); r != "" {
 		parts = append(parts, "repeats "+strings.ToLower(r))
 	}
@@ -227,13 +249,11 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 	check.OnChanged = nil
 	check.SetChecked(t.Status == model.TaskDone)
 	check.OnChanged = func(on bool) {
-		var err error
 		if on {
-			err = p.u.svc.CompleteTask(t.ID)
+			p.u.completeTask(t) // offers Undo
 		} else {
-			err = p.u.svc.ReopenTask(t.ID)
+			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
 		}
-		showErr(p.u.w, err)
 	}
 
 	ids := make([]int64, len(p.shown))
@@ -245,13 +265,7 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 	b[1].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, -1)) }
 	b[2].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, 1)) }
 	b[3].(*widget.Button).OnTapped = func() { p.editDialog(t) }
-	b[4].(*widget.Button).OnTapped = func() {
-		dialog.ShowConfirm("Delete task", fmt.Sprintf("Delete “%s”? Its recorded time stays in your stats.", t.Title), func(ok bool) {
-			if ok {
-				showErr(p.u.w, p.u.svc.DeleteTask(t.ID))
-			}
-		}, p.u.w)
-	}
+	b[4].(*widget.Button).OnTapped = func() { p.u.deleteTask(t) } // offers Undo
 	reorder := p.view.Selected == viewOpen || p.view.Selected == viewToday
 	for _, k := range []int{1, 2} {
 		if reorder {
@@ -325,7 +339,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	if t.ID == 0 {
 		name = "New task"
 	}
-	d := dialog.NewForm(name, "Save", "Cancel", []*widget.FormItem{
+	items := []*widget.FormItem{
 		widget.NewFormItem("Title", title),
 		widget.NewFormItem("Notes", notes),
 		widget.NewFormItem("Project", proj),
@@ -334,7 +348,11 @@ func (p *tasksPage) editDialog(t model.Task) {
 		widget.NewFormItem("Due date", date),
 		widget.NewFormItem("Due time", tm),
 		widget.NewFormItem("Repeat", container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(60, 36), every), repeat)),
-	}, func(ok bool) {
+	}
+	if t.ID != 0 { // steps are saved as they are edited
+		items = append(items, widget.NewFormItem("Steps", p.stepsEditor(t.ID)))
+	}
+	d := dialog.NewForm(name, "Save", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
 		}
@@ -378,7 +396,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		_, err := p.u.svc.SaveTask(t)
 		showErr(p.u.w, err)
 	}, p.u.w)
-	d.Resize(fyne.NewSize(520, 560))
+	d.Resize(fyne.NewSize(540, 640))
 	d.Show()
 }
 
@@ -416,4 +434,46 @@ func (p *tasksPage) projectsDialog() {
 	d = dialog.NewCustom("Projects", "Close", container.NewVScroll(box), p.u.w)
 	d.Resize(fyne.NewSize(520, 420))
 	d.Show()
+}
+
+// stepsEditor lists a task's steps with tick boxes and delete buttons, and
+// a field to add one. Changes are saved straight away.
+func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
+	box := container.NewVBox()
+	entry := widget.NewEntry()
+	entry.SetPlaceHolder("Add a step and press Enter")
+	var fill func()
+	fill = func() {
+		box.RemoveAll()
+		steps, err := p.u.svc.Subtasks(taskID)
+		showErr(p.u.w, err)
+		for _, st := range steps {
+			st := st
+			txt := newStrikeText()
+			txt.set(st.Title, st.Done)
+			c := widget.NewCheck("", func(on bool) {
+				txt.set(st.Title, on)
+				showErr(p.u.w, p.u.svc.SetSubtaskDone(st.ID, on))
+			})
+			c.Checked = st.Done
+			x := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() {
+				showErr(p.u.w, p.u.svc.DeleteSubtask(st.ID))
+				fill()
+			})
+			x.Importance = widget.LowImportance
+			box.Add(container.NewBorder(nil, nil, c, x, txt))
+		}
+		box.Add(entry)
+	}
+	entry.OnSubmitted = func(s string) {
+		if _, err := p.u.svc.AddSubtask(taskID, s); err != nil {
+			showErr(p.u.w, err)
+			return
+		}
+		entry.SetText("")
+		fill()
+		p.u.w.Canvas().Focus(entry)
+	}
+	fill()
+	return box
 }

@@ -40,6 +40,9 @@ type UI struct {
 
 	background func(func()) // runs slow work off the UI thread
 
+	toast         *toast
+	pendingDelete map[int64]bool // tasks deleted while Undo is offered
+
 	pages   []page
 	navs    []*navButton
 	current int
@@ -73,6 +76,7 @@ func (n Notifier) Notify(title, body string) {
 func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQuit func()) *UI {
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
+	u.toast, u.pendingDelete = newToast(), map[int64]bool{}
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
 	u.w.SetIcon(icon)
@@ -114,7 +118,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.bg = newBackdrop()
 	u.applyAppearance()
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
-	u.w.SetContent(container.NewStack(u.bg.obj, shell))
+	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj))
 	u.w.SetOnDropped(u.onDropped)
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
@@ -432,6 +436,7 @@ func (u *UI) requestQuit() {
 }
 
 func (u *UI) quit() {
+	u.toast.flush() // a delete waiting for Undo becomes final
 	if u.onQuit != nil {
 		u.onQuit()
 	}
