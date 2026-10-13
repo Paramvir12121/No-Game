@@ -15,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/focus"
 	"nogame/internal/model"
 )
 
@@ -31,7 +32,7 @@ type dashPage struct {
 	board  *board
 	panels []*dockPanel
 	notes  *widget.Entry
-	clockW float32 // clock width at the last layout
+	lock   *navButton
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -40,9 +41,8 @@ type dashPage struct {
 	phase     *canvas.Text
 	countdown *canvas.Text
 	runSub    *widget.Label
-	phaseBar  *chart
 	cycle     *chart
-	working   *widget.Entry
+	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
@@ -63,6 +63,9 @@ type dashPage struct {
 	// Clock
 	clock                                          fyne.CanvasObject
 	dateFg, dateSh, timeFg, timeSh, taskFg, taskSh *canvas.Text
+	ampmFg, ampmSh                                 *canvas.Text
+	ampm                                           fyne.CanvasObject
+	clockScale                                     float32
 
 	// Status panel
 	stats       []*miniStat
@@ -76,21 +79,23 @@ type dashPage struct {
 // today's status and notes top-left, the clock bottom-left.
 const (
 	dashRightW = 370
-	dashGap    = 8
+	dashGap    = boardGap
 )
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}}
 	p.board = newBoard()
 	p.board.place = dashPlace
+	p.board.minSize = p.minBoardSize
 	right := func(float32, float32) float32 { return dashRightW }
 	left := func(w, _ float32) float32 { return min(480, w-dashRightW-14) }
 	tasks := p.board.add("tasks", p.buildChecklist(), right)
 	tasks.fill, tasks.fillMin = true, 300
-	p.board.add("timer", p.buildPomodoro(), right)
-	p.board.add("today", p.buildStatus(), left)
-	p.board.add("notes", p.buildNotes(), left)
-	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, 420) })
+	tasks.resizable(p.board, true, true)
+	p.board.add("timer", p.buildPomodoro(), right).resizable(p.board, true, false)
+	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
+	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
+	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, clockBaseW*p.clockScale) })
 
 	// Panels the bottom dock shows and hides (like the reference app).
 	p.panels = []*dockPanel{
@@ -119,6 +124,14 @@ func newDashPage(u *UI) *dashPage {
 		dock.Add(dp.btn)
 	}
 
+	// The lock keeps panels from being moved or resized by accident.
+	p.lock = newNavButton(iconUnlock, "", p.toggleLock)
+	p.lock.d = 36
+	p.lock.onHover = func() { p.board.clearHot() }
+	var locked bool
+	u.svc.LoadPref("dash.locked", &locked)
+	p.setLocked(locked)
+
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
 	p.board.restore(positions)
@@ -129,7 +142,8 @@ func newDashPage(u *UI) *dashPage {
 	}
 
 	// A 10px margin to the window edge.
-	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), container.NewHBox(layout.NewSpacer(), dock))
+	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
+		container.NewHBox(layout.NewSpacer(), container.NewCenter(p.lock), container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock)))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
@@ -140,7 +154,7 @@ func newDashPage(u *UI) *dashPage {
 func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 	W, H := b.size.Width, b.size.Height
 	below := func(key string) float32 {
-		if o := b.item(key); o != nil && o.obj.Visible() && o.saved == nil {
+		if o := b.item(key); o != nil && o.obj.Visible() && (o.saved == nil || b.defaults) {
 			return o.content.MinSize().Height + dashGap
 		}
 		return 0
@@ -156,6 +170,64 @@ func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 		return fyne.NewPos(0, H-h)
 	}
 	return fyne.NewPos(0, 0)
+}
+
+// toggleLock locks or unlocks the layout and remembers it.
+func (p *dashPage) toggleLock() {
+	p.setLocked(!p.board.locked)
+	if err := p.u.svc.SavePref("dash.locked", p.board.locked); err != nil {
+		showErr(p.u.w, err)
+	}
+}
+
+func (p *dashPage) setLocked(on bool) {
+	p.board.setLocked(on)
+	p.lock.setSelected(on)
+	if on {
+		p.lock.icon = iconLock
+		if c := p.u.w.Canvas(); c != nil {
+			for _, it := range p.board.items {
+				if c.Focused() == fyne.Focusable(it.surface) {
+					c.Unfocus()
+				}
+			}
+		}
+	} else {
+		p.lock.icon = iconUnlock
+	}
+	p.lock.Refresh()
+}
+
+// minBoardSize is the room the default arrangement needs: the left and
+// right columns side by side, each as tall as its visible panels stacked.
+// The window can't get smaller, so panels always fit without overlapping.
+func (p *dashPage) minBoardSize() fyne.Size {
+	column := func(keys ...string) (w, h float32) {
+		n := 0
+		for _, k := range keys {
+			it := p.board.item(k)
+			if !it.obj.Visible() {
+				continue
+			}
+			m := it.content.MinSize()
+			if it.fill {
+				m.Height = max(m.Height, it.fillMin)
+			}
+			w, h = max(w, m.Width), h+m.Height
+			n++
+		}
+		if n > 1 {
+			h += float32(n-1) * dashGap
+		}
+		return w, h
+	}
+	lw, lh := column("today", "notes", "clock")
+	rw, rh := column("timer", "tasks")
+	w := lw + rw
+	if lw > 0 && rw > 0 {
+		w = lw + 14 + max(rw, dashRightW)
+	}
+	return fyne.NewSize(w, max(lh, rh))
 }
 
 // resetLayout puts every panel back in its default place.
@@ -190,6 +262,9 @@ func (p *dashPage) toggle(dp *dockPanel) {
 	}
 	if err := p.u.svc.SavePref("dash.panels", state); err != nil {
 		showErr(p.u.w, err)
+	}
+	if dp.on {
+		p.board.yield(p.board.item(dp.key)) // take free space, don't push others
 	}
 	p.board.relayout()
 	if dp.on {
@@ -280,7 +355,6 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.TextSize = 52
 	p.countdown.TextStyle = fyne.TextStyle{Bold: true}
 	p.countdown.Alignment = fyne.TextAlignCenter
-	p.phaseBar = newChart(fyne.NewSize(100, 6), nil)
 	p.runSub = widget.NewLabel("")
 	p.runSub.Alignment = fyne.TextAlignCenter
 	p.runSub.Truncation = fyne.TextTruncateEllipsis
@@ -288,42 +362,51 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), func() { p.u.focus.stopDialog() })
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
-	p.runView = container.NewVBox(p.phase, p.countdown, p.phaseBar, p.runSub,
-		container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more))
+	p.runView = container.NewVBox(layout.NewSpacer(), p.phase, p.countdown, p.runSub, layout.NewSpacer())
 	p.runView.Hide()
+	p.controls = container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more)
+	p.controls.Hide()
 
 	p.cycle = newChart(fyne.NewSize(260, 46), nil)
-	p.working = widget.NewEntry()
-	p.working.SetPlaceHolder("What are you working on?")
-	p.working.OnSubmitted = func(string) { p.setWorkingTask() }
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
-	return glassTop(container.NewVBox(container.NewStack(p.idleView, p.runView), p.cycle, p.working, p.startBtn), boardPadTop)
+	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
+	// (with the current step filling up) and the controls. Each area keeps
+	// the size of its larger view, so the panel doesn't change height.
+	top := container.New(maxStack{}, p.idleView, p.runView)
+	bottom := container.New(maxStack{}, p.startBtn, p.controls)
+	return glassTop(container.NewVBox(top, p.cycle, bottom), boardPadTop)
 }
 
-// setWorkingTask links what was typed to a task (existing or new).
-func (p *dashPage) setWorkingTask() int64 {
-	id, err := p.u.svc.ResolveTask(p.working.Text)
-	if err != nil {
-		showErr(p.u.w, err)
-		return -1
+// maxStack stacks its objects and is as big as the largest one, hidden or
+// not, so switching between them never changes the size.
+type maxStack struct{}
+
+func (maxStack) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		o.Move(fyne.Position{})
+		o.Resize(size)
 	}
-	p.u.svc.FocusSetTask(id)
-	return id
 }
 
+func (maxStack) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for _, o := range objs {
+		s = s.Max(o.MinSize())
+	}
+	return s
+}
+
+// start begins the next phase with the task last used by the timer (set
+// on the Focus page), or pauses/resumes a running one.
 func (p *dashPage) start() {
 	fs := p.u.svc.Focus()
 	if fs.Active() {
 		p.u.trayFocusAction()
 		return
 	}
-	id := p.setWorkingTask()
-	if id < 0 {
-		return
-	}
-	p.u.svc.FocusStart(id)
+	p.u.svc.FocusStart(fs.TaskID)
 }
 
 // cycleDraw draws the sessions of one cycle: a tomato per focus session,
@@ -369,6 +452,18 @@ func cycleDraw(n int, fs focusView) drawFunc {
 				state = "now"
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
+			if i == fs.currentStep && fs.progress > 0 {
+				// The running step fills up from the left, inside the outline.
+				// It starts as a small pill, so its rounded ends always sit
+				// within the tile's rounded corners.
+				const inset, r = 2, 6
+				iw, ih := w-2*inset, h-2*inset
+				fw := min(2*r+(iw-2*r)*float32(fs.progress), iw)
+				fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
+				fill.CornerRadius = min(r, fw/2, ih/2)
+				objs = append(objs, place(fill, x+inset, inset, fw, ih))
+				state = fmt.Sprintf("now · %d%%", int(fs.progress*100))
+			}
 			d := h * 0.6
 			if s.units == 1 {
 				d = h * 0.36
@@ -388,31 +483,48 @@ func cycleDraw(n int, fs focusView) drawFunc {
 
 // focusView marks progress through the cycle's steps. Steps are indexed
 // session i → 2i, the break after it → 2i+1, and the long break → 2n-1.
-type focusView struct{ doneSteps, currentStep int }
+type focusView struct {
+	doneSteps, currentStep int
+	progress               float64 // 0–1 through the current step while it runs
+}
+
+// cycleProgress is cycleState plus how far the running phase has got.
+func cycleProgress(fs focus.State, n int, now time.Time) focusView {
+	v := cycleState(fs.Cycle, fs.Phase, fs.Next, n)
+	if fs.Active() {
+		if total := fs.EndsAt.Sub(fs.StartedAt) - fs.PausedTotal; total > 0 {
+			v.progress = min(max(1-float64(fs.Remaining(now))/float64(total), 0), 1)
+		}
+	}
+	return v
+}
 
 func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 	if cycle > n {
 		cycle = n
 	}
+	// A short break always follows at least one session (a session stopped
+	// early leaves the count at 0); otherwise no tile would be marked.
+	brk := max(cycle, 1)
 	switch phase {
 	case model.PhaseFocus:
-		return focusView{2 * cycle, 2 * cycle}
+		return focusView{doneSteps: 2 * cycle, currentStep: 2 * cycle}
 	case model.PhaseShortBreak:
-		return focusView{2*cycle - 1, 2*cycle - 1}
+		return focusView{doneSteps: 2*brk - 1, currentStep: 2*brk - 1}
 	case model.PhaseLongBreak:
-		return focusView{2*n - 1, 2*n - 1}
+		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}
 	// Idle: outline what Start will begin.
 	switch next {
 	case model.PhaseShortBreak:
-		return focusView{2*cycle - 1, 2*cycle - 1}
+		return focusView{doneSteps: 2*brk - 1, currentStep: 2*brk - 1}
 	case model.PhaseLongBreak:
-		return focusView{2*n - 1, 2*n - 1}
+		return focusView{doneSteps: 2*n - 1, currentStep: 2*n - 1}
 	}
 	if cycle >= n {
-		return focusView{0, 0}
+		return focusView{doneSteps: 0, currentStep: 0}
 	}
-	return focusView{2 * cycle, 2 * cycle}
+	return focusView{doneSteps: 2 * cycle, currentStep: 2 * cycle}
 }
 
 // ---------------------------------------------------------------- Checklist
@@ -650,13 +762,52 @@ func barLine(frac float64) drawFunc {
 
 // ---------------------------------------------------------------- Clock
 
+// clockBaseW is the clock panel's width at 100 %; longer text is cut.
+const clockBaseW = 420
+
 func (p *dashPage) buildClock() fyne.CanvasObject {
 	var d, t, k fyne.CanvasObject
 	p.dateFg, p.dateSh, d = shadowText("", 17, false)
 	p.timeFg, p.timeSh, t = shadowText("", 76, true)
 	p.taskFg, p.taskSh, k = shadowText("", 17, false)
-	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, t, k))
+	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, true)
+	p.ampm.Hide()
+	// AM/PM sits small next to the time, on its baseline.
+	timeRow := container.NewHBox(t, container.NewVBox(layout.NewSpacer(), p.ampm, layout.NewSpacer()))
+	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, k))
+	p.applyClock(p.u.svc.Settings())
 	return p.clock
+}
+
+// applyClock sets the clock's size from the settings.
+func (p *dashPage) applyClock(st model.Settings) {
+	scale := float32(st.ClockSize) / 100
+	if scale == p.clockScale {
+		return
+	}
+	p.clockScale = scale
+	for _, x := range []struct {
+		t    []*canvas.Text
+		size float32
+	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
+		for _, t := range x.t {
+			t.TextSize = x.size * scale
+			t.Refresh()
+		}
+	}
+}
+
+// fitText cuts s with "…" so it is at most w wide.
+func fitText(s string, size float32, bold bool, w float32) string {
+	style := fyne.TextStyle{Bold: bold}
+	if fyne.MeasureText(s, size, style).Width <= w {
+		return s
+	}
+	r := []rune(s)
+	for len(r) > 0 && fyne.MeasureText(string(r)+"…", size, style).Width > w {
+		r = r[:len(r)-1]
+	}
+	return strings.TrimSpace(string(r)) + "…"
 }
 
 // ---------------------------------------------------------------- Status
@@ -711,6 +862,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
+	p.applyClock(st)
 	for _, s := range p.steppers {
 		v := s.get(st)
 		if s == p.steppers[3] {
@@ -720,10 +872,6 @@ func (p *dashPage) refresh() {
 		}
 		s.value.Color = theme.Color(theme.ColorNameForeground)
 		s.value.Refresh()
-	}
-	fs := svc.Focus()
-	if p.u.w.Canvas().Focused() != p.working { // don't overwrite what is being typed
-		p.working.SetText(svc.TaskTitle(fs.TaskID))
 	}
 	if t, err := svc.Today(); err == nil {
 		p.stats[0].set(fmtDur(t.FocusSec))
@@ -801,8 +949,16 @@ func (p *dashPage) tick(now time.Time) {
 	fs := svc.Focus()
 	st := svc.Settings()
 
-	setShadowText(p.dateFg, p.dateSh, now.Format("Monday January 2"))
-	setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
+	textW := clockBaseW*p.clockScale - 12
+	setShadowText(p.dateFg, p.dateSh, fitText(now.Format("Monday January 2"), p.dateFg.TextSize, false, textW))
+	if st.Clock12h {
+		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
+		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))
+		p.ampm.Show()
+	} else {
+		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
+		p.ampm.Hide()
+	}
 	task := svc.TaskTitle(fs.TaskID)
 	if task == "" {
 		for _, t := range p.items {
@@ -812,14 +968,9 @@ func (p *dashPage) tick(now time.Time) {
 			}
 		}
 	}
-	setShadowText(p.taskFg, p.taskSh, task)
-	if w := p.clock.MinSize().Width; w != p.clockW { // the clock grew or shrank
-		p.clockW = w
-		p.board.relayout()
-	}
-
+	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
-	p.cycle.setDraw(cycleDraw(n, cycleState(fs.Cycle, fs.Phase, fs.Next, n)))
+	p.cycle.setDraw(cycleDraw(n, cycleProgress(fs, n, now)))
 
 	if fs.Active() {
 		p.idleView.Hide()
@@ -834,12 +985,6 @@ func (p *dashPage) tick(now time.Time) {
 		p.countdown.Text = clock(fs.Remaining(now))
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
-		total := fs.EndsAt.Sub(fs.StartedAt) - fs.PausedTotal
-		frac := 0.0
-		if total > 0 {
-			frac = 1 - float64(fs.Remaining(now))/float64(total)
-		}
-		p.phaseBar.setDraw(barLine(frac))
 		sub := fmt.Sprintf("Session %d of %d", min(fs.Cycle+1, n), n)
 		if fs.Phase.IsBreak() {
 			sub = "Breathe. Stretch. Drink water."
@@ -853,12 +998,12 @@ func (p *dashPage) tick(now time.Time) {
 			p.pauseBtn.SetIcon(theme.MediaPauseIcon())
 		}
 		p.startBtn.Hide()
-		p.working.Disable()
+		p.controls.Show()
 	} else {
 		p.runView.Hide()
 		p.idleView.Show()
+		p.controls.Hide()
 		p.startBtn.Show()
-		p.working.Enable()
 		switch fs.Next {
 		case model.PhaseShortBreak, model.PhaseLongBreak:
 			p.startBtn.SetText("START " + strings.ToUpper(fs.Next.Label()))
@@ -866,6 +1011,7 @@ func (p *dashPage) tick(now time.Time) {
 			p.startBtn.SetText("START SESSION")
 		}
 	}
+	p.board.refit() // a panel's content may have grown or shrunk
 }
 
 // focusNowDialog starts a manual block ("Focus now for N minutes").

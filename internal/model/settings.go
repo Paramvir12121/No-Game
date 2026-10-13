@@ -47,7 +47,16 @@ type Settings struct {
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
 	BackgroundDim   int    `json:"background_dim"`   // 0–80 % darkening so text stays readable
 	GlassBlur       bool   `json:"glass_blur"`       // frosted-glass panels
+	Clock12h        bool   `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
+	ClockSize       int    `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
+
+// Dashboard clock sizes (percent of the default).
+const (
+	ClockSmall  = 75
+	ClockMedium = 100
+	ClockLarge  = 130
+)
 
 // DefaultSettings returns the settings used on first run.
 func DefaultSettings() Settings {
@@ -72,6 +81,7 @@ func DefaultSettings() Settings {
 		Theme:               ThemeSystem,
 		BackgroundDim:       25,
 		GlassBlur:           true,
+		ClockSize:           ClockMedium,
 		PollSeconds:         1,
 		CheckUpdates:        true,
 	}
@@ -96,6 +106,9 @@ func (s *Settings) Sanitize() {
 	clamp(&s.IdleMin, 1, 60, d.IdleMin)
 	clamp(&s.PollSeconds, 1, 10, d.PollSeconds)
 	clamp(&s.BackgroundDim, 0, 80, d.BackgroundDim)
+	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
+		s.ClockSize = ClockMedium
+	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
 	}

@@ -13,11 +13,12 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
   - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
 - **Dashboard.** Frosted-glass panels over your own background image:
-  - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION;
+  - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION. While a session runs, the current tomato or break fills up as a progress bar and Pause / Skip / Stop / +5 replace the start button;
   - a checklist where you write tasks, tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes;
-  - a big clock with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
+  - a big clock (12- or 24-hour, three sizes) with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
   - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). Hide everything for a clean screen.
-  - drag any panel by its background or the dots on its top edge. Positions stick to the nearest window edges, so they survive resizing and restarts; Settings → Appearance → **Reset panel positions** restores the default layout.
+  - drag any panel by its background or the dots that appear on its top edge, or click it and use the arrow keys. Panels never overlap: a dragged panel slides along the others and snaps to their edges. Resize the checklist, timer, today and notes panels from any of their four corners.
+  - positions stick to the nearest window edges, so they survive resizing and restarts. If the window gets too small for your arrangement, the default one is shown until there is room again. The lock button in the dock stops accidental changes; Settings → Appearance → **Reset panel positions** restores the default layout.
   - a notes panel, saved as you type.
 - **Backgrounds.** Pick a PNG, JPEG, WebP, GIF or BMP under Settings → Appearance, with the Background button on the dashboard, or by dropping the file onto the window. A copy (scaled down if it's huge) is kept in the data folder. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.

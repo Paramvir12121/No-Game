@@ -183,7 +183,7 @@ func (p *focusPage) tick(now time.Time) {
 	p.time.Refresh()
 	p.phase.Refresh()
 
-	p.cycle.setDraw(cycleDraw(st.LongBreakEvery, cycleState(fs.Cycle, fs.Phase, fs.Next, st.LongBreakEvery)))
+	p.cycle.setDraw(cycleDraw(st.LongBreakEvery, cycleProgress(fs, st.LongBreakEvery, now)))
 
 	switch {
 	case fs.Running():

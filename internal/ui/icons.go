@@ -33,5 +33,10 @@ var (
 	iconChevDown  = svgIcon("chev-down.svg", `<path fill="#000000" d="M12 15.6L5.4 9l1.7-1.7 4.9 4.9 4.9-4.9L18.6 9z"/>`)
 	// iconTasksDock is a check in a circle (the checklist panel).
 	iconTasksDock = svgIcon("tasks.svg", `<path fill="#000000" d="M2.8 12a9.2 9.2 0 1 0 18.4 0a9.2 9.2 0 1 0-18.4 0zM4.8 12a7.2 7.2 0 1 1 14.4 0a7.2 7.2 0 1 1-14.4 0z"/><path fill="#000000" d="M10.6 15.8l-4-4 1.5-1.5 2.5 2.5 5.3-5.3 1.5 1.5z"/>`)
-	iconSort      = svgIcon("sort.svg", `<path fill="#000000" d="M3 5h10v2H3zM3 11h7v2H3zM3 17h4v2H3zM17 4h2v11.2l2.3-2.3 1.4 1.4L18 19l-4.7-4.7 1.4-1.4 2.3 2.3z"/>`)
+	// iconLock / iconUnlock are the dashboard's layout lock.
+	iconLock = svgIcon("lock.svg", `<path fill="#000000" d="M7 10V7.5a5 5 0 0 1 10 0V10h-2V7.5a3 3 0 0 0-6 0V10z"/>`+
+		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
+	iconUnlock = svgIcon("unlock.svg", `<path fill="#000000" d="M7 10V7.5a5 5 0 0 1 9.7-1.7l-1.9.7A3 3 0 0 0 9 7.5V10z"/>`+
+		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
+	iconSort = svgIcon("sort.svg", `<path fill="#000000" d="M3 5h10v2H3zM3 11h7v2H3zM3 17h4v2H3zM17 4h2v11.2l2.3-2.3 1.4 1.4L18 19l-4.7-4.7 1.4-1.4 2.3 2.3z"/>`)
 )
