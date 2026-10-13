@@ -78,14 +78,22 @@ func (s *Service) Checklist(projectID int64) ([]model.Task, error) {
 	return out, nil
 }
 
-// ResetChecks unticks the tasks ticked today in a project (-1 = all).
-// Repeating tasks are skipped: ticking them already created the next one.
+// ResetChecks unticks the tasks ticked today in a project (-1 = all) and
+// the steps of every task in the list. Repeating tasks are skipped:
+// ticking them already created the next one.
 func (s *Service) ResetChecks(projectID int64) (int, error) {
 	list, err := s.Checklist(projectID)
 	if err != nil {
 		return 0, err
 	}
 	n := 0
+	var ids []int64
+	for _, t := range list {
+		ids = append(ids, t.ID)
+	}
+	if err := s.st.UntickSubtasks(ids); err != nil {
+		return 0, err
+	}
 	for _, t := range list {
 		if t.Status != model.TaskDone || t.Recurrence != "" {
 			continue

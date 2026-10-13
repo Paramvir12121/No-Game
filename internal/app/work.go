@@ -99,27 +99,65 @@ func (s *Service) QuickAdd(text string) (model.Task, error) {
 
 // CompleteTask marks a task done; a recurring task spawns its next occurrence.
 func (s *Service) CompleteTask(id int64) error {
+	_, err := s.CompleteTaskUndoable(id)
+	return err
+}
+
+// Completion records what CompleteTaskUndoable did, so it can be undone.
+type Completion struct {
+	TaskID     int64
+	Spawned    int64 // the next occurrence of a repeating task, or 0
+	WasCurrent bool  // the task was the timer's current task
+}
+
+// CompleteTaskUndoable is CompleteTask, returning what UndoComplete needs.
+func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
+	c := Completion{TaskID: id}
 	t, err := s.st.Task(id)
 	if err != nil {
-		return err
+		return c, err
 	}
 	now := s.now()
 	t.Status, t.CompletedAt = model.TaskDone, now
 	if _, err := s.st.SaveTask(t); err != nil {
-		return err
+		return c, err
 	}
 	if next, ok := tasks.NextDue(t.Recurrence, t.DueAt, now); ok {
 		n := t
 		n.ID, n.Status, n.CompletedAt, n.RemindedAt, n.CreatedAt, n.SortOrder = 0, model.TaskTodo, time.Time{}, time.Time{}, now, 0
 		n.DueAt = next
-		if _, err := s.st.SaveTask(n); err != nil {
-			return err
+		saved, err := s.st.SaveTask(n)
+		if err != nil {
+			return c, err
+		}
+		c.Spawned = saved.ID
+		if err := s.st.CopySubtasks(t.ID, saved.ID); err != nil {
+			return c, err
 		}
 	}
 	if s.timer.State().TaskID == id {
+		c.WasCurrent = true
 		s.timer.SetTask(0)
 	}
 	s.emit(Event{Kind: EvTasks})
+	return c, nil
+}
+
+// UndoComplete reverts CompleteTaskUndoable: the task is open again, the
+// next occurrence it created is removed and it is current again if it was.
+func (s *Service) UndoComplete(c Completion) error {
+	if c.Spawned != 0 {
+		if err := s.st.DeleteTask(c.Spawned); err != nil {
+			return err
+		}
+	}
+	if err := s.ReopenTask(c.TaskID); err != nil {
+		return err
+	}
+	if c.WasCurrent && s.timer.State().TaskID == 0 {
+		s.timer.SetTask(c.TaskID)
+		s.emit(Event{Kind: EvFocus})
+	}
 	return nil
 }
 
@@ -148,19 +186,34 @@ func (s *Service) DeleteTask(id int64) error {
 
 // MoveTask moves a task up (delta < 0) or down among the given visible IDs.
 func (s *Service) MoveTask(visible []int64, id int64, delta int) error {
-	i := -1
-	for k, v := range visible {
+	for i, v := range visible {
 		if v == id {
-			i = k
+			if j := i + delta; j >= 0 && j < len(visible) {
+				return s.MoveTaskTo(visible, id, j)
+			}
 		}
 	}
-	j := i + delta
-	if i < 0 || j < 0 || j >= len(visible) {
+	return nil
+}
+
+// MoveTaskTo moves a task to position to among the given visible IDs (as
+// when dragging it in a list). Tasks not in view keep their order after
+// the visible ones.
+func (s *Service) MoveTaskTo(visible []int64, id int64, to int) error {
+	order := make([]int64, 0, len(visible))
+	found := false
+	for _, v := range visible {
+		if v == id {
+			found = true
+			continue
+		}
+		order = append(order, v)
+	}
+	if !found {
 		return nil
 	}
-	order := append([]int64(nil), visible...)
-	order[i], order[j] = order[j], order[i]
-	// Keep tasks that are not visible after the visible ones, in their order.
+	to = min(max(to, 0), len(order))
+	order = append(order[:to], append([]int64{id}, order[to:]...)...)
 	all, err := s.st.Tasks()
 	if err != nil {
 		return err

@@ -143,6 +143,15 @@ type Task struct {
 	RemindedAt    time.Time
 }
 
+// Subtask is one step in a task's checklist.
+type Subtask struct {
+	ID        int64
+	TaskID    int64
+	Title     string
+	Done      bool
+	SortOrder float64
+}
+
 // Phase is a Pomodoro phase.
 type Phase string
 
