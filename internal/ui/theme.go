@@ -6,6 +6,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/theme"
 
+	"nogame/assets"
 	"nogame/internal/model"
 )
 
@@ -37,7 +38,29 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 	return theme.DefaultTheme().Color(n, v)
 }
 
-func (t appTheme) Font(s fyne.TextStyle) fyne.Resource     { return theme.DefaultTheme().Font(s) }
+// Font: Inter for body text; JetBrains Mono for headings and large
+// numbers, which are marked with headingStyle (the monospace style).
+func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
+	switch {
+	case s.Symbol:
+		return theme.DefaultTheme().Font(s)
+	case s.Monospace && s.Bold:
+		return assets.MonoBold
+	case s.Monospace:
+		return assets.MonoSemiBold
+	case s.Bold && s.Italic:
+		return assets.InterSemiBoldItalic
+	case s.Bold:
+		return assets.InterSemiBold
+	case s.Italic:
+		return assets.InterItalic
+	}
+	return assets.InterRegular
+}
+
+// headingStyle marks headings and large numbers (JetBrains Mono Bold).
+var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}
+
 func (t appTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
 
 // Size is a compact scale: every text size is 2 points smaller than Fyne's

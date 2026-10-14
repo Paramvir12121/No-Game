@@ -37,7 +37,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - Pauses are limited by a maximum length and a daily budget.
   - **Strict** blocks can't be paused, edited, quit or uninstalled until they end.
   - A watchdog restarts the app if it's killed from Task Manager.
-- **System.** Tray icon with focus controls, start at login, a single instance (launching again shows the window), light/dark theme, an update check, and an importer for No-Game-Python's `config.json`.
+- **System.** Tray icon with focus controls, start at login, a single instance (launching again shows the window), light/dark theme (JetBrains Mono headings, Inter body text, both bundled), an update check, and an importer for No-Game-Python's `config.json`.
 
 | Focus | Schedule | Stats |
 |---|---|---|
@@ -95,6 +95,7 @@ internal/app/        the service the UI talks to: owns the engine goroutines and
 internal/ui/         Fyne UI: pages, tray, custom-drawn charts
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
+assets/             app icon and fonts (Inter and JetBrains Mono, SIL Open Font License)
 build/windows/       NSIS installer
 docs/PLAN.md         design and roadmap
 ```

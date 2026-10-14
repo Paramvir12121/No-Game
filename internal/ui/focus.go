@@ -40,10 +40,11 @@ func newFocusPage(u *UI) *focusPage {
 	p := &focusPage{u: u}
 	p.phase = canvas.NewText("", theme.Color(theme.ColorNameForeground))
 	p.phase.TextSize = theme.TextSize() * 1.4
+	p.phase.TextStyle = headingStyle
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
 	p.time.TextSize = 70
-	p.time.TextStyle = fyne.TextStyle{Bold: true}
+	p.time.TextStyle = headingStyle
 	p.time.Alignment = fyne.TextAlignCenter
 	p.cycle = newChart(fyne.NewSize(380, 48), nil)
 

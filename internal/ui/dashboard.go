@@ -292,7 +292,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 			showErr(p.u.w, err)
 		}
 	}
-	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, headingStyle)
 	return glassTop(container.NewBorder(title, nil, nil, nil, p.notes), boardPadTop)
 }
 
@@ -312,7 +312,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	s := &stepper{get: get}
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = 32
-	s.value.TextStyle.Bold = true
+	s.value.TextStyle = headingStyle
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
 		st := p.u.svc.Settings()
@@ -355,11 +355,11 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 
 	p.phase = canvas.NewText("", cMuted())
 	p.phase.TextSize = theme.TextSize()
-	p.phase.TextStyle.Bold = true
+	p.phase.TextStyle = headingStyle
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.countdown = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
 	p.countdown.TextSize = 52
-	p.countdown.TextStyle = fyne.TextStyle{Bold: true}
+	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.runSub = widget.NewLabel("")
 	p.runSub.Alignment = fyne.TextAlignCenter
@@ -610,10 +610,10 @@ const clockBaseW = 420
 
 func (p *dashPage) buildClock() fyne.CanvasObject {
 	var d, t, k fyne.CanvasObject
-	p.dateFg, p.dateSh, d = shadowText("", 17, false)
-	p.timeFg, p.timeSh, t = shadowText("", 76, true)
-	p.taskFg, p.taskSh, k = shadowText("", 17, false)
-	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, true)
+	p.dateFg, p.dateSh, d = shadowText("", 17, fyne.TextStyle{})
+	p.timeFg, p.timeSh, t = shadowText("", 76, headingStyle)
+	p.taskFg, p.taskSh, k = shadowText("", 17, fyne.TextStyle{})
+	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, headingStyle)
 	p.ampm.Hide()
 	// AM/PM sits small next to the time, on its baseline.
 	timeRow := container.NewHBox(t, container.NewVBox(layout.NewSpacer(), p.ampm, layout.NewSpacer()))
@@ -664,7 +664,7 @@ type miniStat struct {
 func newMiniStat(label string) *miniStat {
 	m := &miniStat{value: canvas.NewText("–", theme.Color(theme.ColorNameForeground)), label: canvas.NewText(label, cMuted())}
 	m.value.TextSize = theme.TextSize() * 1.55
-	m.value.TextStyle.Bold = true
+	m.value.TextStyle = headingStyle
 	m.label.TextSize = theme.CaptionTextSize() + 1
 	m.obj = tile(container.NewVBox(m.value, m.label))
 	return m
