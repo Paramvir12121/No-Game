@@ -27,10 +27,8 @@ var (
 	// iconStar is the long break at the end of the cycle.
 	iconStar = svgIcon("star.svg",
 		`<path fill="#000000" d="M12 2.8l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 16.8l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/>`)
-	// iconTomatoNav is the Focus page in the navigation rail.
-	iconTomatoNav = iconTomato
-	iconChevUp    = svgIcon("chev-up.svg", `<path fill="#000000" d="M12 8.4l6.6 6.6-1.7 1.7L12 11.8l-4.9 4.9-1.7-1.7z"/>`)
-	iconChevDown  = svgIcon("chev-down.svg", `<path fill="#000000" d="M12 15.6L5.4 9l1.7-1.7 4.9 4.9 4.9-4.9L18.6 9z"/>`)
+	iconChevUp   = svgIcon("chev-up.svg", `<path fill="#000000" d="M12 8.4l6.6 6.6-1.7 1.7L12 11.8l-4.9 4.9-1.7-1.7z"/>`)
+	iconChevDown = svgIcon("chev-down.svg", `<path fill="#000000" d="M12 15.6L5.4 9l1.7-1.7 4.9 4.9 4.9-4.9L18.6 9z"/>`)
 	// iconTasksDock is a check in a circle (the checklist panel).
 	iconTasksDock = svgIcon("tasks.svg", `<path fill="#000000" d="M2.8 12a9.2 9.2 0 1 0 18.4 0a9.2 9.2 0 1 0-18.4 0zM4.8 12a7.2 7.2 0 1 1 14.4 0a7.2 7.2 0 1 1-14.4 0z"/><path fill="#000000" d="M10.6 15.8l-4-4 1.5-1.5 2.5 2.5 5.3-5.3 1.5 1.5z"/>`)
 	// iconGlobe marks websites in block lists.

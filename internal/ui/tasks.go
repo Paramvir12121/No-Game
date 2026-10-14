@@ -262,7 +262,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	}
 	buttons := container.NewHBox()
 	if t.Status != model.TaskDone {
-		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageFocus) }))
+		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
 	}
 	buttons.Add(btn(theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
 	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo

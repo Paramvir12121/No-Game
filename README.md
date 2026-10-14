@@ -8,7 +8,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 
 ## Features
 
-- **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
+- **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now". On the Programs tab, quick-add buttons add game launchers (Steam, Epic Games, Battle.net, EA app, Ubisoft Connect, GOG Galaxy, Riot, Xbox, Roblox, Minecraft…), distracting apps (Discord, Spotify, Telegram, WhatsApp…) and your six most-used apps of the last 30 days (from activity tracking).
 - **Website blocking.** Block lists have a **Websites** tab next to Programs: type a site, paste any link (it's shortened to the site) or use the quick-add buttons (YouTube, Reddit, X, Instagram, TikTok…). youtube.com also covers www. and m.youtube.com. Remember to press Save. They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
   - **How:** while a block with websites is on, No-Game points the Windows per-user proxy setting at a small script it serves on 127.0.0.1. Only the listed sites are sent to No-Game, which refuses them; everything else goes direct (or through the proxy you already had). When the block ends, the setting is removed.
   - **Safe if No-Game stops:** browsers can't reach the script and connect directly, so the internet never breaks.
@@ -30,18 +30,18 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
 - **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, steps (a small checklist inside a task, copied to the next one when a repeating task is done), and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. On the Tasks page, grab a task to reorder it, as on the dashboard. Dates can also be written as yesterday, next week, in 3 days or in 2 weeks. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
 - **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can start a focus session automatically, using whatever you're working on.
-- **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
+- **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. The manual timer, Add time and today's log are at the top of the Stats page. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
 - **Stats.** Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, breakdowns by project, task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
 - **Protection.**
   - An optional password is needed to pause blocking or quit while blocking. It is stored in plain text on purpose; it adds friction, it isn't security.
   - Pauses are limited by a maximum length and a daily budget.
   - **Strict** blocks can't be paused, edited, quit or uninstalled until they end.
   - A watchdog restarts the app if it's killed from Task Manager.
-- **System.** Tray icon with focus controls, start at login, a single instance (launching again shows the window), light/dark theme, an update check, and an importer for No-Game-Python's `config.json`.
+- **System.** Tray icon with focus controls, start at login, a single instance (launching again shows the window), light/dark theme (JetBrains Mono headings, Inter body text, both bundled), an update check, and an importer for No-Game-Python's `config.json`.
 
-| Focus | Schedule | Stats |
+| Tasks | Schedule | Stats |
 |---|---|---|
-| ![Focus](docs/screenshots/focus.jpg) | ![Schedule](docs/screenshots/sched.jpg) | ![Stats](docs/screenshots/stats.jpg) |
+| ![Tasks](docs/screenshots/tasks.jpg) | ![Schedule](docs/screenshots/sched.jpg) | ![Stats](docs/screenshots/stats.jpg) |
 
 ## Install
 
@@ -95,6 +95,7 @@ internal/app/        the service the UI talks to: owns the engine goroutines and
 internal/ui/         Fyne UI: pages, tray, custom-drawn charts
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
+assets/             app icon and fonts (Inter and JetBrains Mono, SIL Open Font License)
 build/windows/       NSIS installer
 docs/PLAN.md         design and roadmap
 ```

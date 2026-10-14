@@ -32,10 +32,11 @@ type statsPage struct {
 	usageLegend                             *fyne.Container
 	table                                   *widget.Table
 	report                                  *stats.Report
+	log                                     *workLog
 }
 
 func newStatsPage(u *UI) *statsPage {
-	p := &statsPage{u: u}
+	p := &statsPage{u: u, log: newWorkLog(u)}
 	var opts []string
 	for _, r := range ranges {
 		opts = append(opts, r.label)
@@ -103,6 +104,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
 		container.NewBorder(nil, nil, nil, container.NewCenter(glass(container.NewHBox(widget.NewLabel("Range"), p.rng))), header("Stats", "")),
 		tiles,
+		p.log.obj,
 		card("Focus time per day", p.daily),
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
@@ -117,6 +119,8 @@ func newStatsPage(u *UI) *statsPage {
 
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
 
+func (p *statsPage) tick(now time.Time) { p.log.tick(now) }
+
 func (p *statsPage) days() int {
 	for _, r := range ranges {
 		if r.label == p.rng.Selected {
@@ -127,6 +131,7 @@ func (p *statsPage) days() int {
 }
 
 func (p *statsPage) refresh() {
+	p.log.refresh()
 	now := time.Now()
 	n := p.days()
 	to := stats.AddDays(stats.StartOfDay(now), 1)

@@ -438,3 +438,25 @@ func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
 		t.Fatal("clear failed")
 	}
 }
+
+func TestMostUsedApps(t *testing.T) {
+	e := newEnv(t)
+	day := func(d int) string { return e.now.AddDate(0, 0, -d).Format("2006-01-02") }
+	if err := e.st.AddAppUsage(day(0), map[string]int{"code.exe": 100, "discord.exe": 300, "nogame.exe": 900, "explorer.exe": 800}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.AddAppUsage(day(3), map[string]int{"code.exe": 400, "spotify.exe": 50}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.AddAppUsage(day(40), map[string]int{"old.exe": 9999}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := e.s.MostUsedApps(30)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"code.exe", "discord.exe", "spotify.exe"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v (busiest first, no system apps, no No-Game, last 30 days)", got, want)
+	}
+}

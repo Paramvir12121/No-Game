@@ -74,7 +74,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	})
 
 	p.doneBar = newChart(fyne.NewSize(100, 8), nil)
-	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
+	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, headingStyle)
 
 	p.addEntry = widget.NewEntry()
 	p.addEntry.SetPlaceHolder("Write a task, e.g. Anki grammar ~2 tomorrow 9am")

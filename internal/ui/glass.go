@@ -141,12 +141,12 @@ func (b *backdrop) apply(st model.Settings) {
 
 // shadowText is text drawn straight on the backdrop: always light, with a
 // soft shadow so it reads on any image.
-func shadowText(s string, size float32, bold bool) (*canvas.Text, *canvas.Text, fyne.CanvasObject) {
+func shadowText(s string, size float32, style fyne.TextStyle) (*canvas.Text, *canvas.Text, fyne.CanvasObject) {
 	fg := canvas.NewText(s, color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xff})
 	sh := canvas.NewText(s, color.NRGBA{A: 0x99})
 	for _, t := range []*canvas.Text{fg, sh} {
 		t.TextSize = size
-		t.TextStyle.Bold = bold
+		t.TextStyle = style
 	}
 	return fg, sh, container.New(&shadowLayout{}, sh, fg)
 }

@@ -47,7 +47,7 @@ func newTestUI(t *testing.T) *UI {
 func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 	u := newTestUI(t)
 	u.visible = true
-	names := []string{"dashboard", "focus", "tasks", "schedule", "lists", "stats", "settings"}
+	names := []string{"dashboard", "tasks", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {
 		u.showPage(i)
 		p.refresh()
@@ -69,17 +69,17 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 func TestFocusFlowFromUI(t *testing.T) {
 	u := newTestUI(t)
 	u.visible = true
-	test.Tap(u.focus.startBtn)
+	test.Tap(u.dash.startBtn)
 	if !u.svc.Focus().Running() {
 		t.Fatal("start button should start the timer")
 	}
-	u.focus.tick(time.Now())
-	if u.focus.startBtn.Text != "Pause" {
-		t.Fatalf("button text %q", u.focus.startBtn.Text)
+	u.dash.tick(time.Now())
+	if u.dash.startBtn.Visible() || !u.dash.controls.Visible() {
+		t.Fatal("a running timer should show Pause instead of Start")
 	}
-	test.Tap(u.focus.startBtn)
+	test.Tap(u.dash.pauseBtn)
 	if !u.svc.Focus().Paused {
-		t.Fatal("second tap should pause")
+		t.Fatal("pause should pause")
 	}
 }
 

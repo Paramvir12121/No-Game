@@ -176,5 +176,5 @@ func (u *UI) deleteTask(t model.Task, place toastPlace) {
 func (u *UI) refreshTaskViews() {
 	u.dash.refresh()
 	u.tasks.refresh()
-	u.focus.refresh()
+	u.stats.log.refresh()
 }

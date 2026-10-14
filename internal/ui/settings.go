@@ -156,7 +156,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	})
 	activity := card("Activity tracking", container.NewVBox(
 		form(fi("", p.track), fi("Idle after (min)", p.idle)),
-		widget.NewLabelWithStyle("App categories (used in Stats)", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		widget.NewLabelWithStyle("App categories (used in Stats)", fyne.TextAlignLeading, headingStyle),
 		p.apps, delHistory))
 
 	dir, _ := system.DataDir()

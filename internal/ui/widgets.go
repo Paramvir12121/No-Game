@@ -27,7 +27,7 @@ func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.Ne
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
 	var body fyne.CanvasObject = content
 	if title != "" {
-		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
 		body = container.NewBorder(h, nil, nil, nil, content)
 	}
 	return glass(body)
@@ -47,7 +47,7 @@ func newStatTile(label string) *statTile {
 	l.TextSize = theme.TextSize()
 	v := canvas.NewText("–", theme.Color(theme.ColorNameForeground))
 	v.TextSize = theme.TextSize() * 1.9
-	v.TextStyle.Bold = true
+	v.TextStyle = headingStyle
 	sub := canvas.NewText("", cMuted())
 	sub.TextSize = theme.CaptionTextSize()
 	t := &statTile{label: l, value: v, sub: sub}
@@ -65,11 +65,11 @@ func (t *statTile) set(value, sub string) {
 
 // header is a page title drawn on the backdrop (always light, shadowed).
 func header(title, subtitle string) fyne.CanvasObject {
-	_, _, t := shadowText(title, theme.TextSize()*1.7, true)
+	_, _, t := shadowText(title, theme.TextSize()*1.7, headingStyle)
 	if subtitle == "" {
 		return container.NewPadded(t)
 	}
-	_, _, s := shadowText(subtitle, theme.TextSize()*0.95, false)
+	_, _, s := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
 	return container.NewPadded(container.NewVBox(t, s))
 }
 
