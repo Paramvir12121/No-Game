@@ -366,7 +366,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.runSub.Truncation = fyne.TextTruncateEllipsis
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
-	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), func() { p.u.focus.stopDialog() })
+	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
 	p.workingOn = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
 	p.workingOn.Truncation = fyne.TextTruncateEllipsis // empty when no task, but keeps its line so the panel doesn't grow

@@ -1,0 +1,186 @@
+package ui
+
+import (
+	"fmt"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/model"
+)
+
+// workLog is the manual timer, "Add time…" and today's recorded time,
+// shown on the Stats page.
+type workLog struct {
+	u   *UI
+	obj fyne.CanvasObject
+
+	swTask  *taskEntry
+	swLabel *widget.Label
+	swBtn   *widget.Button
+	log     *fyne.Container
+}
+
+func newWorkLog(u *UI) *workLog {
+	l := &workLog{u: u}
+	l.swTask = newTaskEntry(u.w, u.svc, "Task you're timing")
+	l.swLabel = widget.NewLabel("")
+	l.swBtn = widget.NewButtonWithIcon("Start timer", theme.MediaPlayIcon(), l.toggleStopwatch)
+	addTime := widget.NewButtonWithIcon("Add time…", theme.ContentAddIcon(), l.addTimeDialog)
+	timer := card("Manual timer", container.NewVBox(
+		widget.NewLabel("Track work that doesn't fit a Pomodoro, or add time afterwards."),
+		container.NewBorder(nil, nil, nil, container.NewHBox(l.swBtn, addTime), l.swTask.e),
+		l.swLabel,
+	))
+	l.log = container.NewVBox()
+	l.obj = container.NewGridWithColumns(2, timer, card("Today's log", l.log))
+	return l
+}
+
+func (l *workLog) refresh() {
+	if sw, running := l.u.svc.Stopwatch(); running {
+		l.swTask.show(sw.TaskID)
+	}
+	l.tick(time.Now())
+
+	l.log.RemoveAll()
+	entries, _ := l.u.svc.EntriesOn(time.Now())
+	titles := map[int64]string{}
+	all, _ := l.u.svc.Tasks()
+	for _, t := range all {
+		titles[t.ID] = t.Title
+	}
+	for _, e := range entries {
+		e := e
+		end := "now"
+		if !e.End.IsZero() {
+			end = e.End.Format("15:04")
+		}
+		what := titles[e.TaskID]
+		if what == "" {
+			what = "No task"
+		}
+		src := "Pomodoro"
+		if e.Source == model.EntryManual {
+			src = "Manual"
+		}
+		secs := e.Seconds
+		if e.End.IsZero() {
+			secs = int(time.Since(e.Start).Seconds())
+		}
+		row := widget.NewLabel(fmt.Sprintf("%s–%s   %s   %s · %s", e.Start.Format("15:04"), end, fmtDur(secs), what, src))
+		row.Truncation = fyne.TextTruncateEllipsis
+		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+			dialog.ShowConfirm("Delete entry", "Remove this time entry from your stats?", func(ok bool) {
+				if ok {
+					showErr(l.u.w, l.u.svc.DeleteTimeEntry(e.ID))
+				}
+			}, l.u.w)
+		})
+		del.Importance = widget.LowImportance
+		if e.End.IsZero() {
+			del.Disable()
+		}
+		l.log.Add(container.NewBorder(nil, nil, nil, del, row))
+	}
+	if len(entries) == 0 {
+		empty := widget.NewLabel("No focus time recorded today yet.")
+		empty.Importance = widget.LowImportance
+		l.log.Add(empty)
+	}
+}
+
+func (l *workLog) tick(now time.Time) {
+	if sw, ok := l.u.svc.Stopwatch(); ok {
+		l.swBtn.SetText("Stop timer")
+		l.swBtn.SetIcon(theme.MediaStopIcon())
+		l.swLabel.SetText("Running for " + clock(now.Sub(sw.Start)))
+	} else {
+		l.swBtn.SetText("Start timer")
+		l.swBtn.SetIcon(theme.MediaPlayIcon())
+		l.swLabel.SetText("")
+	}
+}
+
+func (l *workLog) toggleStopwatch() {
+	if _, ok := l.u.svc.Stopwatch(); ok {
+		showErr(l.u.w, l.u.svc.StopStopwatch())
+		return
+	}
+	id, err := l.swTask.resolve()
+	if err != nil {
+		showErr(l.u.w, err)
+		return
+	}
+	showErr(l.u.w, l.u.svc.StartStopwatch(id))
+}
+
+func (l *workLog) addTimeDialog() {
+	task := newTaskEntry(l.u.w, l.u.svc, "Task (optional)")
+	task.e.SetText(l.swTask.e.Text)
+	date := widget.NewDateEntry()
+	today := time.Now()
+	date.SetDate(&today)
+	start := widget.NewEntry()
+	start.SetText(time.Now().Add(-time.Hour).Format("15:04"))
+	mins := widget.NewEntry()
+	mins.SetText("30")
+	dialog.ShowForm("Add time", "Add", "Cancel", []*widget.FormItem{
+		widget.NewFormItem("Task", task.e),
+		widget.NewFormItem("Date", date),
+		widget.NewFormItem("Start (HH:MM)", start),
+		widget.NewFormItem("Minutes", mins),
+	}, func(ok bool) {
+		if !ok {
+			return
+		}
+		if date.Date == nil {
+			showErr(l.u.w, fmt.Errorf("pick a date"))
+			return
+		}
+		t, err := time.ParseInLocation("15:04", start.Text, time.Local)
+		if err != nil {
+			showErr(l.u.w, fmt.Errorf("start time must look like 14:30"))
+			return
+		}
+		d := *date.Date
+		at := time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
+		id, err := task.resolve()
+		if err != nil {
+			showErr(l.u.w, err)
+			return
+		}
+		showErr(l.u.w, l.u.svc.AddManualEntry(id, at, time.Duration(atoi(mins.Text, 0))*time.Minute))
+	}, l.u.w)
+}
+
+// ---------------------------------------------------------------- stop
+
+var interruptReasons = []string{"Phone", "Got distracted", "Someone interrupted", "Meeting", "Done early", "Other"}
+
+// stopFocusDialog stops the timer, asking why when a focus session is cut
+// short (shown in Stats).
+func (u *UI) stopFocusDialog() {
+	fs := u.svc.Focus()
+	if fs.Phase != model.PhaseFocus {
+		u.svc.FocusStop("")
+		return
+	}
+	reason := widget.NewSelectEntry(interruptReasons)
+	reason.SetPlaceHolder("Optional")
+	dialog.ShowForm("Stop focus session", "Stop", "Keep going", []*widget.FormItem{
+		widget.NewFormItem("Why did you stop?", reason),
+	}, func(ok bool) {
+		if ok {
+			r := reason.Text
+			if r == "" {
+				r = "stopped"
+			}
+			u.svc.FocusStop(r)
+		}
+	}, u.w)
+}

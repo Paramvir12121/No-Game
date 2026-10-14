@@ -51,7 +51,6 @@ type UI struct {
 	bg      *backdrop
 
 	dash     *dashPage
-	focus    *focusPage
 	tasks    *tasksPage
 	sched    *schedPage
 	lists    *listsPage
@@ -84,19 +83,18 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.w.SetCloseIntercept(u.hide)
 
 	u.dash = newDashPage(u)
-	u.focus = newFocusPage(u)
 	u.tasks = newTasksPage(u)
 	u.sched = newSchedPage(u)
 	u.lists = newListsPage(u)
 	u.stats = newStatsPage(u)
 	u.settings = newSettingsPage(u)
-	u.pages = []page{u.dash, u.focus, u.tasks, u.sched, u.lists, u.stats, u.settings}
+	u.pages = []page{u.dash, u.tasks, u.sched, u.lists, u.stats, u.settings}
 
 	// Shell: backdrop (image or gradient) under a rail of round icon
 	// buttons and the page area; only the current page is visible.
-	icons := []fyne.Resource{theme.HomeIcon(), iconTomatoNav, theme.ListIcon(), theme.CalendarIcon(),
+	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
-	names := []string{"Home", "Focus", "Tasks", "Schedule", "Block", "Stats", "Settings"}
+	names := []string{"Home", "Tasks", "Schedule", "Block", "Stats", "Settings"}
 	rail := container.NewVBox()
 	pageObjs := make([]fyne.CanvasObject, len(u.pages))
 	for i, p := range u.pages {
@@ -136,7 +134,6 @@ func (u *UI) currentPage() page { return u.pages[u.current] }
 // Page indexes for showPage.
 const (
 	pageDash = iota
-	pageFocus
 	pageTasks
 	pageSched
 	pageLists
@@ -293,14 +290,13 @@ func (u *UI) onEvent(e app.Event) {
 	}
 	switch e.Kind {
 	case app.EvFocus:
-		u.focus.refresh()
+		u.stats.log.refresh()
 		u.dash.refresh()
 	case app.EvPolicy, app.EvBlock:
 		u.dash.refresh()
-		u.focus.refreshBlocking()
 	case app.EvTasks:
 		u.tasks.refresh()
-		u.focus.refresh()
+		u.stats.log.refresh()
 		u.dash.refresh()
 	case app.EvSchedules:
 		u.sched.refresh()
@@ -310,10 +306,9 @@ func (u *UI) onEvent(e app.Event) {
 		u.sched.refresh()
 		u.dash.refresh()
 	case app.EvSettings:
-		u.focus.refresh()
 		u.dash.refresh()
 	case app.EvTime:
-		u.focus.refresh()
+		u.stats.log.refresh()
 		u.dash.refresh()
 	}
 }
@@ -328,7 +323,7 @@ func (u *UI) clock() {
 		n++
 		fyne.Do(func() {
 			if u.visible {
-				for _, p := range []page{u.dash, u.focus} {
+				for _, p := range []page{u.dash, u.stats} {
 					if tk, ok := p.(ticker); ok {
 						tk.tick(now)
 					}
