@@ -508,3 +508,27 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 		t.Fatal("on the Tasks page the Undo bar sits inside the task panel")
 	}
 }
+
+func TestBlockListWebsitesTab(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	p := u.lists
+	u.showPage(pageLists)
+	if p.tabs.Items[1].Text != "Websites (0)" {
+		t.Fatalf("websites tab %q", p.tabs.Items[1].Text)
+	}
+	test.Tap(p.quick["youtube.com"])
+	if p.tabs.Items[1].Text != "Websites (1)" || !p.quick["youtube.com"].Disabled() {
+		t.Fatal("quick add puts the site in the list once")
+	}
+	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "https://www.Reddit.com/r/golang/"}); err != nil {
+		t.Fatal(err)
+	}
+	last := p.rules[len(p.rules)-1]
+	if last.Kind != model.RuleWebsite || last.Value != "reddit.com" {
+		t.Fatalf("pasted link stored as %+v", last)
+	}
+	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "not a site"}); err == nil {
+		t.Fatal("nonsense must be rejected")
+	}
+}

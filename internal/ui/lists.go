@@ -33,13 +33,16 @@ type listsPage struct {
 	selected int64
 	sideList *widget.List
 
-	editor   *fyne.Container
-	name     *widget.Entry
-	color    *widget.Select
-	rules    []model.BlockRule
-	rulesBox *fyne.Container
-	usedBy   *widget.Label
-	dirty    bool
+	editor  *fyne.Container
+	name    *widget.Entry
+	color   *widget.Select
+	rules   []model.BlockRule
+	progBox *fyne.Container // program rules
+	siteBox *fyne.Container // website rules
+	tabs    *container.AppTabs
+	quick   map[string]*widget.Button // one-click website buttons
+	usedBy  *widget.Label
+	dirty   bool
 }
 
 func newListsPage(u *UI) *listsPage {
@@ -79,19 +82,20 @@ func newListsPage(u *UI) *listsPage {
 	p.name = widget.NewEntry()
 	p.name.OnChanged = func(string) { p.dirty = true }
 	p.color = widget.NewSelect(userColors, func(string) { p.dirty = true })
-	p.rulesBox = container.NewVBox()
+	p.progBox = container.NewVBox()
+	p.siteBox = container.NewVBox()
 	p.usedBy = widget.NewLabel("")
 	p.usedBy.Importance = widget.LowImportance
 	p.usedBy.Wrapping = fyne.TextWrapWord
 
+	// Programs tab.
 	value := widget.NewEntry()
 	value.SetPlaceHolder("steam.exe")
-	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob], ruleKindLabels[model.RuleWebsite]}, func(sel string) {
+	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob]}, func(sel string) {
 		value.SetPlaceHolder(map[string]string{
 			ruleKindLabels[model.RuleExeName]: "steam.exe",
 			ruleKindLabels[model.RuleExePath]: `C:\Games\Game.exe`,
 			ruleKindLabels[model.RuleGlob]:    "*launcher*.exe",
-			ruleKindLabels[model.RuleWebsite]: "youtube.com (or paste a link)",
 		}[sel])
 	})
 	kind.SetSelected(ruleKindLabels[model.RuleExeName])
@@ -112,10 +116,52 @@ func newListsPage(u *UI) *listsPage {
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
 	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
 	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked. " +
-		"Website blocks a site and all its subdomains in every browser (youtube.com also covers www. and m.youtube.com); paste a link and it's shortened to the site.")
+	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked.")
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
+	programs := container.NewVBox(
+		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
+		container.NewHBox(pick, browse),
+		p.progBox,
+		help,
+	)
+
+	// Websites tab.
+	site := widget.NewEntry()
+	site.SetPlaceHolder("youtube.com, or paste a link")
+	addSite := func() {
+		if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: site.Text}); err != nil {
+			showErr(u.w, err)
+			return
+		}
+		site.SetText("")
+	}
+	site.OnSubmitted = func(string) { addSite() }
+	addSiteBtn := widget.NewButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
+	addSiteBtn.Importance = widget.HighImportance
+	p.quick = map[string]*widget.Button{}
+	quickRow := container.NewGridWithColumns(4)
+	for _, q := range quickSites {
+		q := q
+		b := widget.NewButton(q.name, func() { showErr(u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: q.domain})) })
+		p.quick[q.domain] = b
+		quickRow.Add(b)
+	}
+	siteHelp := widget.NewLabel("A website is blocked in every browser (Chrome, Edge, Firefox, Brave, Opera) while this list is blocking, " +
+		"together with its subdomains: youtube.com also covers www.youtube.com and m.youtube.com. No browser extension is needed.")
+	siteHelp.Wrapping = fyne.TextWrapWord
+	siteHelp.Importance = widget.LowImportance
+	websites := container.NewVBox(
+		container.NewBorder(nil, nil, nil, addSiteBtn, site),
+		widget.NewLabel("Quick add:"),
+		quickRow,
+		p.siteBox,
+		siteHelp,
+	)
+	p.tabs = container.NewAppTabs(
+		container.NewTabItemWithIcon("Programs", theme.ComputerIcon(), programs),
+		container.NewTabItemWithIcon("Websites", iconGlobe, websites),
+	)
 
 	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), p.save)
 	save.Importance = widget.HighImportance
@@ -130,15 +176,11 @@ func newListsPage(u *UI) *listsPage {
 	del.Importance = widget.DangerImportance
 
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color))
+	// Save sits at the top so it is in view whichever tab is open.
 	p.editor = container.NewVBox(
-		form,
-		widget.NewLabelWithStyle("Blocked programs and websites", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
-		p.rulesBox,
-		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
-		container.NewHBox(pick, browse),
-		help,
+		container.NewBorder(nil, nil, nil, container.NewVBox(save, del), form),
 		p.usedBy,
-		container.NewHBox(save, spacer(), del),
+		p.tabs,
 	)
 
 	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
@@ -198,25 +240,57 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 	p.dirty = false
 }
 
+// quickSites are one-click additions on the Websites tab.
+var quickSites = []struct{ name, domain string }{
+	{"YouTube", "youtube.com"}, {"Reddit", "reddit.com"}, {"X / Twitter", "x.com"}, {"Instagram", "instagram.com"},
+	{"TikTok", "tiktok.com"}, {"Facebook", "facebook.com"}, {"Twitch", "twitch.tv"}, {"Netflix", "netflix.com"},
+}
+
 func (p *listsPage) renderRules() {
-	p.rulesBox.RemoveAll()
-	if len(p.rules) == 0 {
-		l := widget.NewLabel("Nothing yet.")
-		l.Importance = widget.LowImportance
-		p.rulesBox.Add(l)
-	}
+	p.progBox.RemoveAll()
+	p.siteBox.RemoveAll()
+	nProg, nSite := 0, 0
+	have := map[string]bool{}
 	for i, r := range p.rules {
 		i := i
-		k := widget.NewLabel(ruleKindLabels[r.Kind])
-		k.Importance = widget.LowImportance
 		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
 			p.rules = append(p.rules[:i], p.rules[i+1:]...)
 			p.dirty = true
 			p.renderRules()
 		})
 		rm.Importance = widget.LowImportance
-		p.rulesBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, widget.NewLabel(r.Value)))
+		if r.Kind == model.RuleWebsite {
+			nSite++
+			have[r.Value] = true
+			p.siteBox.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), rm, widget.NewLabel(r.Value)))
+			continue
+		}
+		nProg++
+		k := widget.NewLabel(ruleKindLabels[r.Kind])
+		k.Importance = widget.LowImportance
+		p.progBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, widget.NewLabel(r.Value)))
 	}
+	empty := func(box *fyne.Container, msg string) {
+		l := widget.NewLabel(msg)
+		l.Importance = widget.LowImportance
+		box.Add(l)
+	}
+	if nProg == 0 {
+		empty(p.progBox, "No programs in this list.")
+	}
+	if nSite == 0 {
+		empty(p.siteBox, "No websites in this list yet. Type one above or use Quick add.")
+	}
+	for d, b := range p.quick {
+		if have[d] {
+			b.Disable()
+		} else {
+			b.Enable()
+		}
+	}
+	p.tabs.Items[0].Text = fmt.Sprintf("Programs (%d)", nProg)
+	p.tabs.Items[1].Text = fmt.Sprintf("Websites (%d)", nSite)
+	p.tabs.Refresh()
 }
 
 func (p *listsPage) addRule(r model.BlockRule) error {
