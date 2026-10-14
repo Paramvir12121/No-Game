@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -14,16 +16,29 @@ import (
 // toastFor is how long Undo is offered.
 const toastFor = 5 * time.Second
 
-// toast is the bar at the bottom of the window that offers Undo for a few
-// seconds after a task is completed or deleted, instead of asking first.
+// toast is the bar that offers Undo for a few seconds after tasks are
+// completed or deleted, instead of asking first. Actions taken while it
+// shows stack up ("Deleted 2 tasks"): Undo reverts them all, and they all
+// become final together when the offer ends.
 type toast struct {
-	obj    *fyne.Container // full-window layer; empty space lets clicks through
-	bar    fyne.CanvasObject
-	msg    *widget.Label
-	gen    int // bumped on every show/undo so stale timers do nothing
+	obj     *fyne.Container // full-window layer; empty space lets clicks through
+	bar     fyne.CanvasObject
+	msg     *widget.Label
+	gen     int // bumped on every show/undo so stale timers do nothing
+	pending []undoAction
+	place   toastPlace                  // where the bar goes; nil = bottom centre
+	after   func(time.Duration, func()) // a timer; tests replace it
+}
+
+// toastPlace positions a bar of the given size in the window (window
+// coordinates), so it can avoid covering panels.
+type toastPlace func(bar fyne.Size) fyne.Position
+
+type undoAction struct {
+	verb   string // "Completed" or "Deleted"
+	title  string
 	undo   func()
-	commit func()
-	after  func(time.Duration, func()) // a timer; tests replace it
+	commit func() // may be nil
 }
 
 func newToast() *toast {
@@ -34,18 +49,18 @@ func newToast() *toast {
 	btn.Importance = widget.HighImportance
 	t.bar = glass(container.NewBorder(nil, nil, nil, btn, t.msg))
 	t.bar.Hide()
-	t.obj = container.New(toastLayout{}, t.bar)
+	t.obj = container.New(&toastLayout{t: t}, t.bar)
 	return t
 }
 
-// show offers Undo for msg. commit (may be nil) runs when the offer ends
-// without Undo: on timeout, when another toast replaces it, or on quit.
-func (t *toast) show(msg string, undo, commit func()) {
-	t.flush()
-	t.undo, t.commit = undo, commit
+// show adds an action to the Undo offer and restarts its timer. commit
+// (may be nil) runs when the offer ends without Undo: on timeout or quit.
+func (t *toast) show(verb, title string, undo, commit func(), place toastPlace) {
+	t.pending = append(t.pending, undoAction{verb: verb, title: title, undo: undo, commit: commit})
+	t.place = place
 	t.gen++
 	gen := t.gen
-	t.msg.SetText(msg)
+	t.msg.SetText(t.message())
 	t.bar.Show()
 	t.obj.Refresh()
 	t.after(toastFor, func() {
@@ -55,62 +70,98 @@ func (t *toast) show(msg string, undo, commit func()) {
 	})
 }
 
-// flush makes the pending action final.
+// message is "Completed “Essay”" for one action and a count for several,
+// e.g. "Completed 1 · deleted 2 tasks".
+func (t *toast) message() string {
+	if len(t.pending) == 1 {
+		a := t.pending[0]
+		return a.verb + " “" + a.title + "”"
+	}
+	counts := map[string]int{}
+	var verbs []string
+	for _, a := range t.pending {
+		if counts[a.verb] == 0 {
+			verbs = append(verbs, a.verb)
+		}
+		counts[a.verb]++
+	}
+	var parts []string
+	for i, v := range verbs {
+		label := v
+		if i > 0 {
+			label = strings.ToLower(v)
+		}
+		parts = append(parts, fmt.Sprintf("%s %d", label, counts[v]))
+	}
+	return strings.Join(parts, " · ") + " tasks"
+}
+
+// flush makes the pending actions final.
 func (t *toast) flush() {
-	c := t.commit
-	t.undo, t.commit = nil, nil
+	acts := t.pending
+	t.pending = nil
 	t.bar.Hide()
-	if c != nil {
-		c()
+	for _, a := range acts {
+		if a.commit != nil {
+			a.commit()
+		}
 	}
 }
 
+// doUndo reverts every pending action, newest first.
 func (t *toast) doUndo() {
-	u := t.undo
-	t.undo, t.commit = nil, nil
+	acts := t.pending
+	t.pending = nil
 	t.gen++
 	t.bar.Hide()
-	if u != nil {
-		u()
+	for i := len(acts) - 1; i >= 0; i-- {
+		if acts[i].undo != nil {
+			acts[i].undo()
+		}
 	}
 }
 
-// toastLayout centres the bar near the bottom, clear of the dock.
-type toastLayout struct{}
+// toastLayout puts the bar where its source asks, or bottom centre.
+type toastLayout struct{ t *toast }
 
-func (toastLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+func (l *toastLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	for _, o := range objs {
-		w := min(max(o.MinSize().Width, 360), 480, size.Width-24)
-		h := o.MinSize().Height
-		o.Resize(fyne.NewSize(w, h))
-		o.Move(fyne.NewPos((size.Width-w)/2, size.Height-h-78))
+		w := min(max(o.MinSize().Width, 340), 420, size.Width-24)
+		bar := fyne.NewSize(w, o.MinSize().Height)
+		o.Resize(bar)
+		pos := fyne.NewPos((size.Width-w)/2, size.Height-bar.Height-78)
+		if l.t.place != nil {
+			pos = l.t.place(bar)
+		}
+		o.Move(pos)
 	}
 }
 
-func (toastLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+func (*toastLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // ---------------------------------------------------------------- task actions
 
-// completeTask ticks a task and offers Undo.
-func (u *UI) completeTask(t model.Task) {
+// completeTask ticks a task and offers Undo; place says where the Undo bar
+// goes (near the list it came from).
+func (u *UI) completeTask(t model.Task, place toastPlace) {
 	c, err := u.svc.CompleteTaskUndoable(t.ID)
 	if err != nil {
 		showErr(u.w, err)
 		return
 	}
-	u.toast.show("Completed “"+t.Title+"”", func() { showErr(u.w, u.svc.UndoComplete(c)) }, nil)
+	u.toast.show("Completed", t.Title, func() { showErr(u.w, u.svc.UndoComplete(c)) }, nil, place)
 }
 
 // deleteTask hides a task at once and deletes it when the Undo offer ends,
 // so Undo keeps its recorded time attached.
-func (u *UI) deleteTask(t model.Task) {
+func (u *UI) deleteTask(t model.Task, place toastPlace) {
 	wasCurrent := u.svc.Focus().TaskID == t.ID
 	u.pendingDelete[t.ID] = true
 	if wasCurrent {
 		u.svc.FocusSetTask(0)
 	}
 	u.refreshTaskViews()
-	u.toast.show("Deleted “"+t.Title+"”", func() {
+	u.toast.show("Deleted", t.Title, func() {
 		delete(u.pendingDelete, t.ID)
 		if wasCurrent && u.svc.Focus().TaskID == 0 {
 			u.svc.FocusSetTask(t.ID)
@@ -119,7 +170,7 @@ func (u *UI) deleteTask(t model.Task) {
 	}, func() {
 		delete(u.pendingDelete, t.ID)
 		showErr(u.w, u.svc.DeleteTask(t.ID))
-	})
+	}, place)
 }
 
 func (u *UI) refreshTaskViews() {

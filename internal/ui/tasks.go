@@ -2,11 +2,13 @@ package ui
 
 import (
 	"fmt"
+	"image/color"
 	"sort"
 	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
@@ -32,11 +34,13 @@ type tasksPage struct {
 	view    *widget.RadioGroup
 	project *widget.Select
 	quick   *widget.Entry
-	list    *widget.List
+	sort    *sortable // task rows; drag to reorder
+	rows    *rowCache
 	empty   *widget.Label
 
 	shown    []model.Task
 	steps    map[int64][2]int // done/total steps per task
+	panel    fyne.CanvasObject
 	projects map[int64]model.Project
 	projIDs  map[string]int64
 }
@@ -89,7 +93,10 @@ func newTasksPage(u *UI) *tasksPage {
 		hint.SetText(previewText(parsed, parsed.Project, u.svc.Now()))
 	}
 
-	p.list = widget.NewList(func() int { return len(p.shown) }, p.newRow, p.updateRow)
+	p.rows = newRowCache()
+	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
+		showErr(u.w, u.svc.MoveTaskTo(keys, id, to))
+	})
 	p.empty = widget.NewLabel("")
 	p.empty.Importance = widget.LowImportance
 
@@ -97,7 +104,8 @@ func newTasksPage(u *UI) *tasksPage {
 		container.NewBorder(nil, nil, nil, addBtn, p.quick), hint,
 		container.NewBorder(nil, nil, p.view, container.NewHBox(p.project, manage)),
 	)
-	panel := glass(container.NewBorder(top, p.empty, nil, nil, p.list))
+	p.panel = glass(container.NewBorder(top, p.empty, nil, nil, p.sort.scroll))
+	panel := p.panel
 	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, panel))
 	return p
 }
@@ -105,6 +113,9 @@ func newTasksPage(u *UI) *tasksPage {
 func (p *tasksPage) content() fyne.CanvasObject { return p.root }
 
 func (p *tasksPage) refresh() {
+	if p.sort.deferRefresh(p.refresh) { // not under a drag
+		return
+	}
 	projects, _ := p.u.svc.Projects()
 	p.projects = map[int64]model.Project{}
 	p.projIDs = map[string]int64{allProjects: -1, noProject: 0}
@@ -165,7 +176,16 @@ func (p *tasksPage) refresh() {
 	case viewDone:
 		sort.SliceStable(p.shown, func(i, j int) bool { return p.shown[i].CompletedAt.After(p.shown[j].CompletedAt) })
 	}
-	p.list.Refresh()
+	keys := make([]int64, len(p.shown))
+	objs := make([]fyne.CanvasObject, len(p.shown))
+	p.rows.begin()
+	for i, t := range p.shown {
+		t := t
+		keys[i] = t.ID
+		objs[i] = p.rows.get(t.ID, p.rowSig(t, now), func() fyne.CanvasObject { return p.taskRow(t, now) })
+	}
+	p.rows.end()
+	p.sort.set(keys, objs)
 	if len(p.shown) == 0 {
 		p.empty.SetText("No tasks here.")
 	} else {
@@ -173,45 +193,33 @@ func (p *tasksPage) refresh() {
 	}
 }
 
-// Row layout: [check] title / meta ............ [focus][up][down][edit][delete]
-func (p *tasksPage) newRow() fyne.CanvasObject {
-	check := widget.NewCheck("", nil)
-	title := widget.NewLabel("")
-	title.Truncation = fyne.TextTruncateEllipsis
-	meta := widget.NewLabel("")
-	meta.Importance = widget.LowImportance
-	meta.Truncation = fyne.TextTruncateEllipsis
-	btn := func(icon fyne.Resource) *widget.Button {
-		b := widget.NewButtonWithIcon("", icon, nil)
-		b.Importance = widget.LowImportance
-		return b
-	}
-	buttons := container.NewHBox(btn(theme.MediaPlayIcon()), btn(theme.MoveUpIcon()), btn(theme.MoveDownIcon()), btn(theme.DocumentCreateIcon()), btn(theme.DeleteIcon()))
-	return container.NewBorder(nil, nil, check, buttons, container.NewVBox(title, meta))
+// canReorder: your own order can be changed in the Open and Today views;
+// Upcoming and Done are sorted by date.
+func (p *tasksPage) canReorder() bool {
+	return p.view.Selected == viewOpen || p.view.Selected == viewToday
 }
 
-func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
-	if i >= len(p.shown) {
-		return
-	}
-	t := p.shown[i]
-	row := o.(*fyne.Container)
-	var check *widget.Check
-	var buttons, text *fyne.Container
-	for _, obj := range row.Objects {
-		switch v := obj.(type) {
-		case *widget.Check:
-			check = v
-		case *fyne.Container:
-			if _, ok := v.Objects[0].(*widget.Button); ok {
-				buttons = v
-			} else {
-				text = v
-			}
+// rowSig is everything a task row shows, so unchanged rows are reused.
+func (p *tasksPage) rowSig(t model.Task, now time.Time) string {
+	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%s|%v|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
+		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.projects[t.ProjectID].Name, p.canReorder(), relDay(now, now))
+}
+
+// taskRow: [grip][check] title / meta ............ [focus][edit][delete].
+// Drag the row's background to reorder (Open and Today views).
+func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
+	check := widget.NewCheck("", nil)
+	check.SetChecked(t.Status == model.TaskDone)
+	check.OnChanged = func(on bool) {
+		if on {
+			p.u.completeTask(t, p.toastSpot) // offers Undo
+		} else {
+			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
 		}
 	}
-	title, meta := text.Objects[0].(*widget.Label), text.Objects[1].(*widget.Label)
-	title.TextStyle.Bold = t.Priority == 3 // set before SetText, which refreshes
+	title := widget.NewLabel("")
+	title.Truncation = fyne.TextTruncateEllipsis
+	title.TextStyle.Bold = t.Priority == 3
 	if t.Priority > 0 {
 		title.SetText(strings.Repeat("!", t.Priority) + " " + t.Title)
 	} else {
@@ -221,7 +229,6 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 	if pr, ok := p.projects[t.ProjectID]; ok {
 		parts = append(parts, "#"+pr.Name)
 	}
-	now := time.Now()
 	if !t.DueAt.IsZero() {
 		d := "due " + dueText(t.DueAt, now)
 		if t.Status != model.TaskDone && t.DueAt.Before(now) {
@@ -244,41 +251,34 @@ func (p *tasksPage) updateRow(i widget.ListItemID, o fyne.CanvasObject) {
 	if t.Notes != "" {
 		parts = append(parts, strings.SplitN(t.Notes, "\n", 2)[0])
 	}
-	meta.SetText(strings.Join(parts, "  ·  "))
+	meta := widget.NewLabel(strings.Join(parts, "  ·  "))
+	meta.Importance = widget.LowImportance
+	meta.Truncation = fyne.TextTruncateEllipsis
 
-	check.OnChanged = nil
-	check.SetChecked(t.Status == model.TaskDone)
-	check.OnChanged = func(on bool) {
-		if on {
-			p.u.completeTask(t) // offers Undo
-		} else {
-			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
-		}
+	btn := func(icon fyne.Resource, tap func()) *widget.Button {
+		b := widget.NewButtonWithIcon("", icon, tap)
+		b.Importance = widget.LowImportance
+		return b
 	}
+	buttons := container.NewHBox()
+	if t.Status != model.TaskDone {
+		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageFocus) }))
+	}
+	buttons.Add(btn(theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
+	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
-	ids := make([]int64, len(p.shown))
-	for k, s := range p.shown {
-		ids[k] = s.ID
+	grip := newRowGrip()
+	left := container.NewHBox(check)
+	if p.canReorder() {
+		left = container.NewHBox(grip, check)
 	}
-	b := buttons.Objects
-	b[0].(*widget.Button).OnTapped = func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageFocus) }
-	b[1].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, -1)) }
-	b[2].(*widget.Button).OnTapped = func() { showErr(p.u.w, p.u.svc.MoveTask(ids, t.ID, 1)) }
-	b[3].(*widget.Button).OnTapped = func() { p.editDialog(t) }
-	b[4].(*widget.Button).OnTapped = func() { p.u.deleteTask(t) } // offers Undo
-	reorder := p.view.Selected == viewOpen || p.view.Selected == viewToday
-	for _, k := range []int{1, 2} {
-		if reorder {
-			b[k].(*widget.Button).Show()
-		} else {
-			b[k].(*widget.Button).Hide()
-		}
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 6
+	held := func(on bool) {
+		styleRow(bg, false, on)
+		grip.setHeld(on)
 	}
-	if t.Status == model.TaskDone {
-		b[0].(*widget.Button).Hide()
-	} else {
-		b[0].(*widget.Button).Show()
-	}
+	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, left, buttons, container.NewVBox(title, meta)))
 }
 
 var repeatOptions = []string{"Never", "Every day", "Weekdays", "Weekly on the due day", "Every N days"}
@@ -476,4 +476,11 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	}
 	fill()
 	return box
+}
+
+// toastSpot puts the Undo bar inside the task panel, at its bottom.
+func (p *tasksPage) toastSpot(bar fyne.Size) fyne.Position {
+	o := fyne.CurrentApp().Driver().AbsolutePositionForObject(p.panel)
+	s := p.panel.Size()
+	return o.AddXY((s.Width-bar.Width)/2, s.Height-bar.Height-12)
 }

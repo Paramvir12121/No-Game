@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
@@ -35,7 +36,7 @@ func findAll[T any](o fyne.CanvasObject) []T {
 // rowButtons returns a checklist row's [steps, current, delete] buttons.
 func rowButtons(t *testing.T, d *dashPage, i int) (steps, current, del *widget.Button) {
 	t.Helper()
-	b := findAll[*widget.Button](d.rows.Objects[i])
+	b := findAll[*widget.Button](d.sort.rows.Objects[i])
 	if len(b) < 3 {
 		t.Fatalf("row %d has %d buttons", i, len(b))
 	}
@@ -145,7 +146,7 @@ func TestChecklistUndo(t *testing.T) {
 
 	// Completing offers Undo; Undo reopens.
 	alpha := d.items[0]
-	findAll[*widget.Check](d.rows.Objects[0])[0].SetChecked(true)
+	findAll[*widget.Check](d.sort.rows.Objects[0])[0].SetChecked(true)
 	if got, _ := u.svc.Task(alpha.ID); got.Status != model.TaskDone || !u.toast.bar.Visible() {
 		t.Fatal("ticking completes the task and shows the Undo bar")
 	}
@@ -189,32 +190,33 @@ func TestChecklistReorderByDragging(t *testing.T) {
 	if titles(d) != "Alpha,Bravo,Charlie" {
 		t.Fatalf("start %s", titles(d))
 	}
-	surface := func(i int) *rowSurface { return findAll[*rowSurface](d.rows.Objects[i])[0] }
+	surface := func(i int) *sortSurface { return findAll[*sortSurface](d.sort.rows.Objects[i])[0] }
 	alpha := surface(0)
 	if alpha.Cursor() != grabCursor {
 		t.Fatal("a task shows an open hand: it can be picked up")
 	}
-	rowH := d.rows.Objects[0].Size().Height
+	rowH := d.sort.rows.Objects[0].Size().Height
 	// Pick Alpha up by its middle and move it down past Bravo.
 	alpha.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}, Dragged: fyne.NewDelta(0, 0)})
 	if heldCursor != grabbingCursor || alpha.Cursor() != grabbingCursor || surface(1).Cursor() != grabbingCursor {
 		t.Fatal("while held, the pointer is a closed hand everywhere on the list")
 	}
-	if alpha.bg.StrokeWidth != 2 || !alpha.grip.held {
+	bg := alpha.box.(*fyne.Container).Objects[0].(*canvas.Rectangle)
+	if bg.StrokeWidth != 2 || !findAll[*rowGrip](alpha.box)[0].held {
 		t.Fatal("the held task should lift (outline, accent grip)")
 	}
 	step := rowH + 8 // past the middle of the next row (rows have a small gap)
 	alpha.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, step)})
-	if d.rows.Objects[1] != alpha.box {
+	if d.sort.rows.Objects[1] != alpha.box {
 		t.Fatal("the held task moves into place while dragging, the others make room")
 	}
 	// A refresh during the drag waits for the drop.
 	d.refreshChecklist()
-	if d.rows.Objects[1] != alpha.box {
+	if d.sort.rows.Objects[1] != alpha.box {
 		t.Fatal("refreshing must not rebuild the list under a drag")
 	}
 	alpha.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, step)})
-	if d.rows.Objects[2] != alpha.box {
+	if d.sort.rows.Objects[2] != alpha.box {
 		t.Fatal("…and further down past Charlie")
 	}
 	alpha.DragEnd()
@@ -235,7 +237,11 @@ func TestChecklistReorderByDragging(t *testing.T) {
 	}
 	// Sorted by due date or priority there is no own order to change.
 	test.Tap(d.sortBtn)
-	if len(findAll[*rowGrip](d.rows)) != 0 || surface(0).Cursor() != desktop.DefaultCursor {
+	grips := 0
+	for _, r := range d.sort.rows.Objects {
+		grips += len(findAll[*rowGrip](r))
+	}
+	if grips != 0 || surface(0).Cursor() != desktop.DefaultCursor {
 		t.Fatal("no grab hand or grip when the list is sorted")
 	}
 }
@@ -246,17 +252,17 @@ func TestChecklistAutoScroll(t *testing.T) {
 		u.svc.QuickAdd(fmt.Sprintf("Task %02d", i))
 	}
 	d.refresh()
-	sc := d.rowsScroll
-	first := findAll[*rowSurface](d.rows.Objects[0])[0]
+	sc := d.sort.scroll
+	first := findAll[*sortSurface](d.sort.rows.Objects[0])[0]
 	first.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, 5)}})
 	for range 150 { // hold it at the bottom edge of the list
-		first.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, sc.Size().Height-d.drag.y+sc.Offset.Y-6)})
+		first.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, sc.Size().Height-d.sort.drag.y+sc.Offset.Y-6)})
 	}
 	if sc.Offset.Y == 0 {
 		t.Fatal("dragging at the bottom edge should scroll the list")
 	}
 	first.DragEnd()
-	if d.items[len(d.items)-1].ID != first.id {
+	if d.items[len(d.items)-1].ID != first.key {
 		t.Fatalf("the task should land at the end, got %s", titles(d))
 	}
 }
@@ -265,17 +271,17 @@ func TestChecklistSteps(t *testing.T) {
 	u, d := newChecklistUI(t)
 	steps, _, _ := rowButtons(t, d, 0)
 	test.Tap(steps)
-	entries := findAll[*widget.Entry](d.rows.Objects[0])
+	entries := findAll[*widget.Entry](d.sort.rows.Objects[0])
 	if len(entries) != 1 {
 		t.Fatal("expanding a task shows the Add a step field")
 	}
 	entries[0].OnSubmitted("Outline")
-	entries = findAll[*widget.Entry](d.rows.Objects[0])
+	entries = findAll[*widget.Entry](d.sort.rows.Objects[0])
 	entries[0].OnSubmitted("Draft")
 	if steps, _, _ = rowButtons(t, d, 0); steps.Text != "0/2" {
 		t.Fatalf("steps button %q", steps.Text)
 	}
-	checks := findAll[*widget.Check](d.rows.Objects[0])
+	checks := findAll[*widget.Check](d.sort.rows.Objects[0])
 	if len(checks) != 3 { // the task + two steps
 		t.Fatalf("%d checks", len(checks))
 	}
@@ -327,7 +333,7 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 	}
 	// Deleting from the Tasks page hides the task there too, with Undo.
 	u.toast.after = func(time.Duration, func()) {}
-	u.deleteTask(alpha)
+	u.deleteTask(alpha, nil)
 	for _, s := range u.tasks.shown {
 		if s.ID == alpha.ID {
 			t.Fatal("a task waiting to be deleted is hidden on the Tasks page")
@@ -336,5 +342,169 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 	u.toast.doUndo()
 	if len(u.tasks.shown) != 3 {
 		t.Fatalf("Undo should bring it back, shown %d", len(u.tasks.shown))
+	}
+}
+
+func TestTasksPageDragReorder(t *testing.T) {
+	u, _ := newChecklistUI(t)
+	p := u.tasks
+	p.view.SetSelected(viewOpen)
+	order := func() string {
+		var s []string
+		for _, task := range p.shown {
+			s = append(s, task.Title)
+		}
+		return strings.Join(s, ",")
+	}
+	if order() != "Alpha,Bravo,Charlie" {
+		t.Fatalf("start %s", order())
+	}
+	rows := p.sort.rows.Objects
+	if len(findAll[*widget.Button](rows[0])) != 3 {
+		t.Fatal("rows have focus, edit and delete buttons (no up/down any more)")
+	}
+	charlie := findAll[*sortSurface](rows[2])[0]
+	if charlie.Cursor() != grabCursor {
+		t.Fatal("tasks show an open hand")
+	}
+	h := rows[0].Size().Height
+	charlie.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, h/2)}})
+	if shield == nil || !shield.Visible() || shield.Cursor() != grabbingCursor {
+		t.Fatal("while holding, the whole window shows the closed hand (even over buttons)")
+	}
+	charlie.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, -2*(h+8))})
+	charlie.DragEnd()
+	if order() != "Charlie,Alpha,Bravo" || shield.Visible() {
+		t.Fatalf("after drop %s", order())
+	}
+	// The dashboard sees the same order.
+	if titles(u.dash) != "Charlie,Alpha,Bravo" {
+		t.Fatalf("dashboard order %s", titles(u.dash))
+	}
+	// Upcoming and Done are sorted by date: no dragging there.
+	p.view.SetSelected(viewDone)
+	if p.canReorder() {
+		t.Fatal("Done view can't be reordered")
+	}
+}
+
+func TestRowsAreReused(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.visible = false // skip the page refresh after each add
+	for i := range 300 {
+		u.svc.QuickAdd(fmt.Sprintf("Task %03d", i))
+	}
+	start := time.Now()
+	d.refreshChecklist()
+	first := time.Since(start)
+	before := append([]fyne.CanvasObject{}, d.sort.rows.Objects...)
+	start = time.Now()
+	d.refreshChecklist()
+	again := time.Since(start)
+	t.Logf("303 rows: first build %v, refresh %v", first, again)
+	for i, o := range d.sort.rows.Objects {
+		if o != before[i] {
+			t.Fatalf("row %d rebuilt although nothing changed", i)
+		}
+	}
+	// Changing one task rebuilds just that row.
+	task := d.items[5]
+	task.Title = "Renamed"
+	u.svc.SaveTask(task)
+	d.refreshChecklist()
+	changed := 0
+	for i, o := range d.sort.rows.Objects {
+		if o != before[i] {
+			changed++
+		}
+	}
+	if changed != 1 {
+		t.Fatalf("%d rows rebuilt, want 1", changed)
+	}
+}
+
+func TestUndoStacksActions(t *testing.T) {
+	u, d := newChecklistUI(t)
+	var expire func()
+	u.toast.after = func(_ time.Duration, f func()) { expire = f }
+	a, b, c := d.items[0], d.items[1], d.items[2]
+	u.completeTask(a, d.toastSpot)
+	u.deleteTask(b, d.toastSpot)
+	u.deleteTask(c, d.toastSpot)
+	if got := u.toast.msg.Text; got != "Completed 1 · deleted 2 tasks" {
+		t.Fatalf("message %q", got)
+	}
+	if _, err := u.svc.Task(b.ID); err != nil {
+		t.Fatal("a second action must not make the first delete final")
+	}
+	u.toast.doUndo()
+	if titles(d) != "Alpha,Bravo,Charlie" {
+		t.Fatalf("Undo should revert all three: %s", titles(d))
+	}
+	if got, _ := u.svc.Task(a.ID); got.Status != model.TaskTodo {
+		t.Fatal("completion not undone")
+	}
+	// Two deletes become final together.
+	u.deleteTask(b, d.toastSpot)
+	u.deleteTask(c, d.toastSpot)
+	if u.toast.msg.Text != "Deleted 2 tasks" {
+		t.Fatalf("message %q", u.toast.msg.Text)
+	}
+	expire()
+	if _, err := u.svc.Task(b.ID); err == nil {
+		t.Fatal("expired deletes are final")
+	}
+	if _, err := u.svc.Task(c.ID); err == nil {
+		t.Fatal("expired deletes are final")
+	}
+}
+
+func TestUndoBarAvoidsPanels(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	check := func(when string) {
+		t.Helper()
+		bar := u.toast.bar
+		br := rect{bar.Position().X, bar.Position().Y, bar.Size().Width, bar.Size().Height}
+		tasks := d.board.item("tasks")
+		for _, it := range d.board.items {
+			if !it.obj.Visible() {
+				continue
+			}
+			p := abs(it.obj)
+			r := rect{p.X, p.Y, it.obj.Size().Width, it.obj.Size().Height}
+			hit := br.x < r.x+r.w && r.x < br.x+br.w && br.y < r.y+r.h && r.y < br.y+br.h
+			inside := br.x >= r.x && br.x+br.w <= r.x+r.w && br.y >= r.y && br.y+br.h <= r.y+r.h
+			if hit && !(it == tasks && inside) {
+				t.Errorf("%s: Undo bar %+v covers the %s panel %+v", when, br, it.key, r)
+			}
+		}
+	}
+	u.completeTask(d.items[0], d.toastSpot)
+	check("default layout")
+	u.toast.doUndo()
+
+	// With every panel shown there may be no free space: it then stays
+	// inside the task panel.
+	for _, dp := range d.panels {
+		if !dp.obj.Visible() {
+			test.Tap(dp.btn)
+		}
+	}
+	u.w.Resize(fyne.NewSize(900, 700))
+	u.completeTask(d.items[0], d.toastSpot)
+	check("crowded window")
+	u.toast.doUndo()
+
+	// The Tasks page shows it inside its own panel.
+	u.showPage(pageTasks)
+	u.completeTask(u.tasks.shown[0], u.tasks.toastSpot)
+	bar, panel := u.toast.bar, u.tasks.panel
+	pp := abs(panel)
+	if bar.Position().Y+bar.Size().Height > pp.Y+panel.Size().Height || bar.Position().Y < pp.Y {
+		t.Fatal("on the Tasks page the Undo bar sits inside the task panel")
 	}
 }

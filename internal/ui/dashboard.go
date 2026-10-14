@@ -56,9 +56,8 @@ type dashPage struct {
 	filter     string
 	filterBtns map[string]*widget.Button
 	items      []model.Task // shown, in order
-	rows       *fyne.Container
-	rowsScroll *container.Scroll
-	drag       *rowDrag       // a task being dragged to a new place
+	sort       *sortable    // the task rows; drag to reorder
+	rowCache   *rowCache
 	expanded   map[int64]bool // tasks whose steps are open
 	stepFocus  int64          // task whose "Add a step" field keeps focus
 	doneBar    *chart
@@ -543,12 +542,9 @@ func (p *dashPage) addTask() {
 	if text == "" {
 		return
 	}
-	if p.listID > 0 && !strings.Contains(text, "#") {
-		if name := p.listSel.Selected; name != allTasksList {
-			text += " #" + strings.ReplaceAll(name, " ", "_")
-		}
-	}
-	if _, err := p.u.svc.QuickAdd(text); err != nil {
+	// The selected list goes by ID: its name may contain spaces, which a
+	// #tag can't.
+	if _, err := p.u.svc.QuickAddIn(text, p.listID); err != nil {
 		showErr(p.u.w, err)
 		return
 	}

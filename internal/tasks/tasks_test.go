@@ -42,6 +42,30 @@ func TestParseQuickAdd(t *testing.T) {
 	if p.Title != "Room 101 meeting" || !p.Due.IsZero() {
 		t.Fatalf("%+v", p)
 	}
+	// Relative dates; "in" without a number of days or weeks is just a word.
+	day := func(d int) time.Time { return time.Date(2026, 10, d, 23, 59, 0, 0, time.UTC) }
+	for text, want := range map[string]time.Time{
+		"Read chapter 5 yesterday": day(5),
+		"Plan sprint next week":    day(12), // the next Monday
+		"Essay draft in 3 days":    day(9),
+		"Revise in 2 weeks 9am":    time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC),
+	} {
+		p, err := ParseQuickAdd(text, now)
+		if err != nil || !p.Due.Equal(want) {
+			t.Errorf("%q: due %v (%v), want %v", text, p.Due, err, want)
+		}
+	}
+	for _, text := range []string{"Read in bed", "Call in 3 hours", "Next steps"} {
+		p, _ := ParseQuickAdd(text, now)
+		if p.Title != text || !p.Due.IsZero() {
+			t.Errorf("%q should stay a plain title: %+v", text, p)
+		}
+	}
+	p, _ = ParseQuickAdd("Read chapter 5 yesterday", now)
+	if p.Title != "Read chapter 5" {
+		t.Errorf("title %q", p.Title)
+	}
+
 	for _, bad := range []string{"", "#proj !2", "x ~0", "x *hourly"} {
 		if _, err := ParseQuickAdd(bad, now); err == nil {
 			t.Errorf("expected error for %q", bad)

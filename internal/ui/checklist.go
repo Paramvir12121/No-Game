@@ -10,7 +10,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -69,8 +68,10 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	}
 	p.styleFilters()
 
-	p.rows = container.NewVBox()
-	p.rowsScroll = container.NewVScroll(p.rows)
+	p.rowCache = newRowCache()
+	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
+		showErr(p.u.w, p.u.svc.MoveTaskTo(keys, id, to))
+	})
 
 	p.doneBar = newChart(fyne.NewSize(100, 8), nil)
 	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, fyne.TextStyle{Bold: true})
@@ -98,7 +99,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
 		p.addEntry, p.preview, add, reset,
 	)
-	return glassTop(container.NewBorder(top, bottom, nil, nil, p.rowsScroll), boardPadTop)
+	return glassTop(container.NewBorder(top, bottom, nil, nil, p.sort.scroll), boardPadTop)
 }
 
 func (p *dashPage) setFilter(f string) {
@@ -202,8 +203,7 @@ func capitalize(s string) string {
 // ---------------------------------------------------------------- rows
 
 func (p *dashPage) refreshChecklist() {
-	if p.drag != nil { // don't pull the rows out from under a drag
-		p.drag.refresh = true
+	if p.sort.deferRefresh(p.refreshChecklist) { // not under a drag
 		return
 	}
 	svc := p.u.svc
@@ -262,15 +262,30 @@ func (p *dashPage) refreshChecklist() {
 
 	counts, _ := svc.SubtaskCounts()
 	current := svc.Focus().TaskID
-	p.rows.RemoveAll()
+	// Rows are reused unless something they show changed; open steps are
+	// always rebuilt (they are few and have their own content).
 	var focusEntry *widget.Entry
+	keys := make([]int64, 0, len(items))
+	objs := make([]fyne.CanvasObject, 0, len(items)+1)
+	p.rowCache.begin()
 	for _, t := range items {
-		box, entry := p.taskRow(t, counts[t.ID], t.ID == current)
-		p.rows.Add(box)
-		if entry != nil && t.ID == p.stepFocus {
-			focusEntry = entry
+		t, cur := t, t.ID == current
+		var row fyne.CanvasObject
+		if p.expanded[t.ID] {
+			p.rowCache.forget(t.ID)
+			var entry *widget.Entry
+			row, entry = p.taskRow(t, counts[t.ID], cur)
+			if t.ID == p.stepFocus {
+				focusEntry = entry
+			}
+		} else {
+			sig := fmt.Sprintf("%s|%s|%s|%v|%v|%v", t.Title, t.Status, p.dueLabel(t, now), counts[t.ID], cur, p.canReorder())
+			row = p.rowCache.get(t.ID, sig, func() fyne.CanvasObject { r, _ := p.taskRow(t, counts[t.ID], cur); return r })
 		}
+		keys = append(keys, t.ID)
+		objs = append(objs, row)
 	}
+	p.rowCache.end()
 	if len(items) == 0 {
 		msg := "Nothing here yet. Write a task below."
 		if p.filter != filterAll {
@@ -278,9 +293,9 @@ func (p *dashPage) refreshChecklist() {
 		}
 		l := widget.NewLabel(msg)
 		l.Importance = widget.LowImportance
-		p.rows.Add(l)
+		objs = append(objs, l)
 	}
-	p.rows.Refresh()
+	p.sort.set(keys, objs)
 	if focusEntry != nil {
 		p.u.w.Canvas().Focus(focusEntry)
 	}
@@ -316,14 +331,14 @@ func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.Canva
 	chk.SetChecked(done)
 	chk.OnChanged = func(on bool) {
 		if on {
-			p.u.completeTask(t)
+			p.u.completeTask(t, p.toastSpot)
 		} else {
 			showErr(p.u.w, svc.ReopenTask(t.ID))
 		}
 	}
 	label := t.Title
-	if !t.DueAt.IsZero() && !done {
-		label += "  · " + dueText(t.DueAt, svc.Now())
+	if due := p.dueLabel(t, svc.Now()); due != "" {
+		label += "  · " + due
 	}
 	txt := newStrikeText()
 	txt.set(label, done)
@@ -354,7 +369,7 @@ func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.Canva
 	if done {
 		cur.Disable()
 	}
-	del := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() { p.u.deleteTask(t) })
+	del := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() { p.u.deleteTask(t, p.toastSpot) })
 	del.Importance = widget.LowImportance
 
 	grip := newRowGrip()
@@ -392,11 +407,19 @@ func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.Canva
 		}
 		content.Add(indent(entry))
 	}
-	surface := &rowSurface{p: p, id: t.ID, bg: bg, grip: grip, current: current}
-	surface.ExtendBaseWidget(surface)
-	box := container.NewStack(bg, surface, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), content))
-	surface.box = box
-	return box, entry
+	held := func(on bool) {
+		styleRow(bg, current, on)
+		grip.setHeld(on)
+	}
+	return p.sort.row(t.ID, bg, held, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), content)), entry
+}
+
+// dueLabel is the due date shown after an open task's title.
+func (p *dashPage) dueLabel(t model.Task, now time.Time) string {
+	if t.DueAt.IsZero() || t.Status == model.TaskDone {
+		return ""
+	}
+	return dueText(t.DueAt, now)
 }
 
 // styleRow colours a row's background: the current task is tinted, a
@@ -419,198 +442,27 @@ func indent(o fyne.CanvasObject) fyne.CanvasObject {
 	return container.New(layout.NewCustomPaddedLayout(0, 0, 44, 0), o)
 }
 
-// ---------------------------------------------------------------- reordering
-
-// Reordering works like a sortable list: press anywhere on a task's
-// background (the pointer is an open hand), drag it (a closed hand; the
-// row lifts) and the other tasks make room as it passes them. The list
-// scrolls when the pointer nears its top or bottom. Letting go saves the
-// order.
-
-// rowDrag is the task being held.
-type rowDrag struct {
-	s       *rowSurface
-	y       float32 // pointer position in the rows container
-	refresh bool    // the list changed meanwhile; rebuild after the drop
-}
-
+// canReorder reports whether tasks can be dragged: only in your own
+// order, not when sorted by due date or priority.
 func (p *dashPage) canReorder() bool { return p.sortMode == 0 }
 
-// rowSurface lies under a task's controls and picks the task up when its
-// background is dragged. Tick box, buttons and fields on top still work.
-type rowSurface struct {
-	widget.BaseWidget
-	p       *dashPage
-	id      int64
-	box     fyne.CanvasObject // the whole row, as placed in the list
-	bg      *canvas.Rectangle
-	grip    *rowGrip
-	current bool
-}
-
-func (s *rowSurface) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
-}
-
-func (s *rowSurface) Cursor() desktop.Cursor {
-	switch {
-	case heldCursor != nil:
-		return heldCursor
-	case s.p.canReorder():
-		return grabCursor
-	}
-	return desktop.DefaultCursor
-}
-
-func (s *rowSurface) Dragged(e *fyne.DragEvent) {
-	p := s.p
-	if !p.canReorder() {
-		return
-	}
-	if p.drag == nil {
-		p.drag = &rowDrag{s: s, y: s.box.Position().Y + e.Position.Y}
-		heldCursor = grabbingCursor
-		styleRow(s.bg, s.current, true)
-		s.grip.setHeld(true)
-	} else {
-		p.drag.y += e.Dragged.DY
-	}
-	p.autoScroll()
-	p.moveHeldRow()
-}
-
-func (s *rowSurface) DragEnd() {
-	p := s.p
-	d := p.drag
-	if d == nil {
-		return
-	}
-	p.drag = nil
-	heldCursor = nil
-	styleRow(s.bg, s.current, false)
-	s.grip.setHeld(false)
-	to := -1
-	for k, o := range p.rows.Objects {
-		if o == s.box {
-			to = k
+// toastSpot puts the Undo bar in empty space next to the task panel, so it
+// covers no panel; if there is no room it sits inside the task panel's
+// bottom edge rather than over another panel.
+func (p *dashPage) toastSpot(bar fyne.Size) fyne.Position {
+	b := p.board
+	tasks := b.item("tasks")
+	origin := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.obj)
+	tr := tasks.rect()
+	var others []rect
+	for _, it := range b.items {
+		if it.obj.Visible() {
+			others = append(others, it.rect())
 		}
 	}
-	from := -1
-	ids := make([]int64, len(p.items))
-	for k, t := range p.items {
-		ids[k] = t.ID
-		if t.ID == s.id {
-			from = k
-		}
+	want := rect{tr.x + (tr.w-bar.Width)/2, tr.y + tr.h + boardGap, bar.Width, bar.Height}
+	if r, ok := b.freeSpot(want, others); ok {
+		return origin.AddXY(r.x, r.y)
 	}
-	if to >= 0 && to != from {
-		showErr(p.u.w, p.u.svc.MoveTaskTo(ids, s.id, to)) // refreshes the list
-	} else if d.refresh {
-		p.refreshChecklist()
-	}
+	return origin.AddXY(tr.x+(tr.w-bar.Width)/2, tr.y+tr.h-bar.Height-10)
 }
-
-// moveHeldRow puts the held row where the pointer is: after every other
-// row whose middle is above the pointer.
-func (p *dashPage) moveHeldRow() {
-	held := p.drag.s.box
-	objs := p.rows.Objects
-	cur, target := -1, 0
-	for k, o := range objs {
-		if o == held {
-			cur = k
-			continue
-		}
-		if o.Position().Y+o.Size().Height/2 < p.drag.y {
-			target++
-		}
-	}
-	if cur < 0 || target == cur {
-		return
-	}
-	rest := append(append([]fyne.CanvasObject{}, objs[:cur]...), objs[cur+1:]...)
-	p.rows.Objects = append(rest[:target], append([]fyne.CanvasObject{held}, rest[target:]...)...)
-	p.rows.Refresh()
-}
-
-// autoScroll scrolls the list while the held task is near its edges.
-func (p *dashPage) autoScroll() {
-	const edge, step = 28, 12
-	sc := p.rowsScroll
-	off, view := sc.Offset.Y, sc.Size().Height
-	maxOff := max(p.rows.MinSize().Height-view, 0)
-	y := p.drag.y - off // pointer within the visible part
-	d := float32(0)
-	switch {
-	case y < edge && off > 0:
-		d = -min(step, off)
-	case y > view-edge && off < maxOff:
-		d = min(step, maxOff-off)
-	}
-	if d != 0 {
-		sc.Offset.Y += d
-		p.drag.y += d // the pointer stays put while the rows move under it
-		sc.Refresh()
-	}
-}
-
-// rowGrip is the six dots on the left of a task that hint it can be
-// dragged; they turn the accent colour while the task is held.
-type rowGrip struct {
-	widget.BaseWidget
-	held bool
-	dots []*canvas.Circle
-}
-
-func newRowGrip() *rowGrip {
-	g := &rowGrip{}
-	for range 6 {
-		g.dots = append(g.dots, canvas.NewCircle(cMuted()))
-	}
-	g.ExtendBaseWidget(g)
-	return g
-}
-
-func (g *rowGrip) setHeld(on bool) {
-	g.held = on
-	g.Refresh()
-}
-
-func (g *rowGrip) CreateRenderer() fyne.WidgetRenderer {
-	objs := make([]fyne.CanvasObject, len(g.dots))
-	for i, d := range g.dots {
-		objs[i] = d
-	}
-	r := &rowGripRenderer{g: g, objs: objs}
-	r.Refresh()
-	return r
-}
-
-type rowGripRenderer struct {
-	g    *rowGrip
-	objs []fyne.CanvasObject
-}
-
-func (r *rowGripRenderer) Layout(size fyne.Size) {
-	const d, gap = 3, 3
-	x0 := (size.Width - 2*d - gap) / 2
-	y0 := (size.Height - 3*d - 2*gap) / 2
-	for i, c := range r.g.dots {
-		c.Move(fyne.NewPos(x0+float32(i%2)*(d+gap), y0+float32(i/2)*(d+gap)))
-		c.Resize(fyne.NewSize(d, d))
-	}
-}
-
-func (r *rowGripRenderer) MinSize() fyne.Size { return fyne.NewSize(14, 24) }
-func (r *rowGripRenderer) Refresh() {
-	c := cMuted()
-	if r.g.held {
-		c = accent
-	}
-	for _, d := range r.g.dots {
-		d.FillColor = c
-		d.Refresh()
-	}
-}
-func (r *rowGripRenderer) Objects() []fyne.CanvasObject { return r.objs }
-func (r *rowGripRenderer) Destroy()                     {}
