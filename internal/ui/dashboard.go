@@ -103,7 +103,7 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
 	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
 	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
-	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, clockBaseW*p.clockScale) })
+	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, p.clockWidth()) })
 
 	// Panels the bottom dock shows and hides (like the reference app).
 	p.panels = []*dockPanel{
@@ -610,9 +610,6 @@ func barLine(frac float64) drawFunc {
 
 // ---------------------------------------------------------------- Clock
 
-// clockBaseW is the clock panel's width at 100 %; longer text is cut.
-const clockBaseW = 420
-
 func (p *dashPage) buildClock() fyne.CanvasObject {
 	var d, t, k fyne.CanvasObject
 	p.dateFg, p.dateSh, d = shadowText("", 17, fyne.TextStyle{})
@@ -626,6 +623,29 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.applyClock(p.u.svc.Settings())
 	return p.clock
 }
+
+// clockPad is the clock's left and right padding plus the text shadow.
+const clockPad = 6 + 6 + 2
+
+// clockWidth is just wide enough for today's date and the current time,
+// so the panel takes no room it doesn't need. It changes at most when the
+// hour gains a digit or the date changes. The task under the clock is
+// shortened to fit.
+func (p *dashPage) clockWidth() float32 {
+	now := time.Now()
+	var w float32
+	if p.u.svc.Settings().Clock12h {
+		w = fyne.MeasureText(now.Format("3:04"), p.timeFg.TextSize, headingStyle).Width +
+			theme.Padding() + fyne.MeasureText("PM", p.ampmFg.TextSize, headingStyle).Width
+	} else {
+		w = fyne.MeasureText(now.Format("15:04"), p.timeFg.TextSize, headingStyle).Width
+	}
+	date := fyne.MeasureText(now.Format(clockDate), p.dateFg.TextSize, fyne.TextStyle{}).Width
+	return max(w, date) + clockPad
+}
+
+// clockDate is the date line's format.
+const clockDate = "Monday January 2"
 
 // applyClock sets the clock's size from the settings.
 func (p *dashPage) applyClock(st model.Settings) {
@@ -806,8 +826,8 @@ func (p *dashPage) tick(now time.Time) {
 	fs := svc.Focus()
 	st := svc.Settings()
 
-	textW := clockBaseW*p.clockScale - 12
-	setShadowText(p.dateFg, p.dateSh, fitText(now.Format("Monday January 2"), p.dateFg.TextSize, false, textW))
+	textW := p.clockWidth() - clockPad
+	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
 	if st.Clock12h {
 		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
 		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))

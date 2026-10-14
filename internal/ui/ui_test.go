@@ -565,3 +565,27 @@ func TestCycleProgressFillStaysInside(t *testing.T) {
 		}
 	}
 }
+
+func TestClockPanelFitsItsText(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	for _, h12 := range []bool{false, true} {
+		st := u.svc.Settings()
+		st.Clock12h = h12
+		if err := u.svc.SaveSettings(st, ""); err != nil {
+			t.Fatal(err)
+		}
+		d.refresh()
+		d.tick(time.Now())
+		clock := d.board.item("clock")
+		text := max(d.timeFg.MinSize().Width+d.ampm.MinSize().Width, d.dateFg.MinSize().Width)
+		if w := clock.obj.Size().Width; w > text+40 {
+			t.Errorf("12h=%v: clock panel is %v wide for %v of text", h12, w, text)
+		}
+		if w := clock.obj.Size().Width; w < d.timeFg.MinSize().Width {
+			t.Errorf("12h=%v: clock panel %v cuts the time", h12, w)
+		}
+	}
+}
