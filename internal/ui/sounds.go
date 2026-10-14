@@ -21,8 +21,8 @@ type soundPlayer interface {
 
 const (
 	soundDefaultVol = 0.6
-	soundTileW      = 100
-	soundTileH      = 132
+	soundTileW      = 88
+	soundTileH      = 112
 )
 
 // soundsPanel is the dashboard's ambient sound mixer: a round button per
@@ -173,7 +173,7 @@ type soundButton struct {
 	onTap   func()
 }
 
-const soundBtnD = 62
+const soundBtnD = 44
 
 func newSoundButton(id string, onTap func()) *soundButton {
 	b := &soundButton{id: id, onTap: onTap}
@@ -202,7 +202,7 @@ func (b *soundButton) MouseOut() {
 
 func (b *soundButton) CreateRenderer() fyne.WidgetRenderer {
 	glow := canvas.NewCircle(color.Transparent)
-	glow.StrokeWidth = 3
+	glow.StrokeWidth = 2.5
 	circle := canvas.NewCircle(panelFill())
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(nil)
@@ -223,11 +223,11 @@ type soundButtonRenderer struct {
 func (r *soundButtonRenderer) Layout(size fyne.Size) {
 	d := float32(soundBtnD)
 	x, y := (size.Width-d)/2, (size.Height-d)/2
-	r.glow.Move(fyne.NewPos(x-3, y-3))
-	r.glow.Resize(fyne.NewSize(d+6, d+6))
+	r.glow.Move(fyne.NewPos(x-2.5, y-2.5))
+	r.glow.Resize(fyne.NewSize(d+5, d+5))
 	r.circle.Move(fyne.NewPos(x, y))
 	r.circle.Resize(fyne.NewSize(d, d))
-	pad := d * 0.24
+	pad := d * 0.27
 	r.img.Move(fyne.NewPos(x+pad, y+pad))
 	r.img.Resize(fyne.NewSize(d-2*pad, d-2*pad))
 }
