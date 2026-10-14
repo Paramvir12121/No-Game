@@ -18,8 +18,10 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/assets"
 	"nogame/internal/app"
 	"nogame/internal/model"
+	"nogame/internal/sound"
 	"nogame/internal/stats"
 )
 
@@ -41,6 +43,7 @@ type UI struct {
 	background func(func()) // runs slow work off the UI thread
 
 	toast         *toast
+	sound         soundPlayer
 	pendingDelete map[int64]bool // tasks deleted while Undo is offered
 
 	pages   []page
@@ -76,6 +79,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
 	u.toast, u.pendingDelete = newToast(), map[int64]bool{}
+	u.sound = sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
 	u.w.SetIcon(icon)

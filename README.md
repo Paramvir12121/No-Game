@@ -22,10 +22,11 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - a checklist where you write tasks (a preview shows what the text will become: list, due date, estimate, priority, repeat), tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes. Grab a task anywhere on its background to reorder it (the pointer becomes a hand; the other tasks make room as you drag and the list scrolls at its edges), fold out steps under a task, filter by Today, Overdue or No date, and pick one task as the current task: the timer records time for it, the running timer shows "Working on: …" and the clock shows it underneath;
   - completing or deleting a task shows an Undo bar for a few seconds instead of asking first; several actions in a row stack up and Undo reverts them all. The bar finds empty space so it doesn't cover your panels;
   - a big clock (12- or 24-hour, three sizes) with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
-  - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). Hide everything for a clean screen.
-  - drag any panel by its background or the dots that appear on its top edge, or click it and use the arrow keys. Panels never overlap: a dragged panel slides along the others and snaps to their edges. Resize the checklist, timer, today and notes panels from any of their four corners.
+  - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, sounds, clock). Hide everything for a clean screen.
+  - drag any panel by its background or the dots that appear on its top edge, or click it and use the arrow keys. Panels never overlap: a dragged panel slides along the others and snaps to their edges. Resize the checklist, timer, today, notes and sounds panels from any of their four corners. A panel that touches the edge you drag gives way like a splitter (down to its own minimum size) and takes the room back when you shrink the other one, so you can make the timer taller and the task list under it follows.
   - positions stick to the nearest window edges, so they survive resizing and restarts. If the window gets too small for your arrangement, the default one is shown until there is room again. The lock button in the dock stops accidental changes; Settings → Appearance → **Reset panel positions** restores the default layout.
   - a notes panel, saved as you type.
+  - a sounds panel to mix ambient sounds while you work: rain, thunder, fire, wind, a stream, birds, crickets at night, a café, and white, pink and brown noise. Tap a sound's round button to play or stop it, set its volume with the slider under it, and play several at once; Stop all silences them. Volumes are remembered, but nothing plays by itself when the app starts. All the sounds are free of copyright (public-domain or CC0 recordings, or generated); see `assets/sounds/CREDITS.md`.
 - **Backgrounds.** Pick a PNG, JPEG, WebP, GIF or BMP under Settings → Appearance, with the Background button on the dashboard, or by dropping the file onto the window. A copy (scaled down if it's huge) is kept in the data folder. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
 - **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, steps (a small checklist inside a task, copied to the next one when a repeating task is done), and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. On the Tasks page, grab a task to reorder it, as on the dashboard. Dates can also be written as yesterday, next week, in 3 days or in 2 weeks. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
@@ -68,7 +69,7 @@ You need Go 1.26+ and a C compiler, because Fyne uses OpenGL through cgo.
 **On Linux, cross-compiling for Windows:**
 
 ```sh
-sudo apt install gcc gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev nsis
+sudo apt install gcc gcc-mingw-w64-x86-64 libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev libasound2-dev nsis
 make test        # vet + race tests
 make windows     # dist/NoGame.exe
 make installer   # dist/NoGame-0.1.0-setup.exe
@@ -93,9 +94,10 @@ internal/stats/      aggregation for the dashboard, CSV export
 internal/store/      SQLite (pure Go, modernc.org/sqlite) + migrations
 internal/app/        the service the UI talks to: owns the engine goroutines and the rules (strict, password, budgets)
 internal/ui/         Fyne UI: pages, tray, custom-drawn charts
+internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume) on the audio device
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
-assets/             app icon and fonts (Inter and JetBrains Mono, SIL Open Font License)
+assets/             app icon, fonts (Inter and JetBrains Mono, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)
 build/windows/       NSIS installer
 docs/PLAN.md         design and roadmap
 ```

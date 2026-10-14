@@ -706,13 +706,14 @@ var corners = []corner{{left: true, top: true}, {top: true}, {left: true}, {}}
 // snaps to their edges.
 type resizeHandle struct {
 	widget.BaseWidget
-	b     *board
-	it    *boardItem
-	c     corner
-	hot   bool
-	dots  []*canvas.Circle
-	start rect       // the panel when the drag began
-	moved fyne.Delta // how far the pointer has gone since
+	b      *board
+	it     *boardItem
+	c      corner
+	hot    bool
+	dots   []*canvas.Circle
+	start  rect       // the panel when the drag began
+	moved  fyne.Delta // how far the pointer has gone since
+	follow []follower // neighbours whose facing edge moves with this one
 }
 
 const handleSize = 16
@@ -764,10 +765,11 @@ func (h *resizeHandle) Dragged(e *fyne.DragEvent) {
 		b.active = it
 		it.fix()
 		h.start, h.moved = it.rect(), fyne.Delta{}
+		h.follow = b.followers(it, h.c, h.start)
 		b.setHot(it)
 	}
 	h.moved = fyne.NewDelta(h.moved.DX+e.Dragged.DX, h.moved.DY+e.Dragged.DY)
-	r := b.resizeFrom(it, h.c, h.start, h.moved)
+	r := b.resizeFrom(it, h.c, h.start, h.moved, h.follow...)
 	if it.resizeW {
 		it.fixedW = r.w
 	}
@@ -775,6 +777,9 @@ func (h *resizeHandle) Dragged(e *fyne.DragEvent) {
 		it.fixedH = r.h
 	}
 	b.put(it, b.at(it, r.x, r.y))
+	for _, f := range h.follow {
+		b.moveFollower(it, f, r)
+	}
 }
 
 func (h *resizeHandle) DragEnd() {
@@ -788,11 +793,16 @@ func (h *resizeHandle) DragEnd() {
 // resizeFrom is the rectangle closest to start with corner c moved by d
 // that fits: at least the minimum size, inside the board and clear of the
 // other panels. Only the edges meeting at c move.
-func (b *board) resizeFrom(it *boardItem, c corner, start rect, d fyne.Delta) rect {
+func (b *board) resizeFrom(it *boardItem, c corner, start rect, d fyne.Delta, follow ...follower) rect {
 	m := it.content.MinSize()
 	W, H := b.size.Width, b.size.Height
 	l, t, r, bt := start.x, start.y, start.x+start.w, start.y+start.h
-	others := b.others(it)
+	var others []rect
+	for _, o := range b.items {
+		if o != it && o.obj.Visible() && !following(follow, o) {
+			others = append(others, o.rect())
+		}
+	}
 	// snap returns the candidate within snapDist of v, if any.
 	snap := func(v float32, cands ...float32) float32 {
 		for _, c := range cands {
@@ -822,6 +832,20 @@ func (b *board) resizeFrom(it *boardItem, c corner, start rect, d fyne.Delta) re
 			t = min(max(snap(t+d.DY, ts...), 0), bt-m.Height)
 		} else {
 			bt = max(min(snap(bt+d.DY, bs...), H), t+m.Height)
+		}
+	}
+	// Neighbours that follow give way down to their own minimum size.
+	for _, f := range follow {
+		fm := f.it.minSize()
+		switch f.edge {
+		case edgeTop:
+			bt = max(min(bt, f.start.y+f.start.h-fm.Height-boardGap), t+m.Height)
+		case edgeBottom:
+			t = min(max(t, f.start.y+fm.Height+boardGap), bt-m.Height)
+		case edgeLeft:
+			r = max(min(r, f.start.x+f.start.w-fm.Width-boardGap), l+m.Width)
+		case edgeRight:
+			l = min(max(l, f.start.x+fm.Width+boardGap), r-m.Width)
 		}
 	}
 	// Stop at neighbours. The panel was clear at the start, so anything it
@@ -1014,3 +1038,101 @@ func (gripLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 }
 
 func (gripLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+
+// ---------------------------------------------------------------- splitters
+
+// follower is a panel touching the edge being resized: its facing edge
+// moves along, like a splitter, so growing one panel takes room from its
+// neighbour (down to the neighbour's minimum) and shrinking gives it back.
+type follower struct {
+	it    *boardItem
+	start rect
+	edge  int // the follower's edge that moves
+}
+
+const (
+	edgeTop = iota
+	edgeBottom
+	edgeLeft
+	edgeRight
+)
+
+// followers are the resizable panels whose facing edge sits one gap from
+// the edge(s) of start moved from corner c.
+func (b *board) followers(it *boardItem, c corner, start rect) []follower {
+	const eps = 1.5
+	near := func(a, b float32) bool { return a-b < eps && b-a < eps }
+	var out []follower
+	for _, o := range b.items {
+		if o == it || !o.obj.Visible() {
+			continue
+		}
+		r := o.rect()
+		across := r.x < start.x+start.w && start.x < r.x+r.w // overlap left to right
+		along := r.y < start.y+start.h && start.y < r.y+r.h  // overlap top to bottom
+		canH, canW := o.resizeH || o.fill, o.resizeW
+		switch {
+		case it.resizeH && !c.top && canH && across && near(r.y, start.y+start.h+boardGap):
+			out = append(out, follower{o, r, edgeTop})
+		case it.resizeH && c.top && canH && across && near(r.y+r.h+boardGap, start.y):
+			out = append(out, follower{o, r, edgeBottom})
+		case it.resizeW && !c.left && canW && along && near(r.x, start.x+start.w+boardGap):
+			out = append(out, follower{o, r, edgeLeft})
+		case it.resizeW && c.left && canW && along && near(r.x+r.w+boardGap, start.x):
+			out = append(out, follower{o, r, edgeRight})
+		}
+	}
+	return out
+}
+
+func following(follow []follower, it *boardItem) bool {
+	for _, f := range follow {
+		if f.it == it {
+			return true
+		}
+	}
+	return false
+}
+
+// minSize is the smallest a panel may be.
+func (it *boardItem) minSize() fyne.Size {
+	m := it.content.MinSize()
+	if it.fill {
+		m.Height = max(m.Height, it.fillMin)
+	}
+	return m
+}
+
+// moveFollower moves f's facing edge to sit one gap from r, the resized
+// panel. If the room it would grow into is taken, it stays put.
+func (b *board) moveFollower(it *boardItem, f follower, r rect) {
+	s := f.start
+	var n rect
+	switch f.edge {
+	case edgeTop:
+		y := r.y + r.h + boardGap
+		n = rect{s.x, y, s.w, s.y + s.h - y}
+	case edgeBottom:
+		n = rect{s.x, s.y, s.w, r.y - boardGap - s.y}
+	case edgeLeft:
+		x := r.x + r.w + boardGap
+		n = rect{x, s.y, s.x + s.w - x, s.h}
+	case edgeRight:
+		n = rect{s.x, s.y, r.x - boardGap - s.x, s.h}
+	}
+	var others []rect
+	for _, o := range b.items {
+		if o != it && o != f.it && o.obj.Visible() {
+			others = append(others, o.rect())
+		}
+	}
+	if _, hit := collides(n, others); hit {
+		return
+	}
+	if f.edge == edgeTop || f.edge == edgeBottom {
+		f.it.fixedH = n.h
+	} else {
+		f.it.fixedW = n.w
+	}
+	b.put(f.it, n)
+}

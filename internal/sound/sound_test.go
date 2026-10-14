@@ -1,0 +1,185 @@
+package sound
+
+import (
+	"encoding/binary"
+	"errors"
+	"io"
+	"math"
+	"testing"
+	"time"
+
+	"nogame/assets"
+)
+
+func load(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") }
+
+// samples reads n frames from the mixer as floats.
+func samples(t *testing.T, m *Mixer, frames int) []float32 {
+	t.Helper()
+	p := make([]byte, frames*Channels*4)
+	if n, err := m.Read(p); err != nil || n != len(p) {
+		t.Fatalf("read %d of %d: %v", n, len(p), err)
+	}
+	out := make([]float32, frames*Channels)
+	for i := range out {
+		out[i] = math.Float32frombits(binary.LittleEndian.Uint32(p[4*i:]))
+	}
+	return out
+}
+
+func rms(x []float32) float64 {
+	var s float64
+	for _, v := range x {
+		s += float64(v) * float64(v)
+	}
+	return math.Sqrt(s / float64(len(x)))
+}
+
+func TestEverySoundDecodesAndLoops(t *testing.T) {
+	for _, s := range Catalog {
+		t.Run(s.ID, func(t *testing.T) {
+			m := NewMixer(load)
+			if err := m.SetVolume(s.ID, 1); err != nil {
+				t.Fatal(err)
+			}
+			// Past the end of the loop: it starts over without a gap.
+			tr := m.tracks[s.ID]
+			total := 0
+			buf := make([]float32, 4096)
+			for {
+				n, err := tr.dec.Read(buf)
+				total += n
+				if err == io.EOF {
+					break
+				}
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if secs := float64(total/Channels) / SampleRate; secs < 10 {
+				t.Fatalf("loop is only %.1f s", secs)
+			}
+			if err := tr.rewind(); err != nil {
+				t.Fatal(err)
+			}
+			x := samples(t, m, total/Channels+SampleRate) // one loop and a second
+			if s.ID != "thunder" {                        // thunder is quiet between rolls
+				for sec := 0; sec+1 <= len(x)/(Channels*SampleRate); sec++ {
+					if r := rms(x[sec*Channels*SampleRate : (sec+1)*Channels*SampleRate]); r < 0.001 {
+						t.Fatalf("silent second %d (rms %g)", sec, r)
+					}
+				}
+			} else if rms(x) < 0.005 {
+				t.Fatalf("thunder too quiet: rms %g", rms(x))
+			}
+		})
+	}
+}
+
+func TestMixerVolumesAndFades(t *testing.T) {
+	m := NewMixer(load)
+	if r := rms(samples(t, m, 4096)); r != 0 {
+		t.Fatalf("silence expected, rms %g", r)
+	}
+	if m.Active() {
+		t.Fatal("nothing should be active")
+	}
+	m.SetVolume("brown-noise", 1)
+	full := rms(samples(t, m, SampleRate))
+	m.SetVolume("brown-noise", 0.5)
+	samples(t, m, rampFrames) // let the ramp finish
+	half := rms(samples(t, m, SampleRate))
+	if ratio := half / full; ratio < 0.2 || ratio > 0.32 {
+		t.Fatalf("half volume should be about a quarter as loud (gain follows the square), got %.2f", ratio)
+	}
+
+	// A change is ramped: no jump from one sample to the next.
+	m.SetVolume("brown-noise", 1)
+	x := samples(t, m, rampFrames)
+	if r1, r2 := rms(x[:200]), rms(x[len(x)-200:]); r1 > r2 {
+		t.Fatalf("volume should rise over the ramp: %g then %g", r1, r2)
+	}
+
+	m.StopAll()
+	samples(t, m, rampFrames+10)
+	if r := rms(samples(t, m, 4096)); r != 0 || m.Active() {
+		t.Fatalf("stopped mixer should be silent, rms %g", r)
+	}
+}
+
+func TestMixerNeverClips(t *testing.T) {
+	m := NewMixer(load)
+	for _, s := range Catalog {
+		m.SetVolume(s.ID, 1)
+	}
+	for _, v := range samples(t, m, 5*SampleRate) {
+		if v > 1 || v < -1 {
+			t.Fatalf("sample %g out of range", v)
+		}
+	}
+	if limit(0.5) != 0.5 || limit(-0.5) != -0.5 || limit(5) > 1 || limit(-5) < -1 || limit(0.9) >= 0.9 {
+		t.Fatal("limit should pass quiet samples and bend loud ones under 1")
+	}
+}
+
+func TestBadSoundIsReported(t *testing.T) {
+	m := NewMixer(func(string) ([]byte, error) { return []byte("not ogg"), nil })
+	if err := m.SetVolume("x", 1); err == nil {
+		t.Fatal("bad data must be reported")
+	}
+	m = NewMixer(func(string) ([]byte, error) { return nil, errors.New("missing") })
+	if err := m.SetVolume("x", 1); err == nil {
+		t.Fatal("missing file must be reported")
+	}
+}
+
+type fakeDevice struct{ playing bool }
+
+func (d *fakeDevice) Play()  { d.playing = true }
+func (d *fakeDevice) Pause() { d.playing = false }
+
+func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
+	dev := &fakeDevice{}
+	opened := 0
+	p := NewPlayerWith(load, func(io.Reader) (Device, error) { opened++; return dev, nil })
+	var pending []func()
+	p.after = func(_ time.Duration, f func()) { pending = append(pending, f) }
+
+	if err := p.Set("rain", 0); err != nil || opened != 0 {
+		t.Fatal("a silent sound shouldn't open the device")
+	}
+	p.Set("rain", 0.7)
+	p.Set("fire", 0.4)
+	if opened != 1 || !dev.playing {
+		t.Fatalf("device opened %d times, playing %v", opened, dev.playing)
+	}
+	p.Set("rain", 0)
+	if len(pending) != 0 || !dev.playing {
+		t.Fatal("fire is still on")
+	}
+	p.Set("fire", 0)
+	samples(t, p.Mixer, rampFrames+10) // the device pulls the fade-out
+	for _, f := range pending {
+		f()
+	}
+	if dev.playing {
+		t.Fatal("the device pauses once everything has faded out")
+	}
+
+	// Turned back on before the pause check runs: it keeps playing.
+	pending = nil
+	p.Set("wind", 1)
+	p.Set("wind", 0)
+	p.Set("wind", 1)
+	for _, f := range pending {
+		f()
+	}
+	if !dev.playing {
+		t.Fatal("a stale pause check must not pause a playing sound")
+	}
+
+	bad := NewPlayerWith(load, func(io.Reader) (Device, error) { return nil, errors.New("no audio device") })
+	if err := bad.Set("rain", 1); err == nil || bad.Mixer.anyOn() {
+		t.Fatal("a missing device is reported and nothing stays on")
+	}
+}
