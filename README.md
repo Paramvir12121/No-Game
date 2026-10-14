@@ -8,7 +8,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 
 ## Features
 
-- **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
+- **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now". On the Programs tab, quick-add buttons add game launchers (Steam, Epic Games, Battle.net, EA app, Ubisoft Connect, GOG Galaxy, Riot, Xbox, Roblox, Minecraft…), distracting apps (Discord, Spotify, Telegram, WhatsApp…) and your six most-used apps of the last 30 days (from activity tracking).
 - **Website blocking.** Block lists have a **Websites** tab next to Programs: type a site, paste any link (it's shortened to the site) or use the quick-add buttons (YouTube, Reddit, X, Instagram, TikTok…). youtube.com also covers www. and m.youtube.com. Remember to press Save. They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
   - **How:** while a block with websites is on, No-Game points the Windows per-user proxy setting at a small script it serves on 127.0.0.1. Only the listed sites are sent to No-Game, which refuses them; everything else goes direct (or through the proxy you already had). When the block ends, the setting is removed.
   - **Safe if No-Game stops:** browsers can't reach the script and connect directly, so the internet never breaks.

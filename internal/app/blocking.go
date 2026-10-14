@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -157,6 +159,39 @@ func (s *Service) RunningApps() ([]string, error) {
 		out = append(out, p.Exe)
 	}
 	sort.Strings(out)
+	return out, nil
+}
+
+// MostUsedApps lists the apps used most in the foreground over the last
+// days days (from activity tracking), busiest first, leaving out system
+// processes and No-Game itself.
+func (s *Service) MostUsedApps(days int) ([]string, error) {
+	today := stats.StartOfDay(s.now())
+	usage, err := s.st.AppUsageBetween(stats.AddDays(today, 1-days).Format(stats.DayLayout), today.Format(stats.DayLayout))
+	if err != nil {
+		return nil, err
+	}
+	self := map[string]bool{"nogame.exe": true}
+	if exe, err := os.Executable(); err == nil {
+		self[strings.ToLower(filepath.Base(exe))] = true
+	}
+	secs := map[string]int{}
+	for _, u := range usage {
+		if u.Exe == "" || self[strings.ToLower(u.Exe)] || platform.IsProtected(u.Exe) {
+			continue
+		}
+		secs[u.Exe] += u.Seconds
+	}
+	out := make([]string, 0, len(secs))
+	for exe := range secs {
+		out = append(out, exe)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if secs[out[i]] != secs[out[j]] {
+			return secs[out[i]] > secs[out[j]]
+		}
+		return out[i] < out[j]
+	})
 	return out, nil
 }
 

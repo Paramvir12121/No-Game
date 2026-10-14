@@ -33,16 +33,19 @@ type listsPage struct {
 	selected int64
 	sideList *widget.List
 
-	editor  *fyne.Container
-	name    *widget.Entry
-	color   *widget.Select
-	rules   []model.BlockRule
-	progBox *fyne.Container // program rules
-	siteBox *fyne.Container // website rules
-	tabs    *container.AppTabs
-	quick   map[string]*widget.Button // one-click website buttons
-	usedBy  *widget.Label
-	dirty   bool
+	editor   *fyne.Container
+	name     *widget.Entry
+	color    *widget.Select
+	rules    []model.BlockRule
+	progBox  *fyne.Container // program rules
+	siteBox  *fyne.Container // website rules
+	tabs     *container.AppTabs
+	quick    map[string]*widget.Button // one-click website buttons
+	appBtns  []appButton               // one-click program buttons
+	mostBtns []appButton               // the same for the most-used apps
+	mostBox  *fyne.Container           // the most-used apps' buttons
+	usedBy   *widget.Label
+	dirty    bool
 }
 
 func newListsPage(u *UI) *listsPage {
@@ -129,9 +132,15 @@ func newListsPage(u *UI) *listsPage {
 	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked.")
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
+	p.mostBox = container.NewVBox()
 	programs := container.NewVBox(
 		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
 		container.NewHBox(pick, browse),
+		widget.NewLabel("Quick add:"),
+		p.quickGroup("Game launchers", quickLaunchers),
+		p.quickGroup("Distracting apps", quickApps),
+		caption("Your most-used apps (last 30 days)"),
+		p.mostBox,
 		p.progBox,
 		help,
 	)
@@ -203,6 +212,7 @@ func newListsPage(u *UI) *listsPage {
 func (p *listsPage) content() fyne.CanvasObject { return p.root }
 
 func (p *listsPage) refresh() {
+	p.refreshMostUsed()
 	p.lists = p.u.svc.BlockLists()
 	p.sideList.Refresh()
 	idx := -1
@@ -250,6 +260,112 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 	p.dirty = false
 }
 
+// quickApp is a one-click addition on the Programs tab: a name and the
+// program names it adds (several where an app has used more than one).
+type quickApp struct {
+	name string
+	exes []string
+}
+
+var quickLaunchers = []quickApp{
+	{"Steam", []string{"steam.exe"}},
+	{"Epic Games", []string{"epicgameslauncher.exe"}},
+	{"Battle.net", []string{"battle.net.exe", "battlenet.exe"}},
+	{"EA app", []string{"eadesktop.exe", "origin.exe"}},
+	{"Ubisoft Connect", []string{"upc.exe", "uplay.exe"}},
+	{"GOG Galaxy", []string{"goggalaxy.exe"}},
+	{"Riot / League", []string{"riotclientservices.exe", "leagueclient.exe"}},
+	{"Xbox", []string{"xboxpcapp.exe", "xboxapp.exe"}},
+	{"Roblox", []string{"robloxplayerbeta.exe"}},
+	{"Minecraft", []string{"minecraftlauncher.exe", "minecraft.exe"}},
+	{"itch.io", []string{"itch.exe"}},
+	{"Amazon Games", []string{"amazon games ui.exe"}},
+}
+
+var quickApps = []quickApp{
+	{"Discord", []string{"discord.exe"}},
+	{"Spotify", []string{"spotify.exe"}},
+	{"Telegram", []string{"telegram.exe"}},
+	{"WhatsApp", []string{"whatsapp.exe", "whatsapp.root.exe"}},
+	{"Messenger", []string{"messenger.exe"}},
+	{"Signal", []string{"signal.exe"}},
+	{"Netflix", []string{"netflix.exe"}},
+	{"Prime Video", []string{"primevideo.exe"}},
+}
+
+// appButton is a quick-add program button and the names it adds.
+type appButton struct {
+	exes []string
+	b    *widget.Button
+}
+
+func caption(s string) fyne.CanvasObject {
+	l := widget.NewLabel(s)
+	l.Importance = widget.LowImportance
+	return l
+}
+
+// quickGroup is a captioned grid of quick-add program buttons.
+func (p *listsPage) quickGroup(title string, apps []quickApp) fyne.CanvasObject {
+	grid := container.NewGridWithColumns(4)
+	for _, a := range apps {
+		b := p.appButton(a.name, a.exes)
+		p.appBtns = append(p.appBtns, b)
+		grid.Add(b.b)
+	}
+	return container.NewVBox(caption(title), grid)
+}
+
+func (p *listsPage) appButton(name string, exes []string) appButton {
+	b := widget.NewButton(name, func() {
+		for _, x := range exes {
+			if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: x}); err != nil {
+				showErr(p.u.w, err)
+				return
+			}
+		}
+	})
+	return appButton{exes: exes, b: b}
+}
+
+// refreshMostUsed shows the six apps used most lately that aren't already
+// offered above.
+func (p *listsPage) refreshMostUsed() {
+	offered := map[string]bool{}
+	for _, g := range [][]quickApp{quickLaunchers, quickApps} {
+		for _, a := range g {
+			for _, x := range a.exes {
+				offered[x] = true
+			}
+		}
+	}
+	p.mostBtns = nil
+	p.mostBox.RemoveAll()
+	grid := container.NewGridWithColumns(3)
+
+	apps, err := p.u.svc.MostUsedApps(30)
+	if err != nil {
+		showErr(p.u.w, err)
+	}
+	shown := 0
+	for _, exe := range apps {
+		if shown == 6 {
+			break
+		}
+		if offered[strings.ToLower(exe)] {
+			continue
+		}
+		b := p.appButton(exe, []string{exe})
+		p.mostBtns = append(p.mostBtns, b)
+		grid.Add(b.b)
+		shown++
+	}
+	p.mostBox.Add(grid)
+	if shown == 0 {
+		p.mostBox.Add(caption("None yet: they appear once activity tracking (Settings) has recorded some use."))
+	}
+}
+
 // quickSites are one-click additions on the Websites tab.
 var quickSites = []struct{ name, domain string }{
 	{"YouTube", "youtube.com"}, {"Reddit", "reddit.com"}, {"X / Twitter", "x.com"}, {"Instagram", "instagram.com"},
@@ -276,6 +392,9 @@ func (p *listsPage) renderRules() {
 			continue
 		}
 		nProg++
+		if r.Kind == model.RuleExeName {
+			have["exe:"+strings.ToLower(r.Value)] = true
+		}
 		k := widget.NewLabel(ruleKindLabels[r.Kind])
 		k.Importance = widget.LowImportance
 		p.progBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, widget.NewLabel(r.Value)))
@@ -290,6 +409,17 @@ func (p *listsPage) renderRules() {
 	}
 	if nSite == 0 {
 		empty(p.siteBox, "No websites in this list yet. Type one above or use Quick add.")
+	}
+	for _, a := range append(append([]appButton{}, p.appBtns...), p.mostBtns...) {
+		all := true
+		for _, x := range a.exes {
+			all = all && have["exe:"+strings.ToLower(x)]
+		}
+		if all {
+			a.b.Disable()
+		} else {
+			a.b.Enable()
+		}
 	}
 	for d, b := range p.quick {
 		if have[d] {

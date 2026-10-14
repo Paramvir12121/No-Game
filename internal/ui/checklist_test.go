@@ -12,7 +12,11 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/assets"
+	"nogame/internal/app"
 	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/store"
 )
 
 // findAll returns the objects of type T under o, in tree order.
@@ -539,5 +543,55 @@ func TestBlockListWebsitesTab(t *testing.T) {
 	}
 	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "not a site"}); err == nil {
 		t.Fatal("nonsense must be rejected")
+	}
+}
+
+func TestBlockListQuickAddPrograms(t *testing.T) {
+	a := test.NewTempApp(t)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	if err := st.AddAppUsage(time.Now().Format("2006-01-02"), map[string]int{"code.exe": 500, "discord.exe": 900, "chrome.exe": 300, "explorer.exe": 999}); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a, svc, assets.Icon, "test", nil)
+	u.Show()
+	p := u.lists
+	u.showPage(pageLists) // the seeded Games list, which has Steam
+
+	btn := func(bs []appButton, name string) *widget.Button {
+		for _, b := range bs {
+			if b.b.Text == name {
+				return b.b
+			}
+		}
+		t.Fatalf("no quick-add button %q", name)
+		return nil
+	}
+	if !btn(p.appBtns, "Steam").Disabled() || btn(p.appBtns, "Discord").Disabled() {
+		t.Fatal("Steam is already in Games; Discord isn't")
+	}
+	before := len(p.rules)
+	test.Tap(btn(p.appBtns, "WhatsApp"))
+	if len(p.rules) != before+2 || !btn(p.appBtns, "WhatsApp").Disabled() {
+		t.Fatal("WhatsApp adds both of its program names, once")
+	}
+	// Most used: busiest first, minus system apps and apps offered above.
+	var most []string
+	for _, b := range p.mostBtns {
+		most = append(most, b.b.Text)
+	}
+	if strings.Join(most, ",") != "code.exe,chrome.exe" {
+		t.Fatalf("most used %v", most)
+	}
+	test.Tap(btn(p.mostBtns, "code.exe"))
+	if r := p.rules[len(p.rules)-1]; r.Kind != model.RuleExeName || r.Value != "code.exe" {
+		t.Fatalf("added %+v", r)
 	}
 }
