@@ -45,6 +45,7 @@ type Policy struct {
 	exact  map[string]Decision // lower-case exe name → decision
 	paths  []pattern           // lower-case full paths
 	globs  []pattern           // lower-case globs on name or path
+	sites  map[string]Decision // normalised domain → decision (websites)
 	Active []Source            // sources currently blocking (after overrides)
 	// Overridden lists sources that would block but are suspended.
 	Overridden []Source
@@ -57,8 +58,35 @@ type Policy struct {
 	Fingerprint string
 }
 
-// Empty reports whether nothing is blocked.
+// Empty reports whether no program is blocked (websites are separate; see
+// Sites).
 func (p Policy) Empty() bool { return len(p.exact) == 0 && len(p.paths) == 0 && len(p.globs) == 0 }
+
+// Sites returns the websites covered by active blocks and their decision.
+func (p Policy) Sites() map[string]Decision {
+	out := make(map[string]Decision, len(p.sites))
+	for d, dec := range p.sites {
+		out[d] = dec
+	}
+	return out
+}
+
+// SiteMatch returns the decision for a host name: a rule for example.com
+// covers example.com and every subdomain (www.example.com, m.example.com).
+func SiteMatch(sites map[string]Decision, host string) (string, Decision, bool) {
+	host = strings.TrimSuffix(strings.ToLower(host), ".")
+	for h := host; h != ""; {
+		if d, ok := sites[h]; ok {
+			return h, d, true
+		}
+		i := strings.IndexByte(h, '.')
+		if i < 0 {
+			break
+		}
+		h = h[i+1:]
+	}
+	return "", Decision{}, false
+}
 
 // NeedsPath reports whether any rule needs the full image path.
 func (p Policy) NeedsPath() bool {
@@ -153,7 +181,7 @@ type Input struct {
 // Resolve merges the inputs. The strongest action wins per app:
 // terminate > minimize > notify.
 func Resolve(in Input) Policy {
-	p := Policy{exact: map[string]Decision{}}
+	p := Policy{exact: map[string]Decision{}, sites: map[string]Decision{}}
 	var sources []Source
 	setNext := func(t time.Time) {
 		if !t.IsZero() && t.After(in.Now) && (p.Next.IsZero() || t.Before(p.Next)) {
@@ -223,6 +251,15 @@ func Resolve(in Input) Policy {
 				continue
 			}
 			switch r.Kind {
+			case model.RuleWebsite:
+				dom, err := NormalizeDomain(v)
+				if err != nil {
+					continue
+				}
+				v = dom
+				if cur, ok := p.sites[dom]; !ok || d.Action.Strength() > cur.Action.Strength() {
+					p.sites[dom] = d
+				}
 			case model.RuleExePath:
 				v = strings.ReplaceAll(v, `\`, "/")
 				p.paths = append(p.paths, pattern{v, d})
@@ -263,6 +300,10 @@ func ValidateRule(r model.BlockRule) error {
 		if platform.IsProtectedPath(v) {
 			return fmt.Errorf("%s is a system program and cannot be blocked", v)
 		}
+	case model.RuleWebsite:
+		if _, err := NormalizeDomain(v); err != nil {
+			return err
+		}
 	case model.RuleGlob:
 		if _, err := path.Match(strings.ToLower(v), ""); err != nil {
 			return fmt.Errorf("invalid glob: %v", err)
@@ -274,4 +315,46 @@ func ValidateRule(r model.BlockRule) error {
 		return fmt.Errorf("unknown rule kind %q", r.Kind)
 	}
 	return nil
+}
+
+// NormalizeDomain turns what someone types or pastes ("https://www.YouTube.com/watch?v=…",
+// "*.reddit.com", "twitch.tv:443") into the site name a rule stores
+// ("youtube.com"). Rules cover subdomains, so "www." is dropped.
+func NormalizeDomain(s string) (string, error) {
+	d := strings.ToLower(strings.TrimSpace(s))
+	if i := strings.Index(d, "://"); i >= 0 {
+		d = d[i+3:]
+	}
+	if i := strings.IndexAny(d, "/?#"); i >= 0 {
+		d = d[:i]
+	}
+	if i := strings.LastIndexByte(d, '@'); i >= 0 {
+		d = d[i+1:]
+	}
+	if i := strings.LastIndexByte(d, ':'); i >= 0 {
+		d = d[:i]
+	}
+	d = strings.TrimSuffix(d, ".")
+	d = strings.TrimPrefix(d, "*.")
+	d = strings.TrimPrefix(d, "www.")
+	bad := fmt.Errorf("%q isn't a website; type a site name like youtube.com", strings.TrimSpace(s))
+	labels := strings.Split(d, ".")
+	if len(labels) < 2 {
+		return "", bad
+	}
+	for _, l := range labels {
+		if l == "" || len(l) > 63 || l[0] == '-' || l[len(l)-1] == '-' {
+			return "", bad
+		}
+		for _, c := range l {
+			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+				return "", bad
+			}
+		}
+	}
+	tld := labels[len(labels)-1]
+	if tld[0] >= '0' && tld[0] <= '9' { // an IP address
+		return "", fmt.Errorf("block a site by its name (like youtube.com), not an IP address")
+	}
+	return d, nil
 }

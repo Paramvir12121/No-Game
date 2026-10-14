@@ -9,13 +9,18 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 ## Features
 
 - **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
+- **Website blocking.** Block lists can also hold websites (youtube.com also covers www. and m.youtube.com; paste any link and it's shortened to the site). They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
+  - **How:** while a block with websites is on, No-Game points the Windows per-user proxy setting at a small script it serves on 127.0.0.1. Only the listed sites are sent to No-Game, which refuses them; everything else goes direct (or through the proxy you already had). When the block ends, the setting is removed.
+  - **Safe if No-Game stops:** browsers can't reach the script and connect directly, so the internet never breaks.
+  - **What you see:** a blocked HTTPS site shows the browser's "This site can't be reached" page, and No-Game shows a notification saying which site was blocked and by what. Blocked visits count in your stats. With the "Notify" action a site opens but you get the notification.
+  - **Limits:** a page that is already open may keep working until it is reloaded. A VPN, a browser with its own proxy settings, or a proxy script already set up on the PC (No-Game then says it can't turn website blocking on) get around it.
   - **Actions:** close the app (with its child processes), keep it minimized, or just notify.
   - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
   - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
 - **Dashboard.** Frosted-glass panels over your own background image:
   - a Pomodoro panel with Session / Short break / Long break / Repeat steppers, the cycle shown as tomatoes, breaks and a star, and START SESSION. While a session runs, the current tomato or break fills up as a progress bar and Pause / Skip / Stop / +5 replace the start button;
   - a checklist where you write tasks (a preview shows what the text will become: list, due date, estimate, priority, repeat), tick them (they're struck through), track progress (e.g. 6/15) and reset the checkboxes. Grab a task anywhere on its background to reorder it (the pointer becomes a hand; the other tasks make room as you drag and the list scrolls at its edges), fold out steps under a task, filter by Today, Overdue or No date, and pick one task as the current task: the timer records time for it, the running timer shows "Working on: …" and the clock shows it underneath;
-  - completing or deleting a task shows an Undo bar for a few seconds instead of asking first;
+  - completing or deleting a task shows an Undo bar for a few seconds instead of asking first; several actions in a row stack up and Undo reverts them all. The bar finds empty space so it doesn't cover your panels;
   - a big clock (12- or 24-hour, three sizes) with the date and the task you're working on, and today's focus, Pomodoros, streak and blocks.
   - a dock of round buttons at the bottom right shows or hides each panel (tasks, timer, today, notes, clock). Hide everything for a clean screen.
   - drag any panel by its background or the dots that appear on its top edge, or click it and use the arrow keys. Panels never overlap: a dragged panel slides along the others and snaps to their edges. Resize the checklist, timer, today and notes panels from any of their four corners.
@@ -23,7 +28,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - a notes panel, saved as you type.
 - **Backgrounds.** Pick a PNG, JPEG, WebP, GIF or BMP under Settings → Appearance, with the Background button on the dashboard, or by dropping the file onto the window. A copy (scaled down if it's huge) is kept in the data folder. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
-- **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, steps (a small checklist inside a task, copied to the next one when a repeating task is done), and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
+- **Tasks.** Projects, priorities, Pomodoro estimates, due dates with reminders, steps (a small checklist inside a task, copied to the next one when a repeating task is done), and repeats (daily, weekdays, weekly, every N days). Quick add understands `Read ch.4 #french !2 ~3 tomorrow 9am *weekdays`. On the Tasks page, grab a task to reorder it, as on the dashboard. Dates can also be written as yesterday, next week, in 3 days or in 2 weeks. Wherever a task is needed (the timer, the manual timer, adding time), you type it: an open task with that name is reused, otherwise a new one is created.
 - **Schedule.** Weekly blocks shown in a week view, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can start a focus session automatically, using whatever you're working on.
 - **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
 - **Stats.** Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, breakdowns by project, task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
@@ -80,6 +85,7 @@ internal/platform/   OS layer: process snapshot, terminate, minimize, foreground
 internal/schedule/   when a weekly schedule is active (overnight, DST, date ranges, skip dates)
 internal/policy/     merges schedules, focus, "focus now" and overrides into the set of blocked apps
 internal/enforcer/   the blocking loop: snapshot → diff → match → act
+internal/webblock/   website blocking: local proxy + proxy auto-config script, Windows proxy setting
 internal/focus/      Pomodoro state machine (wall-clock based, persisted)
 internal/tasks/      quick-add parser, repeat rules
 internal/tracker/    foreground-app sampling

@@ -81,12 +81,17 @@ func (s *Service) SaveTask(t model.Task) (model.Task, error) {
 }
 
 // QuickAdd parses text like "Read ch.4 #french !2 ~3 tomorrow 9am".
-func (s *Service) QuickAdd(text string) (model.Task, error) {
+func (s *Service) QuickAdd(text string) (model.Task, error) { return s.QuickAddIn(text, 0) }
+
+// QuickAddIn is QuickAdd into a project (0 = none) unless the text names
+// one with #name. Passing the ID keeps list names with spaces intact.
+func (s *Service) QuickAddIn(text string, projectID int64) (model.Task, error) {
 	p, err := tasks.ParseQuickAdd(text, s.now())
 	if err != nil {
 		return model.Task{}, err
 	}
-	t := model.Task{Title: p.Title, Priority: p.Priority, EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence}
+	t := model.Task{Title: p.Title, Priority: p.Priority, EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence,
+		ProjectID: max(projectID, 0)}
 	if p.Project != "" {
 		proj, err := s.st.ProjectByName(p.Project)
 		if err != nil {

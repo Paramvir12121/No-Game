@@ -56,9 +56,8 @@ type dashPage struct {
 	filter     string
 	filterBtns map[string]*widget.Button
 	items      []model.Task // shown, in order
-	rows       *fyne.Container
-	rowsScroll *container.Scroll
-	drag       *rowDrag       // a task being dragged to a new place
+	sort       *sortable    // the task rows; drag to reorder
+	rowCache   *rowCache
 	expanded   map[int64]bool // tasks whose steps are open
 	stepFocus  int64          // task whose "Add a step" field keeps focus
 	doneBar    *chart
@@ -543,12 +542,9 @@ func (p *dashPage) addTask() {
 	if text == "" {
 		return
 	}
-	if p.listID > 0 && !strings.Contains(text, "#") {
-		if name := p.listSel.Selected; name != allTasksList {
-			text += " #" + strings.ReplaceAll(name, " ", "_")
-		}
-	}
-	if _, err := p.u.svc.QuickAdd(text); err != nil {
+	// The selected list goes by ID: its name may contain spaces, which a
+	// #tag can't.
+	if _, err := p.u.svc.QuickAddIn(text, p.listID); err != nil {
 		showErr(p.u.w, err)
 		return
 	}
@@ -761,6 +757,14 @@ func (p *dashPage) refreshBlocking() {
 	}
 	for _, src := range pol.Overridden {
 		lines = append(lines, src.Title+" is paused")
+	}
+	if web := p.u.svc.WebStatus(); web.Sites > 0 {
+		switch {
+		case web.Active:
+			lines = append(lines, fmt.Sprintf("Websites: %d blocked in every browser", web.Sites))
+		case web.Err != nil:
+			lines = append(lines, "Website blocking is off: "+web.Err.Error())
+		}
 	}
 	if len(lines) == 0 {
 		lines = append(lines, "Nothing is blocked right now.")

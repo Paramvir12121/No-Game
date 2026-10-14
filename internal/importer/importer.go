@@ -190,6 +190,13 @@ func DefaultGames() model.BlockList {
 
 // Presets are ready-made lists offered in the UI.
 func Presets() []model.BlockList {
+	sites := func(name, color string, domains ...string) model.BlockList {
+		l := model.BlockList{Name: name, Color: color}
+		for _, d := range domains {
+			l.Rules = append(l.Rules, model.BlockRule{Kind: model.RuleWebsite, Value: d})
+		}
+		return l
+	}
 	mk := func(name, color string, apps ...string) model.BlockList {
 		l := model.BlockList{Name: name, Color: color}
 		for _, a := range apps {
@@ -201,5 +208,9 @@ func Presets() []model.BlockList {
 		DefaultGames(),
 		mk("Social & chat", "#8e4ec6", "discord.exe", "slack.exe", "telegram.exe", "whatsapp.exe", "signal.exe", "messenger.exe"),
 		mk("Video & music", "#0090ff", "spotify.exe", "vlc.exe", "netflix.exe", "primevideo.exe", "applemusic.exe"),
+		sites("Distracting websites", "#f76b15", "youtube.com", "reddit.com", "x.com", "twitter.com", "facebook.com",
+			"instagram.com", "tiktok.com", "twitch.tv", "netflix.com", "9gag.com"),
+		sites("Browser games", "#e5484d", "poki.com", "crazygames.com", "miniclip.com", "coolmathgames.com", "y8.com",
+			"kongregate.com", "armorgames.com", "agar.io", "slither.io", "krunker.io", "now.gg"),
 	}
 }

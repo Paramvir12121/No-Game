@@ -22,6 +22,7 @@ import (
 	"nogame/internal/store"
 	"nogame/internal/system"
 	"nogame/internal/tracker"
+	"nogame/internal/webblock"
 )
 
 // EventKind says what changed.
@@ -79,6 +80,7 @@ type Service struct {
 	timer *focus.Timer
 	enf   *enforcer.Enforcer
 	trk   *tracker.Tracker
+	web   *webblock.Blocker
 
 	mu         sync.RWMutex
 	settings   model.Settings
@@ -91,6 +93,7 @@ type Service struct {
 	schedEntry map[int64]int64 // active schedule ID → running time entry ID
 	stopwatch  *model.TimeEntry
 	cooldown   map[string]time.Time // exe → last block notification
+	webSites   map[string]policy.Decision
 
 	subMu sync.Mutex
 	subs  []func(Event)
@@ -109,6 +112,9 @@ type Options struct {
 	// DataDir holds files the app manages (background images). Defaults
 	// to %APPDATA%\NoGame.
 	DataDir string
+	// SystemProxy changes the OS proxy setting for website blocking
+	// (webblock.NewSystemProxy()); nil leaves website blocking off.
+	SystemProxy webblock.SystemProxy
 }
 
 type nopNotifier struct{}
@@ -178,6 +184,11 @@ func New(o Options) (*Service, error) {
 		SelfPID:    uint32(os.Getpid()),
 		Logger:     s.log,
 	})
+	sys := o.SystemProxy
+	if sys == nil {
+		sys = webOff{}
+	}
+	s.web = webblock.New(sys, s.log, s.onWebHit)
 	s.trk = tracker.New(s.ctl, s.st, s.now)
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
 	return s, nil
@@ -254,11 +265,23 @@ func (s *Service) reload() error {
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
+	if err := s.web.Start(); err != nil {
+		s.log.Error("website blocking", "err", err)
+	}
 	s.wg.Add(3)
 	go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
 }
+
+// webOff is the system proxy when website blocking isn't wired up.
+type webOff struct{}
+
+func (webOff) Install(string) (string, error) { return "", errWebOff }
+func (webOff) Current() (string, error)       { return "", nil }
+func (webOff) Uninstall() error               { return nil }
+
+var errWebOff = errors.New("website blocking is not available")
 
 // Shutdown stops the goroutines and closes running entries at now. The
 // Pomodoro state stays saved so a restart resumes it.
@@ -267,6 +290,7 @@ func (s *Service) Shutdown() {
 		s.cancel()
 		s.wg.Wait()
 	}
+	s.web.Stop() // restore the proxy setting
 	now := s.now()
 	s.mu.Lock()
 	for id, eid := range s.schedEntry {
@@ -320,6 +344,7 @@ func (s *Service) loop(ctx context.Context) {
 		now := s.now()
 		s.timer.Tick()
 		s.syncSchedules(now)
+		s.syncWeb(now)
 		if now.Sub(lastBeat) >= time.Minute {
 			lastBeat = now
 			s.heartbeat(now)

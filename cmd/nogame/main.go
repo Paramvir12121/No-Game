@@ -21,6 +21,7 @@ import (
 	"nogame/internal/store"
 	"nogame/internal/system"
 	"nogame/internal/ui"
+	"nogame/internal/webblock"
 )
 
 // version is set at build time: -ldflags "-X main.version=1.0.0".
@@ -87,7 +88,8 @@ func run(minimized bool) error {
 	defer st.Close()
 
 	a := fyneapp.NewWithID("io.github.paramvir12121.nogame")
-	svc, err := app.New(app.Options{Store: st, Controller: platform.New(), Notifier: ui.Notifier{App: a}})
+	svc, err := app.New(app.Options{Store: st, Controller: platform.New(), Notifier: ui.Notifier{App: a},
+		SystemProxy: webblock.NewSystemProxy()})
 	if err != nil {
 		return err
 	}

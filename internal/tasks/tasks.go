@@ -150,10 +150,26 @@ func isWeekday(s string) bool {
 	return ok
 }
 
+// inDays reads "3 days" / "2 weeks" as a number of days (0 if it isn't).
+func inDays(n, unit string) int {
+	v, err := strconv.Atoi(n)
+	if err != nil || v < 1 || v > 365 {
+		return 0
+	}
+	switch unit {
+	case "day", "days":
+		return v
+	case "week", "weeks":
+		return 7 * v
+	}
+	return 0
+}
+
 // ParseQuickAdd understands:
 //
 //	#project   !1..!3 priority   ~N pomodoro estimate
-//	today | tomorrow | mon..sun | YYYY-MM-DD    (due date)
+//	today | tomorrow | yesterday | mon..sun | YYYY-MM-DD
+//	next week (Monday) | in N days | in N weeks  (due date)
 //	9am | 9:30pm | 14:00                         (due time; today if no date)
 //	*daily | *weekdays | *every3 | *weekly       (recurrence)
 //
@@ -163,8 +179,16 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 	var title []string
 	var date time.Time
 	hour, minute, hasTime := 0, 0, false
-	for _, tok := range strings.Fields(s) {
+	toks := strings.Fields(s)
+	for i := 0; i < len(toks); i++ {
+		tok := toks[i]
 		low := strings.ToLower(tok)
+		next := func(k int) string { // the token k places ahead, lower-cased
+			if i+k < len(toks) {
+				return strings.ToLower(toks[i+k])
+			}
+			return ""
+		}
 		switch {
 		case len(tok) > 1 && tok[0] == '#':
 			p.Project = tok[1:]
@@ -192,6 +216,18 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 			date = now
 		case low == "tomorrow" || low == "tmr":
 			date = addDays(now, 1)
+		case low == "yesterday":
+			date = addDays(now, -1)
+		case low == "next" && next(1) == "week": // next Monday
+			d := addDays(now, 1)
+			for d.Weekday() != time.Monday {
+				d = addDays(d, 1)
+			}
+			date = d
+			i++
+		case low == "in" && inDays(next(1), next(2)) > 0: // in 3 days, in 2 weeks
+			date = addDays(now, inDays(next(1), next(2)))
+			i += 2
 		case isWeekday(low):
 			wd := weekdays[low]
 			d := addDays(now, 1)

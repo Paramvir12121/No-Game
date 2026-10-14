@@ -118,3 +118,25 @@ func TestMoveTaskTo(t *testing.T) {
 		t.Fatalf("order %s", got)
 	}
 }
+
+func TestQuickAddInListWithSpaces(t *testing.T) {
+	e := newEnv(t)
+	list, err := e.s.SaveProject(model.Project{Name: "My List"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task, err := e.s.QuickAddIn("Buy milk tomorrow", list.ID)
+	if err != nil || task.ProjectID != list.ID {
+		t.Fatalf("task %+v %v, want it in My List", task, err)
+	}
+	other, _ := e.s.QuickAddIn("Essay #school", list.ID) // #name wins
+	if other.ProjectID == list.ID {
+		t.Fatal("#name in the text should choose the list")
+	}
+	projects, _ := e.s.Projects()
+	for _, p := range projects {
+		if p.Name == "My_List" {
+			t.Fatal("no duplicate list may be created")
+		}
+	}
+}

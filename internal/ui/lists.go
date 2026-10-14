@@ -22,6 +22,7 @@ var ruleKindLabels = map[model.RuleKind]string{
 	model.RuleExeName: "Program name",
 	model.RuleExePath: "Full path",
 	model.RuleGlob:    "Pattern",
+	model.RuleWebsite: "Website",
 }
 
 type listsPage struct {
@@ -83,10 +84,17 @@ func newListsPage(u *UI) *listsPage {
 	p.usedBy.Importance = widget.LowImportance
 	p.usedBy.Wrapping = fyne.TextWrapWord
 
-	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob]}, nil)
-	kind.SetSelected(ruleKindLabels[model.RuleExeName])
 	value := widget.NewEntry()
 	value.SetPlaceHolder("steam.exe")
+	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob], ruleKindLabels[model.RuleWebsite]}, func(sel string) {
+		value.SetPlaceHolder(map[string]string{
+			ruleKindLabels[model.RuleExeName]: "steam.exe",
+			ruleKindLabels[model.RuleExePath]: `C:\Games\Game.exe`,
+			ruleKindLabels[model.RuleGlob]:    "*launcher*.exe",
+			ruleKindLabels[model.RuleWebsite]: "youtube.com (or paste a link)",
+		}[sel])
+	})
+	kind.SetSelected(ruleKindLabels[model.RuleExeName])
 	addRule := func() {
 		k := model.RuleExeName
 		for rk, l := range ruleKindLabels {
@@ -104,7 +112,8 @@ func newListsPage(u *UI) *listsPage {
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
 	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
 	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked.")
+	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked. " +
+		"Website blocks a site and all its subdomains in every browser (youtube.com also covers www. and m.youtube.com); paste a link and it's shortened to the site.")
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
 
@@ -123,7 +132,7 @@ func newListsPage(u *UI) *listsPage {
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color))
 	p.editor = container.NewVBox(
 		form,
-		widget.NewLabelWithStyle("Blocked programs", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
+		widget.NewLabelWithStyle("Blocked programs and websites", fyne.TextAlignLeading, fyne.TextStyle{Bold: true}),
 		p.rulesBox,
 		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
 		container.NewHBox(pick, browse),
@@ -135,7 +144,7 @@ func newListsPage(u *UI) *listsPage {
 	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
 	split := container.NewHSplit(card("Lists", side), card("", container.NewVScroll(container.NewPadded(p.editor))))
 	split.Offset = 0.28
-	p.root = container.NewPadded(container.NewBorder(header("Block lists", "Reusable groups of programs. Schedules, focus sessions and “Focus now” each pick a list."), nil, nil, nil, split))
+	p.root = container.NewPadded(container.NewBorder(header("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list."), nil, nil, nil, split))
 	return p
 }
 
@@ -192,7 +201,7 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 func (p *listsPage) renderRules() {
 	p.rulesBox.RemoveAll()
 	if len(p.rules) == 0 {
-		l := widget.NewLabel("No programs yet.")
+		l := widget.NewLabel("Nothing yet.")
 		l.Importance = widget.LowImportance
 		p.rulesBox.Add(l)
 	}
@@ -212,6 +221,13 @@ func (p *listsPage) renderRules() {
 
 func (p *listsPage) addRule(r model.BlockRule) error {
 	r.Value = strings.TrimSpace(r.Value)
+	if r.Kind == model.RuleWebsite {
+		d, err := policy.NormalizeDomain(r.Value)
+		if err != nil {
+			return err
+		}
+		r.Value = d
+	}
 	if err := policy.ValidateRule(r); err != nil {
 		return err
 	}
@@ -295,7 +311,7 @@ func (p *listsPage) presetDialog() {
 	presets := importer.Presets()
 	var names []string
 	for _, l := range presets {
-		names = append(names, fmt.Sprintf("%s (%d programs)", l.Name, len(l.Rules)))
+		names = append(names, fmt.Sprintf("%s (%d)", l.Name, len(l.Rules)))
 	}
 	sel := widget.NewRadioGroup(names, nil)
 	sel.SetSelected(names[0])

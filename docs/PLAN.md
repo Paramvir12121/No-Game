@@ -496,3 +496,8 @@ Each phase ends with something usable.
 | Game anti-cheat or elevated processes refuse `TerminateProcess` from a non-elevated app | Detect `ERROR_ACCESS_DENIED`, fall back to minimize and notify, and show it in the UI. The Phase 5 service (LocalSystem) fixes this. |
 | Activity tracking feels invasive | Local only, clearly toggleable, with a "delete history" option. |
 | Python and Go configs diverge | One-time importer; the Go DB is the source of truth from then on. |
+
+## Website blocking
+
+Websites are a rule kind in block lists (`website`, migration 0003). While any active block lists websites, `internal/webblock` sets `AutoConfigURL` under `HKCU\…\Internet Settings` to a PAC script served by the app on 127.0.0.1 (no admin, no browser extension). The script routes only listed domains to the app's local proxy, which closes those tunnels (plain HTTP gets a "blocked" page) and passes others through. Everything else goes `DIRECT`, or to the user's existing manual proxy. A foreign PAC script is never overwritten; the UI reports the conflict instead. The script URL carries a hash of the list so browsers reload it when the list changes. The setting is re-checked every few seconds while blocking, removed when blocking ends and on start (after a crash). If the app is gone, browsers can't fetch the script and connect directly (fail open).
+

@@ -118,7 +118,8 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.bg = newBackdrop()
 	u.applyAppearance()
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
-	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj))
+	shield = newCursorShield()
+	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
@@ -266,6 +267,12 @@ func (u *UI) applyTheme() {
 	}
 	u.theme = mode
 	u.a.Settings().SetTheme(appTheme{mode: mode})
+	if u.dash != nil { // reused task rows keep their colours: build them anew
+		u.dash.rowCache = newRowCache()
+		u.tasks.rows = newRowCache()
+		u.dash.refreshChecklist()
+		u.tasks.refresh()
+	}
 	if u.bg != nil {
 		restyleGlass(u.svc.Settings().GlassBlur)
 		for _, n := range u.navs {

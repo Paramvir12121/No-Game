@@ -4,9 +4,13 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	"strings"
 
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/widget"
 	"github.com/srwiley/oksvg"
 	"github.com/srwiley/rasterx"
 )
@@ -94,7 +98,49 @@ var (
 	grabbingCursor desktop.Cursor = &imageCursor{img: rasterSVG(closedHand.svg()), hx: 15, hy: 15}
 
 	// heldCursor is the closed hand while something is being dragged, nil
-	// otherwise. The surfaces the pointer can pass over during a drag
-	// return it, so the hand stays closed until the drop.
+	// otherwise.
 	heldCursor desktop.Cursor
+
+	// shield is the UI's cursor shield (nil before the UI exists).
+	shield *cursorShield
 )
+
+// holdStart and holdEnd bracket a drag: the pointer is a closed hand
+// everywhere in the window until the drop.
+func holdStart() {
+	heldCursor = grabbingCursor
+	if shield != nil {
+		shield.Show()
+	}
+}
+
+func holdEnd() {
+	heldCursor = nil
+	if shield != nil {
+		shield.Hide()
+	}
+}
+
+// cursorShield covers the whole window while something is held. Fyne takes
+// the cursor from the topmost object under the pointer, so without it a
+// button passed over mid-drag would show its own pointer. It handles no
+// events: taps, hovers and the drag itself go to the objects below.
+type cursorShield struct{ widget.BaseWidget }
+
+func newCursorShield() *cursorShield {
+	c := &cursorShield{}
+	c.ExtendBaseWidget(c)
+	c.Hide()
+	return c
+}
+
+func (c *cursorShield) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+func (c *cursorShield) Cursor() desktop.Cursor {
+	if heldCursor != nil {
+		return heldCursor
+	}
+	return desktop.DefaultCursor
+}
