@@ -91,7 +91,17 @@ func newListsPage(u *UI) *listsPage {
 	// Programs tab.
 	value := widget.NewEntry()
 	value.SetPlaceHolder("steam.exe")
-	kind := widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob]}, func(sel string) {
+	var site *widget.Entry // the Websites tab's field, made below
+	var kind *widget.Select
+	kind = widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob], ruleKindLabels[model.RuleWebsite]}, func(sel string) {
+		if sel == ruleKindLabels[model.RuleWebsite] {
+			// Websites have their own tab (with quick-add buttons): go there.
+			kind.Selected = ruleKindLabels[model.RuleExeName]
+			kind.Refresh()
+			p.tabs.SelectIndex(1)
+			u.w.Canvas().Focus(site)
+			return
+		}
 		value.SetPlaceHolder(map[string]string{
 			ruleKindLabels[model.RuleExeName]: "steam.exe",
 			ruleKindLabels[model.RuleExePath]: `C:\Games\Game.exe`,
@@ -127,7 +137,7 @@ func newListsPage(u *UI) *listsPage {
 	)
 
 	// Websites tab.
-	site := widget.NewEntry()
+	site = widget.NewEntry()
 	site.SetPlaceHolder("youtube.com, or paste a link")
 	addSite := func() {
 		if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: site.Text}); err != nil {

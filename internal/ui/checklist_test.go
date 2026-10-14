@@ -517,6 +517,15 @@ func TestBlockListWebsitesTab(t *testing.T) {
 	if p.tabs.Items[1].Text != "Websites (0)" {
 		t.Fatalf("websites tab %q", p.tabs.Items[1].Text)
 	}
+	// "Website" in the Programs dropdown opens the Websites tab.
+	kinds := findAll[*widget.Select](p.tabs.Items[0].Content)
+	if len(kinds) != 1 {
+		t.Fatal("the Programs tab has one rule-type dropdown")
+	}
+	kinds[0].SetSelected("Website")
+	if p.tabs.SelectedIndex() != 1 || kinds[0].Selected != "Program name" {
+		t.Fatalf("choosing Website should open the Websites tab (tab %d, dropdown %q)", p.tabs.SelectedIndex(), kinds[0].Selected)
+	}
 	test.Tap(p.quick["youtube.com"])
 	if p.tabs.Items[1].Text != "Websites (1)" || !p.quick["youtube.com"].Disabled() {
 		t.Fatal("quick add puts the site in the list once")
