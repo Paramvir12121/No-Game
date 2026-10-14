@@ -15,11 +15,13 @@ func svgIcon(name, body string) fyne.Resource {
 // All shapes are filled (no strokes): Fyne recolors fills only. Rings are
 // drawn as two arcs wound in opposite directions, which leaves a hole.
 var (
-	// iconTomato is a focus session.
+	// iconTomato is a focus session: a round tomato with a gloss mark,
+	// a five-leaf calyx and a stem.
 	iconTomato = svgIcon("tomato.svg",
-		`<path fill="#000000" d="M3.8 14.3a8.2 6.8 0 1 0 16.4 0a8.2 6.8 0 1 0-16.4 0zM5.6 14.3a6.4 5.1 0 1 1 12.8 0a6.4 5.1 0 1 1-12.8 0z"/>`+
-			`<path fill="#000000" d="M12 5.4l1.5 1.7 2.6-.5-1.5 1.7 2.2 1.1-2.8.3L12 11l-2-1.3-2.8-.3 2.2-1.1-1.5-1.7 2.6.5z"/>`+
-			`<path fill="#000000" d="M11.1 6.4c0-1.7.5-2.9 1.7-3.8l1 1.2c-.8.6-1.2 1.4-1.2 2.6z"/>`)
+		`<path fill="#000000" d="M12 8.2C14.6 6.9 20.8 7.4 20.8 13.6C20.8 18.2 16.8 21 12 21C7.2 21 3.2 18.2 3.2 13.6C3.2 7.4 9.4 6.9 12 8.2zM12 9.6C9.9 8.6 5 9 5 13.8C5 17.3 8.1 19.3 12 19.3C15.9 19.3 19 17.3 19 13.8C19 9 14.1 8.6 12 9.6z"/>`+
+			`<path fill="#000000" d="M7.7 5.3L12 6.5 16.3 5.3 13.68 7.78 19.1 9.9 13.04 9.19 12 12.2 10.96 9.19 4.9 9.9 10.32 7.78z"/>`+
+			`<path fill="#000000" d="M11.3 7.2c0-1.6.4-2.9 1.4-3.9l1.1 1c-.7.7-1 1.6-1 2.9z"/>`+
+			`<path fill="#000000" d="M6.9 15.6c-.4-1.7.1-3.3 1.3-4.3l.8 1c-.9.7-1.3 1.9-1 3.1z"/>`)
 	// iconBreak is a short break (a clock).
 	iconBreak = svgIcon("break.svg",
 		`<path fill="#000000" d="M3.5 12a8.5 8.5 0 1 0 17 0a8.5 8.5 0 1 0-17 0zM5.5 12a6.5 6.5 0 1 1 13 0a6.5 6.5 0 1 1-13 0z"/>`+

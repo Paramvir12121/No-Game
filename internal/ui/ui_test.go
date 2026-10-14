@@ -589,3 +589,54 @@ func TestClockPanelFitsItsText(t *testing.T) {
 		}
 	}
 }
+
+func TestPomodoroPanelResizesVertically(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	timer := d.board.item("timer")
+	if m := timer.content.MinSize().Height; m > 225 {
+		t.Fatalf("the Pomodoro panel needs %v px; it should be compact", m)
+	}
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	before := timer.obj.Size()
+	br := timer.handles[3] // bottom-right corner
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, 120)
+	if s := timer.obj.Size(); s.Height < before.Height+100 {
+		t.Fatalf("timer %v → %v, want it taller", before, s)
+	}
+	noOverlap(t, d, "timer made taller")
+	// The task list below gives way, like a splitter.
+	tasks := d.board.item("tasks")
+	attached := func() bool {
+		return tasks.obj.Position().Y == timer.obj.Position().Y+timer.obj.Size().Height+boardGap
+	}
+	if !attached() {
+		t.Fatalf("tasks at %v should follow the timer's bottom edge (%v)", tasks.obj.Position(), timer.rect())
+	}
+	// It stops at the task list's minimum height.
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, 2000)
+	if h, m := tasks.obj.Size().Height, tasks.minSize().Height; h < m {
+		t.Fatalf("tasks squeezed to %v, below its minimum %v", h, m)
+	}
+	noOverlap(t, d, "timer as tall as it gets")
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, -2000)
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, 120)
+	// The steppers stay centred in the extra room.
+	grid := d.idleView.Objects[0]
+	top, bottom := grid.Position().Y, d.idleView.Size().Height-grid.Position().Y-grid.Size().Height
+	if diff := top - bottom; diff > 2 || diff < -2 {
+		t.Fatalf("steppers not centred: %v above, %v below", top, bottom)
+	}
+	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, -2000)
+	if s, m := timer.obj.Size(), timer.content.MinSize(); s.Height != m.Height {
+		t.Fatalf("timer shrunk to %v, want its minimum %v", s, m)
+	}
+	if !attached() {
+		t.Fatal("tasks should take the room back when the timer shrinks")
+	}
+	noOverlap(t, d, "timer at its minimum")
+}

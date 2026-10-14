@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -40,8 +41,7 @@ type dashPage struct {
 	steppers  []*stepper
 	phase     *canvas.Text
 	countdown *canvas.Text
-	runSub    *widget.Label
-	workingOn *widget.Label
+	workingOn *canvas.Text
 	cycle     *chart
 	controls  *fyne.Container
 	startBtn  *widget.Button
@@ -99,7 +99,7 @@ func newDashPage(u *UI) *dashPage {
 	tasks := p.board.add("tasks", p.buildChecklist(), right)
 	tasks.fill, tasks.fillMin = true, 300
 	tasks.resizable(p.board, true, true)
-	p.board.add("timer", p.buildPomodoro(), right).resizable(p.board, true, false)
+	p.board.add("timer", p.buildPomodoro(), right).resizable(p.board, true, true)
 	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
 	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
 	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
@@ -308,7 +308,7 @@ func (p *dashPage) content() fyne.CanvasObject { return p.root }
 // stepper is one "Session / Short break / Long break / Repeat" column.
 type stepper struct {
 	value    *canvas.Text
-	up, down *widget.Button
+	up, down *chevButton
 	get      func(model.Settings) int
 	obj      fyne.CanvasObject
 }
@@ -316,7 +316,7 @@ type stepper struct {
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get}
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
-	s.value.TextSize = 32
+	s.value.TextSize = 28
 	s.value.TextStyle = headingStyle
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
@@ -331,17 +331,15 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		set(&st, v)
 		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
 	}
-	up := widget.NewButtonWithIcon("", iconChevUp, func() { change(step) })
-	down := widget.NewButtonWithIcon("", iconChevDown, func() { change(-step) })
-	up.Importance, down.Importance = widget.LowImportance, widget.LowImportance
-	s.up, s.down = up, down
+	s.up = newChevButton(iconChevUp, func() { change(step) })
+	s.down = newChevButton(iconChevDown, func() { change(-step) })
 	cap := func(t string) *canvas.Text {
 		c := canvas.NewText(t, cMuted())
 		c.TextSize = theme.CaptionTextSize() + 1
 		c.Alignment = fyne.TextAlignCenter
 		return c
 	}
-	s.obj = container.NewVBox(cap(label), tile(container.NewVBox(up, s.value, cap(unit), down)))
+	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, s.value, cap(unit), s.down)))
 	return s
 }
 
@@ -356,40 +354,41 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	for i, s := range p.steppers {
 		cols[i] = s.obj
 	}
-	p.idleView = container.NewGridWithColumns(4, cols...)
+	p.idleView = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
 
 	p.phase = canvas.NewText("", cMuted())
 	p.phase.TextSize = theme.TextSize()
 	p.phase.TextStyle = headingStyle
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.countdown = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	p.countdown.TextSize = 52
+	p.countdown.TextSize = 46
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
-	p.runSub = widget.NewLabel("")
-	p.runSub.Alignment = fyne.TextAlignCenter
-	p.runSub.Truncation = fyne.TextTruncateEllipsis
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
-	p.workingOn = widget.NewLabelWithStyle("", fyne.TextAlignCenter, fyne.TextStyle{Bold: true})
-	p.workingOn.Truncation = fyne.TextTruncateEllipsis // empty when no task, but keeps its line so the panel doesn't grow
-	p.runView = container.NewVBox(layout.NewSpacer(), p.phase, p.countdown, p.runSub, p.workingOn, layout.NewSpacer())
+	p.workingOn = canvas.NewText("", cInk()) // empty when no task, but keeps its line so the panel doesn't grow
+	p.workingOn.TextSize = theme.TextSize()
+	p.workingOn.TextStyle.Bold = true
+	p.workingOn.Alignment = fyne.TextAlignCenter
+	p.runView = container.New(vstack{gap: 2}, p.phase, p.countdown, p.workingOn)
 	p.runView.Hide()
 	p.controls = container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more)
 	p.controls.Hide()
 
-	p.cycle = newChart(fyne.NewSize(260, 46), nil)
+	p.cycle = newChart(fyne.NewSize(260, 40), nil)
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
 	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
 	// (with the current step filling up) and the controls. Each area keeps
 	// the size of its larger view, so the panel doesn't change height.
+	// When the panel is made taller, the top area takes the extra room and
+	// keeps its content centred.
 	top := container.New(maxStack{}, p.idleView, p.runView)
 	bottom := container.New(maxStack{}, p.startBtn, p.controls)
-	return glassTop(container.NewVBox(top, p.cycle, bottom), boardPadTop)
+	return glassTop(container.NewBorder(nil, container.NewVBox(p.cycle, bottom), nil, nil, top), boardPadTop)
 }
 
 // maxStack stacks its objects and is as big as the largest one, hidden or
@@ -411,8 +410,8 @@ func (maxStack) MinSize(objs []fyne.CanvasObject) fyne.Size {
 	return s
 }
 
-// start begins the next phase with the task last used by the timer (set
-// on the Focus page), or pauses/resumes a running one.
+// start begins the next phase with the current task, or pauses/resumes a
+// running one.
 func (p *dashPage) start() {
 	fs := p.u.svc.Focus()
 	if fs.Active() {
@@ -846,6 +845,9 @@ func (p *dashPage) tick(now time.Time) {
 		p.idleView.Hide()
 		p.runView.Show()
 		label := strings.ToUpper(fs.Phase.Label())
+		if !fs.Phase.IsBreak() {
+			label += fmt.Sprintf(" · %d OF %d", min(fs.Cycle+1, n), n)
+		}
 		if fs.Paused {
 			label += " · PAUSED"
 		}
@@ -855,16 +857,21 @@ func (p *dashPage) tick(now time.Time) {
 		p.countdown.Text = clock(fs.Remaining(now))
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
-		sub := fmt.Sprintf("Session %d of %d", min(fs.Cycle+1, n), n)
-		if fs.Phase.IsBreak() {
-			sub = "Breathe. Stretch. Drink water."
+		line := ""
+		switch {
+		case fs.Phase.IsBreak():
+			line = "Breathe. Stretch. Drink water."
+		case task != "":
+			line = "Working on: " + task
 		}
-		p.runSub.SetText(sub)
-		if task != "" {
-			p.workingOn.SetText("Working on: " + task)
-		} else {
-			p.workingOn.SetText("")
+		if w := p.runView.Size().Width; w > 0 {
+			line = fitText(line, p.workingOn.TextSize, true, w)
 		}
+		if p.workingOn.Text != line {
+			p.workingOn.Text = line
+			p.workingOn.Refresh()
+		}
+		p.workingOn.Color = cInk()
 		if fs.Paused {
 			p.pauseBtn.SetText("RESUME")
 			p.pauseBtn.SetIcon(theme.MediaPlayIcon())
@@ -939,3 +946,105 @@ func (p *dashPage) pauseDialog() {
 		}
 	}, p.u.w)
 }
+
+// vstack stacks objects at their minimum heights with a fixed gap, each as
+// wide as the container, and centres the stack vertically when there is
+// room to spare.
+type vstack struct{ gap float32 }
+
+func (l vstack) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	y := (size.Height - l.MinSize(objs).Height) / 2
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos(0, max(y, 0)))
+		o.Resize(fyne.NewSize(size.Width, h))
+		y += h + l.gap
+	}
+}
+
+func (l vstack) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	n := 0
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+		m := o.MinSize()
+		s.Width = max(s.Width, m.Width)
+		s.Height += m.Height
+		n++
+	}
+	if n > 1 {
+		s.Height += float32(n-1) * l.gap
+	}
+	return s
+}
+
+// chevButton is a stepper's slim arrow button: as wide as the tile but
+// only as tall as its icon, so the Pomodoro panel stays compact.
+type chevButton struct {
+	widget.BaseWidget
+	icon    fyne.Resource
+	onTap   func()
+	hovered bool
+}
+
+func newChevButton(icon fyne.Resource, onTap func()) *chevButton {
+	b := &chevButton{icon: icon, onTap: onTap}
+	b.ExtendBaseWidget(b)
+	return b
+}
+
+func (b *chevButton) Tapped(*fyne.PointEvent)        { b.onTap() }
+func (b *chevButton) Cursor() desktop.Cursor         { return desktop.PointerCursor }
+func (b *chevButton) MouseMoved(*desktop.MouseEvent) {}
+func (b *chevButton) MouseIn(*desktop.MouseEvent) {
+	b.hovered = true
+	b.Refresh()
+}
+func (b *chevButton) MouseOut() {
+	b.hovered = false
+	b.Refresh()
+}
+
+func (b *chevButton) CreateRenderer() fyne.WidgetRenderer {
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 5
+	img := canvas.NewImageFromResource(b.icon)
+	img.FillMode = canvas.ImageFillContain
+	r := &chevRenderer{b: b, bg: bg, img: img}
+	r.Refresh()
+	return r
+}
+
+type chevRenderer struct {
+	b   *chevButton
+	bg  *canvas.Rectangle
+	img *canvas.Image
+}
+
+const chevIcon = 14
+
+func (r *chevRenderer) Layout(size fyne.Size) {
+	r.bg.Resize(size)
+	r.img.Move(fyne.NewPos((size.Width-chevIcon)/2, (size.Height-chevIcon)/2))
+	r.img.Resize(fyne.NewSize(chevIcon, chevIcon))
+}
+
+func (r *chevRenderer) MinSize() fyne.Size { return fyne.NewSize(chevIcon+10, chevIcon+3) }
+
+func (r *chevRenderer) Refresh() {
+	if r.b.hovered {
+		r.bg.FillColor = theme.Color(theme.ColorNameHover)
+	} else {
+		r.bg.FillColor = color.Transparent
+	}
+	r.bg.Refresh()
+	r.img.Refresh()
+}
+
+func (r *chevRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.bg, r.img} }
+func (r *chevRenderer) Destroy()                     {}
