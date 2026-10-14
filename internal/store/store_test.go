@@ -155,3 +155,44 @@ func TestTasks(t *testing.T) {
 		t.Fatal("reorder failed")
 	}
 }
+
+// Upgrading a database from before website rules keeps its rules.
+func TestWebsiteRulesMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.db")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l, err := s.SaveBlockList(model.BlockList{Name: "Games", Rules: []model.BlockRule{{Kind: model.RuleExeName, Value: "steam.exe"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Turn the database back into the old shape.
+	for _, q := range []string{
+		`DELETE FROM schema_version WHERE version = 3`,
+		`CREATE TABLE old_rules (id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES block_lists (id) ON DELETE CASCADE,
+			kind TEXT NOT NULL DEFAULT 'exe_name' CHECK (kind IN ('exe_name', 'exe_path', 'glob')), value TEXT NOT NULL)`,
+		`INSERT INTO old_rules SELECT * FROM block_rules`,
+		`DROP TABLE block_rules`,
+		`ALTER TABLE old_rules RENAME TO block_rules`,
+	} {
+		if _, err := s.DB().Exec(q); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	s.Close()
+
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	got, err := s.BlockLists()
+	if err != nil || len(got) != 1 || len(got[0].Rules) != 1 || got[0].Rules[0].Value != "steam.exe" {
+		t.Fatalf("after upgrade: %+v %v", got, err)
+	}
+	l.Rules = append(got[0].Rules, model.BlockRule{Kind: model.RuleWebsite, Value: "youtube.com"})
+	if _, err := s.SaveBlockList(l); err != nil {
+		t.Fatalf("a website rule can be saved after the upgrade: %v", err)
+	}
+}

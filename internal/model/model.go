@@ -36,13 +36,15 @@ func (a Action) Strength() int {
 // Valid reports whether a is a known action.
 func (a Action) Valid() bool { return a.Strength() > 0 }
 
-// RuleKind says how a block rule matches a process.
+// RuleKind says how a block rule matches a process (or, for websites, a
+// web address).
 type RuleKind string
 
 const (
 	RuleExeName RuleKind = "exe_name" // exact, case-insensitive image name, e.g. steam.exe
 	RuleExePath RuleKind = "exe_path" // exact, case-insensitive full path
 	RuleGlob    RuleKind = "glob"     // glob on the image name, or on the path if it contains a separator
+	RuleWebsite RuleKind = "website"  // a website and its subdomains, e.g. youtube.com
 )
 
 // BlockRule is one entry of a block list.

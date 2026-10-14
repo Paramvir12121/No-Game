@@ -9,6 +9,11 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 ## Features
 
 - **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
+- **Website blocking.** Block lists can also hold websites (youtube.com also covers www. and m.youtube.com; paste any link and it's shortened to the site). They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
+  - **How:** while a block with websites is on, No-Game points the Windows per-user proxy setting at a small script it serves on 127.0.0.1. Only the listed sites are sent to No-Game, which refuses them; everything else goes direct (or through the proxy you already had). When the block ends, the setting is removed.
+  - **Safe if No-Game stops:** browsers can't reach the script and connect directly, so the internet never breaks.
+  - **What you see:** a blocked HTTPS site shows the browser's "This site can't be reached" page, and No-Game shows a notification saying which site was blocked and by what. Blocked visits count in your stats. With the "Notify" action a site opens but you get the notification.
+  - **Limits:** a page that is already open may keep working until it is reloaded. A VPN, a browser with its own proxy settings, or a proxy script already set up on the PC (No-Game then says it can't turn website blocking on) get around it.
   - **Actions:** close the app (with its child processes), keep it minimized, or just notify.
   - **Matching:** exact program name, full path, or a `*` pattern. It never uses substring matching, and Windows system processes can't be blocked.
   - **Speed:** detection takes about a second while a block is active. When nothing is blocked, the engine doesn't scan at all.
@@ -80,6 +85,7 @@ internal/platform/   OS layer: process snapshot, terminate, minimize, foreground
 internal/schedule/   when a weekly schedule is active (overnight, DST, date ranges, skip dates)
 internal/policy/     merges schedules, focus, "focus now" and overrides into the set of blocked apps
 internal/enforcer/   the blocking loop: snapshot → diff → match → act
+internal/webblock/   website blocking: local proxy + proxy auto-config script, Windows proxy setting
 internal/focus/      Pomodoro state machine (wall-clock based, persisted)
 internal/tasks/      quick-add parser, repeat rules
 internal/tracker/    foreground-app sampling

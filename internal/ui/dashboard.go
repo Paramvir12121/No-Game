@@ -758,6 +758,14 @@ func (p *dashPage) refreshBlocking() {
 	for _, src := range pol.Overridden {
 		lines = append(lines, src.Title+" is paused")
 	}
+	if web := p.u.svc.WebStatus(); web.Sites > 0 {
+		switch {
+		case web.Active:
+			lines = append(lines, fmt.Sprintf("Websites: %d blocked in every browser", web.Sites))
+		case web.Err != nil:
+			lines = append(lines, "Website blocking is off: "+web.Err.Error())
+		}
+	}
 	if len(lines) == 0 {
 		lines = append(lines, "Nothing is blocked right now.")
 	}
