@@ -508,3 +508,36 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 		t.Fatal("on the Tasks page the Undo bar sits inside the task panel")
 	}
 }
+
+func TestBlockListWebsitesTab(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	p := u.lists
+	u.showPage(pageLists)
+	if p.tabs.Items[1].Text != "Websites (0)" {
+		t.Fatalf("websites tab %q", p.tabs.Items[1].Text)
+	}
+	// "Website" in the Programs dropdown opens the Websites tab.
+	kinds := findAll[*widget.Select](p.tabs.Items[0].Content)
+	if len(kinds) != 1 {
+		t.Fatal("the Programs tab has one rule-type dropdown")
+	}
+	kinds[0].SetSelected("Website")
+	if p.tabs.SelectedIndex() != 1 || kinds[0].Selected != "Program name" {
+		t.Fatalf("choosing Website should open the Websites tab (tab %d, dropdown %q)", p.tabs.SelectedIndex(), kinds[0].Selected)
+	}
+	test.Tap(p.quick["youtube.com"])
+	if p.tabs.Items[1].Text != "Websites (1)" || !p.quick["youtube.com"].Disabled() {
+		t.Fatal("quick add puts the site in the list once")
+	}
+	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "https://www.Reddit.com/r/golang/"}); err != nil {
+		t.Fatal(err)
+	}
+	last := p.rules[len(p.rules)-1]
+	if last.Kind != model.RuleWebsite || last.Value != "reddit.com" {
+		t.Fatalf("pasted link stored as %+v", last)
+	}
+	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "not a site"}); err == nil {
+		t.Fatal("nonsense must be rejected")
+	}
+}

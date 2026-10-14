@@ -9,7 +9,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 ## Features
 
 - **App blocking.** Block lists ("Games", "Social & chat", …) are enforced by schedules, Pomodoro focus phases or "Focus now".
-- **Website blocking.** Block lists can also hold websites (youtube.com also covers www. and m.youtube.com; paste any link and it's shortened to the site). They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
+- **Website blocking.** Block lists have a **Websites** tab next to Programs: type a site, paste any link (it's shortened to the site) or use the quick-add buttons (YouTube, Reddit, X, Instagram, TikTok…). youtube.com also covers www. and m.youtube.com. Remember to press Save. They are blocked in every browser that follows the Windows proxy setting: Chrome, Edge, Brave, Opera, and Firefox with its default "use system proxy settings". No extension and no admin rights are needed.
   - **How:** while a block with websites is on, No-Game points the Windows per-user proxy setting at a small script it serves on 127.0.0.1. Only the listed sites are sent to No-Game, which refuses them; everything else goes direct (or through the proxy you already had). When the block ends, the setting is removed.
   - **Safe if No-Game stops:** browsers can't reach the script and connect directly, so the internet never breaks.
   - **What you see:** a blocked HTTPS site shows the browser's "This site can't be reached" page, and No-Game shows a notification saying which site was blocked and by what. Blocked visits count in your stats. With the "Notify" action a site opens but you get the notification.

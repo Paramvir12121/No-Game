@@ -37,7 +37,9 @@ func TestDistributeAcrossMidnight(t *testing.T) {
 
 func TestComputeReport(t *testing.T) {
 	s := newStore(t)
-	loc := time.UTC
+	// Local time, as in the app: reports group by the computer's local
+	// hours and days (the database stores instants).
+	loc := time.Local
 	day := time.Date(2026, 10, 6, 0, 0, 0, 0, loc)
 	p, _ := s.ProjectByName("French")
 	task, _ := s.SaveTask(model.Task{Title: "Vocab", ProjectID: p.ID, EstimatePomos: 4})
@@ -110,7 +112,7 @@ func TestComputeReport(t *testing.T) {
 
 func TestEmptyRangeAndStreak(t *testing.T) {
 	s := newStore(t)
-	now := time.Date(2026, 10, 6, 15, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 10, 6, 15, 0, 0, 0, time.Local)
 	r, err := Compute(s, now, now, now, nil)
 	if err != nil || len(r.Days) != 0 {
 		t.Fatalf("empty range: %v %v", r, err)

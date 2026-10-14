@@ -33,6 +33,10 @@ var (
 	iconChevDown  = svgIcon("chev-down.svg", `<path fill="#000000" d="M12 15.6L5.4 9l1.7-1.7 4.9 4.9 4.9-4.9L18.6 9z"/>`)
 	// iconTasksDock is a check in a circle (the checklist panel).
 	iconTasksDock = svgIcon("tasks.svg", `<path fill="#000000" d="M2.8 12a9.2 9.2 0 1 0 18.4 0a9.2 9.2 0 1 0-18.4 0zM4.8 12a7.2 7.2 0 1 1 14.4 0a7.2 7.2 0 1 1-14.4 0z"/><path fill="#000000" d="M10.6 15.8l-4-4 1.5-1.5 2.5 2.5 5.3-5.3 1.5 1.5z"/>`)
+	// iconGlobe marks websites in block lists.
+	iconGlobe = svgIcon("globe.svg", `<path fill="#000000" d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0zM5 12a7 7 0 1 1 14 0a7 7 0 1 1-14 0z"/>`+
+		`<path fill="#000000" d="M8.2 12a3.8 9 0 1 0 7.6 0a3.8 9 0 1 0-7.6 0zM10 12a2 7 0 1 1 4 0a2 7 0 1 1-4 0z"/>`+
+		`<path fill="#000000" d="M3.5 11h17v2h-17z"/>`)
 	// iconTarget marks the current task (the one the timer records for).
 	iconTarget = svgIcon("target.svg", `<path fill="#000000" d="M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0zM5 12a7 7 0 1 1 14 0a7 7 0 1 1-14 0z"/>`+
 		`<path fill="#000000" d="M8.5 12a3.5 3.5 0 1 0 7 0a3.5 3.5 0 1 0-7 0z"/>`)
