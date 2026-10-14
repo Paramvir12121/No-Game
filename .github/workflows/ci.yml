@@ -22,6 +22,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev
       - run: go vet ./...
       - run: go test -race ./...
+      # Reports group by local time: catch tests that only pass in UTC.
+      - name: Test in another time zone
+        run: TZ=Pacific/Kiritimati go test -count=1 ./...
 
   windows:
     name: Test and build (Windows)
