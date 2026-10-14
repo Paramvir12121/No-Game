@@ -1,8 +1,8 @@
-// Package assets embeds the application icon and fonts.
+// Package assets embeds the application icon, fonts and ambient sounds.
 package assets
 
 import (
-	_ "embed"
+	"embed"
 
 	"fyne.io/fyne/v2"
 )
@@ -36,3 +36,9 @@ var (
 	MonoBold            = fyne.NewStaticResource("JetBrainsMono-Bold.ttf", monoBold)
 	MonoSemiBold        = fyne.NewStaticResource("JetBrainsMono-SemiBold.ttf", monoSemiBold)
 )
+
+// Sounds holds the ambient sound loops (sounds/NAME.ogg), all free of
+// copyright; see sounds/CREDITS.md.
+//
+//go:embed sounds/*.ogg
+var Sounds embed.FS

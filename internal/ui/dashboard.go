@@ -31,6 +31,7 @@ type dashPage struct {
 	board  *board
 	panels []*dockPanel
 	notes  *widget.Entry
+	sounds *soundsPanel
 	lock   *navButton
 
 	// Pomodoro panel
@@ -101,6 +102,7 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("timer", p.buildPomodoro(), right).resizable(p.board, true, false)
 	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
 	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
+	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
 	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, clockBaseW*p.clockScale) })
 
 	// Panels the bottom dock shows and hides (like the reference app).
@@ -109,6 +111,7 @@ func newDashPage(u *UI) *dashPage {
 		{key: "timer", icon: iconTomato, on: true},
 		{key: "today", icon: theme.CalendarIcon(), on: true},
 		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
+		{key: "sounds", icon: iconSoundsDock, on: false},
 		{key: "clock", icon: iconBreak, on: true},
 	}
 	saved := map[string]bool{}
@@ -172,6 +175,8 @@ func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 		return fyne.NewPos(W-w, below("timer"))
 	case "notes":
 		return fyne.NewPos(0, below("today"))
+	case "sounds":
+		return fyne.NewPos(0, below("today")+below("notes"))
 	case "clock":
 		return fyne.NewPos(0, H-h)
 	}
@@ -227,7 +232,7 @@ func (p *dashPage) minBoardSize() fyne.Size {
 		}
 		return w, h
 	}
-	lw, lh := column("today", "notes", "clock")
+	lw, lh := column("today", "notes", "sounds", "clock")
 	rw, rh := column("timer", "tasks")
 	w := lw + rw
 	if lw > 0 && rw > 0 {
@@ -706,6 +711,7 @@ func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
 	p.applyClock(st)
+	p.sounds.refreshTheme()
 	for _, s := range p.steppers {
 		v := s.get(st)
 		if s == p.steppers[3] {
