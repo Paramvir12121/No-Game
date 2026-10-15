@@ -171,3 +171,22 @@ func seq(f float64) color.Color {
 	lo, hi := 1, 10
 	return blueRamp[lo+int(f*float64(hi-lo)+0.5)]
 }
+
+// textSized is the app's theme with another text size, for one widget
+// (with container.NewThemeOverride); it follows the app's theme otherwise.
+type textSized float32
+
+func (t textSized) app() fyne.Theme { return fyne.CurrentApp().Settings().Theme() }
+
+func (t textSized) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color {
+	return t.app().Color(n, v)
+}
+func (t textSized) Font(s fyne.TextStyle) fyne.Resource     { return t.app().Font(s) }
+func (t textSized) Icon(n fyne.ThemeIconName) fyne.Resource { return t.app().Icon(n) }
+
+func (t textSized) Size(n fyne.ThemeSizeName) float32 {
+	if n == theme.SizeNameText {
+		return float32(t)
+	}
+	return t.app().Size(n)
+}
