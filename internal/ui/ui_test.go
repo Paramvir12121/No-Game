@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -590,20 +591,60 @@ func TestGripDotsShowOnlyOnHover(t *testing.T) {
 	}
 }
 
-// The progress fill stays inside the running step's tile at any progress.
+// The progress fill grows from nothing, as wide as the progress, and stays
+// inside the running step's tile (its rounded corners too) at any progress.
 func TestCycleProgressFillStaysInside(t *testing.T) {
 	test.NewTempApp(t)
-	for _, pr := range []float64{0.01, 0.5, 1} {
+	const inset, r = 2, 6
+	for _, pr := range []float64{0.0005, 0.01, 0.03, 0.05, 0.5, 1} {
 		objs, _ := cycleDraw(2, focusView{progress: pr})(fyne.NewSize(300, 46))
-		bg, fill := objs[0], objs[1].(*canvas.Rectangle)
-		b, f := bg.Position(), fill.Position()
-		bs, fs := bg.Size(), fill.Size()
-		if f.X < b.X+2 || f.Y < b.Y+2 || f.X+fs.Width > b.X+bs.Width-2+0.01 || f.Y+fs.Height > b.Y+bs.Height-2+0.01 {
+		bg := objs[0]
+		b, bs := bg.Position(), bg.Size()
+		iw := bs.Width - 2*inset
+		fill, ok := objs[1].(*canvas.Rectangle)
+		if want := iw * float32(pr); want < 0.5 {
+			if ok {
+				t.Errorf("progress %v: a fill %v wide at the very start", pr, fill.Size().Width)
+			}
+			continue
+		} else if !ok || math.Abs(float64(fill.Size().Width-want)) > 0.01 {
+			t.Fatalf("progress %v: fill should be %v wide", pr, want)
+		}
+		f, fs := fill.Position(), fill.Size()
+		if f.X < b.X+inset || f.Y < b.Y+inset || f.X+fs.Width > b.X+bs.Width-inset+0.01 || f.Y+fs.Height > b.Y+bs.Height-inset+0.01 {
 			t.Errorf("progress %v: fill %v+%v outside tile %v+%v", pr, f, fs, b, bs)
 		}
-		if fill.CornerRadius > fs.Width/2 || fill.CornerRadius > 6 {
+		if fill.CornerRadius > fs.Width/2+0.01 || fill.CornerRadius > r {
 			t.Errorf("progress %v: corner radius %v for width %v", pr, fill.CornerRadius, fs.Width)
 		}
+		// Inside the inner rounding: where the fill's rounded end is widest
+		// (its middle), its top is below the corner's arc.
+		if mid := fs.Width / 2; mid < r {
+			arc := r - float32(math.Sqrt(float64(r*r-(r-mid)*(r-mid))))
+			if f.Y-b.Y-inset < arc-0.01 {
+				t.Errorf("progress %v: fill top %v pokes out of the corner (arc at %v)", pr, f.Y-b.Y-inset, arc)
+			}
+		}
+	}
+}
+
+// The cycle bar's tooltip shows under the pointer, over the buttons below
+// the bar: the bar sits above them but is drawn after them.
+func TestCycleTooltipIsOverTheButtons(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	var rows *fyne.Container
+	for _, c := range findAll[*fyne.Container](u.dash.root) {
+		if _, ok := c.Layout.(firstDrawnLast); ok {
+			rows = c
+		}
+	}
+	if rows == nil {
+		t.Fatal("no cycle/buttons rows")
+	}
+	last := rows.Objects[len(rows.Objects)-1]
+	if last != fyne.CanvasObject(u.dash.cycle) || u.dash.cycle.Position().Y >= rows.Objects[0].Position().Y {
+		t.Fatalf("the cycle should be on top, drawn last (at %v, buttons at %v)", u.dash.cycle.Position(), rows.Objects[0].Position())
 	}
 }
 
