@@ -11,6 +11,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 
@@ -639,4 +640,166 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 		t.Fatal("tasks should take the room back when the timer shrinks")
 	}
 	noOverlap(t, d, "timer at its minimum")
+}
+
+func TestDockSidesAndFullScreen(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	// Sounds and clock sit at the bottom left; the rest, the lock and the
+	// full-screen button at the bottom right, full screen in the corner.
+	mid := u.w.Canvas().Size().Width / 2
+	for _, p := range d.panels {
+		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock") {
+			t.Errorf("%s button at x=%v", p.key, abs(p.btn).X)
+		}
+	}
+	for _, p := range d.panels {
+		if abs(p.btn).X >= abs(d.full).X {
+			t.Errorf("%s button is right of the full-screen button", p.key)
+		}
+	}
+	clockX, soundsX := float32(0), float32(0)
+	for _, p := range d.panels {
+		switch p.key {
+		case "clock":
+			clockX = abs(p.btn).X
+		case "sounds":
+			soundsX = abs(p.btn).X
+		}
+	}
+	if clockX >= soundsX {
+		t.Error("the clock button comes first, then sounds")
+	}
+	if abs(d.lock).X < mid {
+		t.Error("the lock stays on the right")
+	}
+
+	// The button, F11 and Esc switch full screen; the choice is remembered.
+	test.Tap(d.full)
+	if !u.w.FullScreen() || !d.full.selected {
+		t.Fatal("the button goes full screen")
+	}
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	if !u2.w.FullScreen() || !u2.dash.full.selected {
+		t.Fatal("full screen is remembered")
+	}
+	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if u.w.FullScreen() || d.full.selected {
+		t.Fatal("Esc leaves full screen")
+	}
+	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
+	if !u.w.FullScreen() {
+		t.Fatal("F11 goes full screen")
+	}
+	// A panel selected for moving with the arrow keys still passes F11 on.
+	clock := d.board.item("clock")
+	test.Tap(clock.surface)
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
+	if u.w.FullScreen() {
+		t.Fatal("F11 on a selected panel leaves full screen")
+	}
+	var full bool
+	u.svc.LoadPref("window.fullscreen", &full)
+	if full {
+		t.Fatal("leaving full screen is remembered")
+	}
+}
+
+// Panels that touch keep together when the window grows (full screen) and
+// return to the same places when it shrinks again.
+func TestTouchingPanelsMoveTogether(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	b := u.dash.board
+	today, timer, tasks, clock := b.item("today"), b.item("timer"), b.item("tasks"), b.item("clock")
+	// "today" snapped to the left of the timer, which has the checklist
+	// under it; today's own centre is on the left half of the window.
+	tr := timer.rect()
+	b.put(today, b.at(today, tr.x-boardGap-today.rect().w, tr.y))
+	b.commit(today)
+	if r := today.rect(); r.x+r.w/2 > b.size.Width/2 {
+		t.Fatalf("today at %+v should be on the left half", r)
+	}
+	before := map[string]rect{}
+	for _, it := range b.items {
+		before[it.key] = it.rect()
+	}
+
+	u.w.Resize(fyne.NewSize(1920, 1080))
+	W, H := b.size.Width, b.size.Height
+	if gap := timer.rect().x - (today.rect().x + today.rect().w); gap != boardGap {
+		t.Errorf("today and the timer are %v apart in full screen, want %v", gap, boardGap)
+	}
+	if gap := tasks.rect().y - (timer.rect().y + timer.rect().h); gap != dashGap {
+		t.Errorf("the checklist is %v under the timer in full screen, want %v", gap, dashGap)
+	}
+	if r := timer.rect(); r.x+r.w != W {
+		t.Errorf("the group keeps to the right edge: timer at %+v", r)
+	}
+	if r := clock.rect(); r.x != 0 || r.y+r.h != H {
+		t.Errorf("the clock, on its own, keeps to the bottom-left corner: %+v", r)
+	}
+
+	u.w.Resize(fyne.NewSize(1100, 760))
+	for _, it := range b.items {
+		if it.obj.Visible() && it.rect() != before[it.key] {
+			t.Errorf("%s at %+v after full screen, was %+v", it.key, it.rect(), before[it.key])
+		}
+	}
+}
+
+// Every page but Home has margins and a header drawn on the backdrop (no
+// frosted panel), and no footer.
+func TestPagesHaveMarginAndHeader(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	for i, pg := range u.pages[1:] {
+		u.showPage(i + 1)
+		frame := pg.content()
+		border := frame.(*fyne.Container).Objects[0].(*fyne.Container)
+		body, head := border.Objects[0], border.Objects[1]
+		at, size := abs(frame), frame.Size()
+		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+pageMarginLeft || p.X+head.Size().Width != at.X+size.Width-pageMarginSide {
+			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
+		}
+		if blurs := deepFind[*canvas.Blur](head); len(blurs) != 0 {
+			t.Errorf("page %d: the header has a frosted background", i+1)
+		}
+		if p := abs(body); p.X != at.X+pageMarginLeft || p.X+body.Size().Width != at.X+size.Width-pageMarginSide ||
+			p.Y+body.Size().Height != at.Y+size.Height-pageMarginBottom {
+			t.Errorf("page %d: body at %v, size %v", i+1, p, body.Size())
+		}
+	}
+}
+
+// On Settings the scroll bar has a gutter of its own, in the right margin,
+// so it doesn't cover the cards.
+func TestSettingsScrollBarHasAGutter(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(len(u.pages) - 1)
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	frame := u.settings.content()
+	right := abs(frame).X + frame.Size().Width
+	scroll := deepFind[*container.Scroll](frame)[0]
+	cards := scroll.Content.(*fyne.Container).Objects[0]
+	if r := abs(scroll).X + scroll.Size().Width; r != right-pageMarginSide+scrollGap {
+		t.Errorf("scroll area ends at %v, want %v", r, right-pageMarginSide+scrollGap)
+	}
+	if r := abs(cards).X + cards.Size().Width; r != right-pageMarginSide {
+		t.Errorf("cards end at %v, want %v (same as the header)", r, right-pageMarginSide)
+	}
 }

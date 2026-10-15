@@ -101,8 +101,7 @@ func newStatsPage(u *UI) *statsPage {
 
 	tiles := container.NewGridWithColumns(3, p.focusT.obj, p.avgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
-	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
-		container.NewBorder(nil, nil, nil, container.NewCenter(glass(container.NewHBox(widget.NewLabel("Range"), p.rng))), header("Stats", "")),
+	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
 		tiles,
 		p.log.obj,
 		card("Focus time per day", p.daily),
@@ -337,7 +336,7 @@ func (p *statsPage) export(sessions bool) {
 			showErr(p.u.w, err)
 			return
 		}
-		dialog.ShowInformation("Exported", "Saved "+w.URI().Path(), p.u.w)
+		showInfo("Exported", "Saved "+w.URI().Path(), p.u.w)
 	}, p.u.w)
 	d.SetFileName(name)
 	d.Show()

@@ -11,7 +11,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -63,16 +62,6 @@ func (t *statTile) set(value, sub string) {
 	t.sub.Refresh()
 }
 
-// header is a page title drawn on the backdrop (always light, shadowed).
-func header(title, subtitle string) fyne.CanvasObject {
-	_, _, t := shadowText(title, theme.TextSize()*1.7, headingStyle)
-	if subtitle == "" {
-		return container.NewPadded(t)
-	}
-	_, _, s := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
-	return container.NewPadded(container.NewVBox(t, s))
-}
-
 // swatch is a small colored square for list colors.
 func swatch(hexColor string) fyne.CanvasObject {
 	r := canvas.NewRectangle(parseHex(hexColor))
@@ -104,7 +93,7 @@ func showErr(w fyne.Window, err error) {
 	if len(msg) > 0 {
 		msg = strings.ToUpper(msg[:1]) + msg[1:]
 	}
-	dialog.ShowInformation("Can't do that", msg, w)
+	showInfo("Can't do that", msg, w)
 }
 
 // withPassword runs fn("") and, if the service answers that the password
@@ -117,7 +106,7 @@ func withPassword(w fyne.Window, svc *app.Service, title string, fn func(pw stri
 	}
 	pw := widget.NewPasswordEntry()
 	pw.SetPlaceHolder("Password")
-	d := dialog.NewForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
+	d := newForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
 		if !ok {
 			return
 		}

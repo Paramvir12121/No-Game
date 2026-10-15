@@ -6,7 +6,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -75,7 +74,7 @@ func (l *workLog) refresh() {
 		row := widget.NewLabel(fmt.Sprintf("%s–%s   %s   %s · %s", e.Start.Format("15:04"), end, fmtDur(secs), what, src))
 		row.Truncation = fyne.TextTruncateEllipsis
 		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
-			dialog.ShowConfirm("Delete entry", "Remove this time entry from your stats?", func(ok bool) {
+			showConfirm("Delete entry", "Remove this time entry from your stats?", func(ok bool) {
 				if ok {
 					showErr(l.u.w, l.u.svc.DeleteTimeEntry(e.ID))
 				}
@@ -129,7 +128,7 @@ func (l *workLog) addTimeDialog() {
 	start.SetText(time.Now().Add(-time.Hour).Format("15:04"))
 	mins := widget.NewEntry()
 	mins.SetText("30")
-	dialog.ShowForm("Add time", "Add", "Cancel", []*widget.FormItem{
+	showForm("Add time", "Add", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Task", task.e),
 		widget.NewFormItem("Date", date),
 		widget.NewFormItem("Start (HH:MM)", start),
@@ -172,7 +171,7 @@ func (u *UI) stopFocusDialog() {
 	}
 	reason := widget.NewSelectEntry(interruptReasons)
 	reason.SetPlaceHolder("Optional")
-	dialog.ShowForm("Stop focus session", "Stop", "Keep going", []*widget.FormItem{
+	showForm("Stop focus session", "Stop", "Keep going", []*widget.FormItem{
 		widget.NewFormItem("Why did you stop?", reason),
 	}, func(ok bool) {
 		if ok {

@@ -9,7 +9,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -31,6 +30,7 @@ type dashPage struct {
 	notes  *widget.Entry
 	sounds *soundsPanel
 	lock   *navButton
+	full   *navButton // full screen on and off
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -92,18 +92,19 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
 	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, p.clockWidth()) })
 
-	// Panels the bottom dock shows and hides (like the reference app).
+	// Panels the bottom docks show and hide (like the reference app): the
+	// clock and sounds on the left, the rest on the right.
 	p.panels = []*dockPanel{
 		{key: "tasks", icon: iconTasksDock, on: true},
 		{key: "timer", icon: iconTomato, on: true},
 		{key: "today", icon: theme.CalendarIcon(), on: true},
 		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
-		{key: "sounds", icon: iconSoundsDock, on: false},
-		{key: "clock", icon: iconBreak, on: true},
+		{key: "clock", icon: iconBreak, on: true, left: true},
+		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
-	dock := container.NewHBox()
+	leftDock, dock := container.NewHBox(), container.NewHBox()
 	for _, dp := range p.panels {
 		dp := dp
 		dp.obj = p.board.item(dp.key).obj
@@ -117,7 +118,11 @@ func newDashPage(u *UI) *dashPage {
 		if !dp.on {
 			dp.obj.Hide()
 		}
-		dock.Add(dp.btn)
+		if dp.left {
+			leftDock.Add(dp.btn)
+		} else {
+			dock.Add(dp.btn)
+		}
 	}
 
 	// The lock keeps panels from being moved or resized by accident.
@@ -127,6 +132,10 @@ func newDashPage(u *UI) *dashPage {
 	var locked bool
 	u.svc.LoadPref("dash.locked", &locked)
 	p.setLocked(locked)
+
+	p.full = newNavButton(theme.ViewFullScreenIcon(), "", u.toggleFullScreen)
+	p.full.d = 36
+	p.full.onHover = func() { p.board.clearHot() }
 
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
@@ -139,7 +148,8 @@ func newDashPage(u *UI) *dashPage {
 
 	// A 10px margin to the window edge.
 	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
-		container.NewHBox(layout.NewSpacer(), container.NewCenter(p.lock), container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock)))
+		container.NewBorder(nil, nil, leftDock, container.NewHBox(container.NewCenter(p.lock),
+			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full))))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
@@ -228,6 +238,18 @@ func (p *dashPage) minBoardSize() fyne.Size {
 	return fyne.NewSize(w, max(lh, rh))
 }
 
+// showFullScreen shows on the full-screen button whether the window fills
+// the screen; tapping it then goes back to a window.
+func (p *dashPage) showFullScreen(on bool) {
+	p.full.setSelected(on)
+	if on {
+		p.full.icon = theme.ViewRestoreIcon()
+	} else {
+		p.full.icon = theme.ViewFullScreenIcon()
+	}
+	p.full.Refresh()
+}
+
 // resetLayout puts every panel back in its default place.
 func (p *dashPage) resetLayout() {
 	p.board.restore(nil)
@@ -243,6 +265,7 @@ type dockPanel struct {
 	obj  fyne.CanvasObject
 	btn  *navButton
 	on   bool
+	left bool // in the dock at the bottom left
 }
 
 // toggle shows or hides a panel and remembers the choice.
@@ -857,7 +880,7 @@ func (p *dashPage) focusNowDialog() {
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
 	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
-	dialog.ShowForm("Focus now", "Start", "Cancel", []*widget.FormItem{
+	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Block", lists.sel),
 		widget.NewFormItem("Minutes", mins),
 		widget.NewFormItem("When opened", action),
@@ -891,7 +914,7 @@ func (p *dashPage) pauseDialog() {
 	hint := widget.NewLabel(fmt.Sprintf("Up to %d minutes. Pauses: %s.", st.MaxOverrideMin, budget))
 	hint.Importance = widget.LowImportance
 	items = append(items, widget.NewFormItem("", hint))
-	dialog.ShowForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
+	showForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
 		if ok {
 			showErr(p.u.w, svc.PauseAll(atoi(mins.Text, 0), pw.Text))
 		}

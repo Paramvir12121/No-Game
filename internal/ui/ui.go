@@ -123,6 +123,14 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	shield = newCursorShield()
 	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
+	u.w.Canvas().SetOnTypedKey(u.typedKey)
+	u.dash.board.onKey = u.typedKey
+	var full bool
+	svc.LoadPref("window.fullscreen", &full)
+	if full {
+		u.w.SetFullScreen(true)
+		u.dash.showFullScreen(true)
+	}
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
 	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
@@ -226,6 +234,29 @@ func (u *UI) applyAppearance() {
 	st := u.svc.Settings()
 	u.bg.apply(st)
 	restyleGlass(st.GlassBlur)
+}
+
+// setFullScreen fills the screen with the window, with no title bar or
+// taskbar, or puts it back in a window. The choice is remembered.
+func (u *UI) setFullScreen(on bool) {
+	u.w.SetFullScreen(on)
+	u.dash.showFullScreen(on)
+	showErr(u.w, u.svc.SavePref("window.fullscreen", on))
+}
+
+func (u *UI) toggleFullScreen() { u.setFullScreen(!u.w.FullScreen()) }
+
+// typedKey handles the window's own keys: F11 switches full screen on and
+// off, and Esc leaves it (unless a dialog is open).
+func (u *UI) typedKey(e *fyne.KeyEvent) {
+	switch e.Name {
+	case fyne.KeyF11:
+		u.toggleFullScreen()
+	case fyne.KeyEscape:
+		if u.w.FullScreen() && u.w.Canvas().Overlays().Top() == nil {
+			u.setFullScreen(false)
+		}
+	}
 }
 
 // Show brings the window up.
@@ -440,11 +471,11 @@ func (u *UI) requestQuit() {
 		u.quit()
 	case errors.Is(err, app.ErrStrict):
 		u.Show()
-		dialog.ShowInformation("Strict block active", "No-Game can't be closed until the strict block ends.", u.w)
+		showInfo("Strict block active", "No-Game can't be closed until the strict block ends.", u.w)
 	case errors.Is(err, app.ErrPassword):
 		u.Show()
 		pw := widget.NewPasswordEntry()
-		dialog.ShowForm("Quit No-Game", "Quit", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
+		showForm("Quit No-Game", "Quit", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
 			if !ok {
 				return
 			}

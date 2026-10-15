@@ -10,7 +10,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -46,11 +45,8 @@ func newSchedPage(u *UI) *schedPage {
 			BlockListID: u.svc.Settings().FocusBlockListID})
 	})
 	add.Importance = widget.HighImportance
-	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
-		container.NewBorder(nil, nil, nil, add, header("Schedule", "Weekly blocks. Click a block in the week view to edit it. Windows that end before they start run past midnight.")),
-		card("This week", p.week),
-		card("All schedules", p.list),
-	)))
+	p.root = u.newPageFrame("Schedule", "Weekly blocks. Click a block in the week view to edit it. Windows that end before they start run past midnight.",
+		add, container.NewVScroll(container.NewVBox(card("This week", p.week), card("All schedules", p.list))))
 	return p
 }
 
@@ -102,7 +98,7 @@ func (p *schedPage) refresh() {
 			withPassword(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
 		})
 		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
-			dialog.ShowConfirm("Delete schedule", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
+			showConfirm("Delete schedule", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
 					withPassword(p.u.w, p.u.svc, "Delete an active schedule", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
@@ -315,7 +311,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	if sc.ID != 0 {
 		name = "Edit schedule"
 	}
-	d := dialog.NewForm(name, "Save", "Cancel", []*widget.FormItem{
+	d := newForm(name, "Save", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Title", title),
 		widget.NewFormItem("Color", colorSel),
 		widget.NewFormItem("Days", days),
@@ -368,6 +364,6 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 			return err
 		})
 	}, p.u.w)
-	d.Resize(fyne.NewSize(620, 700))
+	d.Resize(fyne.NewSize(620, 1)) // as tall as its content
 	d.Show()
 }

@@ -10,7 +10,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -92,7 +91,7 @@ func newTasksPage(u *UI) *tasksPage {
 	top := container.NewVBox(p.view, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
 	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
-	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, p.panel))
+	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", nil, p.panel)
 	return p
 }
 
@@ -494,7 +493,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	if t.Daily() {
 		name = "Edit daily task"
 	}
-	d := dialog.NewForm(name, "Save", "Cancel", items, func(ok bool) {
+	d := newForm(name, "Save", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
 		}

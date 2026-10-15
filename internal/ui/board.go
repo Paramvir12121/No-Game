@@ -20,7 +20,7 @@ import (
 //
 // Positions are kept relative to the nearest window edges, so a panel
 // dropped in the bottom-right corner stays there when the window is
-// resized. Each layout places panels in priority order (the most recently
+// resized. Panels that touch share their edges, so they move together. Each layout places panels in priority order (the most recently
 // moved first); a panel whose spot is taken, say after the window shrank,
 // moves to the nearest free spot and returns when there is room again.
 
@@ -93,6 +93,7 @@ type board struct {
 	place   func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
 	minSize func() fyne.Size                                          // room the default arrangement needs
 	onMoved func(map[string]anchor)
+	onKey   func(*fyne.KeyEvent) // keys a selected panel doesn't use
 
 	// defaults is set while laying out the default arrangement because the
 	// saved one doesn't fit the window.
@@ -421,9 +422,11 @@ func (b *board) yield(it *boardItem) {
 	}
 }
 
-// anchorFor stores a position relative to the closest edges.
+// anchorFor stores a position relative to the edges closest to the
+// panel's group, so panels that touch stay together when the window
+// grows or shrinks (going full screen and back).
 func (b *board) anchorFor(it *boardItem) anchor {
-	r := it.rect()
+	r, g := it.rect(), b.group(it)
 	a := anchor{X: r.x, Y: r.y, Seq: it.seq}
 	if it.resizeW {
 		a.W = it.fixedW
@@ -431,13 +434,46 @@ func (b *board) anchorFor(it *boardItem) anchor {
 	if it.resizeH || it.fill {
 		a.H = it.fixedH
 	}
-	if r.x+r.w/2 > b.size.Width/2 {
+	if g.x+g.w/2 > b.size.Width/2 {
 		a.Right, a.X = true, b.size.Width-r.x-r.w
 	}
-	if !it.stretching() && r.y+r.h/2 > b.size.Height/2 {
+	if !it.stretching() && g.y+g.h/2 > b.size.Height/2 {
 		a.Bottom, a.Y = true, b.size.Height-r.y-r.h
 	}
 	return a
+}
+
+// joinDist is how close two panels must be to belong to the same group:
+// panels snapped or pushed against each other are boardGap apart.
+const joinDist = boardGap + 4
+
+// touches reports whether two panels are within joinDist of each other.
+func (r rect) touches(o rect) bool {
+	return r.x < o.x+o.w+joinDist && o.x < r.x+r.w+joinDist &&
+		r.y < o.y+o.h+joinDist && o.y < r.y+r.h+joinDist
+}
+
+func (r rect) union(o rect) rect {
+	x, y := min(r.x, o.x), min(r.y, o.y)
+	return rect{x, y, max(r.x+r.w, o.x+o.w) - x, max(r.y+r.h, o.y+o.h) - y}
+}
+
+// group is the box around the panel and the visible panels joined to it:
+// those touching it, those touching them, and so on.
+func (b *board) group(it *boardItem) rect {
+	box := it.rect()
+	in := map[*boardItem]bool{it: true}
+	for queue := []*boardItem{it}; len(queue) > 0; queue = queue[1:] {
+		r := queue[0].rect()
+		for _, o := range b.items {
+			if !in[o] && o.obj.Visible() && r.touches(o.rect()) {
+				in[o] = true
+				queue = append(queue, o)
+				box = box.union(o.rect())
+			}
+		}
+	}
+	return box
 }
 
 // setLocked turns dragging, resizing and the grips off or on.
@@ -638,6 +674,9 @@ func (s *dragSurface) TypedKey(e *fyne.KeyEvent) {
 		}
 		return
 	default:
+		if s.b.onKey != nil { // window keys such as F11 still work
+			s.b.onKey(e)
+		}
 		return
 	}
 	b, it := s.b, s.it
