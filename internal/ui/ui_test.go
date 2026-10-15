@@ -696,3 +696,47 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 		t.Fatal("leaving full screen is remembered")
 	}
 }
+
+// Panels that touch keep together when the window grows (full screen) and
+// return to the same places when it shrinks again.
+func TestTouchingPanelsMoveTogether(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	b := u.dash.board
+	today, timer, tasks, clock := b.item("today"), b.item("timer"), b.item("tasks"), b.item("clock")
+	// "today" snapped to the left of the timer, which has the checklist
+	// under it; today's own centre is on the left half of the window.
+	tr := timer.rect()
+	b.put(today, b.at(today, tr.x-boardGap-today.rect().w, tr.y))
+	b.commit(today)
+	if r := today.rect(); r.x+r.w/2 > b.size.Width/2 {
+		t.Fatalf("today at %+v should be on the left half", r)
+	}
+	before := map[string]rect{}
+	for _, it := range b.items {
+		before[it.key] = it.rect()
+	}
+
+	u.w.Resize(fyne.NewSize(1920, 1080))
+	W, H := b.size.Width, b.size.Height
+	if gap := timer.rect().x - (today.rect().x + today.rect().w); gap != boardGap {
+		t.Errorf("today and the timer are %v apart in full screen, want %v", gap, boardGap)
+	}
+	if gap := tasks.rect().y - (timer.rect().y + timer.rect().h); gap != dashGap {
+		t.Errorf("the checklist is %v under the timer in full screen, want %v", gap, dashGap)
+	}
+	if r := timer.rect(); r.x+r.w != W {
+		t.Errorf("the group keeps to the right edge: timer at %+v", r)
+	}
+	if r := clock.rect(); r.x != 0 || r.y+r.h != H {
+		t.Errorf("the clock, on its own, keeps to the bottom-left corner: %+v", r)
+	}
+
+	u.w.Resize(fyne.NewSize(1100, 760))
+	for _, it := range b.items {
+		if it.obj.Visible() && it.rect() != before[it.key] {
+			t.Errorf("%s at %+v after full screen, was %+v", it.key, it.rect(), before[it.key])
+		}
+	}
+}
