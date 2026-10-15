@@ -26,9 +26,8 @@ var ruleKindLabels = map[model.RuleKind]string{
 }
 
 type listsPage struct {
-	frame *pageFrame
-	u     *UI
-	root  fyne.CanvasObject
+	u    *UI
+	root fyne.CanvasObject
 
 	lists    []model.BlockList
 	selected int64
@@ -206,8 +205,7 @@ func newListsPage(u *UI) *listsPage {
 	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
 	split := container.NewHSplit(card("Lists", side), card("", container.NewVScroll(container.NewPadded(p.editor))))
 	split.Offset = 0.28
-	p.frame = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.", nil, split)
-	p.root = p.frame.obj
+	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.", nil, split)
 	return p
 }
 
@@ -226,18 +224,6 @@ func (p *listsPage) refresh() {
 	if idx < 0 && len(p.lists) > 0 {
 		idx = 0
 	}
-	info := plural(len(p.lists), "block list")
-	if idx >= 0 {
-		l := p.lists[idx]
-		sites := 0
-		for _, r := range l.Rules {
-			if r.Kind == model.RuleWebsite {
-				sites++
-			}
-		}
-		info += fmt.Sprintf(" · %s: %s, %s", l.Name, plural(len(l.Rules)-sites, "program"), plural(sites, "website"))
-	}
-	p.frame.setInfo(info)
 	if idx >= 0 {
 		p.sideList.Select(idx)
 		p.selected = p.lists[idx].ID

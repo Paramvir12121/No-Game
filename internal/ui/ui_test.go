@@ -741,39 +741,29 @@ func TestTouchingPanelsMoveTogether(t *testing.T) {
 	}
 }
 
-// Every page but Home has a margin, a frosted header and a slim footer
-// with a line about the page and the blocking status.
-func TestPagesHaveHeaderAndFooter(t *testing.T) {
+// Every page but Home has a margin and a frosted header, and no footer.
+func TestPagesHaveMarginAndHeader(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1100, 760))
-	if len(u.frames) != len(u.pages)-1 {
-		t.Fatalf("%d frames for %d pages", len(u.frames), len(u.pages))
-	}
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	for i, f := range u.frames {
+	for i, pg := range u.pages[1:] {
 		u.showPage(i + 1)
-		inner := f.obj.(*fyne.Container).Objects[0].(*fyne.Container)
-		head, foot := inner.Objects[0], inner.Objects[2]
-		page, size := abs(f.obj), f.obj.Size()
-		if p := abs(head); p.Y != page.Y+pageMargin || p.X+head.Size().Width != page.X+size.Width-pageMargin {
+		frame := pg.content()
+		border := frame.(*fyne.Container).Objects[0].(*fyne.Container)
+		body, head := border.Objects[0], border.Objects[1]
+		at, size := abs(frame), frame.Size()
+		if p := abs(head); p.Y != at.Y+pageMargin || p.X+head.Size().Width != at.X+size.Width-pageMargin {
 			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
 		}
-		if p := abs(foot); p.Y+foot.Size().Height != page.Y+size.Height-pageMargin {
-			t.Errorf("page %d: footer ends at %v", i+1, p.Y+foot.Size().Height)
+		if h := head.Size().Height; h < 60 {
+			t.Errorf("page %d: header only %v tall", i+1, h)
 		}
-		if h := foot.Size().Height; h > 26 {
-			t.Errorf("page %d: footer is %v tall", i+1, h)
+		// The body reaches down to the bottom margin: there is no footer.
+		if p := abs(body); p.Y+body.Size().Height != at.Y+size.Height-pageMargin {
+			t.Errorf("page %d: body ends at %v", i+1, p.Y+body.Size().Height)
 		}
-		// The test data has a nightly schedule, so this depends on the time.
-		want, on := u.blockingStatus()
-		if f.info.Text == "" || f.block.Text != want || (f.dot.FillColor == cDistracting()) != on {
-			t.Errorf("page %d: footer %q / %q, want status %q", i+1, f.info.Text, f.block.Text, want)
-		}
-	}
-	if got := u.frames[3].info.Text; !strings.Contains(got, " to ") {
-		t.Errorf("stats footer %q names the range", got)
 	}
 }

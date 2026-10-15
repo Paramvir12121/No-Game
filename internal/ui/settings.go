@@ -19,9 +19,8 @@ import (
 )
 
 type settingsPage struct {
-	frame *pageFrame
-	u     *UI
-	root  fyne.CanvasObject
+	u    *UI
+	root fyne.CanvasObject
 
 	focus, short, long, every          *widget.Entry
 	autoBreaks, autoFocus, sound       *widget.Check
@@ -163,13 +162,14 @@ func newSettingsPage(u *UI) *settingsPage {
 	dir, _ := system.DataDir()
 	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
 	updBtn := widget.NewButtonWithIcon("Check for updates", theme.ViewRefreshIcon(), func() { p.checkUpdates(true) })
-	data := card("Data", container.NewHBox(importBtn, updBtn))
+	ver := widget.NewLabel("Version " + u.version + " · data in " + dir)
+	ver.Importance = widget.LowImportance
+	ver.Wrapping = fyne.TextWrapWord
+	data := card("Data", container.NewVBox(container.NewHBox(importBtn, updBtn), ver))
 
-	p.frame = u.newPageFrame("Settings", "", container.NewHBox(revert, save), container.NewVScroll(container.NewVBox(
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), container.NewVScroll(container.NewVBox(
 		appearance, pomodoro, focusBlock, goals, protection, sys, activity, data,
 	)))
-	p.frame.setInfo("No-Game " + u.version + " · data in " + dir)
-	p.root = p.frame.obj
 	return p
 }
 

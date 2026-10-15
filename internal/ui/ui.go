@@ -60,8 +60,6 @@ type UI struct {
 	stats    *statsPage
 	settings *settingsPage
 
-	frames []*pageFrame // the other pages' header and footer
-
 	trayMenu   *fyne.Menu
 	trayStatus *fyne.MenuItem
 	trayFocus  *fyne.MenuItem
@@ -433,12 +431,21 @@ func (u *UI) trayFocusAction() {
 }
 
 func (u *UI) updateTray() {
-	u.updateStatus()
 	if u.trayMenu == nil {
 		return
 	}
 	now := time.Now()
-	status, _ := u.blockingStatus()
+	pol := u.svc.Policy()
+	status := "Nothing blocked"
+	if len(pol.Active) > 0 {
+		src := pol.Active[0]
+		status = fmt.Sprintf("Blocking: %s until %s", src.Title, src.Until.Format("15:04"))
+		if len(pol.Active) > 1 {
+			status = "Blocking: " + plural(len(pol.Active), "source")
+		}
+	} else if len(pol.Overridden) > 0 {
+		status = "Blocking paused"
+	}
 	fs := u.svc.Focus()
 	focus := "Start focus"
 	switch {
