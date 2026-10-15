@@ -117,7 +117,8 @@ internal/ui/         Fyne UI: pages, tray, custom-drawn charts
 internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume) on the audio device
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
-assets/             app icon, fonts (Inter and JetBrains Mono, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)
+assets/             app and tray icons, fonts (Inter and JetBrains Mono, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)
+build/icon/          the script that draws the icons (Pillow; run `make resources` after it to update the .exe)
 build/windows/       NSIS installer
 docs/PLAN.md         design and roadmap
 ```

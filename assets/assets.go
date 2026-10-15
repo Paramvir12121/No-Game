@@ -10,8 +10,14 @@ import (
 //go:embed icon.png
 var iconPNG []byte
 
-// Icon is the app and tray icon.
+// Icon is the app and window icon.
 var Icon = fyne.NewStaticResource("icon.png", iconPNG)
+
+//go:embed icon-tray.png
+var trayPNG []byte
+
+// TrayIcon is a simpler drawing of the icon that still reads at tray size.
+var TrayIcon = fyne.NewStaticResource("icon-tray.png", trayPNG)
 
 // Fonts (SIL Open Font License; see fonts/*-OFL.txt): Inter for body text,
 // JetBrains Mono for headings and large numbers.
