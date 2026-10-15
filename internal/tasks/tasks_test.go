@@ -9,13 +9,17 @@ import (
 var now = time.Date(2026, 10, 6, 15, 0, 0, 0, time.UTC)
 
 func TestParseQuickAdd(t *testing.T) {
-	p, err := ParseQuickAdd("Read ch.4 #french !2 ~3 tomorrow 9am", now)
+	p, err := ParseQuickAdd("Read ch.4 !2 ~3 tomorrow 9am", now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := time.Date(2026, 10, 7, 9, 0, 0, 0, time.UTC)
-	if p.Title != "Read ch.4" || p.Project != "french" || p.Priority != 2 || p.EstimatePomos != 3 || !p.Due.Equal(want) {
+	if p.Title != "Read ch.4" || p.Priority != 2 || p.EstimatePomos != 3 || !p.Due.Equal(want) || p.Recurrence != "" {
 		t.Fatalf("%+v", p)
+	}
+	// There are no projects: a # word is part of the title.
+	if p, _ := ParseQuickAdd("Practise C# basics", now); p.Title != "Practise C# basics" {
+		t.Fatalf("title %q", p.Title)
 	}
 
 	p, _ = ParseQuickAdd("Gym fri", now)
@@ -26,17 +30,20 @@ func TestParseQuickAdd(t *testing.T) {
 	if !p.Due.Equal(time.Date(2026, 10, 6, 12, 0, 0, 0, time.UTC)) {
 		t.Fatalf("time only = %v", p.Due)
 	}
-	p, _ = ParseQuickAdd("Vocab *weekdays 2026-10-12 7:30", now)
-	if p.Recurrence != RecurWeekdays || !p.Due.Equal(time.Date(2026, 10, 12, 7, 30, 0, 0, time.UTC)) {
-		t.Fatalf("%+v", p)
-	}
-	p, _ = ParseQuickAdd("Review *weekly sun", now)
-	if p.Recurrence != "weekly:0" {
-		t.Fatalf("weekly = %q", p.Recurrence)
-	}
-	p, _ = ParseQuickAdd("Water plants *every3", now)
-	if p.Recurrence != "every:3" {
-		t.Fatalf("every = %q", p.Recurrence)
+	// Repeats make a daily task, which has no due date.
+	for text, rule := range map[string]string{
+		"Vocab *weekdays 2026-10-12 7:30": RecurWeekdays,
+		"Stretch *daily":                  RecurDaily,
+		"Review *weekly sun":              "weekly:0",
+		"Review *weekly":                  "weekly:2", // today is a Tuesday
+		"Gym *mon *wed *fri":              "weekly:1,3,5",
+		"Laundry *weekends":               "weekly:0,6",
+		"Run *mon *tue *wed *thu *fri":    RecurWeekdays,
+	} {
+		p, err := ParseQuickAdd(text, now)
+		if err != nil || p.Recurrence != rule || !p.Due.IsZero() {
+			t.Errorf("%q: rule %q due %v (%v), want %q and no date", text, p.Recurrence, p.Due, err, rule)
+		}
 	}
 	p, _ = ParseQuickAdd("Room 101 meeting", now) // numbers stay in the title
 	if p.Title != "Room 101 meeting" || !p.Due.IsZero() {
@@ -66,45 +73,35 @@ func TestParseQuickAdd(t *testing.T) {
 		t.Errorf("title %q", p.Title)
 	}
 
-	for _, bad := range []string{"", "#proj !2", "x ~0", "x *hourly"} {
+	for _, bad := range []string{"", "!2", "x ~0", "x *hourly", "x *every3"} {
 		if _, err := ParseQuickAdd(bad, now); err == nil {
 			t.Errorf("expected error for %q", bad)
 		}
 	}
 }
 
-func TestNextDue(t *testing.T) {
-	due := time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC) // Tue 09:00
-	cases := []struct {
-		rule string
-		want time.Time
-	}{
-		{RecurDaily, time.Date(2026, 10, 7, 9, 0, 0, 0, time.UTC)},
-		{"every:3", time.Date(2026, 10, 9, 9, 0, 0, 0, time.UTC)},
-		{"weekly:1,4", time.Date(2026, 10, 8, 9, 0, 0, 0, time.UTC)},
+func TestRepeatDays(t *testing.T) {
+	days, ok := Days("weekly:1,3")
+	if !ok || !days[1] || !days[3] || days[0] {
+		t.Fatalf("weekly:1,3 = %v %v", days, ok)
 	}
-	for _, c := range cases {
-		got, ok := NextDue(c.rule, due, now)
-		if !ok || !got.Equal(c.want) {
-			t.Errorf("%s: got %v want %v", c.rule, got, c.want)
+	for _, rule := range []string{"daily", "weekdays", "weekly:0,6", "weekly:2"} {
+		d, _ := Days(rule)
+		if RuleFor(d) != rule {
+			t.Errorf("round trip %q → %q", rule, RuleFor(d))
 		}
 	}
-	fri := time.Date(2026, 10, 9, 9, 0, 0, 0, time.UTC)
-	if got, _ := NextDue(RecurWeekdays, fri, fri); got.Weekday() != time.Monday {
-		t.Errorf("weekdays after Friday = %v", got.Weekday())
+	if !OnDay(RecurWeekdays, time.Friday) || OnDay(RecurWeekdays, time.Sunday) || OnDay("", time.Monday) {
+		t.Error("OnDay")
 	}
-	// A daily task completed 5 days late is due today or later, not in the past.
-	old := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
-	if got, _ := NextDue(RecurDaily, old, now); got.Before(time.Date(2026, 10, 6, 0, 0, 0, 0, time.UTC)) {
-		t.Errorf("late recurrence = %v", got)
-	}
-	if _, ok := NextDue("", due, now); ok {
-		t.Error("no rule, no next")
-	}
-	if ValidRecurrence("weekly:9") || ValidRecurrence("every:0") || !ValidRecurrence("weekly:0,6") {
+	if ValidRecurrence("weekly:9") || ValidRecurrence("every:3") || ValidRecurrence("weekly:") || !ValidRecurrence("weekly:0,6") || !ValidRecurrence("") {
 		t.Error("ValidRecurrence")
 	}
-	if DescribeRecurrence("weekly:1,3") != "Weekly on Mon, Wed" {
-		t.Error(DescribeRecurrence("weekly:1,3"))
+	for rule, want := range map[string]string{
+		"daily": "Every day", "weekdays": "Weekdays", "weekly:0,6": "Weekends", "weekly:0,1,3": "Mon, Wed, Sun", "": "",
+	} {
+		if got := DescribeRecurrence(rule); got != want {
+			t.Errorf("DescribeRecurrence(%q) = %q, want %q", rule, got, want)
+		}
 	}
 }

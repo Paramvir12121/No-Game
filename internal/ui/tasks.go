@@ -18,164 +18,195 @@ import (
 	"nogame/internal/tasks"
 )
 
+// The Tasks page has three views:
+//
+//   - Daily tasks repeat on chosen days of the week. Each day they start
+//     unticked; ticking one records it as done for that day.
+//   - To-dos are done once and may have a due date.
+//   - History lists what happened each day: tasks done, daily tasks left
+//     unticked and to-dos not done by their due date.
 const (
-	viewToday    = "Today"
-	viewUpcoming = "Upcoming"
-	viewOpen     = "All open"
-	viewDone     = "Completed"
-	allProjects  = "All projects"
-	noProject    = "No project"
+	viewDaily   = "Daily tasks"
+	viewTodos   = "To-dos"
+	viewHistory = "History"
 )
+
+// historyDays is how far back the History view goes.
+const historyDays = 60
 
 type tasksPage struct {
 	u    *UI
 	root fyne.CanvasObject
 
-	view    *widget.RadioGroup
-	project *widget.Select
-	quick   *widget.Entry
-	sort    *sortable // task rows; drag to reorder
-	rows    *rowCache
-	empty   *widget.Label
+	view     *widget.RadioGroup
+	quick    *widget.Entry
+	hint     *widget.Label
+	addArea  fyne.CanvasObject
+	sort     *sortable // task rows; drag to reorder
+	rows     *rowCache
+	history  *fyne.Container
+	histView *container.Scroll
+	footer   *widget.Label
+	showDone *widget.Check // To-dos: list the completed ones too
 
-	shown    []model.Task
-	steps    map[int64][2]int // done/total steps per task
-	panel    fyne.CanvasObject
-	projects map[int64]model.Project
-	projIDs  map[string]int64
+	shown     []model.Task
+	doneToday map[int64]bool   // daily tasks ticked off today
+	week      map[int64][2]int // daily tasks: days done / days on, over the last 7 days
+	steps     map[int64][2]int // done/total steps per task
+	panel     fyne.CanvasObject
 }
 
 func newTasksPage(u *UI) *tasksPage {
-	p := &tasksPage{u: u, projects: map[int64]model.Project{}, projIDs: map[string]int64{}}
+	p := &tasksPage{u: u}
 	// Defaults are set before callbacks are attached: SetSelected fires
 	// OnChanged, and the page is not fully built yet.
-	p.view = widget.NewRadioGroup([]string{viewToday, viewUpcoming, viewOpen, viewDone}, nil)
+	p.view = widget.NewRadioGroup([]string{viewDaily, viewTodos, viewHistory}, nil)
 	p.view.Horizontal = true
-	p.view.SetSelected(viewOpen)
-	p.view.OnChanged = func(string) { p.refresh() }
-	p.project = widget.NewSelect([]string{allProjects}, nil)
-	p.project.SetSelected(allProjects)
-	p.project.OnChanged = func(string) { p.refresh() }
-	manage := widget.NewButtonWithIcon("Projects…", theme.FolderIcon(), p.projectsDialog)
+	p.view.SetSelected(viewTodos)
+	p.view.OnChanged = func(string) {
+		p.quick.SetText("")
+		p.refresh()
+	}
 
 	p.quick = widget.NewEntry()
-	p.quick.SetPlaceHolder("Add a task: Read ch.4 #french !2 ~3 tomorrow 9am *weekdays")
-	p.quick.OnSubmitted = func(s string) {
-		if strings.TrimSpace(s) == "" {
-			return
-		}
-		if _, err := u.svc.QuickAdd(s); err != nil {
-			showErr(u.w, err)
-			return
-		}
-		p.quick.SetText("")
-	}
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.quick.OnSubmitted(p.quick.Text) })
+	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
+	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
-	const syntax = "#project   !1–!3 priority   ~N pomodoros   today/tomorrow/mon…/2026-10-31   9am/14:30   *daily *weekdays *weekly *every3"
-	hint := widget.NewLabel(syntax)
-	hint.Importance = widget.LowImportance
-	hint.Wrapping = fyne.TextWrapWord
+	p.hint = widget.NewLabel("")
+	p.hint.Importance = widget.LowImportance
+	p.hint.Wrapping = fyne.TextWrapWord
 	// While typing, the hint becomes a preview of the task.
-	p.quick.OnChanged = func(s string) {
-		if strings.TrimSpace(s) == "" {
-			hint.Importance = widget.LowImportance
-			hint.SetText(syntax)
-			return
-		}
-		parsed, err := u.svc.QuickAddPreview(s)
-		if err != nil {
-			hint.Importance = widget.DangerImportance
-			hint.SetText(capitalize(err.Error()))
-			return
-		}
-		hint.Importance = widget.LowImportance
-		hint.SetText(previewText(parsed, parsed.Project, u.svc.Now()))
-	}
+	p.quick.OnChanged = func(s string) { p.updateHint() }
+	p.addArea = container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.quick), p.hint)
 
 	p.rows = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
 		showErr(u.w, u.svc.MoveTaskTo(keys, id, to))
 	})
-	p.empty = widget.NewLabel("")
-	p.empty.Importance = widget.LowImportance
+	p.history = container.NewVBox()
+	p.histView = container.NewVScroll(container.NewPadded(p.history))
+	p.footer = widget.NewLabel("")
+	p.footer.Importance = widget.LowImportance
+	p.showDone = widget.NewCheck("Show completed", func(bool) { p.refresh() })
 
-	top := container.NewVBox(
-		container.NewBorder(nil, nil, nil, addBtn, p.quick), hint,
-		container.NewBorder(nil, nil, p.view, container.NewHBox(p.project, manage)),
-	)
-	p.panel = glass(container.NewBorder(top, p.empty, nil, nil, p.sort.scroll))
-	panel := p.panel
-	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, panel))
+	top := container.NewVBox(p.view, p.addArea)
+	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
+	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
+	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, p.panel))
 	return p
 }
 
 func (p *tasksPage) content() fyne.CanvasObject { return p.root }
 
-func (p *tasksPage) refresh() {
-	if p.sort.deferRefresh(p.refresh) { // not under a drag
+const (
+	dailySyntax = "*daily  *weekdays  *weekends  *mon *wed *fri  (every day if none)   ~N pomodoros"
+	todoSyntax  = "today/tomorrow/fri/next week/in 3 days/2026-10-31   9am/14:30   !1–!3 priority   ~N pomodoros"
+)
+
+// updateHint shows the syntax for the view, or a preview of what the text
+// being typed will add.
+func (p *tasksPage) updateHint() {
+	s := strings.TrimSpace(p.quick.Text)
+	if p.view.Selected == viewDaily {
+		p.quick.SetPlaceHolder("Add a daily task, e.g. Stretch, or Gym *mon *thu")
+	} else {
+		p.quick.SetPlaceHolder("Add a to-do, e.g. Essay draft fri ~2")
+	}
+	if s == "" {
+		p.hint.Importance = widget.LowImportance
+		if p.view.Selected == viewDaily {
+			p.hint.SetText(dailySyntax)
+		} else {
+			p.hint.SetText(todoSyntax)
+		}
 		return
 	}
-	projects, _ := p.u.svc.Projects()
-	p.projects = map[int64]model.Project{}
-	p.projIDs = map[string]int64{allProjects: -1, noProject: 0}
-	opts := []string{allProjects, noProject}
-	for _, pr := range projects {
-		p.projects[pr.ID] = pr
-		if !pr.Archived {
-			p.projIDs[pr.Name] = pr.ID
-			opts = append(opts, pr.Name)
-		}
+	parsed, err := p.u.svc.QuickAddPreview(s)
+	if err != nil {
+		p.hint.Importance = widget.DangerImportance
+		p.hint.SetText(capitalize(err.Error()))
+		return
 	}
-	sel := p.project.Selected
-	p.project.Options = opts
-	if _, ok := p.projIDs[sel]; !ok {
-		sel = allProjects
+	if p.view.Selected == viewDaily && parsed.Recurrence == "" {
+		parsed.Recurrence, parsed.Due = tasks.RecurDaily, time.Time{}
 	}
-	p.project.Selected = sel
-	p.project.Refresh()
+	p.hint.Importance = widget.LowImportance
+	p.hint.SetText(previewText(parsed, p.u.svc.Now()))
+}
 
-	all, err := p.u.svc.Tasks()
+// addTask adds a daily task in the Daily view (every day unless the text
+// names days) and a to-do in the To-dos view; a to-do written with a
+// repeat becomes a daily task, and the view follows it.
+func (p *tasksPage) addTask(s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	add := p.u.svc.QuickAdd
+	if p.view.Selected == viewDaily {
+		add = p.u.svc.QuickAddDaily
+	}
+	t, err := add(s)
 	if err != nil {
 		showErr(p.u.w, err)
 		return
 	}
-	now := time.Now()
-	endToday := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 59, 0, now.Location())
-	proj := p.projIDs[sel]
-	p.steps, _ = p.u.svc.SubtaskCounts()
+	p.quick.SetText("")
+	if t.Daily() && p.view.Selected != viewDaily {
+		p.view.SetSelected(viewDaily)
+	}
+	p.u.w.Canvas().Focus(p.quick) // keep typing the next one
+}
+
+func (p *tasksPage) refresh() {
+	if p.sort.deferRefresh(p.refresh) { // not under a drag
+		return
+	}
+	history := p.view.Selected == viewHistory
+	if history {
+		p.sort.scroll.Hide()
+		p.addArea.Hide()
+		p.showDone.Hide()
+		p.histView.Show()
+		p.refreshHistory()
+		return
+	}
+	p.histView.Hide()
+	p.sort.scroll.Show()
+	p.addArea.Show()
+	p.showDone.Hidden = p.view.Selected != viewTodos
+	p.showDone.Refresh()
+	p.updateHint()
+
+	svc := p.u.svc
+	all, err := svc.Tasks()
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	now := svc.Now()
+	p.steps, _ = svc.SubtaskCounts()
+	p.doneToday, _ = svc.DailyDone(now)
+	p.week = p.lastWeek(all, now)
 	p.shown = p.shown[:0]
+	var done []model.Task
 	for _, t := range all {
-		if (proj >= 0 && t.ProjectID != proj) || p.u.pendingDelete[t.ID] {
+		if p.u.pendingDelete[t.ID] {
 			continue
 		}
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
-		switch p.view.Selected {
-		case viewToday:
-			if !open || t.DueAt.IsZero() || t.DueAt.After(endToday) {
-				continue
-			}
-		case viewUpcoming:
-			if !open || t.DueAt.IsZero() || !t.DueAt.After(endToday) {
-				continue
-			}
-		case viewDone:
-			if t.Status != model.TaskDone {
-				continue
-			}
-		default:
-			if !open {
-				continue
-			}
+		switch {
+		case p.view.Selected == viewDaily && t.Daily():
+			p.shown = append(p.shown, t)
+		case p.view.Selected == viewTodos && !t.Daily() && open:
+			p.shown = append(p.shown, t)
+		case p.view.Selected == viewTodos && !t.Daily() && t.Status == model.TaskDone && p.showDone.Checked:
+			done = append(done, t)
 		}
-		p.shown = append(p.shown, t)
 	}
-	switch p.view.Selected {
-	case viewUpcoming:
-		sort.SliceStable(p.shown, func(i, j int) bool { return p.shown[i].DueAt.Before(p.shown[j].DueAt) })
-	case viewDone:
-		sort.SliceStable(p.shown, func(i, j int) bool { return p.shown[i].CompletedAt.After(p.shown[j].CompletedAt) })
-	}
+	open := len(p.shown)
+	sort.SliceStable(done, func(i, j int) bool { return done[i].CompletedAt.After(done[j].CompletedAt) })
+	p.shown = append(p.shown, done...)
+
 	keys := make([]int64, len(p.shown))
 	objs := make([]fyne.CanvasObject, len(p.shown))
 	p.rows.begin()
@@ -186,30 +217,89 @@ func (p *tasksPage) refresh() {
 	}
 	p.rows.end()
 	p.sort.set(keys, objs)
-	if len(p.shown) == 0 {
-		p.empty.SetText("No tasks here.")
-	} else {
-		p.empty.SetText(fmt.Sprintf("%d tasks", len(p.shown)))
+
+	switch p.view.Selected {
+	case viewDaily:
+		today := 0
+		ticked := 0
+		for _, t := range p.shown {
+			if tasks.OnDay(t.Recurrence, now.Weekday()) {
+				today++
+				if p.doneToday[t.ID] {
+					ticked++
+				}
+			}
+		}
+		if len(p.shown) == 0 {
+			p.footer.SetText("No daily tasks yet. Add one above, e.g. Stretch *daily or Gym *mon *thu.")
+		} else {
+			p.footer.SetText(fmt.Sprintf("%s · %d of %d done today", plural(len(p.shown), "daily task"), ticked, today))
+		}
+	default:
+		if len(p.shown) == 0 {
+			p.footer.SetText("No to-dos. Add one above.")
+		} else {
+			p.footer.SetText(plural(open, "open to-do"))
+		}
 	}
 }
 
-// canReorder: your own order can be changed in the Open and Today views;
-// Upcoming and Done are sorted by date.
-func (p *tasksPage) canReorder() bool {
-	return p.view.Selected == viewOpen || p.view.Selected == viewToday
+// lastWeek counts, for each daily task, the days it was on and the days
+// it was done over the last 7 days (today included).
+func (p *tasksPage) lastWeek(all []model.Task, now time.Time) map[int64][2]int {
+	out := map[int64][2]int{}
+	hist, _ := p.u.svc.TaskHistory(7)
+	done := map[string]bool{}
+	for _, e := range hist {
+		if e.Daily && e.Status == model.LogDone {
+			done[fmt.Sprint(e.TaskID, e.Day)] = true
+		}
+	}
+	for _, t := range all {
+		if !t.Daily() {
+			continue
+		}
+		var c [2]int
+		for i := 0; i < 7; i++ {
+			d := now.AddDate(0, 0, -i)
+			y, m, dd := d.Date()
+			end := time.Date(y, m, dd+1, 0, 0, 0, 0, d.Location())
+			if !tasks.OnDay(t.Recurrence, d.Weekday()) || !t.CreatedAt.Before(end) {
+				continue
+			}
+			c[1]++
+			if done[fmt.Sprint(t.ID, d.Format("2006-01-02"))] {
+				c[0]++
+			}
+		}
+		out[t.ID] = c
+	}
+	return out
 }
+
+// canReorder: daily tasks and to-dos keep your own order.
+func (p *tasksPage) canReorder() bool { return p.view.Selected != viewHistory }
 
 // rowSig is everything a task row shows, so unchanged rows are reused.
+// The date and whether the task is overdue are part of it: "Tomorrow"
+// must become "Today" after midnight, and a task turns overdue when its
+// due time passes.
 func (p *tasksPage) rowSig(t model.Task, now time.Time) string {
-	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%s|%v|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
-		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.projects[t.ProjectID].Name, p.canReorder(), relDay(now, now))
+	overdue := !t.DueAt.IsZero() && t.DueAt.Before(now)
+	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%v|%v|%s|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
+		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.doneToday[t.ID], p.week[t.ID],
+		now.Format("2006-01-02"), overdue)
 }
 
-// taskRow: [grip][check] title / meta ............ [focus][edit][delete].
-// Drag the row's background to reorder (Open and Today views).
+// taskRow: [grip][check] title / details ............ [focus][edit][delete].
+// Drag the row's background to reorder.
 func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
+	done := t.Status == model.TaskDone
+	if t.Daily() {
+		done = p.doneToday[t.ID]
+	}
 	check := widget.NewCheck("", nil)
-	check.SetChecked(t.Status == model.TaskDone)
+	check.SetChecked(done)
 	check.OnChanged = func(on bool) {
 		if on {
 			p.u.completeTask(t, p.toastSpot) // offers Undo
@@ -217,36 +307,41 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
 		}
 	}
-	title := widget.NewLabel("")
-	title.Truncation = fyne.TextTruncateEllipsis
-	title.TextStyle.Bold = t.Priority == 3
+	onToday := !t.Daily() || tasks.OnDay(t.Recurrence, now.Weekday())
+	if !onToday && !done {
+		check.Disable() // not one of its days
+	}
+	name := t.Title
 	if t.Priority > 0 {
-		title.SetText(strings.Repeat("!", t.Priority) + " " + t.Title)
-	} else {
-		title.SetText(t.Title)
+		name = strings.Repeat("!", t.Priority) + " " + name
 	}
+	title := newStrikeText()
+	title.set(name, done && !t.Daily())
+
 	var parts []string
-	if pr, ok := p.projects[t.ProjectID]; ok {
-		parts = append(parts, "#"+pr.Name)
-	}
-	if !t.DueAt.IsZero() {
-		d := "due " + dueText(t.DueAt, now)
-		if t.Status != model.TaskDone && t.DueAt.Before(now) {
-			d = "overdue · " + d
+	if t.Daily() {
+		parts = append(parts, tasks.DescribeRecurrence(t.Recurrence))
+		if !onToday {
+			parts = append(parts, "not today")
 		}
-		parts = append(parts, d)
+		if w := p.week[t.ID]; w[1] > 0 {
+			parts = append(parts, fmt.Sprintf("done %d of %d in the last 7 days", w[0], w[1]))
+		}
+	} else if done {
+		parts = append(parts, "done "+lowerDay(relDay(t.CompletedAt, now)))
+	} else if !t.DueAt.IsZero() {
+		due := "due " + lowerDay(dueText(t.DueAt, now))
+		if n := dayNumber(t.DueAt) - dayNumber(now); n == 0 || n == 1 {
+			parts = append(parts, due) // "due today 17:00" says it all
+		} else {
+			parts = append(parts, daysLeft(t.DueAt, now), due)
+		}
 	}
 	if t.EstimatePomos > 0 {
-		parts = append(parts, fmt.Sprintf("~%d pomodoros", t.EstimatePomos))
+		parts = append(parts, "~"+plural(t.EstimatePomos, "pomodoro"))
 	}
 	if c := p.steps[t.ID]; c[1] > 0 {
-		parts = append(parts, fmt.Sprintf("%d/%d steps", c[0], c[1]))
-	}
-	if r := tasks.DescribeRecurrence(t.Recurrence); r != "" {
-		parts = append(parts, "repeats "+strings.ToLower(r))
-	}
-	if t.Status == model.TaskDone {
-		parts = append(parts, "done "+relDay(t.CompletedAt, now))
+		parts = append(parts, fmt.Sprintf("%d/%s", c[0], plural(c[1], "step")))
 	}
 	if t.Notes != "" {
 		parts = append(parts, strings.SplitN(t.Notes, "\n", 2)[0])
@@ -254,6 +349,9 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	meta := widget.NewLabel(strings.Join(parts, "  ·  "))
 	meta.Importance = widget.LowImportance
 	meta.Truncation = fyne.TextTruncateEllipsis
+	if !done && !t.Daily() && !t.DueAt.IsZero() && dayNumber(t.DueAt) < dayNumber(now) {
+		meta.Importance = widget.DangerImportance // late
+	}
 
 	btn := func(icon fyne.Resource, tap func()) *widget.Button {
 		b := widget.NewButtonWithIcon("", icon, tap)
@@ -261,27 +359,90 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		return b
 	}
 	buttons := container.NewHBox()
-	if t.Status != model.TaskDone {
+	if !done {
 		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
 	}
 	buttons.Add(btn(theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
 	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
 	grip := newRowGrip()
-	left := container.NewHBox(check)
-	if p.canReorder() {
-		left = container.NewHBox(grip, check)
-	}
 	bg := canvas.NewRectangle(color.Transparent)
 	bg.CornerRadius = 6
 	held := func(on bool) {
 		styleRow(bg, false, on)
 		grip.setHeld(on)
 	}
-	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, left, buttons, container.NewVBox(title, meta)))
+	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons,
+		container.NewVBox(title, meta)))
 }
 
-var repeatOptions = []string{"Never", "Every day", "Weekdays", "Weekly on the due day", "Every N days"}
+// ---------------------------------------------------------------- history
+
+// refreshHistory lists the last historyDays days, newest first: each day
+// with what was done and what was missed.
+func (p *tasksPage) refreshHistory() {
+	svc := p.u.svc
+	entries, err := svc.TaskHistory(historyDays)
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	now := svc.Now()
+	p.history.RemoveAll()
+	doneIcon := theme.NewColoredResource(theme.ConfirmIcon(), theme.ColorNameSuccess)
+	missedIcon := theme.NewColoredResource(theme.CancelIcon(), theme.ColorNameError)
+	var nDone, nMissed int
+	for i := 0; i < len(entries); {
+		day := entries[i].Day
+		j := i
+		var done, missed int
+		for ; j < len(entries) && entries[j].Day == day; j++ {
+			if entries[j].Status == model.LogDone {
+				done++
+			} else {
+				missed++
+			}
+		}
+		nDone, nMissed = nDone+done, nMissed+missed
+		d, _ := time.ParseInLocation("2006-01-02", day, now.Location())
+		head := widget.NewLabelWithStyle(relDay(d, now), fyne.TextAlignLeading, headingStyle)
+		sum := widget.NewLabel(fmt.Sprintf("%d done · %d missed", done, missed))
+		sum.Importance = widget.LowImportance
+		p.history.Add(container.NewHBox(head, sum))
+		for _, e := range entries[i:j] {
+			icon, what := doneIcon, "done "+e.At.Format("15:04")
+			if e.Status == model.LogMissed {
+				icon, what = missedIcon, "not done"
+				if !e.Daily {
+					what = "not done by its due date"
+				}
+			}
+			kind := "To-do"
+			if e.Daily {
+				kind = "Daily"
+			}
+			detail := widget.NewLabel(kind + " · " + what)
+			detail.Importance = widget.LowImportance
+			title := widget.NewLabel(e.Title)
+			title.Truncation = fyne.TextTruncateEllipsis
+			p.history.Add(container.NewBorder(nil, nil, widget.NewIcon(icon), detail, title))
+		}
+		i = j
+	}
+	if len(entries) == 0 {
+		l := widget.NewLabel("Nothing recorded yet. Tasks you tick off appear here, and so do daily tasks left unticked at the end of a day and to-dos not done by their due date.")
+		l.Wrapping = fyne.TextWrapWord
+		l.Importance = widget.LowImportance
+		p.history.Add(l)
+	}
+	p.history.Refresh()
+	p.footer.SetText(fmt.Sprintf("Last %d days: %d done · %d missed", historyDays, nDone, nMissed))
+}
+
+// ---------------------------------------------------------------- editing
+
+// weekOrderMonFirst lists weekdays Monday first, for the day toggles.
+var weekOrderMonFirst = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
 func (p *tasksPage) editDialog(t model.Task) {
 	title := widget.NewEntry()
@@ -289,150 +450,87 @@ func (p *tasksPage) editDialog(t model.Task) {
 	notes := widget.NewMultiLineEntry()
 	notes.SetText(t.Notes)
 	notes.SetMinRowsVisible(3)
-	proj := widget.NewSelect(nil, nil)
-	opts := []string{noProject}
-	ids := map[string]int64{noProject: 0}
-	selProj := noProject
-	for id, pr := range p.projects {
-		if pr.Archived && id != t.ProjectID {
-			continue
-		}
-		opts = append(opts, pr.Name)
-		ids[pr.Name] = id
-		if id == t.ProjectID {
-			selProj = pr.Name
-		}
-	}
-	sort.Strings(opts[1:])
-	proj.Options = opts
-	proj.SetSelected(selProj)
-	prio := widget.NewSelect([]string{"None", "Low", "Medium", "High"}, nil)
-	prio.SetSelectedIndex(t.Priority)
 	est := intEntry(t.EstimatePomos)
-	date := widget.NewDateEntry()
-	tm := widget.NewEntry()
-	tm.SetPlaceHolder("HH:MM (optional)")
-	if !t.DueAt.IsZero() {
-		d := t.DueAt
-		date.SetDate(&d)
-		if !(d.Hour() == 23 && d.Minute() == 59) {
-			tm.SetText(d.Format("15:04"))
-		}
-	}
-	repeat := widget.NewSelect(repeatOptions, nil)
-	every := widget.NewEntry()
-	every.SetPlaceHolder("N")
-	switch {
-	case t.Recurrence == "":
-		repeat.SetSelectedIndex(0)
-	case t.Recurrence == tasks.RecurDaily:
-		repeat.SetSelectedIndex(1)
-	case t.Recurrence == tasks.RecurWeekdays:
-		repeat.SetSelectedIndex(2)
-	case strings.HasPrefix(t.Recurrence, "weekly:"):
-		repeat.SetSelectedIndex(3)
-	case strings.HasPrefix(t.Recurrence, "every:"):
-		repeat.SetSelectedIndex(4)
-		every.SetText(strings.TrimPrefix(t.Recurrence, "every:"))
-	}
-	name := "Edit task"
-	if t.ID == 0 {
-		name = "New task"
-	}
 	items := []*widget.FormItem{
 		widget.NewFormItem("Title", title),
 		widget.NewFormItem("Notes", notes),
-		widget.NewFormItem("Project", proj),
-		widget.NewFormItem("Priority", prio),
-		widget.NewFormItem("Estimate (pomodoros)", est),
-		widget.NewFormItem("Due date", date),
-		widget.NewFormItem("Due time", tm),
-		widget.NewFormItem("Repeat", container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(60, 36), every), repeat)),
 	}
+
+	// A daily task picks its days; a to-do its priority and due date.
+	var dayChecks []*widget.Check
+	prio := widget.NewSelect([]string{"None", "Low", "Medium", "High"}, nil)
+	date := widget.NewDateEntry()
+	tm := widget.NewEntry()
+	if t.Daily() {
+		days, _ := tasks.Days(t.Recurrence)
+		row := container.NewHBox()
+		for _, wd := range weekOrderMonFirst {
+			c := widget.NewCheck(tasks.DayNames[wd], nil)
+			c.SetChecked(days[wd])
+			dayChecks = append(dayChecks, c)
+			row.Add(c)
+		}
+		items = append(items, widget.NewFormItem("Days", row))
+	} else {
+		prio.SetSelectedIndex(t.Priority)
+		tm.SetPlaceHolder("HH:MM (optional)")
+		if !t.DueAt.IsZero() {
+			d := t.DueAt
+			date.SetDate(&d)
+			if !(d.Hour() == 23 && d.Minute() == 59) {
+				tm.SetText(d.Format("15:04"))
+			}
+		}
+		items = append(items,
+			widget.NewFormItem("Priority", prio),
+			widget.NewFormItem("Due date", date),
+			widget.NewFormItem("Due time", tm))
+	}
+	items = append(items, widget.NewFormItem("Estimate (pomodoros)", est))
 	if t.ID != 0 { // steps are saved as they are edited
 		items = append(items, widget.NewFormItem("Steps", p.stepsEditor(t.ID)))
+	}
+	name := "Edit to-do"
+	if t.Daily() {
+		name = "Edit daily task"
 	}
 	d := dialog.NewForm(name, "Save", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
 		}
 		t.Title, t.Notes = title.Text, notes.Text
-		t.ProjectID = ids[proj.Selected]
-		t.Priority = prio.SelectedIndex()
-		if t.Priority < 0 {
-			t.Priority = 0
-		}
 		t.EstimatePomos = atoi(est.Text, 0)
-		t.DueAt = time.Time{}
-		if date.Date != nil {
-			dd := *date.Date
-			h, m := 23, 59
-			if s := strings.TrimSpace(tm.Text); s != "" {
-				pt, err := time.Parse("15:04", s)
-				if err != nil {
-					showErr(p.u.w, fmt.Errorf("due time must look like 14:30"))
-					return
+		if t.Daily() {
+			var days [7]bool
+			for i, wd := range weekOrderMonFirst {
+				days[wd] = dayChecks[i].Checked
+			}
+			if days == [7]bool{} {
+				showErr(p.u.w, fmt.Errorf("a daily task needs at least one day"))
+				return
+			}
+			t.Recurrence = tasks.RuleFor(days)
+		} else {
+			t.Priority = max(prio.SelectedIndex(), 0)
+			t.DueAt = time.Time{}
+			if date.Date != nil {
+				dd := *date.Date
+				h, m := 23, 59
+				if s := strings.TrimSpace(tm.Text); s != "" {
+					pt, err := time.Parse("15:04", s)
+					if err != nil {
+						showErr(p.u.w, fmt.Errorf("due time must look like 14:30"))
+						return
+					}
+					h, m = pt.Hour(), pt.Minute()
 				}
-				h, m = pt.Hour(), pt.Minute()
+				t.DueAt = time.Date(dd.Year(), dd.Month(), dd.Day(), h, m, 0, 0, time.Local)
 			}
-			t.DueAt = time.Date(dd.Year(), dd.Month(), dd.Day(), h, m, 0, 0, time.Local)
-		}
-		switch repeat.SelectedIndex() {
-		case 1:
-			t.Recurrence = tasks.RecurDaily
-		case 2:
-			t.Recurrence = tasks.RecurWeekdays
-		case 3:
-			base := t.DueAt
-			if base.IsZero() {
-				base = time.Now()
-			}
-			t.Recurrence = fmt.Sprintf("weekly:%d", int(base.Weekday()))
-		case 4:
-			t.Recurrence = "every:" + strings.TrimSpace(every.Text)
-		default:
-			t.Recurrence = ""
 		}
 		_, err := p.u.svc.SaveTask(t)
 		showErr(p.u.w, err)
 	}, p.u.w)
-	d.Resize(fyne.NewSize(540, 640))
-	d.Show()
-}
-
-func (p *tasksPage) projectsDialog() {
-	projects, _ := p.u.svc.Projects()
-	box := container.NewVBox()
-	var d dialog.Dialog
-	for _, pr := range projects {
-		pr := pr
-		name := widget.NewEntry()
-		name.SetText(pr.Name)
-		arch := widget.NewCheck("Archived", nil)
-		arch.SetChecked(pr.Archived)
-		save := widget.NewButtonWithIcon("", theme.DocumentSaveIcon(), func() {
-			pr.Name, pr.Archived = name.Text, arch.Checked
-			_, err := p.u.svc.SaveProject(pr)
-			showErr(p.u.w, err)
-		})
-		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
-			showErr(p.u.w, p.u.svc.DeleteProject(pr.ID))
-			d.Hide()
-		})
-		box.Add(container.NewBorder(nil, nil, nil, container.NewHBox(arch, save, del), name))
-	}
-	newName := widget.NewEntry()
-	newName.SetPlaceHolder("New project name")
-	add := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() {
-		if _, err := p.u.svc.SaveProject(model.Project{Name: newName.Text}); err != nil {
-			showErr(p.u.w, err)
-			return
-		}
-		d.Hide()
-	})
-	box.Add(container.NewBorder(nil, nil, nil, add, newName))
-	d = dialog.NewCustom("Projects", "Close", container.NewVScroll(box), p.u.w)
-	d.Resize(fyne.NewSize(520, 420))
+	d.Resize(fyne.NewSize(560, 1)) // as tall as its content
 	d.Show()
 }
 

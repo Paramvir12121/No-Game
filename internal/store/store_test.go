@@ -130,13 +130,8 @@ func TestBlockEventDedupe(t *testing.T) {
 
 func TestTasks(t *testing.T) {
 	s := open(t)
-	p, _ := s.ProjectByName("French")
-	p2, _ := s.ProjectByName("french")
-	if p.ID != p2.ID {
-		t.Fatal("project lookup should be case-insensitive")
-	}
 	due := time.Now().Add(-time.Minute).Truncate(time.Second)
-	a, _ := s.SaveTask(model.Task{Title: "a", ProjectID: p.ID, DueAt: due})
+	a, _ := s.SaveTask(model.Task{Title: "a", DueAt: due})
 	b, _ := s.SaveTask(model.Task{Title: "b"})
 	if b.SortOrder <= a.SortOrder {
 		t.Fatal("new tasks go to the end")
@@ -169,7 +164,8 @@ func TestWebsiteRulesMigration(t *testing.T) {
 	}
 	// Turn the database back into the old shape.
 	for _, q := range []string{
-		`DELETE FROM schema_version WHERE version = 3`,
+		`DELETE FROM schema_version WHERE version >= 3`,
+		`DROP TABLE task_log`, // made again by the next migration
 		`CREATE TABLE old_rules (id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES block_lists (id) ON DELETE CASCADE,
 			kind TEXT NOT NULL DEFAULT 'exe_name' CHECK (kind IN ('exe_name', 'exe_path', 'glob')), value TEXT NOT NULL)`,
 		`INSERT INTO old_rules SELECT * FROM block_rules`,
@@ -194,5 +190,64 @@ func TestWebsiteRulesMigration(t *testing.T) {
 	l.Rules = append(got[0].Rules, model.BlockRule{Kind: model.RuleWebsite, Value: "youtube.com"})
 	if _, err := s.SaveBlockList(l); err != nil {
 		t.Fatalf("a website rule can be saved after the upgrade: %v", err)
+	}
+}
+
+func TestTaskLog(t *testing.T) {
+	s := open(t)
+	task, _ := s.SaveTask(model.Task{Title: "Stretch", Recurrence: "daily"})
+	at := time.Date(2026, 10, 14, 9, 0, 0, 0, time.Local)
+	e := model.TaskLogEntry{TaskID: task.ID, Title: task.Title, Daily: true, Day: "2026-10-14", Status: model.LogDone, At: at}
+	if err := s.AddTaskLog(e); err != nil {
+		t.Fatal(err)
+	}
+	s.AddTaskLog(e) // the same again is ignored
+	s.AddTaskLog(model.TaskLogEntry{TaskID: task.ID, Title: task.Title, Daily: true, Day: "2026-10-13", Status: model.LogMissed, At: at})
+	log, err := s.TaskLog("2026-10-01", "2026-10-31")
+	if err != nil || len(log) != 2 || log[0].Day != "2026-10-14" || log[1].Status != model.LogMissed || !log[0].Daily {
+		t.Fatalf("log %+v %v", log, err)
+	}
+	// Deleting the task keeps its history, by title.
+	s.DeleteTask(task.ID)
+	log, _ = s.TaskLog("2026-10-01", "2026-10-31")
+	if len(log) != 2 || log[0].TaskID != 0 || log[0].Title != "Stretch" {
+		t.Fatalf("after delete %+v", log)
+	}
+	s.RemoveTaskLog(0, "2026-10-14", model.LogDone) // no task: nothing to remove by id
+	if log, _ = s.TaskLog("2026-10-14", "2026-10-14"); len(log) != 1 {
+		t.Fatal("entries of deleted tasks stay")
+	}
+}
+
+// Upgrading turns old repeating tasks into daily tasks and old completed
+// tasks into history.
+func TestDailyAndTodosMigration(t *testing.T) {
+	s := open(t)
+	done := time.Date(2026, 10, 10, 18, 30, 0, 0, time.Local)
+	due := time.Date(2026, 10, 12, 9, 0, 0, 0, time.Local)
+	old, _ := s.SaveTask(model.Task{Title: "Gym", Recurrence: "daily", Status: model.TaskDone, CompletedAt: done})
+	cur, _ := s.SaveTask(model.Task{Title: "Gym", Recurrence: "daily", DueAt: due})
+	water, _ := s.SaveTask(model.Task{Title: "Water", Recurrence: "weekly:1"})
+	essay, _ := s.SaveTask(model.Task{Title: "Essay", Status: model.TaskDone, CompletedAt: done})
+	s.db.Exec(`UPDATE tasks SET recurrence = 'every:3' WHERE id = ?`, water.ID)
+	s.db.Exec(`UPDATE tasks SET recurrence = 'daily' WHERE recurrence LIKE 'every:%'`) // as the SQL part does
+	tx, _ := s.db.Begin()
+	if err := convertToDailyAndTodos(tx); err != nil {
+		t.Fatal(err)
+	}
+	tx.Commit()
+	get := func(id int64) model.Task { x, _ := s.Task(id); return x }
+	if g := get(old.ID); g.Recurrence != "" || g.Status != model.TaskDone {
+		t.Fatalf("a past occurrence becomes a completed to-do: %+v", g)
+	}
+	if g := get(cur.ID); g.Recurrence != "daily" || !g.DueAt.IsZero() {
+		t.Fatalf("the open repeat becomes a daily task without a date: %+v", g)
+	}
+	if g := get(water.ID); g.Recurrence != "daily" {
+		t.Fatalf("every N days becomes every day: %+v", g)
+	}
+	log, _ := s.TaskLog("2026-10-10", "2026-10-10")
+	if len(log) != 2 || !log[0].Daily || log[1].Daily || log[1].TaskID != essay.ID {
+		t.Fatalf("history from completed tasks: %+v", log)
 	}
 }

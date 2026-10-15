@@ -340,8 +340,20 @@ func (s *Service) loop(ctx context.Context) {
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	var lastBeat, lastRemind, lastOverrides time.Time
+	var lastDay string
 	for {
 		now := s.now()
+		// When a day ends, record what wasn't done and let the UI start
+		// the new day (daily tasks unticked again).
+		if d := dayOf(now); d != lastDay {
+			if err := s.closeDays(now); err != nil {
+				slog.Warn("record task history", "err", err)
+			}
+			if lastDay != "" {
+				s.emit(Event{Kind: EvTasks})
+			}
+			lastDay = d
+		}
 		s.timer.Tick()
 		s.syncSchedules(now)
 		s.syncWeb(now)

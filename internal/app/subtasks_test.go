@@ -1,14 +1,16 @@
 package app
 
 import (
+	"fmt"
 	"testing"
+	"time"
 
 	"nogame/internal/model"
 )
 
 func TestSubtasks(t *testing.T) {
 	e := newEnv(t)
-	task, err := e.s.QuickAdd("Essay *daily today 18:00")
+	task, err := e.s.QuickAdd("Essay today 18:00")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,57 +29,45 @@ func TestSubtasks(t *testing.T) {
 	if len(steps) != 2 || steps[0].Title != "Outline" || !steps[0].Done || steps[1].ID != b.ID {
 		t.Fatalf("steps %+v", steps)
 	}
-
-	// Completing a repeating task copies its steps, unticked, to the next one.
-	c, err := e.s.CompleteTaskUndoable(task.ID)
-	if err != nil || c.Spawned == 0 {
-		t.Fatalf("complete: %+v %v", c, err)
-	}
-	next, _ := e.s.Subtasks(c.Spawned)
-	if len(next) != 2 || next[0].Done || next[1].Done {
-		t.Fatalf("next occurrence steps %+v", next)
-	}
-
-	// Reset unticks steps; deleting a task deletes its steps.
-	e.s.SetSubtaskDone(next[0].ID, true)
-	if _, err := e.s.ResetChecks(-1); err != nil {
-		t.Fatal(err)
-	}
-	if s, _ := e.s.Subtasks(c.Spawned); s[0].Done {
-		t.Fatal("reset should untick steps")
-	}
-	e.s.DeleteTask(c.Spawned)
-	if s, _ := e.s.Subtasks(c.Spawned); len(s) != 0 {
-		t.Fatal("steps should go with their task")
-	}
 	if err := e.s.DeleteSubtask(b.ID); err != nil {
 		t.Fatal(err)
 	}
 	if s, _ := e.s.Subtasks(task.ID); len(s) != 1 {
 		t.Fatalf("after delete %+v", s)
 	}
+	e.s.DeleteTask(task.ID)
+	if s, _ := e.s.Subtasks(task.ID); len(s) != 0 {
+		t.Fatal("steps should go with their task")
+	}
 }
 
 func TestUndoComplete(t *testing.T) {
 	e := newEnv(t)
-	rep, _ := e.s.QuickAdd("Anki *daily today 20:00")
-	e.s.FocusSetTask(rep.ID)
-	c, err := e.s.CompleteTaskUndoable(rep.ID)
-	if err != nil || c.Spawned == 0 || !c.WasCurrent || e.s.Focus().TaskID != 0 {
-		t.Fatalf("complete %+v %v (current %d)", c, err, e.s.Focus().TaskID)
-	}
-	if err := e.s.UndoComplete(c); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := e.s.Task(rep.ID)
-	if got.Status != model.TaskTodo || !got.CompletedAt.IsZero() {
-		t.Fatalf("task not reopened: %+v", got)
-	}
-	if _, err := e.s.Task(c.Spawned); err == nil {
-		t.Fatal("the next occurrence should be removed")
-	}
-	if e.s.Focus().TaskID != rep.ID {
-		t.Fatal("the task should be current again")
+	for _, text := range []string{"Anki *daily", "Essay tomorrow"} {
+		task, _ := e.s.QuickAdd(text)
+		e.s.FocusSetTask(task.ID)
+		c, err := e.s.CompleteTaskUndoable(task.ID)
+		if err != nil || !c.WasCurrent || e.s.Focus().TaskID != 0 || c.Daily != task.Daily() {
+			t.Fatalf("%s: complete %+v %v (current %d)", text, c, err, e.s.Focus().TaskID)
+		}
+		if h, _ := e.s.TaskHistory(1); len(h) != 1 || h[0].Status != model.LogDone {
+			t.Fatalf("%s: history %+v", text, h)
+		}
+		if err := e.s.UndoComplete(c); err != nil {
+			t.Fatal(err)
+		}
+		got, _ := e.s.Task(task.ID)
+		done, _ := e.s.DailyDone(e.now)
+		if got.Status != model.TaskTodo || !got.CompletedAt.IsZero() || done[task.ID] {
+			t.Fatalf("%s: not undone: %+v %v", text, got, done)
+		}
+		if h, _ := e.s.TaskHistory(1); len(h) != 0 {
+			t.Fatalf("%s: undo removes the history entry: %+v", text, h)
+		}
+		if e.s.Focus().TaskID != task.ID {
+			t.Fatalf("%s: the task should be current again", text)
+		}
+		e.s.DeleteTask(task.ID)
 	}
 }
 
@@ -117,26 +107,90 @@ func TestMoveTaskTo(t *testing.T) {
 	if got := order(); got != "DCBAH" {
 		t.Fatalf("order %s", got)
 	}
+
+	// In a filtered view only the visible tasks trade places; the others
+	// keep their slots (here C and H stay 2nd and 5th).
+	e.s.MoveTaskTo([]int64{ids[3], ids[1], ids[0]}, ids[0], 0) // view D B A: A first
+	if got := order(); got != "ACDBH" {
+		t.Fatalf("filtered move: order %s, want ACDBH", got)
+	}
 }
 
-func TestQuickAddInListWithSpaces(t *testing.T) {
+func TestDailyTasksTickOncePerDay(t *testing.T) {
 	e := newEnv(t)
-	list, err := e.s.SaveProject(model.Project{Name: "My List"})
-	if err != nil {
+	task, err := e.s.QuickAddDaily("Stretch") // no repeat given: every day
+	if err != nil || task.Recurrence != "daily" || !task.DueAt.IsZero() {
+		t.Fatalf("%+v %v", task, err)
+	}
+	e.s.CompleteTask(task.ID)
+	e.s.CompleteTask(task.ID) // twice in a day is still once
+	if h, _ := e.s.TaskHistory(1); len(h) != 1 {
+		t.Fatalf("history %+v", h)
+	}
+	if err := e.s.ReopenTask(task.ID); err != nil {
 		t.Fatal(err)
 	}
-	task, err := e.s.QuickAddIn("Buy milk tomorrow", list.ID)
-	if err != nil || task.ProjectID != list.ID {
-		t.Fatalf("task %+v %v, want it in My List", task, err)
+	if done, _ := e.s.DailyDone(e.now); done[task.ID] {
+		t.Fatal("unticked")
 	}
-	other, _ := e.s.QuickAddIn("Essay #school", list.ID) // #name wins
-	if other.ProjectID == list.ID {
-		t.Fatal("#name in the text should choose the list")
+	e.s.CompleteTask(task.ID)
+	// Tomorrow it is open again; today's tick stays in the history.
+	e.now = e.now.Add(24 * time.Hour)
+	if done, _ := e.s.DailyDone(e.now); done[task.ID] {
+		t.Fatal("a new day starts unticked")
 	}
-	projects, _ := e.s.Projects()
-	for _, p := range projects {
-		if p.Name == "My_List" {
-			t.Fatal("no duplicate list may be created")
-		}
+	if h, _ := e.s.TaskHistory(2); len(h) != 1 || h[0].Day != e.now.Add(-24*time.Hour).Format("2006-01-02") {
+		t.Fatalf("yesterday's tick is kept: %+v", h)
+	}
+}
+
+func TestMissedTasksAreRecorded(t *testing.T) {
+	e := newEnv(t)
+	day := func(d time.Time) string { return d.Format("2006-01-02") }
+	// The first run records nothing about the past.
+	if err := e.s.closeDays(e.now); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := e.s.TaskHistory(30); len(h) != 0 {
+		t.Fatalf("no backfill: %+v", h)
+	}
+	tue := e.now // a Tuesday
+	every, _ := e.s.QuickAdd("Stretch *daily")
+	thu, _ := e.s.QuickAdd("Gym *thu")
+	essay, _ := e.s.QuickAdd("Essay tomorrow")
+	later, _ := e.s.QuickAdd("Taxes in 10 days")
+	e.s.CompleteTask(every.ID) // done on Tuesday
+
+	// Three days later (Friday): Tuesday, Wednesday and Thursday are closed.
+	e.now = tue.AddDate(0, 0, 3)
+	if err := e.s.closeDays(e.now); err != nil {
+		t.Fatal(err)
+	}
+	h, _ := e.s.TaskHistory(10)
+	got := map[string]string{}
+	for _, x := range h {
+		got[x.Title+" "+x.Day] = x.Status
+	}
+	want := map[string]string{
+		"Stretch " + day(tue):                  "done",
+		"Stretch " + day(tue.AddDate(0, 0, 1)): "missed",
+		"Stretch " + day(tue.AddDate(0, 0, 2)): "missed",
+		"Gym " + day(tue.AddDate(0, 0, 2)):     "missed", // only on Thursdays
+		"Essay " + day(tue.AddDate(0, 0, 1)):   "missed", // due Wednesday, still open
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("history\n got %v\nwant %v", got, want)
+	}
+	_, _ = thu, later
+	// Closing again changes nothing; finishing the essay late adds "done".
+	e.s.closeDays(e.now)
+	e.s.CompleteTask(essay.ID)
+	if h2, _ := e.s.TaskHistory(10); len(h2) != len(h)+1 {
+		t.Fatalf("%d entries, want %d", len(h2), len(h)+1)
+	}
+	// Deleting a task keeps its history.
+	e.s.DeleteTask(thu.ID)
+	if h3, _ := e.s.TaskHistory(10); len(h3) != len(h)+1 {
+		t.Fatal("history must survive deleting the task")
 	}
 }

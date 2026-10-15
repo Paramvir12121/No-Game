@@ -51,5 +51,4 @@ var (
 		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
 	iconUnlock = svgIcon("unlock.svg", `<path fill="#000000" d="M7 10V7.5a5 5 0 0 1 9.7-1.7l-1.9.7A3 3 0 0 0 9 7.5V10z"/>`+
 		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
-	iconSort = svgIcon("sort.svg", `<path fill="#000000" d="M3 5h10v2H3zM3 11h7v2H3zM3 17h4v2H3zM17 4h2v11.2l2.3-2.3 1.4 1.4L18 19l-4.7-4.7 1.4-1.4 2.3 2.3z"/>`)
 )

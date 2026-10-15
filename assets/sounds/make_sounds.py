@@ -126,61 +126,56 @@ def granular(src, seconds, rng, grain=1.0):
     return out
 
 
-def thunder(seconds, rng):
-    """Rolls of thunder at different distances: low noise shaped by many
-    overlapping decaying bursts, as echoes along the lightning channel arrive
-    at different times. The closest one starts with a crack."""
+def resample(x, rate):
+    """Plays x at rate times its speed: below 1 it is slower and deeper,
+    as thunder sounds from further away."""
+    n = int(len(x) / rate)
+    return np.interp(np.arange(n) * rate, np.arange(len(x)), x)
+
+
+def thunder(seconds, rng, rumble, crack):
+    """Thunderstorm strikes at different distances, from a public-domain
+    recording of a rolling rumble and of a close crack. Far strikes are
+    slower, deeper and muffled; close ones open with the crack. A faint
+    distant rumble fills the gaps between strikes."""
     n = int(seconds * SR)
     out = np.zeros((n, 2))
-    strikes = [  # start (s), length (s), brightness (Hz), loudness, crack
-        (2.0, 11, 260, 0.55, False),
-        (19.0, 9, 520, 0.8, False),
-        (37.0, 10, 1400, 1.0, True),
-        (58.0, 12, 220, 0.45, False),
-        (73.0, 9, 700, 0.7, False),
+    rumble = rumble / np.abs(rumble).max()
+    crack = crack / np.abs(crack).max()
+    strikes = [  # start (s), speed, muffled above (Hz, 0 = not), loudness, pan, crack
+        (3.0, 1.0, 0, 1.0, -0.2, True),
+        (16.0, 0.72, 600, 0.55, 0.4, False),
+        (29.0, 0.9, 2000, 0.75, -0.35, False),
+        (41.0, 0.7, 500, 0.45, 0.1, False),
+        (43.2, 0.64, 450, 0.4, 0.3, False),
+        (55.0, 0.95, 0, 0.9, 0.25, True),
+        (68.0, 0.84, 1200, 0.6, -0.15, False),
+        (80.0, 0.68, 450, 0.42, -0.4, False),
     ]
-    for start, length, bright, loud, crack in strikes:
-        m = int(length * SR)
-        t = np.arange(m) / SR
-        x = np.zeros((m, 2))
-        total = np.zeros(m)
-        # Each burst is an echo from part of the lightning channel: nearer
-        # parts arrive first, louder and brighter, with a sharper onset.
-        for _ in range(rng.integers(16, 28)):
-            tb = min(rng.exponential(length / 5), length * 0.8)
-            near = np.exp(-tb / (length / 3))
-            att = rng.uniform(0.01, 0.12) if crack or near > 0.6 else rng.uniform(0.08, 0.3)
-            tau = rng.uniform(0.25, 1.4)
-            a = rng.lognormal(0, 0.6) * near
-            s = np.clip(t - tb, 0, None)
-            env = a * (1 - np.exp(-s / att)) * np.exp(-s / tau) * (t >= tb)
-            total += env
-            cut = bright * rng.uniform(0.5, 1.8) * (0.6 + 0.8 * near)
-            nb = stereo_noise(m, rng, 2, width=0.5)
-            nb = np.stack([lowpass(nb[:, c], cut) for c in range(2)], axis=1)
-            nb /= np.sqrt(np.mean(nb ** 2))
-            x += nb * env[:, None]
-        x /= np.abs(x).max()
-        env = total / total.max()
-        pan = rng.uniform(-0.3, 0.3)
-        # Deep boom under the roll.
-        boom = lowpass(colored(m, rng, 1), 90)
-        boom /= np.sqrt(np.mean(boom ** 2))
-        x += (0.25 * boom * env ** 0.7)[:, None]
-        if crack:
-            c = int(0.6 * SR)
-            ct = np.arange(c) / SR
-            crackle = np.zeros(c)
-            for _ in range(60):
-                tb = rng.uniform(0, 0.35)
-                s = np.clip(ct - tb, 0, None)
-                crackle += rng.uniform(0.3, 1) * np.exp(-s / 0.012) * (ct >= tb)
-            cn = bandpass(rng.normal(size=c), 300, 6000) * crackle
-            cn /= np.abs(cn).max()
-            x[:c] += 1.2 * cn[:, None]
-        fade = np.clip((length - t) / 3.0, 0, 1) ** 2  # die away, no cut-off
-        x *= np.stack([1 - pan + 0 * t, 1 + pan + 0 * t], axis=1) * (loud * fade)[:, None]
-        place(out, x, int(start * SR))
+    for start, speed, muffle, loud, pan, close in strikes:
+        x = resample(rumble, speed)
+        # The roll goes on: a slower, quieter echo of the rumble.
+        echo = 0.5 * lowpass(resample(rumble, speed * 0.82), muffle or 2500)
+        lag = int(rng.uniform(1.2, 2.2) * SR)
+        x = np.concatenate([x, np.zeros(lag + len(echo) - len(x))]) if lag + len(echo) > len(x) else x
+        x[lag: lag + len(echo)] += echo
+        if close:
+            c = crack
+            x = np.concatenate([np.zeros(int(0.25 * SR)), x])
+            x[: len(c)] += 0.9 * c
+        if muffle:
+            x = lowpass(x, muffle)
+        t = np.arange(len(x))
+        x *= loud * np.minimum(1, t / (0.01 * SR))  # no click at the start
+        x *= np.clip((len(x) - t) / (1.5 * SR), 0, 1) ** 2  # or at the end
+        # A little later and quieter on the far side, as from one place.
+        d = int(abs(pan) * 0.0006 * SR)
+        near, far = x, np.concatenate([np.zeros(d), x])[: len(x)] * (1 - abs(pan) * 0.6)
+        st = np.stack([near, far] if pan < 0 else [far, near], axis=1)
+        place(out, st, int(start * SR))
+    # The distant bed: grains of the rumble, slowed and muffled.
+    bed = lowpass(resample(rumble[int(0.2 * SR): int(2.6 * SR)], 0.55), 300)
+    out += 0.06 * granular(bed / np.abs(bed).max(), seconds, rng, grain=1.2)  # 1.2 s grains fit 90 s exactly
     return out
 
 
@@ -198,7 +193,11 @@ def main():
     rain = load(os.path.join(src, "weather_rain_heavy.ogg"))[:, 0]
     save("rain", level(granular(rain, 60, rng), -24))
 
-    save("thunder", level(thunder(90, rng), -30, peak_db=-2))
+    # Thunder: strikes built from a public-domain recording (as rumble
+    # and crack in SuperTux, sampled from pdsounds.org).
+    rumble = load(os.path.join(src, "thunder.wav"))[:, 0]
+    crack = load(os.path.join(src, "lightning.wav"))[:, 0]
+    save("thunder", level(thunder(90, np.random.default_rng(1), rumble, crack), -28, peak_db=-2))
 
     n = 30 * SR
     save("white-noise", level(stereo_noise(n, rng, 0), -30))

@@ -93,7 +93,7 @@ func parseHex(s string) color.Color {
 	return hex(uint32(v))
 }
 
-// palette for user-chosen colors (schedules, lists, projects).
+// palette for user-chosen colors (schedules, block lists).
 var userColors = []string{"#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"}
 
 func showErr(w fyne.Window, err error) {
@@ -145,11 +145,7 @@ func clock(d time.Duration) string {
 }
 
 func relDay(t, now time.Time) string {
-	y1, m1, d1 := t.Date()
-	y2, m2, d2 := now.Date()
-	a := time.Date(y1, m1, d1, 0, 0, 0, 0, time.Local)
-	b := time.Date(y2, m2, d2, 0, 0, 0, 0, time.Local)
-	switch int(a.Sub(b).Hours() / 24) {
+	switch dayNumber(t) - dayNumber(now) {
 	case 0:
 		return "Today"
 	case 1:
@@ -163,6 +159,13 @@ func relDay(t, now time.Time) string {
 	return t.Format("2 Jan 2006")
 }
 
+// dayNumber counts calendar days, so differences are whole days even
+// across daylight-saving changes (when a day has 23 or 25 hours).
+func dayNumber(t time.Time) int64 {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
+}
+
 func dueText(t, now time.Time) string {
 	if t.IsZero() {
 		return ""
@@ -172,6 +175,14 @@ func dueText(t, now time.Time) string {
 		s += " " + t.Format("15:04")
 	}
 	return s
+}
+
+// plural is "1 task" or "3 tasks".
+func plural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %ss", n, one)
 }
 
 func spacer() fyne.CanvasObject { return layout.NewSpacer() }

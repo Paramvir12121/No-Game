@@ -8,7 +8,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -37,20 +36,20 @@ func findAll[T any](o fyne.CanvasObject) []T {
 	return out
 }
 
-// rowButtons returns a checklist row's [steps, current, delete] buttons.
-func rowButtons(t *testing.T, d *dashPage, i int) (steps, current, del *widget.Button) {
+// rowCurrent returns a Home task row's one button: make it the current task.
+func rowCurrent(t *testing.T, d *dashPage, i int) *widget.Button {
 	t.Helper()
 	b := findAll[*widget.Button](d.sort.rows.Objects[i])
-	if len(b) < 3 {
-		t.Fatalf("row %d has %d buttons", i, len(b))
+	if len(b) != 1 {
+		t.Fatalf("row %d has %d buttons, want just the current-task one", i, len(b))
 	}
-	return b[0], b[1], b[2]
+	return b[0]
 }
 
 func titles(d *dashPage) string {
 	var s []string
-	for _, t := range d.items {
-		s = append(s, t.Title)
+	for _, it := range d.items {
+		s = append(s, it.Task.Title)
 	}
 	return strings.Join(s, ",")
 }
@@ -81,23 +80,23 @@ func TestChecklistCurrentTask(t *testing.T) {
 	}
 	i := strings.Index(","+titles(d)+",", ",Bravo,")
 	idx := strings.Count(titles(d)[:i], ",")
-	_, cur, _ := rowButtons(t, d, idx)
+	cur := rowCurrent(t, d, idx)
 	test.Tap(cur)
 	id := u.svc.Focus().TaskID
 	if u.svc.TaskTitle(id) != "Bravo" {
 		t.Fatalf("current task is %q", u.svc.TaskTitle(id))
 	}
 	d.refresh()
-	if _, cur, _ = rowButtons(t, d, idx); cur.Importance != widget.HighImportance {
+	if cur = rowCurrent(t, d, idx); cur.Importance != widget.HighImportance {
 		t.Fatal("the current task's button should be highlighted")
 	}
 	// Only one task is current: choosing another replaces it.
-	_, other, _ := rowButtons(t, d, (idx+1)%len(d.items))
+	other := rowCurrent(t, d, (idx+1)%len(d.items))
 	test.Tap(other)
 	if u.svc.Focus().TaskID == id {
 		t.Fatal("choosing another task should replace the current one")
 	}
-	_, cur, _ = rowButtons(t, d, idx)
+	cur = rowCurrent(t, d, idx)
 	test.Tap(cur) // Bravo again
 	d.tick(now)
 	if d.taskFg.Text != "Bravo" {
@@ -114,32 +113,57 @@ func TestChecklistCurrentTask(t *testing.T) {
 	}
 }
 
-func TestChecklistFilters(t *testing.T) {
+func TestHomeTaskRowsAreSimple(t *testing.T) {
 	u, d := newChecklistUI(t)
-	now := time.Now()
-	yesterday := now.AddDate(0, 0, -1)
-	u.svc.SaveTask(model.Task{Title: "Late", DueAt: yesterday})
-	u.svc.SaveTask(model.Task{Title: "Later today", DueAt: time.Date(now.Year(), now.Month(), now.Day(), 23, 58, 0, 0, time.Local)})
-	cases := map[string]string{
-		filterAll:     "Alpha,Bravo,Charlie,Late,Later today",
-		filterToday:   "Later today",
-		filterOverdue: "Late",
-		filterNoDate:  "Alpha,Bravo,Charlie",
+	now := u.svc.Now()
+	day := func(n int) time.Time {
+		return time.Date(now.Year(), now.Month(), now.Day()+n, 23, 59, 0, 0, time.Local)
 	}
-	for f, want := range cases {
-		test.Tap(d.filterBtns[f])
-		if got := titles(d); got != want {
-			t.Errorf("%s: %s, want %s", f, got, want)
+	u.svc.SaveTask(model.Task{Title: "Essay", DueAt: day(3), Priority: 3, EstimatePomos: 4, Notes: "notes"})
+	u.svc.SaveTask(model.Task{Title: "Tax form", DueAt: day(0)})
+	u.svc.SaveTask(model.Task{Title: "Late bill", DueAt: day(-2)})
+	u.svc.SaveTask(model.Task{Title: "Stretch", Recurrence: "daily"})
+	other := (now.Weekday() + 1) % 7
+	u.svc.SaveTask(model.Task{Title: "Not today", Recurrence: fmt.Sprintf("weekly:%d", other)})
+	d.refreshChecklist()
+	// Today's daily tasks first, then the to-dos; daily tasks for other
+	// days don't show.
+	if got := titles(d); got != "Stretch,Alpha,Bravo,Charlie,Essay,Tax form,Late bill" {
+		t.Fatalf("order %s", got)
+	}
+	// A row is the tick box, the title, the days left (to-dos with a due
+	// date) and the current-task button; nothing else.
+	texts := func(i int) []string {
+		var out []string
+		for _, x := range findAll[*canvas.Text](d.sort.rows.Objects[i]) {
+			if x.Text != "" {
+				out = append(out, x.Text)
+			}
 		}
-		if d.filterBtns[f].Importance != widget.HighImportance {
-			t.Errorf("%s chip not highlighted", f)
+		return out
+	}
+	want := map[string]string{"Stretch": "", "Alpha": "", "Essay": "3 days left", "Tax form": "Due today", "Late bill": "2 days late"}
+	for i, it := range d.items {
+		w, ok := want[it.Task.Title]
+		if !ok {
+			continue
+		}
+		got := texts(i)
+		if w == "" && len(got) != 0 || w != "" && (len(got) != 1 || got[0] != w) {
+			t.Errorf("%s row shows %q besides its title, want %q", it.Task.Title, got, w)
+		}
+		if n := len(findAll[*strikeText](d.sort.rows.Objects[i])); n != 1 {
+			t.Errorf("%s row has %d titles", it.Task.Title, n)
+		}
+		rowCurrent(t, d, i)
+		if n := len(findAll[*widget.Check](d.sort.rows.Objects[i])); n != 1 {
+			t.Errorf("%s row has %d tick boxes", it.Task.Title, n)
 		}
 	}
-	test.Tap(d.filterBtns[filterOverdue])
-	var saved string
-	u.svc.LoadPref("dash.filter", &saved)
-	if saved != filterOverdue {
-		t.Fatalf("filter not remembered: %q", saved)
+	// Ticking the daily task marks it done for today.
+	findAll[*widget.Check](d.sort.rows.Objects[0])[0].SetChecked(true)
+	if !d.items[0].Done || !strings.HasPrefix(d.doneLbl.Text, "1/") {
+		t.Fatalf("daily task should be done today: %+v %s", d.items[0], d.doneLbl.Text)
 	}
 }
 
@@ -149,7 +173,7 @@ func TestChecklistUndo(t *testing.T) {
 	u.toast.after = func(_ time.Duration, f func()) { expire = f }
 
 	// Completing offers Undo; Undo reopens.
-	alpha := d.items[0]
+	alpha := d.items[0].Task
 	findAll[*widget.Check](d.sort.rows.Objects[0])[0].SetChecked(true)
 	if got, _ := u.svc.Task(alpha.ID); got.Status != model.TaskDone || !u.toast.bar.Visible() {
 		t.Fatal("ticking completes the task and shows the Undo bar")
@@ -159,9 +183,9 @@ func TestChecklistUndo(t *testing.T) {
 		t.Fatal("Undo should reopen the task and hide the bar")
 	}
 
-	// Deleting hides at once without asking; Undo brings it back.
-	_, _, del := rowButtons(t, d, 0)
-	test.Tap(del)
+	// Deleting (from the Tasks page) hides at once without asking; Undo
+	// brings it back.
+	u.deleteTask(alpha, d.toastSpot)
 	if strings.Contains(titles(d), "Alpha") {
 		t.Fatal("deleted task should disappear at once")
 	}
@@ -173,16 +197,14 @@ func TestChecklistUndo(t *testing.T) {
 		t.Fatalf("Undo should bring it back: %s", titles(d))
 	}
 	// Without Undo the delete happens when the bar goes away.
-	_, _, del = rowButtons(t, d, 0)
-	test.Tap(del)
+	u.deleteTask(alpha, d.toastSpot)
 	expire()
 	if _, err := u.svc.Task(alpha.ID); err == nil {
 		t.Fatal("the task should be deleted once Undo is no longer offered")
 	}
 	// A pending delete is made final on quit.
-	bravo := d.items[0]
-	_, _, del = rowButtons(t, d, 0)
-	test.Tap(del)
+	bravo := d.items[0].Task
+	u.deleteTask(bravo, d.toastSpot)
 	u.toast.flush()
 	if _, err := u.svc.Task(bravo.ID); err == nil {
 		t.Fatal("quitting makes a pending delete final")
@@ -239,15 +261,6 @@ func TestChecklistReorderByDragging(t *testing.T) {
 	if titles(d) != "Bravo,Charlie,Alpha" {
 		t.Fatalf("small move: %s", titles(d))
 	}
-	// Sorted by due date or priority there is no own order to change.
-	test.Tap(d.sortBtn)
-	grips := 0
-	for _, r := range d.sort.rows.Objects {
-		grips += len(findAll[*rowGrip](r))
-	}
-	if grips != 0 || surface(0).Cursor() != desktop.DefaultCursor {
-		t.Fatal("no grab hand or grip when the list is sorted")
-	}
 }
 
 func TestChecklistAutoScroll(t *testing.T) {
@@ -266,46 +279,23 @@ func TestChecklistAutoScroll(t *testing.T) {
 		t.Fatal("dragging at the bottom edge should scroll the list")
 	}
 	first.DragEnd()
-	if d.items[len(d.items)-1].ID != first.key {
+	if d.items[len(d.items)-1].Task.ID != first.key {
 		t.Fatalf("the task should land at the end, got %s", titles(d))
-	}
-}
-
-func TestChecklistSteps(t *testing.T) {
-	u, d := newChecklistUI(t)
-	steps, _, _ := rowButtons(t, d, 0)
-	test.Tap(steps)
-	entries := findAll[*widget.Entry](d.sort.rows.Objects[0])
-	if len(entries) != 1 {
-		t.Fatal("expanding a task shows the Add a step field")
-	}
-	entries[0].OnSubmitted("Outline")
-	entries = findAll[*widget.Entry](d.sort.rows.Objects[0])
-	entries[0].OnSubmitted("Draft")
-	if steps, _, _ = rowButtons(t, d, 0); steps.Text != "0/2" {
-		t.Fatalf("steps button %q", steps.Text)
-	}
-	checks := findAll[*widget.Check](d.sort.rows.Objects[0])
-	if len(checks) != 3 { // the task + two steps
-		t.Fatalf("%d checks", len(checks))
-	}
-	checks[1].SetChecked(true)
-	if steps, _, _ = rowButtons(t, d, 0); steps.Text != "1/2" {
-		t.Fatalf("steps button %q after ticking one", steps.Text)
-	}
-	if u.w.Canvas().Focused() == nil {
-		t.Fatal("the Add a step field should keep focus for the next step")
 	}
 }
 
 func TestQuickAddPreview(t *testing.T) {
 	_, d := newChecklistUI(t)
-	test.Type(d.addEntry, "Read ch. 4 #french ~2 !3 tomorrow 9am *weekdays")
+	test.Type(d.addEntry, "Read ch. 4 ~2 !3 tomorrow 9am")
 	got := d.preview.Text
-	for _, want := range []string{"Adds “Read ch. 4”", "list french", "due tomorrow 09:00", "2 pomodoros", "high priority", "repeats"} {
+	for _, want := range []string{"Adds to-do “Read ch. 4”", "due tomorrow 09:00", "1 day left", "2 pomodoros", "high priority"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("preview %q lacks %q", got, want)
 		}
+	}
+	d.addEntry.SetText("Stretch *mon *wed")
+	if got := d.preview.Text; got != "Adds daily task “Stretch” · mon, wed" {
+		t.Errorf("daily preview %q", got)
 	}
 	d.addEntry.SetText("Essay ~99")
 	if d.preview.Importance != widget.DangerImportance || !strings.Contains(d.preview.Text, "~99") {
@@ -352,7 +342,7 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 func TestTasksPageDragReorder(t *testing.T) {
 	u, _ := newChecklistUI(t)
 	p := u.tasks
-	p.view.SetSelected(viewOpen)
+	p.view.SetSelected(viewTodos)
 	order := func() string {
 		var s []string
 		for _, task := range p.shown {
@@ -385,10 +375,10 @@ func TestTasksPageDragReorder(t *testing.T) {
 	if titles(u.dash) != "Charlie,Alpha,Bravo" {
 		t.Fatalf("dashboard order %s", titles(u.dash))
 	}
-	// Upcoming and Done are sorted by date: no dragging there.
-	p.view.SetSelected(viewDone)
+	// History is a record: nothing to drag there.
+	p.view.SetSelected(viewHistory)
 	if p.canReorder() {
-		t.Fatal("Done view can't be reordered")
+		t.Fatal("History can't be reordered")
 	}
 }
 
@@ -412,7 +402,7 @@ func TestRowsAreReused(t *testing.T) {
 		}
 	}
 	// Changing one task rebuilds just that row.
-	task := d.items[5]
+	task := d.items[5].Task
 	task.Title = "Renamed"
 	u.svc.SaveTask(task)
 	d.refreshChecklist()
@@ -431,7 +421,7 @@ func TestUndoStacksActions(t *testing.T) {
 	u, d := newChecklistUI(t)
 	var expire func()
 	u.toast.after = func(_ time.Duration, f func()) { expire = f }
-	a, b, c := d.items[0], d.items[1], d.items[2]
+	a, b, c := d.items[0].Task, d.items[1].Task, d.items[2].Task
 	u.completeTask(a, d.toastSpot)
 	u.deleteTask(b, d.toastSpot)
 	u.deleteTask(c, d.toastSpot)
@@ -487,7 +477,7 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 			}
 		}
 	}
-	u.completeTask(d.items[0], d.toastSpot)
+	u.completeTask(d.items[0].Task, d.toastSpot)
 	check("default layout")
 	u.toast.doUndo()
 
@@ -499,7 +489,7 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 		}
 	}
 	u.w.Resize(fyne.NewSize(900, 700))
-	u.completeTask(d.items[0], d.toastSpot)
+	u.completeTask(d.items[0].Task, d.toastSpot)
 	check("crowded window")
 	u.toast.doUndo()
 

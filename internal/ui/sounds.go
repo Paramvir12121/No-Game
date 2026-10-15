@@ -21,8 +21,8 @@ type soundPlayer interface {
 
 const (
 	soundDefaultVol = 0.6
-	soundTileW      = 88
-	soundTileH      = 112
+	soundTileW      = 58
+	soundTileH      = 86
 )
 
 // soundsPanel is the dashboard's ambient sound mixer: a round button per
@@ -57,7 +57,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 		}
 		t.btn = newSoundButton(info.ID, func() { sp.toggle(t) })
 		name := canvas.NewText(info.Name, cInk())
-		name.TextSize = theme.TextSize() - 1
+		name.TextSize = theme.CaptionTextSize()
 		name.TextStyle.Bold = true
 		name.Alignment = fyne.TextAlignCenter
 		t.btn.name = name
@@ -67,7 +67,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 		t.slider.OnChanged = func(v float64) { sp.setVolume(t, v) }
 		t.slider.OnChangeEnded = func(float64) { sp.save() }
 		sp.tiles = append(sp.tiles, t)
-		grid.Add(container.NewVBox(container.NewCenter(t.btn), name, t.slider))
+		grid.Add(container.New(vstack{gap: 1}, container.NewCenter(t.btn), name, t.slider))
 	}
 
 	title := widget.NewLabelWithStyle("Sounds", fyne.TextAlignLeading, headingStyle)
@@ -173,7 +173,7 @@ type soundButton struct {
 	onTap   func()
 }
 
-const soundBtnD = 44
+const soundBtnD = 34
 
 func newSoundButton(id string, onTap func()) *soundButton {
 	b := &soundButton{id: id, onTap: onTap}
@@ -202,7 +202,7 @@ func (b *soundButton) MouseOut() {
 
 func (b *soundButton) CreateRenderer() fyne.WidgetRenderer {
 	glow := canvas.NewCircle(color.Transparent)
-	glow.StrokeWidth = 2.5
+	glow.StrokeWidth = 2
 	circle := canvas.NewCircle(panelFill())
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(nil)
@@ -223,16 +223,16 @@ type soundButtonRenderer struct {
 func (r *soundButtonRenderer) Layout(size fyne.Size) {
 	d := float32(soundBtnD)
 	x, y := (size.Width-d)/2, (size.Height-d)/2
-	r.glow.Move(fyne.NewPos(x-2.5, y-2.5))
-	r.glow.Resize(fyne.NewSize(d+5, d+5))
+	r.glow.Move(fyne.NewPos(x-2, y-2))
+	r.glow.Resize(fyne.NewSize(d+4, d+4))
 	r.circle.Move(fyne.NewPos(x, y))
 	r.circle.Resize(fyne.NewSize(d, d))
-	pad := d * 0.27
+	pad := d * 0.24
 	r.img.Move(fyne.NewPos(x+pad, y+pad))
 	r.img.Resize(fyne.NewSize(d-2*pad, d-2*pad))
 }
 
-func (r *soundButtonRenderer) MinSize() fyne.Size { return fyne.NewSize(soundBtnD+8, soundBtnD+8) }
+func (r *soundButtonRenderer) MinSize() fyne.Size { return fyne.NewSize(soundBtnD+6, soundBtnD+6) }
 
 func (r *soundButtonRenderer) Refresh() {
 	ink := cInk()

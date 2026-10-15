@@ -58,13 +58,13 @@ type Report struct {
 	FocusSec     []int // pomodoro + manual time per day
 	ScheduledSec []int // time inside scheduled blocks per day
 	Pomodoros    []int // completed focus phases per day
-	TasksDone    []int
+	TasksDone    []int // daily tasks ticked and to-dos completed, per day
+	TasksMissed  []int // daily tasks not ticked and to-dos past their due date, per day
 	Blocks       []int
 	Usage        []UsageDay
 
 	HourWeekday [7][24]int // focus seconds by weekday (0=Sun) and hour
 
-	ByProject      []Named
 	ByTask         []TaskStat
 	Interruptions  []Named
 	BlocksByApp    []Named
@@ -74,6 +74,7 @@ type Report struct {
 	TotalFocusSec  int
 	TotalPomodoros int
 	TotalTasksDone int
+	TotalMissed    int
 	TotalBlocks    int
 	FocusPhases    int // all focus phases, completed or not
 	CompletionRate float64
@@ -89,7 +90,7 @@ type Source interface {
 	BlockEventsBetween(from, to time.Time) ([]model.BlockEvent, error)
 	AppUsageBetween(fromDay, toDay string) ([]store.AppUsage, error)
 	Tasks() ([]model.Task, error)
-	Projects() ([]model.Project, error)
+	TaskLog(fromDay, toDay string) ([]model.TaskLogEntry, error)
 	Apps() ([]model.App, error)
 	Schedules() ([]model.Schedule, error)
 }
@@ -107,7 +108,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	}
 	n := len(r.Days)
 	r.FocusSec, r.ScheduledSec, r.Pomodoros = make([]int, n), make([]int, n), make([]int, n)
-	r.TasksDone, r.Blocks, r.Usage = make([]int, n), make([]int, n), make([]UsageDay, n)
+	r.TasksDone, r.TasksMissed, r.Blocks, r.Usage = make([]int, n), make([]int, n), make([]int, n), make([]UsageDay, n)
 
 	tasks, err := src.Tasks()
 	if err != nil {
@@ -117,21 +118,12 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	for _, t := range tasks {
 		taskByID[t.ID] = t
 	}
-	projects, err := src.Projects()
-	if err != nil {
-		return nil, err
-	}
-	projName := map[int64]string{}
-	for _, p := range projects {
-		projName[p.ID] = p.Name
-	}
-
 	entries, err := src.TimeEntriesOverlapping(from, to)
 	if err != nil {
 		return nil, err
 	}
 	entries = append(entries, extra...)
-	byProject, byTask := map[string]int{}, map[int64]*TaskStat{}
+	byTask := map[int64]*TaskStat{}
 	for _, e := range entries {
 		end, secs := e.End, e.Seconds
 		if end.IsZero() { // still running
@@ -161,13 +153,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		if e.Source == model.EntrySchedule || counted == 0 {
 			continue
 		}
-		t, hasTask := taskByID[e.TaskID]
-		pname := "No project"
-		if hasTask && t.ProjectID != 0 {
-			pname = projName[t.ProjectID]
-		}
-		byProject[pname] += counted
-		if hasTask {
+		if t, hasTask := taskByID[e.TaskID]; hasTask {
 			ts := byTask[t.ID]
 			if ts == nil {
 				ts = &TaskStat{TaskID: t.ID, Title: t.Title, EstimatePomos: t.EstimatePomos}
@@ -199,12 +185,21 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		}
 	}
 
-	for _, t := range tasks {
-		if t.CompletedAt.IsZero() {
-			continue
+	if n > 0 {
+		log, err := src.TaskLog(r.Days[0].Format(DayLayout), r.Days[n-1].Format(DayLayout))
+		if err != nil {
+			return nil, err
 		}
-		if i, ok := idx[t.CompletedAt.Format(DayLayout)]; ok {
-			r.TasksDone[i]++
+		for _, e := range log {
+			i, ok := idx[e.Day]
+			if !ok {
+				continue
+			}
+			if e.Status == model.LogDone {
+				r.TasksDone[i]++
+			} else {
+				r.TasksMissed[i]++
+			}
 		}
 	}
 
@@ -269,7 +264,6 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		r.TopApps = sorted(top, 10)
 	}
 
-	r.ByProject = sorted(byProject, 0)
 	r.Interruptions = sorted(reasons, 0)
 	r.BlocksByApp = sorted(byApp, 10)
 	r.BlocksBySource = sorted(bySource, 0)
@@ -282,6 +276,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		r.TotalFocusSec += r.FocusSec[i]
 		r.TotalPomodoros += r.Pomodoros[i]
 		r.TotalTasksDone += r.TasksDone[i]
+		r.TotalMissed += r.TasksMissed[i]
 		r.TotalBlocks += r.Blocks[i]
 		if r.FocusSec[i] > r.BestDaySec {
 			r.BestDaySec, r.BestDay = r.FocusSec[i], r.Days[i]
@@ -410,23 +405,19 @@ func ExportTimeEntriesCSV(w io.Writer, src Source, from, to time.Time) error {
 		return err
 	}
 	tasks, _ := src.Tasks()
-	projects, _ := src.Projects()
-	tt, pn := map[int64]model.Task{}, map[int64]string{}
+	tt := map[int64]model.Task{}
 	for _, t := range tasks {
 		tt[t.ID] = t
 	}
-	for _, p := range projects {
-		pn[p.ID] = p.Name
-	}
 	cw := csv.NewWriter(w)
-	cw.Write([]string{"start", "end", "seconds", "source", "task", "project"})
+	cw.Write([]string{"start", "end", "seconds", "source", "task"})
 	for _, e := range entries {
 		end := ""
 		if !e.End.IsZero() {
 			end = e.End.Format(time.RFC3339)
 		}
 		t := tt[e.TaskID]
-		cw.Write([]string{e.Start.Format(time.RFC3339), end, strconv.Itoa(e.Seconds), string(e.Source), t.Title, pn[t.ProjectID]})
+		cw.Write([]string{e.Start.Format(time.RFC3339), end, strconv.Itoa(e.Seconds), string(e.Source), t.Title})
 	}
 	cw.Flush()
 	return cw.Error()

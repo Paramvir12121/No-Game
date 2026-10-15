@@ -93,22 +93,3 @@ func (s *Store) DeleteSubtask(id int64) error {
 	_, err := s.db.Exec(`DELETE FROM subtasks WHERE id = ?`, id)
 	return err
 }
-
-// UntickSubtasks clears the done flag of every step of the given tasks.
-func (s *Store) UntickSubtasks(taskIDs []int64) error {
-	return s.tx(func(tx *sql.Tx) error {
-		for _, id := range taskIDs {
-			if _, err := tx.Exec(`UPDATE subtasks SET done = 0 WHERE task_id = ?`, id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-}
-
-// CopySubtasks gives task to the steps of task from, unticked.
-func (s *Store) CopySubtasks(from, to int64) error {
-	_, err := s.db.Exec(`INSERT INTO subtasks (task_id, title, done, sort_order)
-		SELECT ?, title, 0, sort_order FROM subtasks WHERE task_id = ?`, to, from)
-	return err
-}

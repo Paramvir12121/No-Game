@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -159,7 +160,7 @@ func TestStrictScheduleCannotBeEdited(t *testing.T) {
 
 func TestFocusBlocksAndTasks(t *testing.T) {
 	e := newEnv(t)
-	task, err := e.s.QuickAdd("Vocab #french ~2 *daily today 9pm")
+	task, err := e.s.QuickAdd("Vocab ~2 *daily")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,9 +185,11 @@ func TestFocusBlocksAndTasks(t *testing.T) {
 	if err := e.s.CompleteTask(task.ID); err != nil {
 		t.Fatal(err)
 	}
+	// A daily task stays one task: it is done for today only.
 	all, _ := e.s.Tasks()
-	if len(all) != 2 || all[1].Status != model.TaskTodo || all[1].DueAt.Day() != 7 {
-		t.Fatalf("recurring task should spawn tomorrow's copy: %+v", all)
+	done, _ := e.s.DailyDone(e.now)
+	if len(all) != 1 || all[0].Status != model.TaskTodo || !done[task.ID] {
+		t.Fatalf("daily task should be done today and still open: %+v %v", all, done)
 	}
 }
 
@@ -341,7 +344,7 @@ func TestResolveTaskAndChecklist(t *testing.T) {
 	if err != nil || id != 0 {
 		t.Fatalf("empty text → no task, got %d %v", id, err)
 	}
-	a, _ := e.s.ResolveTask("Speaking tâche 3 #french")
+	a, _ := e.s.ResolveTask("Speaking tâche 3")
 	b, _ := e.s.ResolveTask("speaking TÂCHE 3")
 	if a == 0 || a != b {
 		t.Fatalf("same title should reuse the open task: %d %d", a, b)
@@ -355,16 +358,18 @@ func TestResolveTaskAndChecklist(t *testing.T) {
 	if d == c {
 		t.Fatal("a done task is not reused; a new one is created")
 	}
-	list, _ := e.s.Checklist(-1)
-	if len(list) != 3 {
-		t.Fatalf("checklist = open + ticked today, got %d", len(list))
+	// Home: today's daily tasks first, then open to-dos and the ones
+	// ticked off today. e.now is a Tuesday.
+	gym, _ := e.s.QuickAdd("Gym *tue *thu")
+	e.s.QuickAdd("Swim *mon") // not today
+	e.s.CompleteTask(gym.ID)
+	list, _ := e.s.Checklist()
+	var got []string
+	for _, it := range list {
+		got = append(got, fmt.Sprintf("%s:%v", it.Task.Title, it.Done))
 	}
-	n, err := e.s.ResetChecks(-1)
-	if err != nil || n != 1 {
-		t.Fatalf("reset %d %v", n, err)
-	}
-	if task, _ := e.s.Task(c); task.Status != model.TaskTodo {
-		t.Fatal("ticked task should be unticked")
+	if strings.Join(got, ",") != "Gym:true,Speaking tâche 3:false,Anki grammar:true,Anki grammar:false" {
+		t.Fatalf("checklist %v", got)
 	}
 }
 

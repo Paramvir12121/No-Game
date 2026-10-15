@@ -3,7 +3,6 @@ package ui
 import (
 	"fmt"
 	"image/color"
-	"sort"
 	"strings"
 	"time"
 
@@ -14,59 +13,21 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"nogame/internal/model"
+	"nogame/internal/app"
 	"nogame/internal/tasks"
 )
 
-// The dashboard checklist: written tasks with a tick box, drag handles to
-// reorder them, a button to make one the current task (the one the timer
-// records time for), steps that fold out under a task, filters and a
-// preview of what the add field will create.
-
-// Checklist filters.
-const (
-	filterAll     = "All"
-	filterToday   = "Today"
-	filterOverdue = "Overdue"
-	filterNoDate  = "No date"
-)
-
-var checklistFilters = []string{filterAll, filterToday, filterOverdue, filterNoDate}
+// The Home page task list is kept simple: today's daily tasks and the
+// to-dos, each with a tick box, its title and, for a to-do with a due
+// date, how many days are left. Drag a row to reorder; the target button
+// makes a task the current one (the timer records time for it). Details
+// are edited on the Tasks page.
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
-	p.listSel = widget.NewSelect([]string{allTasksList}, nil)
-	p.listSel.SetSelected(allTasksList)
-	p.listSel.OnChanged = func(s string) {
-		p.listID = -1
-		if id, ok := p.listIDs[s]; ok {
-			p.listID = id
-		}
-		p.refreshChecklist()
-		p.updatePreview()
-	}
-	p.renameBtn = widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), p.renameList)
+	title := widget.NewLabelWithStyle("Tasks", fyne.TextAlignLeading, headingStyle)
 	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
-	p.sortBtn = widget.NewButtonWithIcon("", iconSort, func() {
-		p.sortMode = (p.sortMode + 1) % len(sortModes)
-		p.refreshChecklist()
-	})
-	for _, b := range []*widget.Button{p.renameBtn, manage, p.sortBtn} {
-		b.Importance = widget.LowImportance
-	}
-	head := container.NewBorder(nil, nil, nil, container.NewHBox(p.renameBtn, manage, p.sortBtn), p.listSel)
-
-	// Filter chips.
-	p.filter = filterAll
-	p.u.svc.LoadPref("dash.filter", &p.filter)
-	p.filterBtns = map[string]*widget.Button{}
-	chips := container.NewHBox()
-	for _, f := range checklistFilters {
-		f := f
-		b := widget.NewButton(f, func() { p.setFilter(f) })
-		p.filterBtns[f] = b
-		chips.Add(b)
-	}
-	p.styleFilters()
+	manage.Importance = widget.LowImportance
+	head := container.NewBorder(nil, nil, nil, manage, title)
 
 	p.rowCache = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
@@ -77,7 +38,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, headingStyle)
 
 	p.addEntry = widget.NewEntry()
-	p.addEntry.SetPlaceHolder("Write a task, e.g. Anki grammar ~2 tomorrow 9am")
+	p.addEntry.SetPlaceHolder("Write a task, e.g. Essay fri, or Stretch *daily")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
 	p.addEntry.OnChanged = func(string) { p.updatePreview() }
 	p.preview = widget.NewLabel("")
@@ -91,50 +52,12 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 		}
 		p.addTask()
 	})
-	reset := widget.NewButton("RESET ALL CHECKBOXES", p.resetChecks)
-	reset.Importance = widget.LowImportance
 
-	top := container.NewVBox(head, chips)
 	bottom := container.NewVBox(
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
-		p.addEntry, p.preview, add, reset,
+		p.addEntry, p.preview, add,
 	)
-	return glassTop(container.NewBorder(top, bottom, nil, nil, p.sort.scroll), boardPadTop)
-}
-
-func (p *dashPage) setFilter(f string) {
-	p.filter = f
-	p.styleFilters()
-	if err := p.u.svc.SavePref("dash.filter", f); err != nil {
-		showErr(p.u.w, err)
-	}
-	p.refreshChecklist()
-}
-
-func (p *dashPage) styleFilters() {
-	for f, b := range p.filterBtns {
-		if f == p.filter {
-			b.Importance = widget.HighImportance
-		} else {
-			b.Importance = widget.LowImportance
-		}
-		b.Refresh()
-	}
-}
-
-// matchesFilter reports whether a task passes the checklist filter.
-func matchesFilter(t model.Task, filter string, now time.Time) bool {
-	switch filter {
-	case filterToday:
-		y, m, d := now.Date()
-		ty, tm, td := t.DueAt.Date()
-		return !t.DueAt.IsZero() && y == ty && m == tm && d == td
-	case filterOverdue:
-		return !t.DueAt.IsZero() && t.Status != model.TaskDone && t.DueAt.Before(now)
-	case filterNoDate:
-		return t.DueAt.IsZero()
-	}
-	return true
+	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), boardPadTop)
 }
 
 // ---------------------------------------------------------------- preview
@@ -151,46 +74,55 @@ func (p *dashPage) updatePreview() {
 		p.preview.Importance = widget.DangerImportance
 		p.preview.SetText(capitalize(err.Error()))
 	} else {
-		list := parsed.Project
-		if list == "" && p.listID > 0 {
-			list = p.listSel.Selected
-		}
 		p.preview.Importance = widget.LowImportance
-		p.preview.SetText(previewText(parsed, list, p.u.svc.Now()))
+		p.preview.SetText(previewText(parsed, p.u.svc.Now()))
 	}
 	p.preview.Show()
 }
 
-// previewText describes a parsed quick-add, e.g.
-// "Adds “Read ch. 4” · list french · due tomorrow 09:00 · 3 pomodoros".
-func previewText(t tasks.Parsed, list string, now time.Time) string {
-	parts := []string{"Adds “" + t.Title + "”"}
-	if list != "" {
-		parts = append(parts, "list "+strings.ReplaceAll(list, "_", " "))
-	}
-	if !t.Due.IsZero() {
-		d := dueText(t.Due, now)
-		for _, w := range []string{"Today", "Tomorrow", "Yesterday"} {
-			if strings.HasPrefix(d, w) {
-				d = strings.ToLower(w) + d[len(w):]
-			}
+// previewText describes a parsed quick-add, e.g. "Adds to-do “Essay” ·
+// due Fri 17 Oct · 2 days left · 3 pomodoros" or "Adds daily task
+// “Stretch” · every day".
+func previewText(t tasks.Parsed, now time.Time) string {
+	var parts []string
+	if t.Recurrence != "" {
+		parts = append(parts, "Adds daily task “"+t.Title+"”", strings.ToLower(tasks.DescribeRecurrence(t.Recurrence)))
+	} else {
+		parts = append(parts, "Adds to-do “"+t.Title+"”")
+		if !t.Due.IsZero() {
+			parts = append(parts, "due "+lowerDay(dueText(t.Due, now)), strings.ToLower(daysLeft(t.Due, now)))
 		}
-		parts = append(parts, "due "+d)
 	}
 	if t.EstimatePomos > 0 {
-		unit := "pomodoros"
-		if t.EstimatePomos == 1 {
-			unit = "pomodoro"
-		}
-		parts = append(parts, fmt.Sprintf("%d %s", t.EstimatePomos, unit))
+		parts = append(parts, plural(t.EstimatePomos, "pomodoro"))
 	}
 	if t.Priority > 0 {
 		parts = append(parts, []string{"", "low", "medium", "high"}[t.Priority]+" priority")
 	}
-	if t.Recurrence != "" {
-		parts = append(parts, "repeats "+strings.ToLower(tasks.DescribeRecurrence(t.Recurrence)))
-	}
 	return strings.Join(parts, " · ")
+}
+
+// lowerDay lower-cases a leading Today/Tomorrow/Yesterday.
+func lowerDay(d string) string {
+	for _, w := range []string{"Today", "Tomorrow", "Yesterday"} {
+		if strings.HasPrefix(d, w) {
+			return strings.ToLower(w) + d[len(w):]
+		}
+	}
+	return d
+}
+
+// daysLeft is how long a to-do has: "3 days left", "1 day left", "Due
+// today", or "2 days late".
+func daysLeft(due, now time.Time) string {
+	switch n := int(dayNumber(due) - dayNumber(now)); {
+	case n > 0:
+		return plural(n, "day") + " left"
+	case n == 0:
+		return "Due today"
+	default:
+		return plural(-n, "day") + " late"
+	}
 }
 
 func capitalize(s string) string {
@@ -207,128 +139,65 @@ func (p *dashPage) refreshChecklist() {
 		return
 	}
 	svc := p.u.svc
-	projects, _ := svc.Projects()
-	opts := []string{allTasksList}
-	p.listIDs = map[string]int64{}
-	for _, pr := range projects {
-		if !pr.Archived {
-			opts = append(opts, pr.Name)
-			p.listIDs[pr.Name] = pr.ID
-		}
-	}
-	p.listSel.Options = opts
-	sel := allTasksList
-	for name, id := range p.listIDs {
-		if id == p.listID {
-			sel = name
-		}
-	}
-	if sel == allTasksList {
-		p.listID = -1
-	}
-	p.listSel.Selected = sel
-	p.listSel.Refresh()
-	if p.listID > 0 {
-		p.renameBtn.Enable()
-	} else {
-		p.renameBtn.Disable()
-	}
-
-	all, err := svc.Checklist(p.listID)
+	all, err := svc.Checklist()
 	if err != nil {
 		showErr(p.u.w, err)
 		return
 	}
 	now := svc.Now()
-	var items []model.Task
-	for _, t := range all {
-		if !p.u.pendingDelete[t.ID] && matchesFilter(t, p.filter, now) {
-			items = append(items, t)
+	p.items = p.items[:0]
+	for _, it := range all {
+		if !p.u.pendingDelete[it.Task.ID] {
+			p.items = append(p.items, it)
 		}
 	}
-	switch sortModes[p.sortMode] {
-	case "Due date":
-		sort.SliceStable(items, func(i, j int) bool {
-			a, b := items[i].DueAt, items[j].DueAt
-			if a.IsZero() != b.IsZero() {
-				return !a.IsZero()
-			}
-			return a.Before(b)
-		})
-	case "Priority":
-		sort.SliceStable(items, func(i, j int) bool { return items[i].Priority > items[j].Priority })
-	}
-	p.items = items
-
-	counts, _ := svc.SubtaskCounts()
 	current := svc.Focus().TaskID
-	// Rows are reused unless something they show changed; open steps are
-	// always rebuilt (they are few and have their own content).
-	var focusEntry *widget.Entry
-	keys := make([]int64, 0, len(items))
-	objs := make([]fyne.CanvasObject, 0, len(items)+1)
+	keys := make([]int64, 0, len(p.items))
+	objs := make([]fyne.CanvasObject, 0, len(p.items)+1)
+	done := 0
 	p.rowCache.begin()
-	for _, t := range items {
-		t, cur := t, t.ID == current
-		var row fyne.CanvasObject
-		if p.expanded[t.ID] {
-			p.rowCache.forget(t.ID)
-			var entry *widget.Entry
-			row, entry = p.taskRow(t, counts[t.ID], cur)
-			if t.ID == p.stepFocus {
-				focusEntry = entry
-			}
-		} else {
-			sig := fmt.Sprintf("%s|%s|%s|%v|%v|%v", t.Title, t.Status, p.dueLabel(t, now), counts[t.ID], cur, p.canReorder())
-			row = p.rowCache.get(t.ID, sig, func() fyne.CanvasObject { r, _ := p.taskRow(t, counts[t.ID], cur); return r })
+	for _, it := range p.items {
+		it, cur := it, it.Task.ID == current
+		if it.Done {
+			done++
 		}
-		keys = append(keys, t.ID)
-		objs = append(objs, row)
+		left := p.leftLabel(it, now)
+		sig := fmt.Sprintf("%s|%v|%s|%v", it.Task.Title, it.Done, left, cur)
+		keys = append(keys, it.Task.ID)
+		objs = append(objs, p.rowCache.get(it.Task.ID, sig, func() fyne.CanvasObject { return p.taskRow(it, left, cur) }))
 	}
 	p.rowCache.end()
-	if len(items) == 0 {
-		msg := "Nothing here yet. Write a task below."
-		if p.filter != filterAll {
-			msg = "No tasks match “" + p.filter + "”."
-		}
-		l := widget.NewLabel(msg)
+	if len(p.items) == 0 {
+		l := widget.NewLabel("Nothing here yet. Write a task below.")
 		l.Importance = widget.LowImportance
 		objs = append(objs, l)
 	}
 	p.sort.set(keys, objs)
-	if focusEntry != nil {
-		p.u.w.Canvas().Focus(focusEntry)
-	}
 
-	done := 0
-	for _, t := range items {
-		if t.Status == model.TaskDone {
-			done++
-		}
-	}
-	p.doneLbl.SetText(fmt.Sprintf("%d/%d", done, len(items)))
+	p.doneLbl.SetText(fmt.Sprintf("%d/%d", done, len(p.items)))
 	frac := 0.0
-	if len(items) > 0 {
-		frac = float64(done) / float64(len(items))
+	if len(p.items) > 0 {
+		frac = float64(done) / float64(len(p.items))
 	}
 	p.doneBar.setDraw(barLine(frac))
-	if p.sortMode == 0 {
-		p.sortBtn.SetText("")
-	} else {
-		p.sortBtn.SetText(sortModes[p.sortMode])
-	}
 }
 
-// taskRow is one task: [grip][check] title … [steps][current][delete],
-// with its steps folded out underneath when expanded. The row's
-// background picks the task up for reordering. It returns the "Add a
-// step" entry when the steps are open.
-func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.CanvasObject, *widget.Entry) {
-	svc := p.u.svc
-	done := t.Status == model.TaskDone
+// leftLabel is what a row shows after its title: the days left for an
+// open to-do with a due date, nothing otherwise.
+func (p *dashPage) leftLabel(it app.ChecklistItem, now time.Time) string {
+	t := it.Task
+	if t.Daily() || it.Done || t.DueAt.IsZero() {
+		return ""
+	}
+	return daysLeft(t.DueAt, now)
+}
 
+// taskRow is one task: [grip][check] title … days left [current]. The
+// row's background picks the task up for reordering.
+func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne.CanvasObject {
+	svc, t := p.u.svc, it.Task
 	chk := widget.NewCheck("", nil)
-	chk.SetChecked(done)
+	chk.SetChecked(it.Done)
 	chk.OnChanged = func(on bool) {
 		if on {
 			p.u.completeTask(t, p.toastSpot)
@@ -336,25 +205,18 @@ func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.Canva
 			showErr(p.u.w, svc.ReopenTask(t.ID))
 		}
 	}
-	label := t.Title
-	if due := p.dueLabel(t, svc.Now()); due != "" {
-		label += "  · " + due
-	}
 	txt := newStrikeText()
-	txt.set(label, done)
+	txt.set(t.Title, it.Done)
 
-	stepsBtn := widget.NewButtonWithIcon("", theme.ListIcon(), func() {
-		p.expanded[t.ID] = !p.expanded[t.ID]
-		if p.expanded[t.ID] {
-			p.stepFocus = t.ID
+	right := container.NewHBox()
+	if left != "" {
+		l := canvas.NewText(left, cMuted())
+		if strings.HasSuffix(left, "late") {
+			l.Color = theme.Color(theme.ColorNameError)
 		}
-		p.refreshChecklist()
-	})
-	if steps[1] > 0 {
-		stepsBtn.SetText(fmt.Sprintf("%d/%d", steps[0], steps[1]))
+		l.TextSize = theme.CaptionTextSize() + 1
+		right.Add(container.NewCenter(l))
 	}
-	stepsBtn.Importance = widget.LowImportance
-
 	cur := widget.NewButtonWithIcon("", iconTarget, func() {
 		if current {
 			svc.FocusSetTask(0)
@@ -366,60 +228,21 @@ func (p *dashPage) taskRow(t model.Task, steps [2]int, current bool) (fyne.Canva
 	if current {
 		cur.Importance = widget.HighImportance
 	}
-	if done {
+	if it.Done {
 		cur.Disable()
 	}
-	del := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() { p.u.deleteTask(t, p.toastSpot) })
-	del.Importance = widget.LowImportance
+	right.Add(cur)
 
 	grip := newRowGrip()
-	left := container.NewHBox(chk)
-	if p.canReorder() { // reordering only makes sense in your own order
-		left = container.NewHBox(grip, chk)
-	}
-	line := container.NewBorder(nil, nil, left, container.NewHBox(stepsBtn, cur, del), txt)
-
+	line := container.NewBorder(nil, nil, container.NewHBox(grip, chk), right, txt)
 	bg := canvas.NewRectangle(color.Transparent)
 	bg.CornerRadius = 6
 	styleRow(bg, current, false)
-	content := container.NewVBox(line)
-	var entry *widget.Entry
-	if p.expanded[t.ID] {
-		list, err := svc.Subtasks(t.ID)
-		showErr(p.u.w, err)
-		for _, st := range list {
-			st := st
-			c := widget.NewCheck("", func(on bool) { showErr(p.u.w, svc.SetSubtaskDone(st.ID, on)) })
-			c.Checked = st.Done
-			s := newStrikeText()
-			s.set(st.Title, st.Done)
-			x := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() { showErr(p.u.w, svc.DeleteSubtask(st.ID)) })
-			x.Importance = widget.LowImportance
-			content.Add(indent(container.NewBorder(nil, nil, c, x, s)))
-		}
-		entry = widget.NewEntry()
-		entry.SetPlaceHolder("Add a step…")
-		entry.OnSubmitted = func(text string) {
-			p.stepFocus = t.ID
-			if _, err := svc.AddSubtask(t.ID, text); err != nil {
-				showErr(p.u.w, err)
-			}
-		}
-		content.Add(indent(entry))
-	}
 	held := func(on bool) {
 		styleRow(bg, current, on)
 		grip.setHeld(on)
 	}
-	return p.sort.row(t.ID, bg, held, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), content)), entry
-}
-
-// dueLabel is the due date shown after an open task's title.
-func (p *dashPage) dueLabel(t model.Task, now time.Time) string {
-	if t.DueAt.IsZero() || t.Status == model.TaskDone {
-		return ""
-	}
-	return dueText(t.DueAt, now)
+	return p.sort.row(t.ID, bg, held, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), line))
 }
 
 // styleRow colours a row's background: the current task is tinted, a
@@ -437,14 +260,8 @@ func styleRow(bg *canvas.Rectangle, current, held bool) {
 	bg.Refresh()
 }
 
-// indent shifts step rows in under their task's title.
-func indent(o fyne.CanvasObject) fyne.CanvasObject {
-	return container.New(layout.NewCustomPaddedLayout(0, 0, 44, 0), o)
-}
-
-// canReorder reports whether tasks can be dragged: only in your own
-// order, not when sorted by due date or priority.
-func (p *dashPage) canReorder() bool { return p.sortMode == 0 }
+// canReorder: the Home list can always be put in your own order.
+func (p *dashPage) canReorder() bool { return true }
 
 // toastSpot puts the Undo bar in empty space next to the task panel, so it
 // covers no panel; if there is no room it sits inside the task panel's
