@@ -26,6 +26,8 @@ type statsPage struct {
 
 	rng                                     *widget.Select
 	focusT, avgT, pomoT, rateT, taskT, blkT *statTile
+	prodT, prodAvgT                         *statTile // productive computer time
+	productive                              *chart
 	daily, year, hours, usage               *chart
 	taskDays, taskBars, reasons             *chart
 	blockApps, blockSrc, topApps            *chart
@@ -50,6 +52,8 @@ func newStatsPage(u *UI) *statsPage {
 	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Blocked launches")
 
 	p.daily = newChart(fyne.NewSize(400, 220), nil)
+	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day")
+	p.productive = newChart(fyne.NewSize(400, 220), nil)
 	p.year = newChart(fyne.NewSize(600, 130), nil)
 	p.hours = newChart(fyne.NewSize(400, 190), nil)
 	p.usage = newChart(fyne.NewSize(400, 200), nil)
@@ -101,12 +105,15 @@ func newStatsPage(u *UI) *statsPage {
 	exportEntries := widget.NewButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
 	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
 
-	tiles := container.NewGridWithColumns(3, p.focusT.obj, p.avgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
+	// Focus time and productive computer time side by side, then the rest.
+	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
+		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
 	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
 		tiles,
 		p.log.obj,
 		card("Focus time per day", p.daily),
+		card("Productive time per day (apps and websites marked productive)", p.productive),
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
 		two(card("Tasks done and missed", container.NewBorder(legend([]string{"Done", "Missed"}, []color.Color{cProductive(), cDistracting()}), nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
@@ -186,6 +193,23 @@ func (p *statsPage) refresh() {
 	}
 	goal := float64(p.u.svc.Settings().DailyGoalMin)
 	p.daily.setDraw(barSpec{values: vals, labels: labels, tips: tips, color: cFocus(), goal: goal, fmtY: minutesAxis, steps: minuteSteps}.draw)
+
+	// Productive computer time, apart from focus time.
+	p.prodT.set(fmtDur(r.TotalProductiveSec), delta(r.TotalProductiveSec, prevVal(prev, func(x *stats.Report) int { return x.TotalProductiveSec })))
+	bestProd := "apps and websites marked productive"
+	if r.BestProductiveSec > 0 {
+		bestProd = "best: " + r.BestProductiveDay.Format("Mon 2 Jan") + " (" + fmtDur(r.BestProductiveSec) + ")"
+	}
+	p.prodAvgT.set(fmtDur(r.AvgProductivePerDay), bestProd)
+	pvals := make([]float64, len(r.Days))
+	ptips := make([]string, len(r.Days))
+	for i, d := range r.Days {
+		u := r.Usage[i]
+		pvals[i] = float64(u.Productive) / 60
+		ptips[i] = fmt.Sprintf("%s: %s productive, %s neutral, %s distracting", d.Format("Mon 2 Jan"),
+			fmtDur(u.Productive), fmtDur(u.Neutral), fmtDur(u.Distracting))
+	}
+	p.productive.setDraw(barSpec{values: pvals, labels: labels, tips: ptips, color: cProductive(), fmtY: minutesAxis, steps: minuteSteps}.draw)
 
 	// Year heatmap: 53 week columns × 7 weekday rows (Mon first).
 	yearTo := to

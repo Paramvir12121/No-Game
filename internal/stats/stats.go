@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"nogame/internal/model"
+	"nogame/internal/platform"
 	"nogame/internal/store"
 )
 
@@ -61,7 +62,7 @@ type Report struct {
 	TasksDone    []int // daily tasks ticked and to-dos completed, per day
 	TasksMissed  []int // daily tasks not ticked and to-dos past their due date, per day
 	Blocks       []int
-	Usage        []UsageDay
+	Usage        []UsageDay // computer time by category: apps, with browser time on categorised sites counted by the site
 
 	HourWeekday [7][24]int // focus seconds by weekday (0=Sun) and hour
 
@@ -72,16 +73,22 @@ type Report struct {
 	TopApps        []Named
 	TopSites       []Named // websites by time in the foreground browser
 
-	TotalFocusSec  int
-	TotalPomodoros int
-	TotalTasksDone int
-	TotalMissed    int
-	TotalBlocks    int
-	FocusPhases    int // all focus phases, completed or not
-	CompletionRate float64
-	AvgFocusPerDay int
-	BestDay        time.Time
-	BestDaySec     int
+	TotalFocusSec int
+	// Productive computer time (apps and websites marked productive),
+	// tracked apart from focus time.
+	TotalProductiveSec  int
+	AvgProductivePerDay int
+	BestProductiveDay   time.Time
+	BestProductiveSec   int
+	TotalPomodoros      int
+	TotalTasksDone      int
+	TotalMissed         int
+	TotalBlocks         int
+	FocusPhases         int // all focus phases, completed or not
+	CompletionRate      float64
+	AvgFocusPerDay      int
+	BestDay             time.Time
+	BestDaySec          int
 }
 
 // Source is what Compute reads. *store.Store satisfies it.
@@ -91,6 +98,7 @@ type Source interface {
 	BlockEventsBetween(from, to time.Time) ([]model.BlockEvent, error)
 	AppUsageBetween(fromDay, toDay string) ([]store.AppUsage, error)
 	SiteUsageBetween(fromDay, toDay string) ([]store.SiteUsage, error)
+	SiteCategories() (map[string]model.Category, error)
 	Tasks() ([]model.Task, error)
 	TaskLog(fromDay, toDay string) ([]model.TaskLogEntry, error)
 	Apps() ([]model.App, error)
@@ -247,33 +255,55 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		for _, a := range apps {
 			cat[a.ExeName] = a.Category
 		}
+		sites, err := src.SiteUsageBetween(r.Days[0].Format(DayLayout), r.Days[n-1].Format(DayLayout))
+		if err != nil {
+			return nil, err
+		}
+		siteCat, err := src.SiteCategories()
+		if err != nil {
+			return nil, err
+		}
+		add := func(i int, c model.Category, secs float64) {
+			switch c {
+			case model.CategoryProductive:
+				r.Usage[i].Productive += int(secs + 0.5)
+			case model.CategoryDistracting:
+				r.Usage[i].Distracting += int(secs + 0.5)
+			default:
+				r.Usage[i].Neutral += int(secs + 0.5)
+			}
+		}
+		// A site's time is part of its browser's: it counts by the site's
+		// category, and the browsers only for the time not on a site.
+		siteSecs, browserSecs := make([]int, n), make([]int, n)
+		bySite := map[string]int{}
+		for _, u := range sites {
+			if i, ok := idx[u.Day]; ok {
+				add(i, siteCat[u.Site], float64(u.Seconds))
+				siteSecs[i] += u.Seconds
+				bySite[u.Site] += u.Seconds
+			}
+		}
+		for _, u := range usage {
+			if i, ok := idx[u.Day]; ok && platform.IsBrowser(u.Exe) {
+				browserSecs[i] += u.Seconds
+			}
+		}
 		top := map[string]int{}
 		for _, u := range usage {
 			i, ok := idx[u.Day]
 			if !ok {
 				continue
 			}
-			switch cat[u.Exe] {
-			case model.CategoryProductive:
-				r.Usage[i].Productive += u.Seconds
-			case model.CategoryDistracting:
-				r.Usage[i].Distracting += u.Seconds
-			default:
-				r.Usage[i].Neutral += u.Seconds
+			secs := float64(u.Seconds)
+			if platform.IsBrowser(u.Exe) && browserSecs[i] > 0 {
+				left := max(browserSecs[i]-siteSecs[i], 0)
+				secs *= float64(left) / float64(browserSecs[i])
 			}
+			add(i, cat[u.Exe], secs)
 			top[u.Exe] += u.Seconds
 		}
 		r.TopApps = sorted(top, 10)
-		sites, err := src.SiteUsageBetween(r.Days[0].Format(DayLayout), r.Days[n-1].Format(DayLayout))
-		if err != nil {
-			return nil, err
-		}
-		bySite := map[string]int{}
-		for _, u := range sites {
-			if _, ok := idx[u.Day]; ok {
-				bySite[u.Site] += u.Seconds
-			}
-		}
 		r.TopSites = sorted(bySite, 10)
 	}
 
@@ -294,6 +324,10 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		if r.FocusSec[i] > r.BestDaySec {
 			r.BestDaySec, r.BestDay = r.FocusSec[i], r.Days[i]
 		}
+		r.TotalProductiveSec += r.Usage[i].Productive
+		if r.Usage[i].Productive > r.BestProductiveSec {
+			r.BestProductiveSec, r.BestProductiveDay = r.Usage[i].Productive, r.Days[i]
+		}
 	}
 	if r.FocusPhases > 0 {
 		completed := 0
@@ -306,6 +340,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	}
 	if n > 0 {
 		r.AvgFocusPerDay = r.TotalFocusSec / n
+		r.AvgProductivePerDay = r.TotalProductiveSec / n
 	}
 	return r, nil
 }

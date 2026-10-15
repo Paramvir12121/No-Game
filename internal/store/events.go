@@ -98,6 +98,32 @@ func (s *Store) DeleteActivityHistory() error {
 	})
 }
 
+// SiteCategories returns the category of every website that has one.
+func (s *Store) SiteCategories() (map[string]model.Category, error) {
+	rows, err := s.db.Query(`SELECT site, category FROM site_categories`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]model.Category{}
+	for rows.Next() {
+		var site string
+		var c model.Category
+		if err := rows.Scan(&site, &c); err != nil {
+			return nil, err
+		}
+		out[site] = c
+	}
+	return out, rows.Err()
+}
+
+// SetSiteCategory classifies a website for the activity stats.
+func (s *Store) SetSiteCategory(site string, c model.Category) error {
+	_, err := s.db.Exec(`INSERT INTO site_categories (site, category) VALUES (?, ?)
+		ON CONFLICT (site) DO UPDATE SET category = excluded.category`, site, c)
+	return err
+}
+
 // DeleteAllAppUsage removes all foreground-app history.
 func (s *Store) DeleteAllAppUsage() error {
 	_, err := s.db.Exec(`DELETE FROM app_usage`)

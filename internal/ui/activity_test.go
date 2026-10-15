@@ -68,12 +68,25 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	st.AddSiteUsage(day, sites)
 	u.showPage(pageSettings)
 	p := u.settings
-	if n, m := len(p.apps.Objects), len(p.siteRows.Objects); n != topUsage || m != topUsage {
-		t.Fatalf("%d app rows, %d website rows, want %d each", n, m, topUsage)
+	appRows := func() []fyne.CanvasObject { return p.apps.Objects[0].(*fyne.Container).Objects }
+	siteRows := func() []fyne.CanvasObject { return p.siteRows.Objects[0].(*fyne.Container).Objects }
+	if n, m := len(appRows()), len(siteRows()); n != topUsage || m != topUsage {
+		t.Fatalf("%d apps, %d websites, want %d each", n, m, topUsage)
 	}
 	label := func(o fyne.CanvasObject) string { return deepFind[*widget.Label](o)[0].Text }
-	if label(p.apps.Objects[0]) != "chrome.exe" || label(p.siteRows.Objects[0]) != "youtube.com" {
+	if label(appRows()[0]) != "chrome.exe" || label(siteRows()[0]) != "youtube.com" {
 		t.Fatal("the most used come first")
+	}
+	// Two to a row: the second is beside the first.
+	abs0, abs1 := fyne.CurrentApp().Driver().AbsolutePositionForObject(siteRows()[0]), fyne.CurrentApp().Driver().AbsolutePositionForObject(siteRows()[1])
+	if abs0.Y != abs1.Y || abs1.X <= abs0.X {
+		t.Fatalf("rows at %v and %v", abs0, abs1)
+	}
+	// A website's category is saved like an app's.
+	sel := deepFind[*widget.Select](siteRows()[0])[0]
+	sel.SetSelected("Distracting")
+	if cats, _ := u.svc.SiteCategories(); cats["youtube.com"] != "distracting" {
+		t.Fatalf("categories %v", cats)
 	}
 	// The App tracking card comes before the Website tracking card.
 	abs := func(o fyne.CanvasObject) fyne.Position {
@@ -84,14 +97,14 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	}
 
 	// Delete youtube.com: its row's bin, then Yes.
-	test.Tap(deepFind[*widget.Button](p.siteRows.Objects[0])[0])
+	test.Tap(deepFind[*widget.Button](siteRows()[0])[0])
 	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
 		if b.Text == "Yes" {
 			test.Tap(b)
 		}
 	}
-	if label(p.siteRows.Objects[0]) != "github.com" {
-		t.Fatalf("first site now %q", label(p.siteRows.Objects[0]))
+	if label(siteRows()[0]) != "github.com" {
+		t.Fatalf("first site now %q", label(siteRows()[0]))
 	}
 	_, left, _ := u.svc.RecordedUsage()
 	for _, x := range left {
@@ -104,5 +117,33 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	u.showPage(pageLists)
 	if b := u.lists.mostSite["github.com"]; b == nil {
 		t.Fatalf("quick add %v", u.lists.mostSite)
+	}
+}
+
+func TestStatsProductiveTime(t *testing.T) {
+	u, st := newTestUIStore(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	day := time.Now().Format("2006-01-02")
+	st.AddAppUsage(day, map[string]int{"code.exe": 3600, "chrome.exe": 1800})
+	st.AddSiteUsage(day, map[string]int{"github.com": 1200})
+	u.svc.SetAppCategory("code.exe", "productive")
+	u.svc.SetSiteCategory("github.com", "productive")
+	u.showPage(pageStats)
+	p := u.stats
+	// code.exe and the github.com part of the browser's time: 1h 20m.
+	if got := p.prodT.value.Text; got != "1h 20m" {
+		t.Fatalf("productive tile %q", got)
+	}
+	if p.focusT.value.Text == p.prodT.value.Text {
+		t.Fatal("productive time is apart from focus time")
+	}
+	_, hits := p.productive.draw(fyne.NewSize(600, 220))
+	found := false
+	for _, h := range hits {
+		found = found || strings.Contains(h.tip, "1h 20m productive")
+	}
+	if !found {
+		t.Fatal("the per-day chart shows today's productive time")
 	}
 }

@@ -114,7 +114,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 			fi("Never record", container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.neverEntry), p.neverBox)),
 			fi("", siteHelp), fi("", container.NewHBox(check))),
 		subHeading(fmt.Sprintf("Most-visited websites (top %d)", topUsage)),
-		caption("The bin deletes a website's recorded time, its subdomains included."),
+		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. The bin deletes a website's recorded time, its subdomains included."),
 		p.siteRows,
 		container.NewHBox(delAll),
 	)
@@ -176,6 +176,7 @@ func (p *settingsPage) renderUsage() {
 			cats[a.ExeName] = a.Category
 		}
 	}
+	siteCats, _ := u.svc.SiteCategories()
 	del := func(name string, f func(string) error) *widget.Button {
 		b := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
 			showConfirm("Delete history", fmt.Sprintf("Remove all recorded time of %s?", name), func(ok bool) {
@@ -194,34 +195,53 @@ func (p *settingsPage) renderUsage() {
 		return t
 	}
 
-	p.apps.RemoveAll()
+	// category is a Productive / Neutral / Distracting picker saved as soon
+	// as it changes.
 	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
-	for _, a := range apps[:min(len(apps), topUsage)] {
-		exe := a.Name
+	category := func(c model.Category, save func(model.Category) error) fyne.CanvasObject {
 		sel := widget.NewSelect(opts, nil)
-		sel.SetSelected(categoryLabels[cats[exe]])
+		sel.SetSelected(categoryLabels[c])
 		if sel.Selected == "" {
 			sel.SetSelected(categoryLabels[model.CategoryNeutral])
 		}
 		sel.OnChanged = func(s string) {
 			for c, l := range categoryLabels {
 				if l == s {
-					showErr(u.w, u.svc.SetAppCategory(exe, c))
+					showErr(u.w, save(c))
 				}
 			}
 		}
-		right := container.NewHBox(dur(a.Seconds), container.NewGridWrap(fyne.NewSize(140, 36), sel), del(exe, u.svc.DeleteAppHistory))
-		p.apps.Add(container.NewBorder(nil, nil, nil, right, widget.NewLabel(exe)))
+		return container.NewGridWrap(fyne.NewSize(124, 36), sel)
 	}
+	name := func(s string) fyne.CanvasObject {
+		l := widget.NewLabel(s)
+		l.Truncation = fyne.TextTruncateEllipsis
+		return l
+	}
+
+	// Two to a row.
+	appGrid := container.NewGridWithColumns(2)
+	for _, a := range apps[:min(len(apps), topUsage)] {
+		exe := a.Name
+		right := container.NewHBox(dur(a.Seconds), category(cats[exe], func(c model.Category) error { return u.svc.SetAppCategory(exe, c) }),
+			del(exe, u.svc.DeleteAppHistory))
+		appGrid.Add(container.NewBorder(nil, nil, nil, right, name(exe)))
+	}
+	p.apps.RemoveAll()
+	p.apps.Add(appGrid)
 	if len(apps) == 0 {
 		p.apps.Add(caption("Apps appear here once app tracking has recorded some use."))
 	}
 
-	p.siteRows.RemoveAll()
+	siteGrid := container.NewGridWithColumns(2)
 	for _, w := range sites[:min(len(sites), topUsage)] {
-		right := container.NewHBox(dur(w.Seconds), del(w.Name, u.svc.DeleteSiteHistory))
-		p.siteRows.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), right, widget.NewLabel(w.Name)))
+		site := w.Name
+		right := container.NewHBox(dur(w.Seconds), category(siteCats[site], func(c model.Category) error { return u.svc.SetSiteCategory(site, c) }),
+			del(site, u.svc.DeleteSiteHistory))
+		siteGrid.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), right, name(site)))
 	}
+	p.siteRows.RemoveAll()
+	p.siteRows.Add(siteGrid)
 	if len(sites) == 0 {
 		p.siteRows.Add(caption("Websites appear here once website tracking has recorded some use."))
 	}

@@ -132,3 +132,36 @@ func TestEmptyRangeAndStreak(t *testing.T) {
 		t.Fatal("FormatDuration")
 	}
 }
+
+// Browser time on a categorised website counts by the site's category, the
+// rest by the browser's; productive time adds up apps and sites.
+func TestProductiveTimeWithWebsites(t *testing.T) {
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	d := day.Format(DayLayout)
+	s.AddAppUsage(d, map[string]int{"chrome.exe": 3600, "code.exe": 600})
+	s.AddSiteUsage(d, map[string]int{"github.com": 1800, "youtube.com": 1200, "other.example": 300})
+	s.SetAppCategory("code.exe", model.CategoryProductive)
+	s.SetSiteCategory("github.com", model.CategoryProductive)
+	s.SetSiteCategory("youtube.com", model.CategoryDistracting)
+
+	r, err := Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := r.Usage[0]
+	// chrome.exe's 3600 s: 3300 on sites, 300 elsewhere (neutral, like the
+	// uncategorised site).
+	if u.Productive != 2400 || u.Distracting != 1200 || u.Neutral != 600 {
+		t.Fatalf("usage %+v", u)
+	}
+	if r.TotalProductiveSec != 2400 || r.AvgProductivePerDay != 2400 || !r.BestProductiveDay.Equal(day) {
+		t.Fatalf("productive %d avg %d best %v", r.TotalProductiveSec, r.AvgProductivePerDay, r.BestProductiveDay)
+	}
+	// Websites tracked without app tracking still count.
+	s.DeleteAllAppUsage()
+	r, _ = Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
+	if u := r.Usage[0]; u.Productive != 1800 || u.Distracting != 1200 || u.Neutral != 300 {
+		t.Fatalf("sites only %+v", u)
+	}
+}
