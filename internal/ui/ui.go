@@ -136,7 +136,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
 	u.background = func(f func()) { go f() }
 
-	u.setupTray(icon)
+	u.setupTray()
 	svc.Subscribe(func(e app.Event) { fyne.Do(func() { u.onEvent(e) }) })
 	return u
 }
@@ -401,7 +401,7 @@ func (u *UI) everyMinute() {
 
 // ---------------------------------------------------------------- tray
 
-func (u *UI) setupTray(icon fyne.Resource) {
+func (u *UI) setupTray() {
 	desk, ok := u.a.(desktop.App)
 	if !ok {
 		return
@@ -425,7 +425,7 @@ func (u *UI) setupTray(icon fyne.Resource) {
 		quit,
 	)
 	desk.SetSystemTrayMenu(u.trayMenu)
-	desk.SetSystemTrayIcon(icon)
+	desk.SetSystemTrayIcon(assets.TrayIcon)
 }
 
 func (u *UI) trayFocusAction() {
