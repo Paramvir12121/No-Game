@@ -1,0 +1,91 @@
+package ui
+
+import (
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/model"
+)
+
+func TestSettingsSaveButtonShowsUnsavedChanges(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSettings)
+	p := u.settings
+	b := p.saveBtn
+	if b.dirty || b.Importance != widget.HighImportance {
+		t.Fatal("nothing to save after opening the page")
+	}
+	// A change turns it orange…
+	p.focus.SetText("50")
+	if !b.dirty || b.Importance != widget.WarningImportance {
+		t.Fatal("an unsaved change turns the button orange")
+	}
+	// …undoing it puts it back…
+	p.focus.SetText("25")
+	if b.dirty {
+		t.Fatal("back to the saved value: nothing to save")
+	}
+	// …checks and the never-record list count too…
+	p.autoFocus.SetChecked(!p.autoFocus.Checked)
+	if !b.dirty {
+		t.Fatal("a ticked box is a change")
+	}
+	p.autoFocus.SetChecked(!p.autoFocus.Checked)
+	test.Type(p.neverEntry, "bank.com")
+	p.neverEntry.OnSubmitted(p.neverEntry.Text)
+	if !b.dirty {
+		t.Fatal("a site added to never record is a change")
+	}
+	// …and saving clears it.
+	u.toast.after = func(time.Duration, func()) {}
+	p.save()
+	if b.dirty || b.Importance != widget.HighImportance {
+		t.Fatal("saved: the button is back to normal")
+	}
+	// Appearance saves by itself, so it never needs the button.
+	p.clock12.SetChecked(!p.clock12.Checked)
+	if b.dirty {
+		t.Fatal("appearance changes are saved at once")
+	}
+	// Revert drops the changes.
+	p.goal.SetText("200")
+	p.refresh()
+	if b.dirty {
+		t.Fatal("reverted: nothing to save")
+	}
+}
+
+func TestBlockListSaveButtonShowsUnsavedChanges(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageLists)
+	p := u.lists
+	if p.saveBtn.dirty {
+		t.Fatal("a list just opened has nothing to save")
+	}
+	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "news.example"}); err != nil {
+		t.Fatal(err)
+	}
+	if !p.saveBtn.dirty || p.saveBtn.Importance != widget.WarningImportance {
+		t.Fatal("an added website is an unsaved change")
+	}
+	p.save()
+	if p.saveBtn.dirty || p.saveBtn.Importance != widget.HighImportance {
+		t.Fatal("saved: back to normal")
+	}
+	p.name.SetText("Renamed")
+	if !p.saveBtn.dirty {
+		t.Fatal("a new name is a change")
+	}
+	p.refresh() // opening the list again drops the edit
+	if p.saveBtn.dirty {
+		t.Fatal("reloaded: nothing to save")
+	}
+}

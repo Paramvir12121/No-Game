@@ -149,6 +149,7 @@ func (p *settingsPage) renderNever() {
 	if len(p.never) == 0 {
 		p.neverBox.Add(caption("None: every site is recorded."))
 	}
+	p.checkDirty()
 }
 
 func (p *settingsPage) refreshActivity() {
