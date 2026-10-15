@@ -52,7 +52,6 @@ type dashPage struct {
 	doneBar  *chart
 	doneLbl  *widget.Label
 	addEntry *widget.Entry
-	preview  *widget.Label
 
 	// Clock
 	clock                                          fyne.CanvasObject
