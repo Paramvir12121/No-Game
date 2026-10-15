@@ -741,7 +741,8 @@ func TestTouchingPanelsMoveTogether(t *testing.T) {
 	}
 }
 
-// Every page but Home has a margin and a frosted header, and no footer.
+// Every page but Home has margins and a header drawn on the backdrop (no
+// frosted panel), and no footer.
 func TestPagesHaveMarginAndHeader(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -755,15 +756,15 @@ func TestPagesHaveMarginAndHeader(t *testing.T) {
 		border := frame.(*fyne.Container).Objects[0].(*fyne.Container)
 		body, head := border.Objects[0], border.Objects[1]
 		at, size := abs(frame), frame.Size()
-		if p := abs(head); p.Y != at.Y+pageMargin || p.X+head.Size().Width != at.X+size.Width-pageMargin {
+		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+pageMarginLeft || p.X+head.Size().Width != at.X+size.Width-pageMarginSide {
 			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
 		}
-		if h := head.Size().Height; h < 60 {
-			t.Errorf("page %d: header only %v tall", i+1, h)
+		if blurs := deepFind[*canvas.Blur](head); len(blurs) != 0 {
+			t.Errorf("page %d: the header has a frosted background", i+1)
 		}
-		// The body reaches down to the bottom margin: there is no footer.
-		if p := abs(body); p.Y+body.Size().Height != at.Y+size.Height-pageMargin {
-			t.Errorf("page %d: body ends at %v", i+1, p.Y+body.Size().Height)
+		if p := abs(body); p.X != at.X+pageMarginLeft || p.X+body.Size().Width != at.X+size.Width-pageMarginSide ||
+			p.Y+body.Size().Height != at.Y+size.Height-pageMarginBottom {
+			t.Errorf("page %d: body at %v, size %v", i+1, p, body.Size())
 		}
 	}
 }
