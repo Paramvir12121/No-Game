@@ -35,13 +35,20 @@ type Settings struct {
 	DailyOverrideBudget int    `json:"daily_override_budget"` // 0 = unlimited
 
 	// System
-	Autostart     bool   `json:"autostart"`
-	Watchdog      bool   `json:"watchdog"`
-	TrackActivity bool   `json:"track_activity"`
-	IdleMin       int    `json:"idle_min"`
-	Theme         string `json:"theme"`
-	PollSeconds   int    `json:"poll_seconds"`
-	CheckUpdates  bool   `json:"check_updates"`
+	Autostart     bool `json:"autostart"`
+	Watchdog      bool `json:"watchdog"`
+	TrackActivity bool `json:"track_activity"`
+	IdleMin       int  `json:"idle_min"`
+	// Websites: the site in the foreground browser window is recorded too
+	// (the site only). Private and incognito windows are skipped, and
+	// NeverSites are never recorded.
+	TrackSites   bool     `json:"track_sites"`
+	SkipPrivate  bool     `json:"skip_private"`
+	CountPrivate bool     `json:"count_private"` // private windows still count as browser time
+	NeverSites   []string `json:"never_sites"`
+	Theme        string   `json:"theme"`
+	PollSeconds  int      `json:"poll_seconds"`
+	CheckUpdates bool     `json:"check_updates"`
 
 	// Appearance
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
@@ -78,6 +85,9 @@ func DefaultSettings() Settings {
 		Watchdog:            true,
 		TrackActivity:       true,
 		IdleMin:             2,
+		TrackSites:          true,
+		SkipPrivate:         true,
+		CountPrivate:        true,
 		Theme:               ThemeSystem,
 		BackgroundDim:       25,
 		GlassBlur:           true,

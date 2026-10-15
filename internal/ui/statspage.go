@@ -29,6 +29,7 @@ type statsPage struct {
 	daily, year, hours, usage               *chart
 	taskDays, taskBars, reasons             *chart
 	blockApps, blockSrc, topApps            *chart
+	topSites                                *chart
 	usageLegend                             *fyne.Container
 	table                                   *widget.Table
 	report                                  *stats.Report
@@ -58,6 +59,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.blockApps = newChart(fyne.NewSize(300, 40), nil)
 	p.blockSrc = newChart(fyne.NewSize(300, 40), nil)
 	p.topApps = newChart(fyne.NewSize(300, 40), nil)
+	p.topSites = newChart(fyne.NewSize(300, 40), nil)
 	p.usageLegend = container.NewHBox()
 
 	p.table = widget.NewTable(
@@ -108,8 +110,9 @@ func newStatsPage(u *UI) *statsPage {
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
 		two(card("Tasks done and missed", container.NewBorder(legend([]string{"Done", "Missed"}, []color.Color{cProductive(), cDistracting()}), nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
-		two(card("Why sessions were stopped", p.reasons), card("Most-used apps", p.topApps)),
-		two(card("Blocked apps", p.blockApps), card("Blocks by source", p.blockSrc)),
+		two(card("Most-used apps", p.topApps), card("Most-visited websites", p.topSites)),
+		two(card("Why sessions were stopped", p.reasons), card("Blocks by source", p.blockSrc)),
+		card("Blocked apps", p.blockApps),
 		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
 		container.NewHBox(exportEntries, exportSessions),
 	)))
@@ -255,6 +258,11 @@ func (p *statsPage) refresh() {
 		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
 	}
 	setBars(p.topApps, items, cNeutral())
+	items = nil
+	for _, x := range r.TopSites {
+		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
+	}
+	setBars(p.topSites, items, cNeutral())
 	p.table.Refresh()
 }
 

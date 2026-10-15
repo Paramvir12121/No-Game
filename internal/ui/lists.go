@@ -44,6 +44,8 @@ type listsPage struct {
 	appBtns  []appButton               // one-click program buttons
 	mostBtns []appButton               // the same for the most-used apps
 	mostBox  *fyne.Container           // the most-used apps' buttons
+	siteMost *fyne.Container           // the most-visited websites' buttons
+	mostSite map[string]*widget.Button // the same, by site
 	usedBy   *widget.Label
 	dirty    bool
 }
@@ -170,10 +172,13 @@ func newListsPage(u *UI) *listsPage {
 		"together with its subdomains: youtube.com also covers www.youtube.com and m.youtube.com. No browser extension is needed.")
 	siteHelp.Wrapping = fyne.TextWrapWord
 	siteHelp.Importance = widget.LowImportance
+	p.siteMost = container.NewVBox()
 	websites := container.NewVBox(
 		container.NewBorder(nil, nil, nil, addSiteBtn, site),
 		widget.NewLabel("Quick add:"),
 		quickRow,
+		caption("Your most-visited websites (last 30 days)"),
+		p.siteMost,
 		p.siteBox,
 		siteHelp,
 	)
@@ -360,6 +365,35 @@ func (p *listsPage) refreshMostUsed() {
 	if shown == 0 {
 		p.mostBox.Add(caption("None yet: they appear once activity tracking (Settings) has recorded some use."))
 	}
+
+	// The six websites visited most lately that aren't offered above.
+	p.mostSite = map[string]*widget.Button{}
+	p.siteMost.RemoveAll()
+	sites, err := p.u.svc.MostVisitedSites(30)
+	if err != nil {
+		showErr(p.u.w, err)
+	}
+	inQuick := map[string]bool{}
+	for _, q := range quickSites {
+		inQuick[q.domain] = true
+	}
+	siteGrid := container.NewGridWithColumns(3)
+	for _, s := range sites {
+		if len(p.mostSite) == 6 {
+			break
+		}
+		if inQuick[s] {
+			continue
+		}
+		s := s
+		b := widget.NewButton(s, func() { showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: s})) })
+		p.mostSite[s] = b
+		siteGrid.Add(b)
+	}
+	p.siteMost.Add(siteGrid)
+	if len(p.mostSite) == 0 {
+		p.siteMost.Add(caption("None yet: they appear once website tracking (Settings → Activity tracking) has recorded some."))
+	}
 }
 
 // quickSites are one-click additions on the Websites tab.
@@ -415,6 +449,13 @@ func (p *listsPage) renderRules() {
 			a.b.Disable()
 		} else {
 			a.b.Enable()
+		}
+	}
+	for d, b := range p.mostSite {
+		if have[d] {
+			b.Disable()
+		} else {
+			b.Enable()
 		}
 	}
 	for d, b := range p.quick {

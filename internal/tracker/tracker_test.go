@@ -1,26 +1,29 @@
 package tracker
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
 	"nogame/internal/platform"
 )
 
-type sink struct{ got map[string]map[string]int }
+type sink struct{ got, sites map[string]map[string]int }
 
-func (s *sink) AddAppUsage(day string, m map[string]int) error {
-	if s.got == nil {
-		s.got = map[string]map[string]int{}
+func add(to *map[string]map[string]int, day string, m map[string]int) {
+	if *to == nil {
+		*to = map[string]map[string]int{}
 	}
-	if s.got[day] == nil {
-		s.got[day] = map[string]int{}
+	if (*to)[day] == nil {
+		(*to)[day] = map[string]int{}
 	}
 	for k, v := range m {
-		s.got[day][k] += v
+		(*to)[day][k] += v
 	}
-	return nil
 }
+
+func (s *sink) AddAppUsage(day string, m map[string]int) error  { add(&s.got, day, m); return nil }
+func (s *sink) AddSiteUsage(day string, m map[string]int) error { add(&s.sites, day, m); return nil }
 
 func TestSampling(t *testing.T) {
 	f := platform.NewFake()
@@ -52,5 +55,86 @@ func TestSampling(t *testing.T) {
 	tr.Flush() // nothing pending: no double count
 	if got := s.got["2026-10-06"]["code.exe"]; got != 60 {
 		t.Fatalf("double count: %d", got)
+	}
+}
+
+func TestWebsites(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "chrome.exe"}, Path: `C:\Chrome\chrome.exe`})
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 8, Exe: "code.exe"}, Path: `C:\Apps\Code.exe`})
+	f.Foreground = 7
+	s := &sink{}
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	tr.ConfigureSites(true, true, true, []string{"https://www.bank.com/login"})
+	step := func(tab platform.BrowserTab, n int) {
+		f.SetTab(tab)
+		for i := 0; i < n; i++ {
+			tr.Sample(2 * time.Second)
+		}
+	}
+	step(platform.BrowserTab{Known: true, Address: "www.youtube.com/watch?v=abc"}, 5)   // 10 s
+	step(platform.BrowserTab{Known: true, Address: "https://m.youtube.com/feed"}, 1)    // 2 s
+	step(platform.BrowserTab{Known: true, Address: "how to cook rice"}, 2)              // typing a search
+	step(platform.BrowserTab{Known: true, Address: "chrome://settings"}, 1)             // the browser's own page
+	step(platform.BrowserTab{Known: true, Address: "online.bank.com/accounts"}, 3)      // never recorded
+	step(platform.BrowserTab{Known: true, Private: true, Address: "secret.example"}, 4) // incognito: no site
+	step(platform.BrowserTab{Known: false}, 1)                                          // can't tell: no site
+	if tr.CurrentSite() != "" || tr.Current() != "chrome.exe" {
+		t.Fatalf("current %q %q", tr.Current(), tr.CurrentSite())
+	}
+	step(platform.BrowserTab{Known: true, Address: "reddit.com"}, 1)
+	if tr.CurrentSite() != "reddit.com" {
+		t.Fatalf("current site %q", tr.CurrentSite())
+	}
+	f.Foreground = 8 // not a browser: no site even if a tab is set
+	tr.Sample(2 * time.Second)
+	tr.Flush()
+	day := "2026-10-06"
+	want := map[string]int{"youtube.com": 10, "m.youtube.com": 2, "reddit.com": 2}
+	if fmt.Sprint(s.sites[day]) != fmt.Sprint(want) {
+		t.Fatalf("sites %v, want %v", s.sites[day], want)
+	}
+	// The browser's own time covers every sample, private ones included.
+	if got := s.got[day]["chrome.exe"]; got != 2*18 || s.got[day]["code.exe"] != 2 {
+		t.Fatalf("apps %v", s.got[day])
+	}
+
+	// Private windows can be left out of the time altogether…
+	tr.ConfigureSites(true, true, false, nil)
+	f.Foreground = 7
+	step(platform.BrowserTab{Known: true, Private: true, Address: "secret.example"}, 3)
+	// …or recorded like any other when skipping them is off.
+	tr.ConfigureSites(true, false, true, nil)
+	step(platform.BrowserTab{Known: true, Private: true, Address: "secret.example"}, 1)
+	// With websites off nothing about sites is read.
+	tr.ConfigureSites(false, true, true, nil)
+	step(platform.BrowserTab{Known: true, Address: "news.example"}, 1)
+	tr.Flush()
+	if s.got[day]["chrome.exe"] != 2*18+2+2 || s.sites[day]["secret.example"] != 2 || s.sites[day]["news.example"] != 0 {
+		t.Fatalf("apps %v sites %v", s.got[day], s.sites[day])
+	}
+}
+
+func TestSiteFromAddress(t *testing.T) {
+	for in, want := range map[string]string{
+		"youtube.com/watch?v=1":           "youtube.com",
+		"https://www.YouTube.com/":        "youtube.com",
+		"http://docs.google.com/document": "docs.google.com",
+		"github.com":                      "github.com",
+		"localhost:8080":                  "",
+		"about:blank":                     "",
+		"edge://settings":                 "",
+		"file:///C:/notes.txt":            "",
+		"view-source:https://x.com":       "",
+		"what is go":                      "",
+		"":                                "",
+		"192.168.1.1":                     "",
+	} {
+		got, ok := SiteFromAddress(in)
+		if got != want || ok != (want != "") {
+			t.Errorf("%q → %q %v, want %q", in, got, ok, want)
+		}
 	}
 }

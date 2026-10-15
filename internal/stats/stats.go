@@ -70,6 +70,7 @@ type Report struct {
 	BlocksByApp    []Named
 	BlocksBySource []Named
 	TopApps        []Named
+	TopSites       []Named // websites by time in the foreground browser
 
 	TotalFocusSec  int
 	TotalPomodoros int
@@ -89,6 +90,7 @@ type Source interface {
 	FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, error)
 	BlockEventsBetween(from, to time.Time) ([]model.BlockEvent, error)
 	AppUsageBetween(fromDay, toDay string) ([]store.AppUsage, error)
+	SiteUsageBetween(fromDay, toDay string) ([]store.SiteUsage, error)
 	Tasks() ([]model.Task, error)
 	TaskLog(fromDay, toDay string) ([]model.TaskLogEntry, error)
 	Apps() ([]model.App, error)
@@ -262,6 +264,17 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 			top[u.Exe] += u.Seconds
 		}
 		r.TopApps = sorted(top, 10)
+		sites, err := src.SiteUsageBetween(r.Days[0].Format(DayLayout), r.Days[n-1].Format(DayLayout))
+		if err != nil {
+			return nil, err
+		}
+		bySite := map[string]int{}
+		for _, u := range sites {
+			if _, ok := idx[u.Day]; ok {
+				bySite[u.Site] += u.Seconds
+			}
+		}
+		r.TopSites = sorted(bySite, 10)
 	}
 
 	r.Interruptions = sorted(reasons, 0)

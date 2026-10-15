@@ -165,7 +165,8 @@ func TestWebsiteRulesMigration(t *testing.T) {
 	// Turn the database back into the old shape.
 	for _, q := range []string{
 		`DELETE FROM schema_version WHERE version >= 3`,
-		`DROP TABLE task_log`, // made again by the next migration
+		`DROP TABLE task_log`, // made again by the next migrations
+		`DROP TABLE site_usage`,
 		`CREATE TABLE old_rules (id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES block_lists (id) ON DELETE CASCADE,
 			kind TEXT NOT NULL DEFAULT 'exe_name' CHECK (kind IN ('exe_name', 'exe_path', 'glob')), value TEXT NOT NULL)`,
 		`INSERT INTO old_rules SELECT * FROM block_rules`,
