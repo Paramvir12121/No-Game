@@ -12,19 +12,55 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"nogame/internal/app"
+	"nogame/internal/model"
 	"nogame/internal/policy"
 	"nogame/internal/system"
 )
 
-// The Activity tracking card: apps, websites in browsers (the site only),
-// private windows, sites never recorded, checking a browser, and deleting
-// the history of one app or website.
+// Two Settings cards: App tracking (the app in the foreground, its
+// category in Stats, its history) and, below it, Website tracking (the site
+// in the browser's address bar only, private windows, sites never recorded,
+// checking a browser, and the history). Each lists its top 20 by time, with
+// a button to delete one's history.
 
 // browserCheckDelay is the time to switch to the browser window to check.
 const browserCheckDelay = 5 * time.Second
 
-func (p *settingsPage) buildActivity() fyne.CanvasObject {
+// topUsage is how many apps, and websites, the cards list.
+const topUsage = 20
+
+func activityForm(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
+
+func subHeading(s string) fyne.CanvasObject {
+	return widget.NewLabelWithStyle(s, fyne.TextAlignLeading, headingStyle)
+}
+
+// buildAppTracking is the App tracking card's content.
+func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
+	u := p.u
+	delAll := widget.NewButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
+		showConfirm("Delete app history", "Remove the recorded time of every app?", func(ok bool) {
+			if ok {
+				showErr(u.w, u.svc.DeleteAllAppHistory())
+				p.refresh()
+			}
+		}, u.w)
+	})
+	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard or mouse input, for apps or websites.")
+	idleHelp.Wrapping = fyne.TextWrapWord
+	idleHelp.Importance = widget.LowImportance
+	fi := widget.NewFormItem
+	return container.NewVBox(
+		activityForm(fi("", p.track), fi("Idle after (min)", p.idle), fi("", idleHelp)),
+		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
+		caption("The category is used in Stats. The bin deletes an app's recorded time."),
+		p.apps,
+		container.NewHBox(delAll),
+	)
+}
+
+// buildWebTracking is the Website tracking card's content.
+func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	u := p.u
 	p.sites = widget.NewCheck("Track websites in browsers (the site only, like youtube.com, never full links)", func(on bool) {
 		p.syncSiteChecks()
@@ -63,32 +99,24 @@ func (p *settingsPage) buildActivity() fyne.CanvasObject {
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
 	}
-
-	delSome := widget.NewButtonWithIcon("Delete an app's or website's history…", theme.DeleteIcon(), p.deleteHistoryDialog)
-	delAll := widget.NewButtonWithIcon("Delete all activity history", theme.DeleteIcon(), func() {
-		showConfirm("Delete activity history", "Remove all recorded app and website use?", func(ok bool) {
+	delAll := widget.NewButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
+		showConfirm("Delete website history", "Remove the recorded time of every website?", func(ok bool) {
 			if ok {
-				showErr(u.w, u.svc.DeleteActivityHistory())
+				showErr(u.w, u.svc.DeleteAllSiteHistory())
 				p.refresh()
 			}
 		}, u.w)
 	})
-
-	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
+	p.siteRows = container.NewVBox()
 	fi := widget.NewFormItem
-	sub := func(s string) fyne.CanvasObject {
-		return widget.NewLabelWithStyle(s, fyne.TextAlignLeading, headingStyle)
-	}
 	return container.NewVBox(
-		form(fi("", p.track), fi("Idle after (min)", p.idle)),
-		sub("Websites"),
-		form(fi("", p.sites), fi("", p.skipPriv), fi("", p.countPriv),
+		activityForm(fi("", p.sites), fi("", p.skipPriv), fi("", p.countPriv),
 			fi("Never record", container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.neverEntry), p.neverBox)),
 			fi("", siteHelp), fi("", container.NewHBox(check))),
-		sub("App categories (used in Stats)"),
-		p.apps,
-		sub("History"),
-		container.NewHBox(delSome, delAll),
+		subHeading(fmt.Sprintf("Most-visited websites (top %d)", topUsage)),
+		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. The bin deletes a website's recorded time, its subdomains included."),
+		p.siteRows,
+		container.NewHBox(delAll),
 	)
 }
 
@@ -121,6 +149,7 @@ func (p *settingsPage) renderNever() {
 	if len(p.never) == 0 {
 		p.neverBox.Add(caption("None: every site is recorded."))
 	}
+	p.checkDirty()
 }
 
 func (p *settingsPage) refreshActivity() {
@@ -131,6 +160,92 @@ func (p *settingsPage) refreshActivity() {
 	p.never = append([]string(nil), st.NeverSites...)
 	p.renderNever()
 	p.syncSiteChecks()
+	p.renderUsage()
+}
+
+// renderUsage lists the top apps (with their category) and websites, each
+// with a button that deletes its recorded time.
+func (p *settingsPage) renderUsage() {
+	u := p.u
+	apps, sites, err := u.svc.RecordedUsage()
+	if err != nil {
+		showErr(u.w, err)
+	}
+	cats := map[string]model.Category{}
+	if known, err := u.svc.Apps(); err == nil {
+		for _, a := range known {
+			cats[a.ExeName] = a.Category
+		}
+	}
+	siteCats, _ := u.svc.SiteCategories()
+	del := func(name string, f func(string) error) *widget.Button {
+		b := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+			showConfirm("Delete history", fmt.Sprintf("Remove all recorded time of %s?", name), func(ok bool) {
+				if ok {
+					showErr(u.w, f(name))
+					p.renderUsage()
+				}
+			}, u.w)
+		})
+		b.Importance = widget.LowImportance
+		return b
+	}
+	dur := func(secs int) fyne.CanvasObject {
+		t := widget.NewLabel(fmtDur(secs))
+		t.Importance = widget.LowImportance
+		return t
+	}
+
+	// category is a Productive / Neutral / Distracting picker saved as soon
+	// as it changes.
+	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
+	category := func(c model.Category, save func(model.Category) error) fyne.CanvasObject {
+		sel := widget.NewSelect(opts, nil)
+		sel.SetSelected(categoryLabels[c])
+		if sel.Selected == "" {
+			sel.SetSelected(categoryLabels[model.CategoryNeutral])
+		}
+		sel.OnChanged = func(s string) {
+			for c, l := range categoryLabels {
+				if l == s {
+					showErr(u.w, save(c))
+				}
+			}
+		}
+		return container.NewGridWrap(fyne.NewSize(124, 36), sel)
+	}
+	name := func(s string) fyne.CanvasObject {
+		l := widget.NewLabel(s)
+		l.Truncation = fyne.TextTruncateEllipsis
+		return l
+	}
+
+	// Two to a row.
+	appGrid := container.NewGridWithColumns(2)
+	for _, a := range apps[:min(len(apps), topUsage)] {
+		exe := a.Name
+		right := container.NewHBox(dur(a.Seconds), category(cats[exe], func(c model.Category) error { return u.svc.SetAppCategory(exe, c) }),
+			del(exe, u.svc.DeleteAppHistory))
+		appGrid.Add(container.NewBorder(nil, nil, nil, right, name(exe)))
+	}
+	p.apps.RemoveAll()
+	p.apps.Add(appGrid)
+	if len(apps) == 0 {
+		p.apps.Add(caption("Apps appear here once app tracking has recorded some use."))
+	}
+
+	siteGrid := container.NewGridWithColumns(2)
+	for _, w := range sites[:min(len(sites), topUsage)] {
+		site := w.Name
+		right := container.NewHBox(dur(w.Seconds), category(siteCats[site], func(c model.Category) error { return u.svc.SetSiteCategory(site, c) }),
+			del(site, u.svc.DeleteSiteHistory))
+		siteGrid.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), right, name(site)))
+	}
+	p.siteRows.RemoveAll()
+	p.siteRows.Add(siteGrid)
+	if len(sites) == 0 {
+		p.siteRows.Add(caption("Websites appear here once website tracking has recorded some use."))
+	}
 }
 
 // checkBrowser saves what the address bar reader sees in a browser window,
@@ -165,51 +280,4 @@ func (p *settingsPage) checkBrowser() {
 			})
 		}()
 	}, u.w).Show()
-}
-
-// deleteHistoryDialog lists every app and website with recorded time, each
-// with a button that deletes its history.
-func (p *settingsPage) deleteHistoryDialog() {
-	u := p.u
-	body := container.NewVBox()
-	var fill func()
-	row := func(name string, secs int, del func() error) fyne.CanvasObject {
-		b := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
-			showConfirm("Delete history", fmt.Sprintf("Remove all recorded time of %s?", name), func(ok bool) {
-				if ok {
-					showErr(u.w, del())
-					fill()
-					p.refresh()
-				}
-			}, u.w)
-		})
-		b.Importance = widget.LowImportance
-		t := widget.NewLabel(fmtDur(secs))
-		t.Importance = widget.LowImportance
-		return container.NewBorder(nil, nil, nil, container.NewHBox(t, b), widget.NewLabel(name))
-	}
-	fill = func() {
-		body.RemoveAll()
-		apps, sites, err := u.svc.RecordedUsage()
-		if err != nil {
-			showErr(u.w, err)
-			return
-		}
-		section := func(title string, items []app.UsageItem, del func(string) error, empty string) {
-			body.Add(widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle))
-			if len(items) == 0 {
-				body.Add(caption(empty))
-			}
-			for _, it := range items {
-				it := it
-				body.Add(row(it.Name, it.Seconds, func() error { return del(it.Name) }))
-			}
-		}
-		section("Apps", apps, u.svc.DeleteAppHistory, "No app use recorded.")
-		section("Websites", sites, u.svc.DeleteSiteHistory, "No website use recorded.")
-	}
-	fill()
-	d := newCustom("Delete an app's or website's history", "Close", container.NewVScroll(body), u.w)
-	d.Resize(fyne.NewSize(520, 480))
-	d.Show()
 }

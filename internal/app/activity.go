@@ -59,6 +59,12 @@ func (s *Service) RecordedUsage() (apps, sites []UsageItem, err error) {
 	return list(a), list(w), nil
 }
 
+// DeleteAllAppHistory removes the recorded time of every app.
+func (s *Service) DeleteAllAppHistory() error { return s.st.DeleteAllAppUsage() }
+
+// DeleteAllSiteHistory removes the recorded time of every website.
+func (s *Service) DeleteAllSiteHistory() error { return s.st.DeleteAllSiteUsage() }
+
 // DeleteAppHistory removes the recorded time of one app.
 func (s *Service) DeleteAppHistory(exe string) error {
 	return s.st.DeleteAppUsage(exe)

@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"reflect"
+	"sort"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -41,9 +43,13 @@ type settingsPage struct {
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
 
-	// Activity tracking: websites (activity.go)
+	saveBtn *saveButton // orange while the form has unsaved changes
+	loading bool        // refresh is filling the form in
+
+	// App and Website tracking cards (activity.go)
 	sites, skipPriv, countPriv *widget.Check
-	never                      []string // sites never recorded, until saved
+	siteRows                   *fyne.Container // the top websites
+	never                      []string        // sites never recorded, until saved
 	neverBox                   *fyne.Container
 	neverEntry                 *widget.Entry
 }
@@ -81,8 +87,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.themeSel = widget.NewSelect(themeOpts, nil)
 	p.apps = container.NewVBox()
 
-	save := widget.NewButtonWithIcon("Save settings", theme.DocumentSaveIcon(), p.save)
-	save.Importance = widget.HighImportance
+	p.saveBtn = newSaveButton("Save settings", p.save)
+	save := p.saveBtn.obj
 	revert := widget.NewButton("Revert", p.refresh)
 
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
@@ -152,7 +158,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
 
-	activity := card("Activity tracking", p.buildActivity())
+	appTrack := card("App tracking", p.buildAppTracking())
+	webTrack := card("Website tracking", p.buildWebTracking())
 
 	dir, _ := system.DataDir()
 	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -163,8 +170,9 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := card("Data", container.NewVBox(container.NewHBox(importBtn, updBtn), ver))
 
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
-		appearance, pomodoro, focusBlock, goals, protection, sys, activity, data,
+		appearance, pomodoro, focusBlock, goals, protection, sys, appTrack, webTrack, data,
 	)))
+	p.watchForChanges()
 	return p
 }
 
@@ -200,6 +208,11 @@ func (p *settingsPage) refreshAppearance() {
 }
 
 func (p *settingsPage) refresh() {
+	p.loading = true
+	defer func() {
+		p.loading = false
+		p.checkDirty() // filled in from the saved settings: nothing to save
+	}()
 	st := p.u.svc.Settings()
 	set := func(e *widget.Entry, v int) { e.SetText(fmt.Sprint(v)) }
 	set(p.focus, st.FocusMin)
@@ -228,32 +241,10 @@ func (p *settingsPage) refresh() {
 	p.refreshAppearance()
 	p.refreshActivity()
 
-	p.apps.RemoveAll()
-	apps, _ := p.u.svc.Apps()
-	if len(apps) == 0 {
-		l := widget.NewLabel("Apps appear here once activity tracking has seen them.")
-		l.Importance = widget.LowImportance
-		p.apps.Add(l)
-	}
-	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
-	grid := container.NewGridWithColumns(2)
-	for _, a := range apps {
-		a := a
-		sel := widget.NewSelect(opts, nil)
-		sel.SetSelected(categoryLabels[a.Category])
-		sel.OnChanged = func(s string) {
-			for c, l := range categoryLabels {
-				if l == s {
-					showErr(p.u.w, p.u.svc.SetAppCategory(a.ExeName, c))
-				}
-			}
-		}
-		grid.Add(container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), sel), widget.NewLabel(a.ExeName)))
-	}
-	p.apps.Add(grid)
 }
 
-func (p *settingsPage) save() {
+// collect is the settings as the form shows them.
+func (p *settingsPage) collect() model.Settings {
 	st := p.u.svc.Settings()
 	st.FocusMin = atoi(p.focus.Text, st.FocusMin)
 	st.ShortBreakMin = atoi(p.short.Text, st.ShortBreakMin)
@@ -279,13 +270,66 @@ func (p *settingsPage) save() {
 			st.Theme = k
 		}
 	}
+	return st
+}
+
+// watchForChanges makes every field that waits for Save settings check
+// whether the form now differs from what is saved.
+func (p *settingsPage) watchForChanges() {
+	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.goal, p.streak, p.password, p.maxOv, p.budget, p.idle, p.poll} {
+		e := e
+		prev := e.OnChanged
+		e.OnChanged = func(s string) {
+			if prev != nil {
+				prev(s)
+			}
+			p.checkDirty()
+		}
+	}
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.breaks, p.requirePw, p.allowOv,
+		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv} {
+		c := c
+		prev := c.OnChanged
+		c.OnChanged = func(on bool) {
+			if prev != nil {
+				prev(on)
+			}
+			p.checkDirty()
+		}
+	}
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction} {
+		sel := sel
+		prev := sel.OnChanged
+		sel.OnChanged = func(v string) {
+			if prev != nil {
+				prev(v)
+			}
+			p.checkDirty()
+		}
+	}
+}
+
+// checkDirty turns the Save button orange when the form differs from the
+// saved settings, and back when it doesn't.
+func (p *settingsPage) checkDirty() {
+	if p.loading || p.saveBtn == nil {
+		return
+	}
+	form, saved := p.collect(), p.u.svc.Settings()
+	form.Sanitize()
+	form.NeverSites = append([]string(nil), form.NeverSites...)
+	sort.Strings(form.NeverSites)
+	p.saveBtn.setDirty(!reflect.DeepEqual(form, saved))
+}
+
+func (p *settingsPage) save() {
+	st := p.collect()
 	// Loosening protection while blocking asks for the current password.
 	withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
 		if err := p.u.svc.SaveSettings(st, pw); err != nil {
 			return err
 		}
-		p.refresh()
-		showInfo("Saved", "Settings saved.", p.u.w)
+		p.refresh() // the Save button goes back to normal: no message needed
 		return nil
 	})
 }

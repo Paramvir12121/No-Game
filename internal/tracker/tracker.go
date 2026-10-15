@@ -100,7 +100,7 @@ func (t *Tracker) Current() string {
 func (t *Tracker) Sample(d time.Duration) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.enabled {
+	if !t.enabled && !t.trackSites {
 		return
 	}
 	t.current, t.site = "", ""
@@ -129,10 +129,12 @@ func (t *Tracker) Sample(d time.Duration) {
 	}
 	t.current, t.site = exe, site
 	day := t.now().Format("2006-01-02")
-	if t.pending[day] == nil {
-		t.pending[day] = map[string]int{}
+	if t.enabled { // app tracking; websites can be tracked without it
+		if t.pending[day] == nil {
+			t.pending[day] = map[string]int{}
+		}
+		t.pending[day][exe] += int(d.Seconds())
 	}
-	t.pending[day][exe] += int(d.Seconds())
 	if site != "" {
 		if t.sites[day] == nil {
 			t.sites[day] = map[string]int{}

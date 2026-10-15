@@ -491,5 +491,13 @@ func (s *Service) SetAppCategory(exe string, c model.Category) error {
 	return s.st.SetAppCategory(exe, c)
 }
 
+// SiteCategories returns the category of every website that has one.
+func (s *Service) SiteCategories() (map[string]model.Category, error) { return s.st.SiteCategories() }
+
+// SetSiteCategory classifies a website for the activity stats.
+func (s *Service) SetSiteCategory(site string, c model.Category) error {
+	return s.st.SetSiteCategory(site, c)
+}
+
 // DeleteActivityHistory removes foreground-app history.
 func (s *Service) DeleteActivityHistory() error { return s.st.DeleteActivityHistory() }

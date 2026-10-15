@@ -48,6 +48,7 @@ type listsPage struct {
 	mostSite map[string]*widget.Button // the same, by site
 	usedBy   *widget.Label
 	dirty    bool
+	saveBtn  *saveButton // orange while the list has unsaved changes
 }
 
 func newListsPage(u *UI) *listsPage {
@@ -85,8 +86,8 @@ func newListsPage(u *UI) *listsPage {
 	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), p.presetDialog)
 
 	p.name = widget.NewEntry()
-	p.name.OnChanged = func(string) { p.dirty = true }
-	p.color = newColorPicker(func(string) { p.dirty = true })
+	p.name.OnChanged = func(string) { p.setDirty(true) }
+	p.color = newColorPicker(func(string) { p.setDirty(true) })
 	p.progBox = container.NewVBox()
 	p.siteBox = container.NewVBox()
 	p.usedBy = widget.NewLabel("")
@@ -187,8 +188,8 @@ func newListsPage(u *UI) *listsPage {
 		container.NewTabItemWithIcon("Websites", iconGlobe, websites),
 	)
 
-	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), p.save)
-	save.Importance = widget.HighImportance
+	p.saveBtn = newSaveButton("Save", p.save)
+	save := p.saveBtn.obj
 	del := widget.NewButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
@@ -258,7 +259,16 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 	} else {
 		p.usedBy.SetText("Used by " + strings.Join(used, ", ") + ".")
 	}
-	p.dirty = false
+	p.setDirty(false)
+}
+
+// setDirty records whether the list has unsaved changes and shows it on
+// the Save button.
+func (p *listsPage) setDirty(on bool) {
+	p.dirty = on
+	if p.saveBtn != nil {
+		p.saveBtn.setDirty(on)
+	}
 }
 
 // quickApp is a one-click addition on the Programs tab: a name and the
@@ -363,7 +373,7 @@ func (p *listsPage) refreshMostUsed() {
 	}
 	p.mostBox.Add(grid)
 	if shown == 0 {
-		p.mostBox.Add(caption("None yet: they appear once activity tracking (Settings) has recorded some use."))
+		p.mostBox.Add(caption("None yet: they appear once app tracking (Settings → App tracking) has recorded some use."))
 	}
 
 	// The six websites visited most lately that aren't offered above.
@@ -392,7 +402,7 @@ func (p *listsPage) refreshMostUsed() {
 	}
 	p.siteMost.Add(siteGrid)
 	if len(p.mostSite) == 0 {
-		p.siteMost.Add(caption("None yet: they appear once website tracking (Settings → Activity tracking) has recorded some."))
+		p.siteMost.Add(caption("None yet: they appear once website tracking (Settings → Website tracking) has recorded some."))
 	}
 }
 
@@ -411,7 +421,7 @@ func (p *listsPage) renderRules() {
 		i := i
 		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
 			p.rules = append(p.rules[:i], p.rules[i+1:]...)
-			p.dirty = true
+			p.setDirty(true)
 			p.renderRules()
 		})
 		rm.Importance = widget.LowImportance
@@ -488,7 +498,7 @@ func (p *listsPage) addRule(r model.BlockRule) error {
 		}
 	}
 	p.rules = append(p.rules, r)
-	p.dirty = true
+	p.setDirty(true)
 	p.renderRules()
 	return nil
 }
@@ -502,7 +512,7 @@ func (p *listsPage) save() {
 	withPassword(p.u.w, p.u.svc, "Change an active list", func(pw string) error {
 		_, err := p.u.svc.SaveBlockList(l, pw)
 		if err == nil {
-			p.dirty = false
+			p.setDirty(false)
 		}
 		return err
 	})
