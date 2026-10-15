@@ -93,6 +93,7 @@ type board struct {
 	place   func(b *board, it *boardItem, w, h float32) fyne.Position // default spot
 	minSize func() fyne.Size                                          // room the default arrangement needs
 	onMoved func(map[string]anchor)
+	onKey   func(*fyne.KeyEvent) // keys a selected panel doesn't use
 
 	// defaults is set while laying out the default arrangement because the
 	// saved one doesn't fit the window.
@@ -638,6 +639,9 @@ func (s *dragSurface) TypedKey(e *fyne.KeyEvent) {
 		}
 		return
 	default:
+		if s.b.onKey != nil { // window keys such as F11 still work
+			s.b.onKey(e)
+		}
 		return
 	}
 	b, it := s.b, s.it

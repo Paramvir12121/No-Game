@@ -640,3 +640,59 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 	}
 	noOverlap(t, d, "timer at its minimum")
 }
+
+func TestDockSidesAndFullScreen(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	// Sounds and clock sit at the bottom left; the rest, the lock and the
+	// full-screen button at the bottom right, full screen in the corner.
+	mid := u.w.Canvas().Size().Width / 2
+	for _, p := range d.panels {
+		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock") {
+			t.Errorf("%s button at x=%v", p.key, abs(p.btn).X)
+		}
+	}
+	for _, p := range d.panels {
+		if abs(p.btn).X >= abs(d.full).X {
+			t.Errorf("%s button is right of the full-screen button", p.key)
+		}
+	}
+	if abs(d.lock).X < mid {
+		t.Error("the lock stays on the right")
+	}
+
+	// The button, F11 and Esc switch full screen; the choice is remembered.
+	test.Tap(d.full)
+	if !u.w.FullScreen() || !d.full.selected {
+		t.Fatal("the button goes full screen")
+	}
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	if !u2.w.FullScreen() || !u2.dash.full.selected {
+		t.Fatal("full screen is remembered")
+	}
+	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if u.w.FullScreen() || d.full.selected {
+		t.Fatal("Esc leaves full screen")
+	}
+	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
+	if !u.w.FullScreen() {
+		t.Fatal("F11 goes full screen")
+	}
+	// A panel selected for moving with the arrow keys still passes F11 on.
+	clock := d.board.item("clock")
+	test.Tap(clock.surface)
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
+	if u.w.FullScreen() {
+		t.Fatal("F11 on a selected panel leaves full screen")
+	}
+	var full bool
+	u.svc.LoadPref("window.fullscreen", &full)
+	if full {
+		t.Fatal("leaving full screen is remembered")
+	}
+}
