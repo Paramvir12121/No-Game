@@ -329,8 +329,7 @@ func (p *settingsPage) save() {
 		if err := p.u.svc.SaveSettings(st, pw); err != nil {
 			return err
 		}
-		p.refresh()
-		showInfo("Saved", "Settings saved.", p.u.w)
+		p.refresh() // the Save button goes back to normal: no message needed
 		return nil
 	})
 }

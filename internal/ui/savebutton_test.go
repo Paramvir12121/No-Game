@@ -89,3 +89,18 @@ func TestBlockListSaveButtonShowsUnsavedChanges(t *testing.T) {
 		t.Fatal("reloaded: nothing to save")
 	}
 }
+
+func TestSavingSettingsShowsNoMessage(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSettings)
+	u.settings.goal.SetText("90")
+	u.settings.save()
+	if top := u.w.Canvas().Overlays().Top(); top != nil {
+		t.Fatal("no dialog after saving")
+	}
+	if u.svc.Settings().DailyGoalMin != 90 || u.settings.saveBtn.dirty {
+		t.Fatal("saved")
+	}
+}
