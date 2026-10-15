@@ -481,7 +481,7 @@ func (u *UI) openTasks() []model.Task {
 
 // taskEntry is a text field for a task: what you type is matched to an
 // open task with that title, or creates a new one (quick-add syntax such
-// as "#french" works).
+// as "~2 tomorrow" works).
 type taskEntry struct {
 	e   *widget.Entry
 	w   fyne.Window

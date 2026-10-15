@@ -41,10 +41,11 @@ func TestComputeReport(t *testing.T) {
 	// hours and days (the database stores instants).
 	loc := time.Local
 	day := time.Date(2026, 10, 6, 0, 0, 0, 0, loc)
-	p, _ := s.ProjectByName("French")
-	task, _ := s.SaveTask(model.Task{Title: "Vocab", ProjectID: p.ID, EstimatePomos: 4})
-	done, _ := s.SaveTask(model.Task{Title: "Done", Status: model.TaskDone, CompletedAt: day.Add(10 * time.Hour)})
-	_ = done
+	task, _ := s.SaveTask(model.Task{Title: "Vocab", EstimatePomos: 4})
+	// Done and missed tasks come from the task history.
+	s.AddTaskLog(model.TaskLogEntry{TaskID: task.ID, Title: "Done", Day: "2026-10-06", Status: model.LogDone, At: day.Add(10 * time.Hour)})
+	s.AddTaskLog(model.TaskLogEntry{Title: "Stretch", Daily: true, Day: "2026-10-06", Status: model.LogMissed, At: day.Add(23 * time.Hour)})
+	s.AddTaskLog(model.TaskLogEntry{Title: "Other day", Day: "2026-10-07", Status: model.LogDone, At: day.Add(30 * time.Hour)})
 
 	f, _ := s.StartFocusSession(model.FocusSession{TaskID: task.ID, Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: day.Add(9 * time.Hour)})
 	f.EndedAt, f.ActualSec, f.Completed = day.Add(9*time.Hour+25*time.Minute), 1500, true
@@ -74,14 +75,11 @@ func TestComputeReport(t *testing.T) {
 	if r.TotalPomodoros != 1 || r.FocusPhases != 2 || r.CompletionRate != 0.5 {
 		t.Fatalf("pomodoros %d phases %d rate %v", r.TotalPomodoros, r.FocusPhases, r.CompletionRate)
 	}
-	if r.TotalTasksDone != 1 || r.TotalBlocks != 1 || r.BlocksByApp[0].Name != "steam.exe" {
-		t.Fatalf("tasks %d blocks %d", r.TotalTasksDone, r.TotalBlocks)
+	if r.TotalTasksDone != 1 || r.TotalMissed != 1 || r.TotalBlocks != 1 || r.BlocksByApp[0].Name != "steam.exe" {
+		t.Fatalf("tasks %d missed %d blocks %d", r.TotalTasksDone, r.TotalMissed, r.TotalBlocks)
 	}
 	if len(r.Interruptions) != 1 || r.Interruptions[0].Name != "phone" {
 		t.Fatalf("interruptions %+v", r.Interruptions)
-	}
-	if r.ByProject[0].Name != "French" || r.ByProject[0].Value != 1500 {
-		t.Fatalf("by project %+v", r.ByProject)
 	}
 	if len(r.ByTask) != 1 || r.ByTask[0].Pomodoros != 1 || r.ByTask[0].EstimatePomos != 4 {
 		t.Fatalf("by task %+v", r.ByTask)
@@ -100,7 +98,7 @@ func TestComputeReport(t *testing.T) {
 	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1)); err != nil {
 		t.Fatal(err)
 	}
-	if lines := strings.Count(buf.String(), "\n"); lines != 4 || !strings.Contains(buf.String(), "Vocab,French") {
+	if lines := strings.Count(buf.String(), "\n"); lines != 4 || !strings.Contains(buf.String(), "pomodoro,Vocab") {
 		t.Fatalf("csv:\n%s", buf.String())
 	}
 	buf.Reset()

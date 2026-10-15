@@ -142,14 +142,14 @@ func TestDashboardTypedTasksAndChecklist(t *testing.T) {
 		t.Fatalf("session stepper: %d → %d", before, got)
 	}
 
-	// Add tasks by writing them; tick one; reset.
+	// Add tasks by writing them; tick one; untick it.
 	test.Type(d.addEntry, "Anki grammar")
 	d.addTask()
 	d.refreshChecklist()
 	var anki int64
 	for _, it := range d.items {
-		if it.Title == "Anki grammar" {
-			anki = it.ID
+		if it.Task.Title == "Anki grammar" {
+			anki = it.Task.ID
 		}
 	}
 	if anki == 0 || d.addEntry.Text != "" {
@@ -160,10 +160,10 @@ func TestDashboardTypedTasksAndChecklist(t *testing.T) {
 	if !strings.HasPrefix(d.doneLbl.Text, "1/") {
 		t.Fatalf("progress label %q", d.doneLbl.Text)
 	}
-	u.svc.ResetChecks(-1)
+	u.svc.ReopenTask(anki)
 	d.refreshChecklist()
 	if !strings.HasPrefix(d.doneLbl.Text, "0/") {
-		t.Fatalf("after reset %q", d.doneLbl.Text)
+		t.Fatalf("after unticking %q", d.doneLbl.Text)
 	}
 }
 

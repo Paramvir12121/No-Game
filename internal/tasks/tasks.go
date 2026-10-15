@@ -10,51 +10,80 @@ import (
 	"time"
 )
 
-// Recurrence rules (a small, readable subset of RRULE):
+// A task with a repeat rule is a daily task: it comes back every day it is
+// scheduled on and is ticked off once per day. Without one it is a to-do.
+// Rules name the days of the week:
 //
 //	daily            every day
 //	weekdays         Monday–Friday
 //	weekly:1,3,5     on those weekdays (0 = Sunday)
-//	every:N          every N days
 const (
 	RecurDaily    = "daily"
 	RecurWeekdays = "weekdays"
 )
 
+// Days returns the weekdays a rule is scheduled on (index 0 = Sunday), and
+// whether the rule is understood. "" has no days.
+func Days(rule string) ([7]bool, bool) {
+	var days [7]bool
+	rule = strings.ToLower(strings.TrimSpace(rule))
+	switch {
+	case rule == "":
+		return days, true
+	case rule == RecurDaily:
+		for i := range days {
+			days[i] = true
+		}
+		return days, true
+	case rule == RecurWeekdays:
+		for i := 1; i <= 5; i++ {
+			days[i] = true
+		}
+		return days, true
+	case strings.HasPrefix(rule, "weekly:"):
+		any := false
+		for _, part := range strings.Split(strings.TrimPrefix(rule, "weekly:"), ",") {
+			n, err := strconv.Atoi(strings.TrimSpace(part))
+			if err != nil || n < 0 || n > 6 {
+				return days, false
+			}
+			days[n], any = true, true
+		}
+		return days, any
+	}
+	return days, false
+}
+
+// RuleFor is the rule for a set of weekdays: "daily" for all seven,
+// "weekdays" for Monday–Friday, "" for none.
+func RuleFor(days [7]bool) string {
+	var on []string
+	for i, d := range days {
+		if d {
+			on = append(on, strconv.Itoa(i))
+		}
+	}
+	switch {
+	case len(on) == 0:
+		return ""
+	case len(on) == 7:
+		return RecurDaily
+	case strings.Join(on, ",") == "1,2,3,4,5":
+		return RecurWeekdays
+	}
+	return "weekly:" + strings.Join(on, ",")
+}
+
+// OnDay reports whether a rule is scheduled on a weekday.
+func OnDay(rule string, wd time.Weekday) bool {
+	days, ok := Days(rule)
+	return ok && days[wd]
+}
+
 // ValidRecurrence reports whether rule is understood ("" means none).
 func ValidRecurrence(rule string) bool {
-	if rule == "" {
-		return true
-	}
-	_, ok := next(rule, time.Date(2026, 1, 1, 9, 0, 0, 0, time.UTC))
-	return ok
-}
-
-// NextDue returns the next due time strictly after both prevDue and now's
-// date, keeping the time of day of prevDue. A task without a previous due
-// date recurs from now.
-func NextDue(rule string, prevDue, now time.Time) (time.Time, bool) {
-	if rule == "" {
-		return time.Time{}, false
-	}
-	base := prevDue
-	if base.IsZero() {
-		base = now
-	}
-	d, ok := next(rule, base)
-	if !ok {
-		return time.Time{}, false
-	}
-	// Completing a late task should not create one that is already overdue.
-	for i := 0; d.Before(startOfDay(now)) && i < 1000; i++ {
-		d, _ = next(rule, d)
-	}
-	return d, true
-}
-
-func startOfDay(t time.Time) time.Time {
-	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	days, ok := Days(rule)
+	return ok && (rule == "" || days != [7]bool{})
 }
 
 func addDays(t time.Time, n int) time.Time {
@@ -62,73 +91,36 @@ func addDays(t time.Time, n int) time.Time {
 	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
 }
 
-func next(rule string, from time.Time) (time.Time, bool) {
-	rule = strings.ToLower(strings.TrimSpace(rule))
-	switch {
-	case rule == RecurDaily:
-		return addDays(from, 1), true
-	case rule == RecurWeekdays:
-		d := addDays(from, 1)
-		for d.Weekday() == time.Saturday || d.Weekday() == time.Sunday {
-			d = addDays(d, 1)
-		}
-		return d, true
-	case strings.HasPrefix(rule, "every:"):
-		n, err := strconv.Atoi(strings.TrimPrefix(rule, "every:"))
-		if err != nil || n < 1 || n > 365 {
-			return time.Time{}, false
-		}
-		return addDays(from, n), true
-	case strings.HasPrefix(rule, "weekly:"):
-		var days [7]bool
-		any := false
-		for _, part := range strings.Split(strings.TrimPrefix(rule, "weekly:"), ",") {
-			n, err := strconv.Atoi(strings.TrimSpace(part))
-			if err != nil || n < 0 || n > 6 {
-				return time.Time{}, false
-			}
-			days[n], any = true, true
-		}
-		if !any {
-			return time.Time{}, false
-		}
-		for i := 1; i <= 7; i++ {
-			if d := addDays(from, i); days[d.Weekday()] {
-				return d, true
-			}
-		}
-	}
-	return time.Time{}, false
-}
+// DayNames are the short weekday names, Sunday first.
+var DayNames = [7]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
 
-// DescribeRecurrence renders a rule for the UI.
+// DescribeRecurrence renders a rule for the UI: "Every day", "Weekdays",
+// "Weekends" or the days, Monday first ("Mon, Wed, Fri").
 func DescribeRecurrence(rule string) string {
-	switch {
-	case rule == "":
+	days, ok := Days(rule)
+	if !ok || rule == "" {
 		return ""
-	case rule == RecurDaily:
-		return "Every day"
-	case rule == RecurWeekdays:
-		return "Weekdays"
-	case strings.HasPrefix(rule, "every:"):
-		return "Every " + strings.TrimPrefix(rule, "every:") + " days"
-	case strings.HasPrefix(rule, "weekly:"):
-		names := []string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
-		var out []string
-		for _, p := range strings.Split(strings.TrimPrefix(rule, "weekly:"), ",") {
-			if n, err := strconv.Atoi(p); err == nil && n >= 0 && n < 7 {
-				out = append(out, names[n])
-			}
-		}
-		return "Weekly on " + strings.Join(out, ", ")
 	}
-	return rule
+	switch RuleFor(days) {
+	case RecurDaily:
+		return "Every day"
+	case RecurWeekdays:
+		return "Weekdays"
+	case "weekly:0,6":
+		return "Weekends"
+	}
+	var out []string
+	for _, i := range []int{1, 2, 3, 4, 5, 6, 0} {
+		if days[i] {
+			out = append(out, DayNames[i])
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // Parsed is the result of quick-add parsing.
 type Parsed struct {
 	Title         string
-	Project       string
 	Priority      int
 	EstimatePomos int
 	Due           time.Time
@@ -167,17 +159,20 @@ func inDays(n, unit string) int {
 
 // ParseQuickAdd understands:
 //
-//	#project   !1..!3 priority   ~N pomodoro estimate
+//	!1..!3 priority   ~N pomodoro estimate
 //	today | tomorrow | yesterday | mon..sun | YYYY-MM-DD
-//	next week (Monday) | in N days | in N weeks  (due date)
+//	next week (Monday) | in N days | in N weeks  (due date of a to-do)
 //	9am | 9:30pm | 14:00                         (due time; today if no date)
-//	*daily | *weekdays | *every3 | *weekly       (recurrence)
+//	*daily | *weekdays | *weekends | *mon *thu…  (a daily task on those days)
 //
-// Everything else is the title. Example: "Read ch.4 #french !2 ~3 tomorrow 9am".
+// Everything else is the title. Example: "Read ch.4 !2 ~3 tomorrow 9am".
+// A daily task has no due date: it is due every day it is scheduled on.
 func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 	var p Parsed
 	var title []string
 	var date time.Time
+	var days [7]bool
+	repeats, weekly := false, false
 	hour, minute, hasTime := 0, 0, false
 	toks := strings.Fields(s)
 	for i := 0; i < len(toks); i++ {
@@ -190,8 +185,6 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 			return ""
 		}
 		switch {
-		case len(tok) > 1 && tok[0] == '#':
-			p.Project = tok[1:]
 		case len(tok) == 2 && tok[0] == '!' && tok[1] >= '1' && tok[1] <= '3':
 			p.Priority = int(tok[1] - '0')
 		case len(tok) > 1 && tok[0] == '~':
@@ -203,15 +196,22 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 		case len(tok) > 1 && tok[0] == '*':
 			r := strings.ToLower(tok[1:])
 			switch {
-			case r == "daily" || r == "weekdays":
-				p.Recurrence = r
+			case r == "daily" || r == "everyday":
+				days = [7]bool{true, true, true, true, true, true, true}
+			case r == "weekdays":
+				for d := 1; d <= 5; d++ {
+					days[d] = true
+				}
+			case r == "weekends":
+				days[0], days[6] = true, true
 			case r == "weekly":
-				p.Recurrence = "weekly" // weekday resolved once the due date is known
-			case strings.HasPrefix(r, "every"):
-				p.Recurrence = "every:" + strings.TrimPrefix(r, "every")
+				weekly = true // on the weekday of the date given, or today
+			case isWeekday(r):
+				days[weekdays[r]] = true
 			default:
-				return p, fmt.Errorf("unknown repeat %q (use *daily, *weekdays, *weekly or *everyN)", tok)
+				return p, fmt.Errorf("unknown repeat %q (use *daily, *weekdays, *weekends or days like *mon *thu)", tok)
 			}
+			repeats = true
 		case low == "today":
 			date = now
 		case low == "tomorrow" || low == "tmr":
@@ -282,15 +282,16 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 		}
 		p.Due = time.Date(y, m, d, hour, minute, 0, 0, now.Location())
 	}
-	if p.Recurrence == "weekly" {
-		base := p.Due
-		if base.IsZero() {
-			base = now
+	if repeats {
+		if weekly {
+			base := p.Due
+			if base.IsZero() {
+				base = now
+			}
+			days[base.Weekday()] = true
 		}
-		p.Recurrence = fmt.Sprintf("weekly:%d", int(base.Weekday()))
-	}
-	if !ValidRecurrence(p.Recurrence) {
-		return p, fmt.Errorf("invalid repeat rule")
+		p.Recurrence = RuleFor(days)
+		p.Due = time.Time{} // a daily task is due every day it is on
 	}
 	return p, nil
 }

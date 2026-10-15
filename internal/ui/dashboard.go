@@ -15,16 +15,13 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/focus"
 	"nogame/internal/model"
 )
 
 // The dashboard floats on the backdrop: a Pomodoro panel and a checklist on
 // the right, today's status top-left and a big clock bottom-left.
-
-const allTasksList = "All tasks"
-
-var sortModes = []string{"My order", "Due date", "Priority"}
 
 type dashPage struct {
 	u      *UI
@@ -48,24 +45,14 @@ type dashPage struct {
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
 
-	// Checklist panel (checklist.go)
-	listSel    *widget.Select
-	listIDs    map[string]int64
-	listID     int64 // -1 = all tasks
-	sortMode   int
-	sortBtn    *widget.Button
-	filter     string
-	filterBtns map[string]*widget.Button
-	items      []model.Task // shown, in order
-	sort       *sortable    // the task rows; drag to reorder
-	rowCache   *rowCache
-	expanded   map[int64]bool // tasks whose steps are open
-	stepFocus  int64          // task whose "Add a step" field keeps focus
-	doneBar    *chart
-	doneLbl    *widget.Label
-	addEntry   *widget.Entry
-	preview    *widget.Label
-	renameBtn  *widget.Button
+	// Task panel (checklist.go)
+	items    []app.ChecklistItem // shown, in order
+	sort     *sortable           // the task rows; drag to reorder
+	rowCache *rowCache
+	doneBar  *chart
+	doneLbl  *widget.Label
+	addEntry *widget.Entry
+	preview  *widget.Label
 
 	// Clock
 	clock                                          fyne.CanvasObject
@@ -90,7 +77,7 @@ const (
 )
 
 func newDashPage(u *UI) *dashPage {
-	p := &dashPage{u: u, listID: -1, listIDs: map[string]int64{}, expanded: map[int64]bool{}}
+	p := &dashPage{u: u}
 	p.board = newBoard()
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize
@@ -546,48 +533,12 @@ func (p *dashPage) addTask() {
 	if text == "" {
 		return
 	}
-	// The selected list goes by ID: its name may contain spaces, which a
-	// #tag can't.
-	if _, err := p.u.svc.QuickAddIn(text, p.listID); err != nil {
+	if _, err := p.u.svc.QuickAdd(text); err != nil {
 		showErr(p.u.w, err)
 		return
 	}
 	p.addEntry.SetText("")
 	p.u.w.Canvas().Focus(p.addEntry) // keep typing the next one
-}
-
-func (p *dashPage) resetChecks() {
-	dialog.ShowConfirm("Reset checkboxes", "Untick the tasks you ticked today in this list?", func(ok bool) {
-		if ok {
-			_, err := p.u.svc.ResetChecks(p.listID)
-			showErr(p.u.w, err)
-		}
-	}, p.u.w)
-}
-
-func (p *dashPage) renameList() {
-	if p.listID <= 0 {
-		dialog.ShowInformation("Lists", "Pick a list to rename it. Lists are your task projects; add one with #name when writing a task.", p.u.w)
-		return
-	}
-	name := widget.NewEntry()
-	name.SetText(p.listSel.Selected)
-	dialog.ShowForm("Rename list", "Save", "Cancel", []*widget.FormItem{widget.NewFormItem("Name", name)}, func(ok bool) {
-		if !ok {
-			return
-		}
-		projects, _ := p.u.svc.Projects()
-		for _, pr := range projects {
-			if pr.ID == p.listID {
-				pr.Name = name.Text
-				if _, err := p.u.svc.SaveProject(pr); err != nil {
-					showErr(p.u.w, err)
-					return
-				}
-				p.listSel.Selected = strings.TrimSpace(name.Text)
-			}
-		}
-	}, p.u.w)
 }
 
 // barLine is a thin rounded progress bar.

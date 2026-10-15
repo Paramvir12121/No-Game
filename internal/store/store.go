@@ -105,6 +105,12 @@ func (s *Store) migrate() error {
 			tx.Rollback()
 			return fmt.Errorf("%s: %w", base, err)
 		}
+		if fix := afterMigration[v]; fix != nil {
+			if err := fix(tx); err != nil {
+				tx.Rollback()
+				return fmt.Errorf("%s: %w", base, err)
+			}
+		}
 		if _, err := tx.Exec(`INSERT INTO schema_version (version) VALUES (?)`, v); err != nil {
 			tx.Rollback()
 			return err
@@ -114,6 +120,56 @@ func (s *Store) migrate() error {
 		}
 	}
 	return nil
+}
+
+// afterMigration holds data conversions written in Go, run in the same
+// transaction right after the migration with that number.
+var afterMigration = map[int]func(*sql.Tx) error{
+	4: convertToDailyAndTodos,
+}
+
+// convertToDailyAndTodos fills the task history from completed tasks (on
+// their local completion day) and turns the old repeating tasks into daily
+// tasks: done copies of past occurrences become completed to-dos, and the
+// open ones lose their due date (a daily task is due every day it is on).
+func convertToDailyAndTodos(tx *sql.Tx) error {
+	rows, err := tx.Query(`SELECT id, title, recurrence, completed_at FROM tasks WHERE status = 'done' AND completed_at IS NOT NULL`)
+	if err != nil {
+		return err
+	}
+	type done struct {
+		id    int64
+		title string
+		daily bool
+		at    int64
+	}
+	var list []done
+	for rows.Next() {
+		var d done
+		var rec string
+		if err := rows.Scan(&d.id, &d.title, &rec, &d.at); err != nil {
+			rows.Close()
+			return err
+		}
+		d.daily = rec != ""
+		list = append(list, d)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, d := range list {
+		day := time.Unix(d.at, 0).Format(DayLayout)
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO task_log (task_id, title, daily, day, status, at) VALUES (?, ?, ?, ?, 'done', ?)`,
+			d.id, d.title, b2i(d.daily), day, d.at); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE tasks SET recurrence = '' WHERE status = 'done'`); err != nil {
+		return err
+	}
+	_, err = tx.Exec(`UPDATE tasks SET due_at = NULL, reminded_at = NULL WHERE recurrence <> ''`)
+	return err
 }
 
 // tx runs fn in a transaction.

@@ -93,7 +93,7 @@ func parseHex(s string) color.Color {
 	return hex(uint32(v))
 }
 
-// palette for user-chosen colors (schedules, lists, projects).
+// palette for user-chosen colors (schedules, block lists).
 var userColors = []string{"#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"}
 
 func showErr(w fyne.Window, err error) {

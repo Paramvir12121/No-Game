@@ -2,7 +2,6 @@ package app
 
 import (
 	"strings"
-	"time"
 
 	"nogame/internal/model"
 	"nogame/internal/stats"
@@ -21,25 +20,17 @@ func (s *Service) ResolveTask(text string) (int64, error) {
 	if err != nil {
 		p = tasks.Parsed{Title: text} // not quick-add syntax: use it verbatim
 	}
-	var projectID int64
-	if p.Project != "" {
-		proj, err := s.st.ProjectByName(p.Project)
-		if err != nil {
-			return 0, err
-		}
-		projectID = proj.ID
-	}
 	all, err := s.st.Tasks()
 	if err != nil {
 		return 0, err
 	}
 	for _, t := range all {
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
-		if open && strings.EqualFold(t.Title, p.Title) && (p.Project == "" || t.ProjectID == projectID) {
+		if open && strings.EqualFold(t.Title, p.Title) {
 			return t.ID, nil
 		}
 	}
-	t, err := s.SaveTask(model.Task{Title: p.Title, ProjectID: projectID, Priority: p.Priority,
+	t, err := s.SaveTask(model.Task{Title: p.Title, Priority: p.Priority,
 		EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence})
 	return t.ID, err
 }
@@ -56,54 +47,39 @@ func (s *Service) TaskTitle(id int64) string {
 	return t.Title
 }
 
-// Checklist returns the dashboard checklist for a project (-1 = all tasks):
-// open tasks plus the ones ticked today, in display order.
-func (s *Service) Checklist(projectID int64) ([]model.Task, error) {
+// ChecklistItem is a task on the Home page list, with whether it is done
+// today.
+type ChecklistItem struct {
+	Task model.Task
+	Done bool
+}
+
+// Checklist is the Home page task list in display order: today's daily
+// tasks (those scheduled on today's weekday), the open to-dos, and the
+// to-dos ticked off today.
+func (s *Service) Checklist() ([]ChecklistItem, error) {
 	all, err := s.st.Tasks()
 	if err != nil {
 		return nil, err
 	}
-	today := stats.StartOfDay(s.now())
-	var out []model.Task
-	for _, t := range all {
-		if projectID >= 0 && t.ProjectID != projectID {
-			continue
-		}
-		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
-		doneToday := t.Status == model.TaskDone && !t.CompletedAt.Before(today)
-		if open || doneToday {
-			out = append(out, t)
-		}
-	}
-	return out, nil
-}
-
-// ResetChecks unticks the tasks ticked today in a project (-1 = all) and
-// the steps of every task in the list. Repeating tasks are skipped:
-// ticking them already created the next one.
-func (s *Service) ResetChecks(projectID int64) (int, error) {
-	list, err := s.Checklist(projectID)
+	now := s.now()
+	doneToday, err := s.DailyDone(now)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	n := 0
-	var ids []int64
-	for _, t := range list {
-		ids = append(ids, t.ID)
-	}
-	if err := s.st.UntickSubtasks(ids); err != nil {
-		return 0, err
-	}
-	for _, t := range list {
-		if t.Status != model.TaskDone || t.Recurrence != "" {
-			continue
+	today := stats.StartOfDay(now)
+	var daily, todos []ChecklistItem
+	for _, t := range all {
+		switch {
+		case t.Daily():
+			if tasks.OnDay(t.Recurrence, now.Weekday()) {
+				daily = append(daily, ChecklistItem{Task: t, Done: doneToday[t.ID]})
+			}
+		case t.Status == model.TaskTodo || t.Status == model.TaskDoing:
+			todos = append(todos, ChecklistItem{Task: t})
+		case t.Status == model.TaskDone && !t.CompletedAt.Before(today):
+			todos = append(todos, ChecklistItem{Task: t, Done: true})
 		}
-		t.Status, t.CompletedAt = model.TaskTodo, time.Time{}
-		if _, err := s.st.SaveTask(t); err != nil {
-			return n, err
-		}
-		n++
 	}
-	s.emit(Event{Kind: EvTasks})
-	return n, nil
+	return append(daily, todos...), nil
 }

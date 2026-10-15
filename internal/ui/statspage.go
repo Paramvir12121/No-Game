@@ -27,7 +27,7 @@ type statsPage struct {
 	rng                                     *widget.Select
 	focusT, avgT, pomoT, rateT, taskT, blkT *statTile
 	daily, year, hours, usage               *chart
-	projects, taskBars, reasons             *chart
+	taskDays, taskBars, reasons             *chart
 	blockApps, blockSrc, topApps            *chart
 	usageLegend                             *fyne.Container
 	table                                   *widget.Table
@@ -52,7 +52,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.year = newChart(fyne.NewSize(600, 130), nil)
 	p.hours = newChart(fyne.NewSize(400, 190), nil)
 	p.usage = newChart(fyne.NewSize(400, 200), nil)
-	p.projects = newChart(fyne.NewSize(300, 40), nil)
+	p.taskDays = newChart(fyne.NewSize(300, 150), nil)
 	p.taskBars = newChart(fyne.NewSize(300, 40), nil)
 	p.reasons = newChart(fyne.NewSize(300, 40), nil)
 	p.blockApps = newChart(fyne.NewSize(300, 40), nil)
@@ -108,7 +108,7 @@ func newStatsPage(u *UI) *statsPage {
 		card("Focus time per day", p.daily),
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
-		two(card("By project", p.projects), card("By task (time · pomodoros done / estimated)", p.taskBars)),
+		two(card("Tasks done and missed", container.NewBorder(legend([]string{"Done", "Missed"}, []color.Color{cProductive(), cDistracting()}), nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
 		two(card("Why sessions were stopped", p.reasons), card("Most-used apps", p.topApps)),
 		two(card("Blocked apps", p.blockApps), card("Blocks by source", p.blockSrc)),
 		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
@@ -226,12 +226,17 @@ func (p *statsPage) refresh() {
 		c.setDraw(hbarDraw(items, col))
 		c.Refresh()
 	}
-	var items []hbarItem
-	for _, x := range r.ByProject {
-		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
+	// Tasks per day: daily tasks ticked and to-dos completed, against
+	// daily tasks left unticked and to-dos past their due date.
+	tstacks := make([][]float64, len(r.Days))
+	ttips := make([]string, len(r.Days))
+	for i := range r.Days {
+		tstacks[i] = []float64{float64(r.TasksDone[i]), float64(r.TasksMissed[i])}
+		ttips[i] = fmt.Sprintf("%s: %d done, %d missed", r.Days[i].Format("Mon 2 Jan"), r.TasksDone[i], r.TasksMissed[i])
 	}
-	setBars(p.projects, items, cFocus())
-	items = nil
+	p.taskDays.setDraw(barSpec{stacks: tstacks, colors: []color.Color{cProductive(), cDistracting()}, labels: labels, tips: ttips,
+		fmtY: func(v float64) string { return fmt.Sprintf("%.0f", v) }, steps: []float64{1, 2, 5, 10, 20, 50, 100}}.draw)
+	var items []hbarItem
 	for i, x := range r.ByTask {
 		if i == 10 {
 			break

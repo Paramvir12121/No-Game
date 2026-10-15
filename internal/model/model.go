@@ -110,14 +110,6 @@ type Override struct {
 	Reason    string
 }
 
-// Project groups tasks.
-type Project struct {
-	ID       int64
-	Name     string
-	Color    string
-	Archived bool
-}
-
 // TaskStatus is the lifecycle state of a task.
 type TaskStatus string
 
@@ -131,7 +123,6 @@ const (
 // Task is a to-do item. Zero times mean "not set".
 type Task struct {
 	ID            int64
-	ProjectID     int64
 	Title         string
 	Notes         string
 	Priority      int // 0 none, 1 low, 2 medium, 3 high
@@ -143,6 +134,27 @@ type Task struct {
 	CreatedAt     time.Time
 	CompletedAt   time.Time
 	RemindedAt    time.Time
+}
+
+// Daily reports whether the task is a daily task: one with a repeat rule,
+// ticked off once on each day it is scheduled. Otherwise it is a to-do.
+func (t Task) Daily() bool { return t.Recurrence != "" }
+
+// Task log statuses.
+const (
+	LogDone   = "done"
+	LogMissed = "missed" // a daily task not ticked that day, or a to-do not done by its due date
+)
+
+// TaskLogEntry records what happened to a task on a day.
+type TaskLogEntry struct {
+	ID     int64
+	TaskID int64 // 0 once the task is deleted
+	Title  string
+	Daily  bool
+	Day    string // YYYY-MM-DD, local time
+	Status string // LogDone or LogMissed
+	At     time.Time
 }
 
 // Subtask is one step in a task's checklist.

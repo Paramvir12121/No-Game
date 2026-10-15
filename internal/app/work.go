@@ -56,9 +56,6 @@ func (s *Service) Tasks() ([]model.Task, error) { return s.st.Tasks() }
 // Task returns one task.
 func (s *Service) Task(id int64) (model.Task, error) { return s.st.Task(id) }
 
-// Projects returns all projects.
-func (s *Service) Projects() ([]model.Project, error) { return s.st.Projects() }
-
 // SaveTask validates and stores a task.
 func (s *Service) SaveTask(t model.Task) (model.Task, error) {
 	t.Title = strings.TrimSpace(t.Title)
@@ -67,6 +64,12 @@ func (s *Service) SaveTask(t model.Task) (model.Task, error) {
 	}
 	if !tasks.ValidRecurrence(t.Recurrence) {
 		return t, fmt.Errorf("invalid repeat rule %q", t.Recurrence)
+	}
+	if t.Daily() {
+		t.DueAt = time.Time{} // due every day it is on
+	}
+	if t.ID == 0 && t.CreatedAt.IsZero() {
+		t.CreatedAt = s.now()
 	}
 	if t.ID != 0 {
 		if old, err := s.st.Task(t.ID); err == nil && !old.DueAt.Equal(t.DueAt) {
@@ -80,29 +83,30 @@ func (s *Service) SaveTask(t model.Task) (model.Task, error) {
 	return t, err
 }
 
-// QuickAdd parses text like "Read ch.4 #french !2 ~3 tomorrow 9am".
-func (s *Service) QuickAdd(text string) (model.Task, error) { return s.QuickAddIn(text, 0) }
-
-// QuickAddIn is QuickAdd into a project (0 = none) unless the text names
-// one with #name. Passing the ID keeps list names with spaces intact.
-func (s *Service) QuickAddIn(text string, projectID int64) (model.Task, error) {
+// QuickAdd parses text like "Read ch.4 !2 ~3 tomorrow 9am" into a to-do,
+// or with a repeat like "*daily" or "*mon *thu" into a daily task.
+func (s *Service) QuickAdd(text string) (model.Task, error) {
 	p, err := tasks.ParseQuickAdd(text, s.now())
 	if err != nil {
 		return model.Task{}, err
 	}
-	t := model.Task{Title: p.Title, Priority: p.Priority, EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence,
-		ProjectID: max(projectID, 0)}
-	if p.Project != "" {
-		proj, err := s.st.ProjectByName(p.Project)
-		if err != nil {
-			return t, err
-		}
-		t.ProjectID = proj.ID
-	}
-	return s.SaveTask(t)
+	return s.SaveTask(model.Task{Title: p.Title, Priority: p.Priority, EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence})
 }
 
-// CompleteTask marks a task done; a recurring task spawns its next occurrence.
+// QuickAddDaily is QuickAdd for a daily task: without a repeat in the text
+// it is on every day.
+func (s *Service) QuickAddDaily(text string) (model.Task, error) {
+	p, err := tasks.ParseQuickAdd(text, s.now())
+	if err != nil {
+		return model.Task{}, err
+	}
+	if p.Recurrence == "" {
+		p.Recurrence = tasks.RecurDaily
+	}
+	return s.SaveTask(model.Task{Title: p.Title, Priority: p.Priority, EstimatePomos: p.EstimatePomos, Recurrence: p.Recurrence})
+}
+
+// CompleteTask ticks a task off: a daily task for today, a to-do for good.
 func (s *Service) CompleteTask(id int64) error {
 	_, err := s.CompleteTaskUndoable(id)
 	return err
@@ -111,34 +115,30 @@ func (s *Service) CompleteTask(id int64) error {
 // Completion records what CompleteTaskUndoable did, so it can be undone.
 type Completion struct {
 	TaskID     int64
-	Spawned    int64 // the next occurrence of a repeating task, or 0
-	WasCurrent bool  // the task was the timer's current task
+	Daily      bool
+	Day        string // the day it was ticked off on
+	WasCurrent bool   // the task was the timer's current task
 }
 
-// CompleteTaskUndoable is CompleteTask, returning what UndoComplete needs.
+// CompleteTaskUndoable ticks a task off and records it in the history. A
+// daily task is done for today and comes back tomorrow (or on its next
+// day); a to-do is done for good.
 func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
-	c := Completion{TaskID: id}
 	t, err := s.st.Task(id)
 	if err != nil {
-		return c, err
+		return Completion{TaskID: id}, err
 	}
 	now := s.now()
-	t.Status, t.CompletedAt = model.TaskDone, now
-	if _, err := s.st.SaveTask(t); err != nil {
-		return c, err
+	c := Completion{TaskID: id, Daily: t.Daily(), Day: dayOf(now)}
+	if !t.Daily() {
+		t.Status, t.CompletedAt = model.TaskDone, now
+		if _, err := s.st.SaveTask(t); err != nil {
+			return c, err
+		}
 	}
-	if next, ok := tasks.NextDue(t.Recurrence, t.DueAt, now); ok {
-		n := t
-		n.ID, n.Status, n.CompletedAt, n.RemindedAt, n.CreatedAt, n.SortOrder = 0, model.TaskTodo, time.Time{}, time.Time{}, now, 0
-		n.DueAt = next
-		saved, err := s.st.SaveTask(n)
-		if err != nil {
-			return c, err
-		}
-		c.Spawned = saved.ID
-		if err := s.st.CopySubtasks(t.ID, saved.ID); err != nil {
-			return c, err
-		}
+	if err := s.st.AddTaskLog(model.TaskLogEntry{TaskID: t.ID, Title: t.Title, Daily: t.Daily(), Day: c.Day,
+		Status: model.LogDone, At: now}); err != nil {
+		return c, err
 	}
 	if s.timer.State().TaskID == id {
 		c.WasCurrent = true
@@ -148,15 +148,10 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 	return c, nil
 }
 
-// UndoComplete reverts CompleteTaskUndoable: the task is open again, the
-// next occurrence it created is removed and it is current again if it was.
+// UndoComplete reverts CompleteTaskUndoable, including its history entry;
+// the task is current again if it was.
 func (s *Service) UndoComplete(c Completion) error {
-	if c.Spawned != 0 {
-		if err := s.st.DeleteTask(c.Spawned); err != nil {
-			return err
-		}
-	}
-	if err := s.ReopenTask(c.TaskID); err != nil {
+	if err := s.uncheck(c.TaskID, c.Day); err != nil {
 		return err
 	}
 	if c.WasCurrent && s.timer.State().TaskID == 0 {
@@ -166,53 +161,36 @@ func (s *Service) UndoComplete(c Completion) error {
 	return nil
 }
 
-// ReopenTask marks a done task as todo again. For a repeating task it also
-// removes the next occurrence that completing it created, unless that one
-// has been worked on or changed since, so the task isn't listed twice.
+// ReopenTask unticks a task: a daily task is no longer done today, a done
+// to-do is open again. Its "done" history entry goes too.
 func (s *Service) ReopenTask(id int64) error {
 	t, err := s.st.Task(id)
 	if err != nil {
 		return err
 	}
-	if t.Status == model.TaskDone && t.Recurrence != "" {
-		if next, ok := s.spawnedBy(t); ok {
-			if err := s.st.DeleteTask(next.ID); err != nil {
-				return err
-			}
-		}
+	day := dayOf(s.now())
+	if !t.Daily() && !t.CompletedAt.IsZero() {
+		day = dayOf(t.CompletedAt)
 	}
-	t.Status, t.CompletedAt = model.TaskTodo, time.Time{}
-	_, err = s.SaveTask(t)
-	return err
+	return s.uncheck(id, day)
 }
 
-// spawnedBy finds the untouched next occurrence that completing t created:
-// an open copy made at the moment t was completed, still with t's title,
-// project, repeat rule and the due date that completion gave it, never
-// worked on and not the timer's current task.
-func (s *Service) spawnedBy(t model.Task) (model.Task, bool) {
-	due, ok := tasks.NextDue(t.Recurrence, t.DueAt, t.CompletedAt)
-	if !ok {
-		return model.Task{}, false
-	}
-	all, err := s.st.Tasks()
+func (s *Service) uncheck(id int64, day string) error {
+	t, err := s.st.Task(id)
 	if err != nil {
-		return model.Task{}, false
+		return err
 	}
-	for _, n := range all {
-		if n.ID == t.ID || n.Status != model.TaskTodo || !n.CreatedAt.Equal(t.CompletedAt) ||
-			n.Title != t.Title || n.ProjectID != t.ProjectID || n.Recurrence != t.Recurrence || !n.DueAt.Equal(due) {
-			continue
-		}
-		if s.timer.State().TaskID == n.ID {
-			continue
-		}
-		if worked, err := s.st.TaskHasHistory(n.ID); err != nil || worked {
-			continue
-		}
-		return n, true
+	if err := s.st.RemoveTaskLog(id, day, model.LogDone); err != nil {
+		return err
 	}
-	return model.Task{}, false
+	if !t.Daily() {
+		t.Status, t.CompletedAt = model.TaskTodo, time.Time{}
+		if _, err := s.st.SaveTask(t); err != nil {
+			return err
+		}
+	}
+	s.emit(Event{Kind: EvTasks})
+	return nil
 }
 
 // DeleteTask removes a task.
@@ -283,37 +261,6 @@ func (s *Service) MoveTaskTo(visible []int64, id int64, to int) error {
 	}
 	s.emit(Event{Kind: EvTasks})
 	return nil
-}
-
-// SaveProject stores a project.
-func (s *Service) SaveProject(p model.Project) (model.Project, error) {
-	p.Name = strings.TrimSpace(p.Name)
-	if p.Name == "" {
-		return p, fmt.Errorf("a project needs a name")
-	}
-	existing, err := s.st.Projects()
-	if err != nil {
-		return p, err
-	}
-	for _, o := range existing {
-		if o.ID != p.ID && strings.EqualFold(o.Name, p.Name) {
-			return p, fmt.Errorf("there is already a project called %q", o.Name)
-		}
-	}
-	p, err = s.st.SaveProject(p)
-	if err == nil {
-		s.emit(Event{Kind: EvTasks})
-	}
-	return p, err
-}
-
-// DeleteProject removes a project (its tasks are kept).
-func (s *Service) DeleteProject(id int64) error {
-	err := s.st.DeleteProject(id)
-	if err == nil {
-		s.emit(Event{Kind: EvTasks})
-	}
-	return err
 }
 
 // ------------------------------------------------------------------- time

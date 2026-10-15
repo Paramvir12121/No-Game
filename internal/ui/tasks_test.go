@@ -82,118 +82,107 @@ func TestTaskRowsRedrawWhenTheDayOrDueTimePasses(t *testing.T) {
 	}
 }
 
-func TestTasksPageAddsWhereYouAreLooking(t *testing.T) {
+func TestTasksPageDailyTodosAndHistory(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	p := u.tasks
 	u.showPage(pageTasks)
-	find := func(title string) model.Task {
-		all, _ := u.svc.Tasks()
-		for _, x := range all {
-			if x.Title == title {
-				return x
-			}
-		}
-		t.Fatalf("no task %q", title)
-		return model.Task{}
-	}
-	shown := func(id int64) bool {
+	shownTitles := func() string {
+		var out []string
 		for _, x := range p.shown {
-			if x.ID == id {
-				return true
-			}
+			out = append(out, x.Title)
 		}
-		return false
-	}
-	day := func(d time.Time) string { return d.Format("2006-01-02 15:04") }
-	now := u.svc.Now()
-
-	// Today view, filtered to a project: the task goes into the project
-	// and is due today, so it stays in view.
-	p.project.SetSelected("french")
-	p.view.SetSelected(viewToday)
-	p.addTask("Buy dictionary")
-	got := find("Buy dictionary")
-	if got.ProjectID != p.projIDs["french"] {
-		t.Fatalf("project %d, want french (%d)", got.ProjectID, p.projIDs["french"])
-	}
-	want := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 0, 0, time.Local)
-	if !got.DueAt.Equal(want) {
-		t.Fatalf("due %s, want today %s", day(got.DueAt), day(want))
-	}
-	if !shown(got.ID) || p.quick.Text != "" {
-		t.Fatal("the new task should be in view and the field cleared")
-	}
-	// A date in the text wins over the view's default; so does a #project.
-	p.addTask("Grammar drill tomorrow #spanish")
-	g := find("Grammar drill")
-	if g.DueAt.YearDay() == now.YearDay() || g.ProjectID == p.projIDs["french"] {
-		t.Fatalf("text date/project should win: %s, project %d", day(g.DueAt), g.ProjectID)
+		return strings.Join(out, ",")
 	}
 
-	// Upcoming: due tomorrow.
-	p.project.SetSelected(allProjects)
-	p.view.SetSelected(viewUpcoming)
-	p.addTask("Plan week")
-	if d := find("Plan week").DueAt; d.YearDay() != now.AddDate(0, 0, 1).YearDay() {
-		t.Fatalf("Upcoming should default to tomorrow, got %s", day(d))
+	// To-dos is the first view; a task written there is a to-do…
+	if p.view.Selected != viewTodos {
+		t.Fatalf("view %q", p.view.Selected)
 	}
-	// All open: no date.
-	p.view.SetSelected(viewOpen)
-	p.addTask("Someday idea")
-	if d := find("Someday idea").DueAt; !d.IsZero() {
-		t.Fatalf("All open adds without a date, got %s", day(d))
+	p.addTask("Essay fri")
+	if !strings.Contains(shownTitles(), "Essay") {
+		t.Fatalf("to-dos %s", shownTitles())
 	}
-	// Completed: switches to All open so the task can be seen.
-	p.view.SetSelected(viewDone)
-	p.addTask("Another idea")
-	if p.view.Selected != viewOpen || !shown(find("Another idea").ID) {
-		t.Fatal("adding from Completed should show All open")
+	// …unless it has a repeat: then it is a daily task, and the view follows.
+	p.addTask("Gym *mon *thu")
+	if p.view.Selected != viewDaily || shownTitles() != "Gym" {
+		t.Fatalf("view %q shows %s", p.view.Selected, shownTitles())
 	}
-	if !strings.HasSuffix(p.empty.Text, " tasks") {
-		t.Fatalf("count %q", p.empty.Text)
+	// In Daily tasks, a task without days is on every day.
+	p.addTask("Stretch")
+	var stretch model.Task
+	for _, x := range p.shown {
+		if x.Title == "Stretch" {
+			stretch = x
+		}
 	}
-	p.project.SetSelected("spanish")
-	if p.empty.Text != "1 task" {
-		t.Fatalf("one task: %q", p.empty.Text)
+	if stretch.Recurrence != "daily" {
+		t.Fatalf("stretch %+v", stretch)
+	}
+	if !strings.Contains(p.footer.Text, "2 daily tasks") {
+		t.Fatalf("footer %q", p.footer.Text)
+	}
+
+	// Ticking a daily task records it; History shows it under Today.
+	row := -1
+	for i, x := range p.shown {
+		if x.ID == stretch.ID {
+			row = i
+		}
+	}
+	u.toast.after = func(time.Duration, func()) {}
+	findAll[*widget.Check](p.sort.rows.Objects[row])[0].SetChecked(true)
+	if !p.doneToday[stretch.ID] {
+		t.Fatal("ticked today")
+	}
+	p.view.SetSelected(viewHistory)
+	if p.sort.scroll.Visible() || !p.histView.Visible() {
+		t.Fatal("History replaces the list")
+	}
+	var labels []string
+	for _, l := range deepFind[*widget.Label](p.history) {
+		labels = append(labels, l.Text)
+	}
+	got := strings.Join(labels, "|")
+	for _, want := range []string{"Today", "1 done · 0 missed", "Stretch", "Daily · done "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("history %q lacks %q", got, want)
+		}
+	}
+
+	// Completed to-dos show only when asked.
+	p.view.SetSelected(viewTodos)
+	var essay model.Task
+	for _, x := range p.shown {
+		if x.Title == "Essay" {
+			essay = x
+		}
+	}
+	u.svc.CompleteTask(essay.ID)
+	if strings.Contains(shownTitles(), "Essay") {
+		t.Fatal("done to-dos are hidden by default")
+	}
+	p.showDone.SetChecked(true)
+	if !strings.HasSuffix(shownTitles(), "Essay") {
+		t.Fatalf("Show completed lists it last: %s", shownTitles())
 	}
 }
 
-func TestEditDialogEveryNDays(t *testing.T) {
+func TestEditDailyTaskDays(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	p := u.tasks
 	u.showPage(pageTasks)
-	task, err := u.svc.QuickAdd("Water plants *every3")
+	task, err := u.svc.QuickAdd("Gym *mon *thu")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var top fyne.CanvasObject
-	// shown: the day count's row (the field with "every … days") is visible.
-	shown := func(e *widget.Entry) bool {
-		for _, c := range deepFind[*fyne.Container](top) {
-			for _, o := range c.Objects {
-				if o == fyne.CanvasObject(e) {
-					return c.Visible()
-				}
-			}
-		}
-		return false
-	}
-	open := func() (*widget.Select, *widget.Entry, *widget.Button) {
+	open := func() (map[string]*widget.Check, *widget.Button, fyne.CanvasObject) {
 		p.editDialog(task)
-		top = u.w.Canvas().Overlays().Top()
-		var repeat *widget.Select
-		for _, s := range deepFind[*widget.Select](top) {
-			if len(s.Options) == len(repeatOptions) && s.Options[0] == repeatOptions[0] {
-				repeat = s
-			}
-		}
-		var every *widget.Entry
-		for _, e := range deepFind[*widget.Entry](top) {
-			if e.PlaceHolder == "2" {
-				every = e
-			}
+		top := u.w.Canvas().Overlays().Top()
+		days := map[string]*widget.Check{}
+		for _, c := range deepFind[*widget.Check](top) {
+			days[c.Text] = c
 		}
 		var save *widget.Button
 		for _, b := range deepFind[*widget.Button](top) {
@@ -201,42 +190,36 @@ func TestEditDialogEveryNDays(t *testing.T) {
 				save = b
 			}
 		}
-		if repeat == nil || every == nil || save == nil {
-			t.Fatal("dialog parts not found")
+		if len(days) != 7 || save == nil {
+			t.Fatalf("dialog has %d day toggles", len(days))
 		}
-		return repeat, every, save
+		return days, save, top
 	}
-	repeat, every, save := open()
-	if every.Text != "3" || !shown(every) {
-		t.Fatalf("every %q shown=%v, want 3 shown", every.Text, shown(every))
+	days, save, top := open()
+	if !days["Mon"].Checked || !days["Thu"].Checked || days["Tue"].Checked {
+		t.Fatal("the task's days are ticked")
 	}
-	repeat.SetSelectedIndex(0) // Never: no day count
-	if shown(every) {
-		t.Fatal("the day count is only for Every N days")
+	// A daily task has no due date or priority to set.
+	for _, l := range deepFind[*widget.Label](top) {
+		if l.Text == "Due date" || l.Text == "Priority" {
+			t.Fatalf("daily task dialog shows %q", l.Text)
+		}
 	}
-	repeat.SetSelectedIndex(4)
-	every.SetText("")
-	repeat.SetSelectedIndex(0)
-	repeat.SetSelectedIndex(4)
-	if every.Text != "2" || !shown(every) {
-		t.Fatalf("an empty day count starts at 2, got %q", every.Text)
-	}
-	every.SetText("x5d")
-	if every.Text != "5" {
-		t.Fatalf("only digits are kept, got %q", every.Text)
-	}
+	days["Thu"].SetChecked(false)
+	days["Sat"].SetChecked(true)
 	test.Tap(save)
 	saved, _ := u.svc.Task(task.ID)
-	if saved.Recurrence != "every:5" {
+	if saved.Recurrence != "weekly:1,6" {
 		t.Fatalf("recurrence %q", saved.Recurrence)
 	}
-
-	// An empty or zero count still saves a valid rule.
+	// With no day ticked nothing is saved.
 	task = saved
-	_, every, save = open()
-	every.SetText("0")
+	days, save, _ = open()
+	for _, c := range days {
+		c.SetChecked(false)
+	}
 	test.Tap(save)
-	if saved, _ = u.svc.Task(task.ID); saved.Recurrence != "every:1" {
-		t.Fatalf("zero days: recurrence %q", saved.Recurrence)
+	if again, _ := u.svc.Task(task.ID); again.Recurrence != "weekly:1,6" {
+		t.Fatalf("a daily task needs a day: %q", again.Recurrence)
 	}
 }
