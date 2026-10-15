@@ -3,16 +3,17 @@ package ui
 import (
 	"fmt"
 	"image/color"
-	"sort"
 	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/schedule"
 	"nogame/internal/stats"
@@ -21,50 +22,186 @@ import (
 // Weekdays in display order (Monday first) with their mask bit.
 var weekOrder = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
+// schedPage is the Calendar: one week at a time, with the tasks done, not
+// done and to come, the focus time, and the schedule blocks. The blocks are
+// listed and managed from the "Schedule blocks" button.
 type schedPage struct {
-	u    *UI
-	root fyne.CanvasObject
-	week *chart
-	list *fyne.Container
+	u      *UI
+	root   fyne.CanvasObject
+	start  time.Time // Monday of the week shown
+	week   *app.CalWeek
+	weekLb *widget.Label
+	sum    *widget.Label
+	head   *chart
+	strip  *chart
+	grid   *chart
+	scroll *container.Scroll
+	list   *fyne.Container // the schedule blocks, in the Schedule blocks dialog
+	body   *fyne.Container
+	placed bool // scrolled to the working hours once
 }
 
 func newSchedPage(u *UI) *schedPage {
-	p := &schedPage{u: u}
-	p.week = newChart(fyne.NewSize(600, 420), nil)
-	p.week.onTap = func(id int) {
-		for _, sc := range u.svc.Schedules() {
-			if int(sc.ID) == id {
-				p.editDialog(sc)
-			}
-		}
-	}
+	p := &schedPage{u: u, start: app.WeekStart(time.Now())}
+	p.head = newChart(fyne.NewSize(420, 40), nil)
+	p.strip = newChart(fyne.NewSize(420, calRowH), nil)
+	p.strip.onTap = p.tapped
+	p.grid = newChart(fyne.NewSize(420, 24*calHourH), nil)
+	p.grid.onTap = p.tapped
+	p.scroll = container.NewVScroll(p.grid)
 	p.list = container.NewVBox()
-	add := widget.NewButtonWithIcon("New schedule", theme.ContentAddIcon(), func() {
-		p.editDialog(model.Schedule{Title: "", DaysMask: 0b0111110, StartMin: 9 * 60, EndMin: 17 * 60, Enabled: true,
-			Action: model.ActionTerminate, Priority: 1, Color: userColors[len(u.svc.Schedules())%len(userColors)],
-			BlockListID: u.svc.Settings().FocusBlockListID})
-	})
-	add.Importance = widget.HighImportance
-	p.root = u.newPageFrame("Schedule", "Weekly blocks. Click a block in the week view to edit it. Windows that end before they start run past midnight.",
-		add, container.NewVScroll(container.NewVBox(card("This week", p.week), card("All schedules", p.list))))
+
+	prev := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() { p.showWeek(p.start.AddDate(0, 0, -7)) })
+	next := widget.NewButtonWithIcon("", theme.NavigateNextIcon(), func() { p.showWeek(p.start.AddDate(0, 0, 7)) })
+	today := widget.NewButton("Today", func() { p.showWeek(time.Now()) })
+	p.weekLb = widget.NewLabelWithStyle("", fyne.TextAlignLeading, headingStyle)
+	p.sum = widget.NewLabel("")
+	p.sum.Importance = widget.LowImportance
+	legend := legend([]string{"Focus time", "Done", "Not done", "Schedule block"},
+		[]color.Color{cFocus(), cProductive(), cDistracting(), withAlpha(accent, 0x60)})
+	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), container.NewHBox(p.sum, legend))
+
+	p.body = container.NewBorder(container.NewVBox(top, p.head, p.strip, widget.NewSeparator()), nil, nil, nil, p.scroll)
+	blocks := widget.NewButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
+	blocks.Importance = widget.HighImportance
+	p.root = u.newPageFrame("Calendar", "Your week: tasks done, not done and to come, time focused, and schedule blocks. Click an empty hour to schedule a block there.",
+		blocks, glass(p.body))
 	return p
 }
 
 func (p *schedPage) content() fyne.CanvasObject { return p.root }
 
-func (p *schedPage) refresh() {
-	scheds := p.u.svc.Schedules()
-	p.week.setDraw(weekDraw(scheds, time.Now()))
+// showWeek moves the calendar to the week of t.
+func (p *schedPage) showWeek(t time.Time) {
+	p.start = app.WeekStart(t)
+	p.placed = false
+	p.refresh()
+}
 
+func (p *schedPage) refresh() {
+	now := time.Now()
+	w, err := p.u.svc.CalendarWeek(p.start)
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	p.week = w
+	scheds := p.u.svc.Schedules()
+	end := stats.AddDays(w.Start, 6)
+	if w.Start.Month() == end.Month() {
+		p.weekLb.SetText(fmt.Sprintf("%d – %d %s", w.Start.Day(), end.Day(), end.Format("January 2006")))
+	} else {
+		p.weekLb.SetText(w.Start.Format("2 Jan") + " – " + end.Format("2 Jan 2006"))
+	}
+	secs, done, missed, todo := 0, 0, 0, 0
+	for _, s := range focusPerDay(w) {
+		secs += s
+	}
+	for _, t := range w.Tasks {
+		switch t.State {
+		case app.CalDone:
+			done++
+		case app.CalUpcoming:
+			todo++
+		default:
+			missed++
+		}
+	}
+	p.sum.SetText(fmt.Sprintf("%s focused · %d done · %d not done · %d to do", fmtDur(secs), done, missed, todo))
+	p.head.setDraw(calHeadDraw(w, now))
+	rows := calStripRows(w)
+	p.strip.min.Height = float32(rows) * calRowH
+	p.strip.setDraw(calStripDraw(w))
+	p.grid.setDraw(calGridDraw(w, scheds, now))
+	p.body.Refresh()
+	if !p.placed {
+		// Open at the working day, or a little before now this week.
+		h := 7.5
+		if !now.Before(w.Start) && now.Before(stats.AddDays(w.Start, 7)) {
+			h = min(h, float64(now.Hour())-1.5)
+		}
+		p.scroll.Offset = fyne.NewPos(0, float32(max(h, 0))*calHourH)
+		p.scroll.Refresh()
+		p.placed = true
+	}
+	p.refreshList(scheds, now)
+}
+
+// tapped handles a click on the calendar.
+func (p *schedPage) tapped(id int) {
+	switch {
+	case id >= calIDNone:
+	case id >= calIDSlot:
+		day, hour := (id-calIDSlot)/24, (id-calIDSlot)%24
+		wd := stats.AddDays(p.start, day).Weekday()
+		p.editDialog(p.newBlock(1<<uint(wd), hour*60, min(hour+1, 24)*60%(24*60)))
+	case id >= calIDMore:
+		p.dayDialog(id - calIDMore)
+	case id >= calIDTask:
+		if t, err := p.u.svc.Task(int64(id - calIDTask)); err == nil {
+			p.u.tasks.editDialog(t)
+		}
+	default:
+		for _, sc := range p.u.svc.Schedules() {
+			if int(sc.ID) == id {
+				p.editDialog(sc)
+			}
+		}
+	}
+}
+
+// newBlock is a new schedule block with the given days and times.
+func (p *schedPage) newBlock(days uint8, from, to int) model.Schedule {
+	return model.Schedule{DaysMask: days, StartMin: from, EndMin: to, Enabled: true,
+		Action: model.ActionTerminate, Priority: 1, Color: nextColor(len(p.u.svc.Schedules())),
+		BlockListID: p.u.svc.Settings().FocusBlockListID}
+}
+
+// dayDialog lists all of a day's tasks.
+func (p *schedPage) dayDialog(i int) {
+	day := stats.AddDays(p.week.Start, i)
+	box := container.NewVBox()
+	for _, t := range tasksByDay(p.week)[i] {
+		fill, dotC, hollow := calTaskColors(t.State)
+		dot := canvas.NewCircle(dotC)
+		if hollow {
+			dot.FillColor, dot.StrokeColor, dot.StrokeWidth = fill, dotC, 1.5
+		}
+		dotBox := container.New(layout.NewGridWrapLayout(fyne.NewSize(9, 9)), dot)
+		state := widget.NewLabel(calStateText(t))
+		state.Importance = widget.LowImportance
+		box.Add(container.NewBorder(nil, nil, container.NewCenter(dotBox), state, widget.NewLabel(t.Title)))
+	}
+	d := newCustom(day.Format("Monday 2 January"), "Close", container.NewVScroll(box), p.u.w)
+	d.Resize(fyne.NewSize(440, 420))
+	d.Show()
+}
+
+// blocksDialog lists the schedule blocks, with a button for a new one.
+func (p *schedPage) blocksDialog() {
+	add := widget.NewButtonWithIcon("New block", theme.ContentAddIcon(), func() {
+		p.editDialog(p.newBlock(0b0111110, 9*60, 17*60))
+	})
+	add.Importance = widget.HighImportance
+	hint := widget.NewLabel("A schedule block shuts out a block list at set times each week, and can start a focus session. Blocks that end before they start run past midnight.")
+	hint.Wrapping = fyne.TextWrapWord
+	hint.Importance = widget.LowImportance
+	d := newCustom("Schedule blocks", "Close", container.NewBorder(
+		container.NewBorder(nil, nil, nil, container.NewVBox(add), hint), nil, nil, nil,
+		container.NewVScroll(p.list)), p.u.w)
+	d.Resize(fyne.NewSize(680, 480))
+	d.Show()
+}
+
+// refreshList rebuilds the list in the Schedule blocks dialog.
+func (p *schedPage) refreshList(scheds []model.Schedule, now time.Time) {
 	p.list.RemoveAll()
 	if len(scheds) == 0 {
-		l := widget.NewLabel("No schedules yet. A schedule blocks a list of apps at set times, and can start a focus session on a task.")
+		l := widget.NewLabel("No schedule blocks yet. Add one here, or click an empty hour on the calendar.")
 		l.Wrapping = fyne.TextWrapWord
-		l.Importance = widget.LowImportance
 		p.list.Add(l)
 		return
 	}
-	now := time.Now()
 	for _, sc := range scheds {
 		sc := sc
 		title := widget.NewLabelWithStyle(sc.Title, fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
@@ -98,9 +235,9 @@ func (p *schedPage) refresh() {
 			withPassword(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
 		})
 		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
-			showConfirm("Delete schedule", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
+			showConfirm("Delete schedule block", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
-					withPassword(p.u.w, p.u.svc, "Delete an active schedule", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
+					withPassword(p.u.w, p.u.svc, "Delete an active schedule block", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
 			}, p.u.w)
 		})
@@ -137,141 +274,16 @@ func daysText(mask uint8) string {
 	return strings.Join(out, ", ")
 }
 
-// weekDraw draws Monday–Sunday columns with 24h rows and the schedule
-// windows as blocks. A window past midnight continues in the next column.
-func weekDraw(scheds []model.Schedule, now time.Time) drawFunc {
-	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
-		var objs []fyne.CanvasObject
-		var hits []hit
-		cap := theme.CaptionTextSize()
-		left, top := float32(40), cap+10
-		colW := (size.Width - left) / 7
-		plotH := size.Height - top - 4
-		hourH := plotH / 24
-		// Monday 00:00 of this week.
-		offset := (int(now.Weekday()) + 6) % 7
-		mon := stats.AddDays(stats.StartOfDay(now), -offset)
-		for i, d := range weekOrder {
-			x := left + float32(i)*colW
-			day := stats.AddDays(mon, i)
-			lbl := d.String()[:3] + " " + day.Format("2")
-			c := cMuted()
-			t := text(lbl, c, cap, fyne.TextAlignCenter)
-			if i == offset {
-				t.Color = cInk()
-				t.TextStyle.Bold = true
-			}
-			objs = append(objs, place(t, x, 0, colW, cap))
-		}
-		for h := 0; h <= 24; h += 3 {
-			y := top + float32(h)*hourH
-			objs = append(objs, hline(left, size.Width, y, cGrid()))
-			if h < 24 {
-				objs = append(objs, place(text(fmt.Sprintf("%02d:00", h), cMuted(), cap, fyne.TextAlignTrailing), 0, y-cap/2, left-6, cap))
-			}
-		}
-		for i := 1; i < 7; i++ {
-			x := left + float32(i)*colW
-			l := canvas.NewLine(cGrid())
-			l.Position1, l.Position2 = fyne.NewPos(x, top), fyne.NewPos(x, top+plotH)
-			objs = append(objs, l)
-		}
-		// Overlapping windows on a day are laid out side by side.
-		type seg struct {
-			sc         model.Schedule
-			col        int
-			from, to   float32 // hours
-			start, end time.Time
-		}
-		var segs []seg
-		weekEnd := stats.AddDays(mon, 7)
-		for _, sc := range scheds {
-			for _, w := range schedule.Windows(sc, mon, weekEnd) {
-				for day := 0; day < 7; day++ {
-					ds, de := stats.AddDays(mon, day), stats.AddDays(mon, day+1)
-					s, e := w.Start, w.End
-					if s.Before(ds) {
-						s = ds
-					}
-					if e.After(de) {
-						e = de
-					}
-					if !e.After(s) {
-						continue
-					}
-					segs = append(segs, seg{sc, day, float32(s.Sub(ds).Hours()), float32(e.Sub(ds).Hours()), w.Start, w.End})
-				}
-			}
-		}
-		sort.Slice(segs, func(i, j int) bool {
-			if segs[i].col != segs[j].col {
-				return segs[i].col < segs[j].col
-			}
-			return segs[i].from < segs[j].from
-		})
-		lanes := make([]int, len(segs))
-		laneCount := map[int]int{}
-		for i := range segs {
-			lane := 0
-			for j := 0; j < i; j++ {
-				if segs[j].col == segs[i].col && segs[j].to > segs[i].from && lanes[j] == lane {
-					lane++
-					j = -1
-				}
-			}
-			lanes[i] = lane
-			if lane+1 > laneCount[segs[i].col] {
-				laneCount[segs[i].col] = lane + 1
-			}
-		}
-		for i, sg := range segs {
-			n := laneCount[sg.col]
-			w := (colW - 6) / float32(n)
-			x := left + float32(sg.col)*colW + 3 + float32(lanes[i])*w
-			y := top + sg.from*hourH
-			h := (sg.to - sg.from) * hourH
-			c := parseHex(sg.sc.Color)
-			fill := c
-			if nc, ok := c.(color.NRGBA); ok {
-				nc.A = 0x40
-				fill = nc
-			}
-			r := canvas.NewRectangle(fill)
-			r.StrokeColor = c
-			r.StrokeWidth = 1.5
-			r.CornerRadius = 4
-			objs = append(objs, place(r, x, y+1, w-2, h-2))
-			if h >= cap+6 {
-				tt := text(ellipsize(sg.sc.Title, int(w/(cap*0.6))), cInk(), cap, fyne.TextAlignLeading)
-				objs = append(objs, place(tt, x+4, y+3, w-8, cap))
-			}
-			tip := fmt.Sprintf("%s · %s–%s", sg.sc.Title, sg.start.Format("Mon 15:04"), sg.end.Format("Mon 15:04"))
-			if sg.sc.Strict {
-				tip += " · strict"
-			}
-			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(w, h), tip: tip + " · click to edit", id: int(sg.sc.ID)})
-		}
-		// Now line.
-		nowY := top + float32(now.Sub(stats.StartOfDay(now)).Hours())*hourH
-		x := left + float32(offset)*colW
-		nl := canvas.NewLine(cBlocks())
-		nl.StrokeWidth = 2
-		nl.Position1, nl.Position2 = fyne.NewPos(x, nowY), fyne.NewPos(x+colW, nowY)
-		objs = append(objs, nl)
-		return objs, hits
-	}
-}
-
 func (p *schedPage) editDialog(sc model.Schedule) {
 	svc := p.u.svc
 	title := widget.NewEntry()
 	title.SetText(sc.Title)
 	title.SetPlaceHolder("e.g. Study French")
-	colorSel := widget.NewSelect(userColors, nil)
-	colorSel.SetSelected(sc.Color)
-	if colorSel.Selected == "" {
-		colorSel.SetSelected(userColors[0])
+	colorSel := newColorPicker(nil)
+	if sc.Color == "" {
+		sc.Color = nextColor(0)
 	}
+	colorSel.SetSelected(sc.Color)
 	var dayNames []string
 	for _, d := range weekOrder {
 		dayNames = append(dayNames, d.String()[:3])
@@ -307,13 +319,13 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	skips.SetPlaceHolder("Dates to skip, comma separated")
 	skips.SetText(strings.Join(sc.Exceptions, ", "))
 
-	name := "New schedule"
+	name := "New schedule block"
 	if sc.ID != 0 {
-		name = "Edit schedule"
+		name = "Edit schedule block"
 	}
 	d := newForm(name, "Save", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Title", title),
-		widget.NewFormItem("Color", colorSel),
+		widget.NewFormItem("Color", colorSel.obj),
 		widget.NewFormItem("Days", days),
 		widget.NewFormItem("From", start),
 		widget.NewFormItem("To", end),
@@ -359,7 +371,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 				sc.Exceptions = append(sc.Exceptions, part)
 			}
 		}
-		withPassword(p.u.w, svc, "Change an active schedule", func(pw string) error {
+		withPassword(p.u.w, svc, "Change an active schedule block", func(pw string) error {
 			_, err := svc.SaveSchedule(sc, pw)
 			return err
 		})
