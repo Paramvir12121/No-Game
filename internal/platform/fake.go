@@ -24,6 +24,7 @@ type Fake struct {
 	Minimized  []uint32
 	Foreground uint32
 	Idle       time.Duration
+	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
 }
 
@@ -143,3 +144,17 @@ func (f *Fake) IdleTime() time.Duration {
 }
 
 func (f *Fake) Beep() {}
+
+// ForegroundTab returns Tab.
+func (f *Fake) ForegroundTab(uint32, string) BrowserTab {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Tab
+}
+
+// SetTab sets what ForegroundTab returns.
+func (f *Fake) SetTab(t BrowserTab) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Tab = t
+}

@@ -75,3 +75,42 @@ func TestProtected(t *testing.T) {
 		t.Error("ExeBase")
 	}
 }
+
+func TestPrivateWindowMarkers(t *testing.T) {
+	for _, c := range []struct {
+		name, class string
+		want        bool
+	}{
+		{"Incognito", "AvatarToolbarButton", true},
+		{"Incognito (2)", "", true},
+		{"InPrivate", "", true},
+		{"Inkognito", "AvatarToolbarButton", true},
+		{"Navigation privée", "", true},
+		{"Paramvir", "AvatarToolbarButton", false}, // a normal profile
+		{"Privacy Badger", "ToolbarButton", false}, // an extension
+		{"Reload", "ReloadButton", false},
+		{"", "", false},
+	} {
+		if got := IsPrivateBadge(c.name, c.class); got != c.want {
+			t.Errorf("IsPrivateBadge(%q, %q) = %v", c.name, c.class, got)
+		}
+	}
+	if !IsBrowser("Chrome.exe") || !IsBrowser("firefox.exe") || IsBrowser("code.exe") {
+		t.Fatal("IsBrowser")
+	}
+}
+
+func TestTitlePrivate(t *testing.T) {
+	for title, want := range map[string]bool{
+		"Cats — Mozilla Firefox Private Browsing":            true,
+		"Cats — Navigation privée de Mozilla Firefox":        true,
+		"New InPrivate tab - [InPrivate] - Microsoft​ Edge":  true,
+		"Cats - Google Chrome":                               false,
+		"Private equity explained - YouTube - Google Chrome": false,
+		"Cats — Mozilla Firefox":                             false,
+	} {
+		if got := titlePrivate(title); got != want {
+			t.Errorf("titlePrivate(%q) = %v", title, got)
+		}
+	}
+}

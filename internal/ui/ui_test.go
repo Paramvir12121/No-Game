@@ -25,6 +25,13 @@ import (
 // newTestUI builds the whole UI on Fyne's software test driver.
 func newTestUI(t *testing.T) *UI {
 	t.Helper()
+	u, _ := newTestUIStore(t)
+	return u
+}
+
+// newTestUIStore is newTestUI that also hands back its database.
+func newTestUIStore(t *testing.T) (*UI, *store.Store) {
+	t.Helper()
 	a := test.NewTempApp(t)
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -42,7 +49,7 @@ func newTestUI(t *testing.T) *UI {
 		BlockListID: svc.Settings().FocusBlockListID, Enabled: true, Color: "#2a78d6"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	return New(a, svc, assets.Icon, "test", nil)
+	return New(a, svc, assets.Icon, "test", nil), st
 }
 
 func TestAllPagesBuildAndFitTheWindow(t *testing.T) {

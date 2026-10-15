@@ -40,6 +40,12 @@ type settingsPage struct {
 	clock12                            *widget.Check
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
+
+	// Activity tracking: websites (activity.go)
+	sites, skipPriv, countPriv *widget.Check
+	never                      []string // sites never recorded, until saved
+	neverBox                   *fyne.Container
+	neverEntry                 *widget.Entry
 }
 
 var themeLabels = map[string]string{model.ThemeSystem: "Follow Windows", model.ThemeLight: "Light", model.ThemeDark: "Dark"}
@@ -146,18 +152,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
 
-	delHistory := widget.NewButtonWithIcon("Delete activity history", theme.DeleteIcon(), func() {
-		showConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
-			if ok {
-				showErr(u.w, u.svc.DeleteActivityHistory())
-				p.refresh()
-			}
-		}, u.w)
-	})
-	activity := card("Activity tracking", container.NewVBox(
-		form(fi("", p.track), fi("Idle after (min)", p.idle)),
-		widget.NewLabelWithStyle("App categories (used in Stats)", fyne.TextAlignLeading, headingStyle),
-		p.apps, delHistory))
+	activity := card("Activity tracking", p.buildActivity())
 
 	dir, _ := system.DataDir()
 	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -231,6 +226,7 @@ func (p *settingsPage) refresh() {
 	set(p.idle, st.IdleMin)
 	set(p.poll, st.PollSeconds)
 	p.refreshAppearance()
+	p.refreshActivity()
 
 	p.apps.RemoveAll()
 	apps, _ := p.u.svc.Apps()
@@ -275,6 +271,8 @@ func (p *settingsPage) save() {
 	st.DailyOverrideBudget = atoi(p.budget.Text, st.DailyOverrideBudget)
 	st.Autostart, st.Watchdog, st.TrackActivity, st.CheckUpdates = p.autostart.Checked, p.watchdog.Checked, p.track.Checked, p.checkU.Checked
 	st.IdleMin = atoi(p.idle.Text, st.IdleMin)
+	st.TrackSites, st.SkipPrivate, st.CountPrivate = p.sites.Checked, p.skipPriv.Checked, p.countPriv.Checked
+	st.NeverSites = append([]string(nil), p.never...)
 	st.PollSeconds = atoi(p.poll.Text, st.PollSeconds)
 	for k, l := range themeLabels {
 		if l == p.themeSel.Selected {

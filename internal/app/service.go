@@ -191,6 +191,7 @@ func New(o Options) (*Service, error) {
 	s.web = webblock.New(sys, s.log, s.onWebHit)
 	s.trk = tracker.New(s.ctl, s.st, s.now)
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
+	s.configureSites(s.settings)
 	return s, nil
 }
 
@@ -577,6 +578,7 @@ func (s *Service) Settings() model.Settings {
 // the current password.
 func (s *Service) SaveSettings(st model.Settings, password string) error {
 	st.Sanitize()
+	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
 	focusChanged := old.FocusBlockListID != st.FocusBlockListID || old.FocusAction != st.FocusAction || old.BlockDuringBreaks != st.BlockDuringBreaks
 	if focusChanged && s.focusBlocking() && s.Policy().Strict() {
@@ -604,6 +606,7 @@ func (s *Service) SaveSettings(st model.Settings, password string) error {
 	s.mu.Unlock()
 	s.timer.SetConfig(focus.ConfigFrom(st))
 	s.trk.Configure(st.TrackActivity, time.Duration(st.IdleMin)*time.Minute)
+	s.configureSites(st)
 	s.enf.SetInterval(time.Duration(st.PollSeconds) * time.Second)
 	s.enf.Wake()
 	s.emit(Event{Kind: EvSettings})

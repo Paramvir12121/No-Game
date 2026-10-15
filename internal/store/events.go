@@ -87,10 +87,95 @@ func (s *Store) AppUsageBetween(fromDay, toDay string) ([]AppUsage, error) {
 	return out, rows.Err()
 }
 
-// DeleteActivityHistory removes all foreground-app history.
+// DeleteActivityHistory removes all foreground-app and website history.
 func (s *Store) DeleteActivityHistory() error {
-	_, err := s.db.Exec(`DELETE FROM app_usage`)
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM app_usage`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`DELETE FROM site_usage`)
+		return err
+	})
+}
+
+// DeleteAppUsage removes the recorded time of one app (exe name).
+func (s *Store) DeleteAppUsage(exe string) error {
+	_, err := s.db.Exec(`DELETE FROM app_usage WHERE exe = ?`, exe)
 	return err
+}
+
+// AddSiteUsage adds foreground seconds per website for a local day.
+func (s *Store) AddSiteUsage(day string, secs map[string]int) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for site, n := range secs {
+			if n <= 0 || site == "" {
+				continue
+			}
+			if _, err := tx.Exec(`INSERT INTO site_usage (day, site, seconds) VALUES (?, ?, ?)
+				ON CONFLICT (day, site) DO UPDATE SET seconds = seconds + excluded.seconds`, day, site, n); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// SiteUsage is one row of site_usage.
+type SiteUsage struct {
+	Day     string
+	Site    string
+	Seconds int
+}
+
+// SiteUsageBetween returns usage rows for days in [fromDay, toDay] (inclusive).
+func (s *Store) SiteUsageBetween(fromDay, toDay string) ([]SiteUsage, error) {
+	rows, err := s.db.Query(`SELECT day, site, seconds FROM site_usage WHERE day >= ? AND day <= ? ORDER BY day`, fromDay, toDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []SiteUsage
+	for rows.Next() {
+		var u SiteUsage
+		if err := rows.Scan(&u.Day, &u.Site, &u.Seconds); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSiteUsage removes the recorded time of one website, subdomains
+// included ("youtube.com" also removes "m.youtube.com").
+func (s *Store) DeleteSiteUsage(site string) error {
+	_, err := s.db.Exec(`DELETE FROM site_usage WHERE site = ? OR site LIKE ?`, site, "%."+site)
+	return err
+}
+
+// UsageTotals is the total recorded time of every app and of every website,
+// for listing what can be deleted.
+func (s *Store) UsageTotals() (apps, sites map[string]int, err error) {
+	apps, sites = map[string]int{}, map[string]int{}
+	for _, q := range []struct {
+		sql string
+		m   map[string]int
+	}{{`SELECT exe, SUM(seconds) FROM app_usage GROUP BY exe`, apps}, {`SELECT site, SUM(seconds) FROM site_usage GROUP BY site`, sites}} {
+		rows, err := s.db.Query(q.sql)
+		if err != nil {
+			return nil, nil, err
+		}
+		for rows.Next() {
+			var k string
+			var n int
+			if err := rows.Scan(&k, &n); err != nil {
+				rows.Close()
+				return nil, nil, err
+			}
+			q.m[k] = n
+		}
+		rows.Close()
+	}
+	return apps, sites, nil
 }
 
 // Apps returns known apps.
