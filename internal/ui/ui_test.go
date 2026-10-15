@@ -49,7 +49,9 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 		BlockListID: svc.Settings().FocusBlockListID, Enabled: true, Color: "#2a78d6"}, ""); err != nil {
 		t.Fatal(err)
 	}
-	return New(a, svc, assets.Icon, "test", nil), st
+	u := New(a, svc, assets.Icon, "test", nil)
+	u.sound = &fakeSound{vol: map[string]float64{}} // never the real audio device
+	return u, st
 }
 
 // TestAllPagesBuildAndFitTheWindow checks that no page asks for more

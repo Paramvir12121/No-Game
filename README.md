@@ -31,6 +31,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 - **Pages.** Tasks, Calendar, Block lists, Stats and Settings sit inside a margin, under a header with the page's title, a short description and its buttons. The header stays put while the page scrolls. On Settings and in the block list editor, the Save button turns orange and pulses when there are unsaved changes, and goes back to normal once they're saved (or undone).
 - **Backgrounds.** Pick a PNG, JPEG, WebP, GIF or BMP under Settings → Appearance, with the Background button on the dashboard, or by dropping the file onto the window. A copy (scaled down if it's huge) is kept in the data folder. You can darken it for readability and turn the frosted-glass blur on or off.
 - **Pomodoro timer.** Focus and short/long breaks with auto-start options, pause, skip, +5 min and interruption reasons. The timer runs in the background, survives sleep and restarts, and turns blocking on during focus.
+  - Sound cues, quiet but clear, so you can follow the timer without looking: a soft chime when the first focus session of a set starts; a tick on each of the last three seconds of a focus session and a brighter chime as it ends; a soft wooden (marimba) sound when a short break ends; and on a long break, a soft chime a minute before the end, then a three-second countdown and a closing sound. Focus cues are bell-like and break cues wooden, so they're told apart by ear. They follow pauses, skips and +5 min, play over any ambient sounds, and are turned on or off (and previewed) in Settings → Pomodoro. Without an audio device, the end of each phase falls back to the system beep.
 - **Tasks.** Two kinds, each with its own tab on the Tasks page:
   - **Daily tasks** repeat every day, on weekdays, on weekends or on the days you pick. Each day they start unticked; ticking one counts for that day only. The Tasks page shows how many of the last 7 days each was done.
   - **To-dos** are done once and can have a due date (with a reminder), a priority and steps (a small checklist inside the task).
@@ -114,7 +115,7 @@ internal/stats/      aggregation for the dashboard, CSV export
 internal/store/      SQLite (pure Go, modernc.org/sqlite) + migrations
 internal/app/        the service the UI talks to: owns the engine goroutines and the rules (strict, password, budgets)
 internal/ui/         Fyne UI: pages, tray, custom-drawn charts
-internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume) on the audio device
+internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume) and the timer's synthesized sound cues, on the audio device
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
 assets/             app and tray icons, fonts (Inter and JetBrains Mono, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)

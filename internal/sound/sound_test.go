@@ -183,3 +183,59 @@ func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
 		t.Fatal("a missing device is reported and nothing stays on")
 	}
 }
+
+func TestCuesPlayOnceOverTheSounds(t *testing.T) {
+	for c := range recipes {
+		s := CueSamples(c)
+		if l := CueLength(c); l < 300*time.Millisecond || l > 6*time.Second {
+			t.Errorf("cue %d lasts %v", c, l)
+		}
+		var peak float64
+		for _, x := range s {
+			peak = max(peak, math.Abs(float64(x)))
+		}
+		// Clear but unobtrusive: well under full scale.
+		if peak < 0.1 || peak > 0.45 {
+			t.Errorf("cue %d peaks at %.2f", c, peak)
+		}
+		if s[0] != 0 || s[len(s)-1] != 0 || s[len(s)-2] != 0 {
+			t.Errorf("cue %d must start and end silent so it never clicks", c)
+		}
+	}
+
+	m := NewMixer(load)
+	m.PlayCue(CueSamples(CueFocusEnd))
+	n := len(CueSamples(CueFocusEnd)) / Channels
+	if got := rms(samples(t, m, SampleRate/4)); got < 0.02 {
+		t.Fatalf("the cue isn't heard (rms %.3f)", got)
+	}
+	samples(t, m, n) // the rest of it
+	if m.Active() {
+		t.Fatal("a cue plays once")
+	}
+	if got := rms(samples(t, m, 1000)); got != 0 {
+		t.Fatalf("silence after the cue, got rms %.3f", got)
+	}
+
+	// The player opens the device for a cue and pauses it once it has played.
+	dev := &fakeDevice{}
+	p := NewPlayerWith(load, func(io.Reader) (Device, error) { return dev, nil })
+	var pending []func()
+	p.after = func(_ time.Duration, f func()) { pending = append(pending, f) }
+	if err := p.Cue(CueFocusTick); err != nil || !dev.playing {
+		t.Fatalf("cue: %v, playing %v", err, dev.playing)
+	}
+	samples(t, p.Mixer, len(CueSamples(CueFocusTick))/Channels+10)
+	for len(pending) > 0 {
+		f := pending[0]
+		pending = pending[1:]
+		f()
+	}
+	if dev.playing {
+		t.Fatal("the device pauses after the cue")
+	}
+	bad := NewPlayerWith(load, func(io.Reader) (Device, error) { return nil, errors.New("no audio device") })
+	if err := bad.Cue(CueStart); err == nil || bad.Mixer.Active() {
+		t.Fatal("a missing device is reported and the cue is dropped")
+	}
+}

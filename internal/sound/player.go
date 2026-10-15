@@ -43,6 +43,17 @@ func (p *Player) Set(id string, v float64) error {
 	return p.update()
 }
 
+// Cue plays a cue once, over any ambient sounds.
+func (p *Player) Cue(c Cue) error {
+	p.Mixer.PlayCue(CueSamples(c))
+	if err := p.update(); err != nil {
+		return err
+	}
+	// Pause the device again once the cue has played (if nothing else is on).
+	p.after(CueLength(c)+200*time.Millisecond, func() { p.update() })
+	return nil
+}
+
 // StopAll fades every sound out.
 func (p *Player) StopAll() {
 	p.Mixer.StopAll()
@@ -72,6 +83,7 @@ func (p *Player) update() error {
 		dev, err := p.open(p.Mixer)
 		if err != nil {
 			p.Mixer.StopAll()
+			p.Mixer.dropCues()
 			return err
 		}
 		p.dev = dev
