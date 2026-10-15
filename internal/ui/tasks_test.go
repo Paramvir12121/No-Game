@@ -119,8 +119,8 @@ func TestTasksPageDailyTodosAndHistory(t *testing.T) {
 	if stretch.Recurrence != "daily" {
 		t.Fatalf("stretch %+v", stretch)
 	}
-	if !strings.Contains(p.footer.Text, "2 daily tasks") {
-		t.Fatalf("footer %q", p.footer.Text)
+	if !strings.Contains(p.frame.info.Text, "2 daily tasks") {
+		t.Fatalf("footer %q", p.frame.info.Text)
 	}
 
 	// Ticking a daily task records it; History shows it under Today.

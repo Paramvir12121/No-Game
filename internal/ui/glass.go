@@ -46,6 +46,12 @@ func glass(content fyne.CanvasObject) fyne.CanvasObject { return glassTop(conten
 // glassTop is glass with a chosen top padding (dashboard panels leave room
 // for their drag grip).
 func glassTop(content fyne.CanvasObject, top float32) fyne.CanvasObject {
+	return glassPad(content, top, 8, 10, 10)
+}
+
+// glassPad is a frosted panel with chosen inner padding (top, bottom,
+// left, right), e.g. for the slim page header and footer.
+func glassPad(content fyne.CanvasObject, top, bottom, left, right float32) fyne.CanvasObject {
 	blur := canvas.NewBlur(16)
 	blur.CornerRadius = glassRadius
 	if !blurOn {
@@ -58,7 +64,7 @@ func glassTop(content fyne.CanvasObject, top float32) fyne.CanvasObject {
 	glassBlurs = append(glassBlurs, blur)
 	glassFills = append(glassFills, bg)
 	// Fixed inner padding so text never touches the rounded edge.
-	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(top, 8, 10, 10), content))
+	return container.NewStack(blur, bg, container.New(layout.NewCustomPaddedLayout(top, bottom, left, right), content))
 }
 
 // tile is a slightly lighter rounded area inside a panel.

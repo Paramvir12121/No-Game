@@ -740,3 +740,38 @@ func TestTouchingPanelsMoveTogether(t *testing.T) {
 		}
 	}
 }
+
+// Every page but Home has a margin, a frosted header and a slim footer
+// with a line about the page and the blocking status.
+func TestPagesHaveHeaderAndFooter(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	if len(u.frames) != len(u.pages)-1 {
+		t.Fatalf("%d frames for %d pages", len(u.frames), len(u.pages))
+	}
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	for i, f := range u.frames {
+		u.showPage(i + 1)
+		inner := f.obj.(*fyne.Container).Objects[0].(*fyne.Container)
+		head, foot := inner.Objects[0], inner.Objects[2]
+		page, size := abs(f.obj), f.obj.Size()
+		if p := abs(head); p.Y != page.Y+pageMargin || p.X+head.Size().Width != page.X+size.Width-pageMargin {
+			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
+		}
+		if p := abs(foot); p.Y+foot.Size().Height != page.Y+size.Height-pageMargin {
+			t.Errorf("page %d: footer ends at %v", i+1, p.Y+foot.Size().Height)
+		}
+		if h := foot.Size().Height; h > 26 {
+			t.Errorf("page %d: footer is %v tall", i+1, h)
+		}
+		if f.info.Text == "" || f.block.Text != "Nothing blocked" {
+			t.Errorf("page %d: footer %q / %q", i+1, f.info.Text, f.block.Text)
+		}
+	}
+	if got := u.frames[3].info.Text; !strings.Contains(got, " to ") {
+		t.Errorf("stats footer %q names the range", got)
+	}
+}

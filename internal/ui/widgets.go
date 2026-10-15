@@ -63,16 +63,6 @@ func (t *statTile) set(value, sub string) {
 	t.sub.Refresh()
 }
 
-// header is a page title drawn on the backdrop (always light, shadowed).
-func header(title, subtitle string) fyne.CanvasObject {
-	_, _, t := shadowText(title, theme.TextSize()*1.7, headingStyle)
-	if subtitle == "" {
-		return container.NewPadded(t)
-	}
-	_, _, s := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
-	return container.NewPadded(container.NewVBox(t, s))
-}
-
 // swatch is a small colored square for list colors.
 func swatch(hexColor string) fyne.CanvasObject {
 	r := canvas.NewRectangle(parseHex(hexColor))

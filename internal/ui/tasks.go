@@ -46,7 +46,7 @@ type tasksPage struct {
 	rows     *rowCache
 	history  *fyne.Container
 	histView *container.Scroll
-	footer   *widget.Label
+	frame    *pageFrame    // header and footer; the footer counts the tasks
 	showDone *widget.Check // To-dos: list the completed ones too
 
 	shown     []model.Task
@@ -85,14 +85,12 @@ func newTasksPage(u *UI) *tasksPage {
 	})
 	p.history = container.NewVBox()
 	p.histView = container.NewVScroll(container.NewPadded(p.history))
-	p.footer = widget.NewLabel("")
-	p.footer.Importance = widget.LowImportance
 	p.showDone = widget.NewCheck("Show completed", func(bool) { p.refresh() })
 
-	top := container.NewVBox(p.view, p.addArea)
-	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
-	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
-	p.root = container.NewPadded(container.NewBorder(header("Tasks", ""), nil, nil, nil, p.panel))
+	top := container.NewVBox(container.NewBorder(nil, nil, nil, p.showDone, p.view), p.addArea)
+	p.panel = glass(container.NewBorder(top, nil, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
+	p.frame = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", nil, p.panel)
+	p.root = p.frame.obj
 	return p
 }
 
@@ -231,15 +229,15 @@ func (p *tasksPage) refresh() {
 			}
 		}
 		if len(p.shown) == 0 {
-			p.footer.SetText("No daily tasks yet. Add one above, e.g. Stretch *daily or Gym *mon *thu.")
+			p.frame.setInfo("No daily tasks yet. Add one above, e.g. Stretch *daily or Gym *mon *thu.")
 		} else {
-			p.footer.SetText(fmt.Sprintf("%s · %d of %d done today", plural(len(p.shown), "daily task"), ticked, today))
+			p.frame.setInfo(fmt.Sprintf("%s · %d of %d done today", plural(len(p.shown), "daily task"), ticked, today))
 		}
 	default:
 		if len(p.shown) == 0 {
-			p.footer.SetText("No to-dos. Add one above.")
+			p.frame.setInfo("No to-dos. Add one above.")
 		} else {
-			p.footer.SetText(plural(open, "open to-do"))
+			p.frame.setInfo(plural(open, "open to-do"))
 		}
 	}
 }
@@ -436,7 +434,7 @@ func (p *tasksPage) refreshHistory() {
 		p.history.Add(l)
 	}
 	p.history.Refresh()
-	p.footer.SetText(fmt.Sprintf("Last %d days: %d done · %d missed", historyDays, nDone, nMissed))
+	p.frame.setInfo(fmt.Sprintf("Last %d days: %d done · %d missed", historyDays, nDone, nMissed))
 }
 
 // ---------------------------------------------------------------- editing

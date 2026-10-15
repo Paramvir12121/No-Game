@@ -21,8 +21,9 @@ var ranges = []struct {
 }{{"7 days", 7}, {"30 days", 30}, {"90 days", 90}, {"Year", 365}}
 
 type statsPage struct {
-	u    *UI
-	root fyne.CanvasObject
+	frame *pageFrame
+	u     *UI
+	root  fyne.CanvasObject
 
 	rng                                     *widget.Select
 	focusT, avgT, pomoT, rateT, taskT, blkT *statTile
@@ -101,8 +102,7 @@ func newStatsPage(u *UI) *statsPage {
 
 	tiles := container.NewGridWithColumns(3, p.focusT.obj, p.avgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
-	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
-		container.NewBorder(nil, nil, nil, container.NewCenter(glass(container.NewHBox(widget.NewLabel("Range"), p.rng))), header("Stats", "")),
+	p.frame = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
 		tiles,
 		p.log.obj,
 		card("Focus time per day", p.daily),
@@ -114,6 +114,7 @@ func newStatsPage(u *UI) *statsPage {
 		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
 		container.NewHBox(exportEntries, exportSessions),
 	)))
+	p.root = p.frame.obj
 	return p
 }
 
@@ -142,6 +143,7 @@ func (p *statsPage) refresh() {
 		return
 	}
 	prev, _ := p.u.svc.Report(stats.AddDays(from, -n), from)
+	p.frame.setInfo(fmt.Sprintf("%s to %s", from.Format("Mon 2 Jan 2006"), to.AddDate(0, 0, -1).Format("Mon 2 Jan 2006")))
 	p.report = r
 
 	delta := func(cur, old int) string {

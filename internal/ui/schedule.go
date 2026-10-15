@@ -23,10 +23,11 @@ import (
 var weekOrder = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
 type schedPage struct {
-	u    *UI
-	root fyne.CanvasObject
-	week *chart
-	list *fyne.Container
+	frame *pageFrame
+	u     *UI
+	root  fyne.CanvasObject
+	week  *chart
+	list  *fyne.Container
 }
 
 func newSchedPage(u *UI) *schedPage {
@@ -46,11 +47,9 @@ func newSchedPage(u *UI) *schedPage {
 			BlockListID: u.svc.Settings().FocusBlockListID})
 	})
 	add.Importance = widget.HighImportance
-	p.root = container.NewVScroll(container.NewPadded(container.NewVBox(
-		container.NewBorder(nil, nil, nil, add, header("Schedule", "Weekly blocks. Click a block in the week view to edit it. Windows that end before they start run past midnight.")),
-		card("This week", p.week),
-		card("All schedules", p.list),
-	)))
+	p.frame = u.newPageFrame("Schedule", "Weekly blocks. Click a block in the week view to edit it. Windows that end before they start run past midnight.",
+		add, container.NewVScroll(container.NewVBox(card("This week", p.week), card("All schedules", p.list))))
+	p.root = p.frame.obj
 	return p
 }
 
@@ -59,6 +58,17 @@ func (p *schedPage) content() fyne.CanvasObject { return p.root }
 func (p *schedPage) refresh() {
 	scheds := p.u.svc.Schedules()
 	p.week.setDraw(weekDraw(scheds, time.Now()))
+	on := 0
+	for _, s := range scheds {
+		if s.Enabled {
+			on++
+		}
+	}
+	if len(scheds) == 0 {
+		p.frame.setInfo("No schedules yet")
+	} else {
+		p.frame.setInfo(fmt.Sprintf("%s · %d turned on", plural(len(scheds), "schedule"), on))
+	}
 
 	p.list.RemoveAll()
 	if len(scheds) == 0 {
