@@ -13,12 +13,20 @@ type strikeText struct {
 	widget.BaseWidget
 	text   string
 	struck bool
+	size   float32 // text size; 0 is the theme's
 }
 
 func newStrikeText() *strikeText {
 	s := &strikeText{}
 	s.ExtendBaseWidget(s)
 	return s
+}
+
+func (s *strikeText) textSize() float32 {
+	if s.size > 0 {
+		return s.size
+	}
+	return theme.TextSize()
 }
 
 func (s *strikeText) set(text string, struck bool) {
@@ -50,7 +58,7 @@ func (r *strikeRenderer) Layout(size fyne.Size) {
 
 // fit ellipsizes the text to the width and places the strike line.
 func (r *strikeRenderer) fit() {
-	ts := theme.TextSize()
+	ts := r.s.textSize()
 	r.txt.TextSize = ts
 	full := []rune(r.s.text)
 	shown := r.s.text
@@ -68,7 +76,7 @@ func (r *strikeRenderer) fit() {
 }
 
 func (r *strikeRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(40, fyne.MeasureText("Hg", theme.TextSize(), fyne.TextStyle{}).Height+theme.InnerPadding())
+	return fyne.NewSize(40, fyne.MeasureText("Hg", r.s.textSize(), fyne.TextStyle{}).Height+theme.InnerPadding())
 }
 
 func (r *strikeRenderer) Refresh() {
