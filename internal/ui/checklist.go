@@ -23,16 +23,15 @@ import (
 // makes a task the current one (the timer records time for it). Details
 // are edited on the Tasks page.
 
-// Home's task panel: its heading and task titles a little bigger than body
-// text (about as big as the Pomodoro panel's START SESSION) and some room
-// under the field.
+// Home's task panel: its heading a little bigger than body text (about as
+// big as the Pomodoro panel's START SESSION) and some room under the field.
 const (
-	homeTaskText = 14
-	taskFieldGap = 8
+	taskHeadingText = 14
+	taskFieldGap    = 8
 )
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
-	title := container.NewThemeOverride(widget.NewLabelWithStyle("Tasks", fyne.TextAlignLeading, headingStyle), textSized(homeTaskText))
+	title := container.NewThemeOverride(widget.NewLabelWithStyle("Tasks", fyne.TextAlignLeading, headingStyle), textSized(taskHeadingText))
 	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
 	manage.Importance = widget.LowImportance
 	head := container.NewBorder(nil, nil, nil, manage, title)
@@ -185,7 +184,6 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 		}
 	}
 	txt := newStrikeText()
-	txt.size = homeTaskText
 	txt.set(t.Title, it.Done)
 
 	right := container.NewHBox()
@@ -194,7 +192,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 		if strings.HasSuffix(left, "late") {
 			l.Color = theme.Color(theme.ColorNameError)
 		}
-		l.TextSize = theme.CaptionTextSize() + 2
+		l.TextSize = theme.CaptionTextSize() + 1
 		right.Add(container.NewCenter(l))
 	}
 	cur := widget.NewButtonWithIcon("", iconTarget, func() {
