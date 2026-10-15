@@ -98,7 +98,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	// buttons and the page area; only the current page is visible.
 	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
-	names := []string{"Home", "Tasks", "Schedule", "Block", "Stats", "Settings"}
+	names := []string{"Home", "Tasks", "Calendar", "Block", "Stats", "Settings"}
 	rail := container.NewVBox()
 	pageObjs := make([]fyne.CanvasObject, len(u.pages))
 	for i, p := range u.pages {
@@ -323,6 +323,14 @@ func (u *UI) onEvent(e app.Event) {
 	if !u.visible {
 		return
 	}
+	// The calendar shows tasks, focus time and blocks: keep it current
+	// while it is open (it refreshes when opened anyway).
+	switch e.Kind {
+	case app.EvFocus, app.EvTasks, app.EvTime:
+		if u.current == pageSched {
+			u.sched.refresh()
+		}
+	}
 	switch e.Kind {
 	case app.EvFocus:
 		u.stats.log.refresh()
@@ -386,6 +394,8 @@ func (u *UI) everyMinute() {
 		u.tasks.refresh()
 	case pageDash:
 		u.dash.refreshChecklist()
+	case pageSched:
+		u.sched.refresh() // the line at the current time, the running focus time
 	}
 }
 

@@ -82,8 +82,19 @@ func parseHex(s string) color.Color {
 	return hex(uint32(v))
 }
 
-// palette for user-chosen colors (schedules, block lists).
-var userColors = []string{"#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#6250d6", "#e34948"}
+// userColors is the palette for schedule blocks and block lists: two
+// rows of ten for the colour picker, warm to cool, then the rest.
+var userColors = []string{
+	"#e34948", "#eb6834", "#eda100", "#c6b600", "#7cb342", "#1baf7a", "#008300", "#14a3a3", "#00acc1", "#2a78d6",
+	"#5c9ded", "#3f51b5", "#6250d6", "#8e44c9", "#b04fc0", "#e87ba4", "#d6336c", "#8d6e63", "#607d8b", "#9e9e9e",
+}
+
+// nextColor is a colour for the n-th new item, cycling through the palette
+// in an order that keeps neighbours apart.
+func nextColor(n int) string {
+	order := []int{9, 1, 5, 2, 15, 6, 12, 0, 8, 13}
+	return userColors[order[n%len(order)]]
+}
 
 func showErr(w fyne.Window, err error) {
 	if err == nil {

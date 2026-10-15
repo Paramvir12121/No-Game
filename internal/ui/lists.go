@@ -35,7 +35,7 @@ type listsPage struct {
 
 	editor   *fyne.Container
 	name     *widget.Entry
-	color    *widget.Select
+	color    *colorPicker
 	rules    []model.BlockRule
 	progBox  *fyne.Container // program rules
 	siteBox  *fyne.Container // website rules
@@ -73,7 +73,7 @@ func newListsPage(u *UI) *listsPage {
 	}
 
 	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
-		l, err := u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: userColors[len(p.lists)%len(userColors)]}, "")
+		l, err := u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: nextColor(len(p.lists))}, "")
 		if err != nil {
 			showErr(u.w, err)
 			return
@@ -84,7 +84,7 @@ func newListsPage(u *UI) *listsPage {
 
 	p.name = widget.NewEntry()
 	p.name.OnChanged = func(string) { p.dirty = true }
-	p.color = widget.NewSelect(userColors, func(string) { p.dirty = true })
+	p.color = newColorPicker(func(string) { p.dirty = true })
 	p.progBox = container.NewVBox()
 	p.siteBox = container.NewVBox()
 	p.usedBy = widget.NewLabel("")
@@ -194,7 +194,7 @@ func newListsPage(u *UI) *listsPage {
 	})
 	del.Importance = widget.DangerImportance
 
-	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color))
+	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color.obj))
 	// Save sits at the top so it is in view whichever tab is open.
 	p.editor = container.NewVBox(
 		container.NewBorder(nil, nil, nil, container.NewVBox(save, del), form),
@@ -236,10 +236,6 @@ func (p *listsPage) refresh() {
 
 func (p *listsPage) loadEditor(l model.BlockList) {
 	p.name.SetText(l.Name)
-	p.color.Options = userColors
-	if l.Color != "" && !contains(userColors, l.Color) {
-		p.color.Options = append([]string{l.Color}, userColors...)
-	}
 	p.color.SetSelected(l.Color)
 	p.rules = append([]model.BlockRule(nil), l.Rules...)
 	p.renderRules()
