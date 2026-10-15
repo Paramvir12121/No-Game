@@ -555,9 +555,9 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 	p := u.lists
 	u.showPage(pageLists) // the seeded Games list, which has Steam
 
-	btn := func(bs []appButton, name string) *widget.Button {
+	btn := func(bs []appButton, name string) *fitButton {
 		for _, b := range bs {
-			if b.b.Text == name {
+			if b.b.full == name {
 				return b.b
 			}
 		}
@@ -575,7 +575,7 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 	// Most used: busiest first, minus system apps and apps offered above.
 	var most []string
 	for _, b := range p.mostBtns {
-		most = append(most, b.b.Text)
+		most = append(most, b.b.full)
 	}
 	if strings.Join(most, ",") != "code.exe,chrome.exe" {
 		t.Fatalf("most used %v", most)

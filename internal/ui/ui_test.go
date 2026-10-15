@@ -52,9 +52,40 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	return New(a, svc, assets.Icon, "test", nil), st
 }
 
+// TestAllPagesBuildAndFitTheWindow checks that no page asks for more
+// width than a small screen has, even with long names of apps, websites,
+// tasks and programs. A page that does makes Fyne grow the window past the
+// screen, which cuts off the right of every page.
 func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
-	u := newTestUI(t)
+	u, st := newTestUIStore(t)
 	u.visible = true
+	apps, sites := map[string]int{}, map[string]int{}
+	for i, n := range []string{"hellraiser-win64-shipping.exe", "needforspeedunbound.exe", "cyberpunk2077-launcher-helper.exe",
+		"steamwebhelper.exe", "battle.net-launcher-updater.exe", "windowsterminal.exe", "code.exe"} {
+		apps[n] = 3600 * (10 - i)
+	}
+	for i, n := range []string{"very-long-subdomain.example-website-name.com", "docs.someverylongproductname.io",
+		"another.rather-long-domain-name.co.uk", "github.com", "youtube.com"} {
+		sites[n] = 3000 * (10 - i)
+	}
+	for d := 0; d < 30; d++ {
+		day := time.Now().AddDate(0, 0, -d).Format("2006-01-02")
+		if err := st.AddAppUsage(day, apps); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.AddSiteUsage(day, sites); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := u.svc.QuickAdd("Finish the very long quarterly report on the restructuring of the regional distribution network today"); err != nil {
+		t.Fatal(err)
+	}
+	u.showPage(pageLists)
+	if err := u.lists.addRule(model.BlockRule{Kind: model.RuleExePath,
+		Value: `C:\Program Files (x86)\Steam\steamapps\common\Some Game With A Long Name\Binaries\Win64\SomeGame-Win64-Shipping.exe`}); err != nil {
+		t.Fatal(err)
+	}
+
 	names := []string{"dashboard", "tasks", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {
 		u.showPage(i)
@@ -62,14 +93,14 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 		if tk, ok := p.(ticker); ok {
 			tk.tick(time.Now())
 		}
-		min := p.content().MinSize()
-		t.Logf("%-10s min %v", names[i], min)
-		if min.Width > 1000 {
-			t.Errorf("%s page is %v wide; it must fit a 1100px window", names[i], min.Width)
+		min, win := p.content().MinSize(), u.w.Content().MinSize()
+		t.Logf("%-10s min %v, window %v", names[i], min, win)
+		if win.Width > 900 {
+			t.Errorf("on %s the window must be at least %v wide; it must fit a 900px window", names[i], win.Width)
 		}
 	}
-	u.w.Resize(fyne.NewSize(1100, 760))
-	if got := u.w.Canvas().Size().Width; got > 1100 {
+	u.w.Resize(fyne.NewSize(900, 700))
+	if got := u.w.Canvas().Size().Width; got > 900 {
 		t.Errorf("window grew to %v", got)
 	}
 }

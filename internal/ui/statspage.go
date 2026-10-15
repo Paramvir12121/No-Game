@@ -38,6 +38,10 @@ type statsPage struct {
 	log                                     *workLog
 }
 
+// chartMinW is the least width of a chart: charts stretch to the space
+// they get, so two side by side still fit a small window.
+const chartMinW = 280
+
 func newStatsPage(u *UI) *statsPage {
 	p := &statsPage{u: u, log: newWorkLog(u)}
 	var opts []string
@@ -51,19 +55,19 @@ func newStatsPage(u *UI) *statsPage {
 	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average"), newStatTile("Pomodoros")
 	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Blocked launches")
 
-	p.daily = newChart(fyne.NewSize(400, 220), nil)
+	p.daily = newChart(fyne.NewSize(chartMinW, 220), nil)
 	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day")
-	p.productive = newChart(fyne.NewSize(400, 220), nil)
-	p.year = newChart(fyne.NewSize(600, 130), nil)
-	p.hours = newChart(fyne.NewSize(400, 190), nil)
-	p.usage = newChart(fyne.NewSize(400, 200), nil)
-	p.taskDays = newChart(fyne.NewSize(300, 150), nil)
-	p.taskBars = newChart(fyne.NewSize(300, 40), nil)
-	p.reasons = newChart(fyne.NewSize(300, 40), nil)
-	p.blockApps = newChart(fyne.NewSize(300, 40), nil)
-	p.blockSrc = newChart(fyne.NewSize(300, 40), nil)
-	p.topApps = newChart(fyne.NewSize(300, 40), nil)
-	p.topSites = newChart(fyne.NewSize(300, 40), nil)
+	p.productive = newChart(fyne.NewSize(chartMinW, 220), nil)
+	p.year = newChart(fyne.NewSize(chartMinW, 130), nil)
+	p.hours = newChart(fyne.NewSize(chartMinW, 190), nil)
+	p.usage = newChart(fyne.NewSize(chartMinW, 200), nil)
+	p.taskDays = newChart(fyne.NewSize(chartMinW, 150), nil)
+	p.taskBars = newChart(fyne.NewSize(chartMinW, 40), nil)
+	p.reasons = newChart(fyne.NewSize(chartMinW, 40), nil)
+	p.blockApps = newChart(fyne.NewSize(chartMinW, 40), nil)
+	p.blockSrc = newChart(fyne.NewSize(chartMinW, 40), nil)
+	p.topApps = newChart(fyne.NewSize(chartMinW, 40), nil)
+	p.topSites = newChart(fyne.NewSize(chartMinW, 40), nil)
 	p.usageLegend = container.NewHBox()
 
 	p.table = widget.NewTable(
