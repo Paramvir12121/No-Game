@@ -503,12 +503,7 @@ func (s *Service) remind(now time.Time) {
 
 func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 	if tr != nil {
-		s.mu.RLock()
-		sound := s.settings.Sound
-		s.mu.RUnlock()
-		if sound && tr.Completed {
-			s.ctl.Beep()
-		}
+		// The UI plays the sound cues (see Beep).
 		if tr.Completed {
 			switch {
 			case tr.From == model.PhaseFocus && st.Phase.IsBreak():

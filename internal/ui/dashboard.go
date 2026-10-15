@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"strings"
 	"time"
 
@@ -397,7 +398,9 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	// keeps its content centred.
 	top := container.New(maxStack{}, p.idleView, p.runView)
 	bottom := container.New(maxStack{}, p.startBtn, p.controls)
-	return glassTop(container.NewBorder(nil, container.NewVBox(p.cycle, bottom), nil, nil, top), boardPadTop)
+	// The cycle is drawn after the buttons under it, so its tooltip (shown
+	// under the pointer) is over them rather than hidden by them.
+	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, bottom, p.cycle), nil, nil, top), boardPadTop)
 }
 
 // maxStack stacks its objects and is as big as the largest one, hidden or
@@ -474,15 +477,12 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
 			if i == fs.currentStep && fs.progress > 0 {
-				// The running step fills up from the left, inside the outline.
-				// It starts as a small pill, so its rounded ends always sit
-				// within the tile's rounded corners.
-				const inset, r = 2, 6
-				iw, ih := w-2*inset, h-2*inset
-				fw := min(2*r+(iw-2*r)*float32(fs.progress), iw)
-				fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
-				fill.CornerRadius = min(r, fw/2, ih/2)
-				objs = append(objs, place(fill, x+inset, inset, fw, ih))
+				// The running step fills up from the left, inside the outline,
+				// from nothing at the start to the whole tile at the end.
+				if fill := progressFill(float32(fs.progress), w, h); fill != nil {
+					fill.Move(fill.Position().AddXY(x, 0))
+					objs = append(objs, fill)
+				}
 				state = fmt.Sprintf("now · %d%%", int(fs.progress*100))
 			}
 			d := h * 0.6
@@ -500,6 +500,26 @@ func cycleDraw(n int, fs focusView) drawFunc {
 		}
 		return objs, hits
 	}
+}
+
+// progressFill is the filled part of a w×h step tile at progress (0–1):
+// as wide as the progress, 2 px inside the tile's outline. While it is
+// narrower than the inner corners' rounding, it is shortened to stay inside
+// them (as if the tile clipped it), so it grows smoothly from nothing.
+func progressFill(progress, w, h float32) *canvas.Rectangle {
+	const inset, r = 2, 6 // r: the rounding inside the tile's outline
+	iw, ih := w-2*inset, h-2*inset
+	fw := min(iw*progress, iw)
+	if fw < 0.5 {
+		return nil
+	}
+	dy := float32(0)
+	if mid := fw / 2; mid < r { // the corner arc's height at the fill's middle
+		dy = r - float32(math.Sqrt(float64(r*r-(r-mid)*(r-mid))))
+	}
+	fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
+	fill.CornerRadius = min(r, fw/2, (ih-2*dy)/2)
+	return place(fill, inset, inset+dy, fw, ih-2*dy).(*canvas.Rectangle)
 }
 
 // focusView marks progress through the cycle's steps. Steps are indexed
@@ -1021,3 +1041,20 @@ func (r *chevRenderer) Refresh() {
 
 func (r *chevRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.bg, r.img} }
 func (r *chevRenderer) Destroy()                     {}
+
+// firstDrawnLast is a VBox whose first row is its last object: that row is
+// drawn over the others, so what it draws past its bottom edge (a chart's
+// tooltip) is seen.
+type firstDrawnLast struct{}
+
+func (firstDrawnLast) rows(objs []fyne.CanvasObject) []fyne.CanvasObject {
+	return append([]fyne.CanvasObject{objs[len(objs)-1]}, objs[:len(objs)-1]...)
+}
+
+func (l firstDrawnLast) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	layout.NewVBoxLayout().Layout(l.rows(objs), size)
+}
+
+func (l firstDrawnLast) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	return layout.NewVBoxLayout().MinSize(l.rows(objs))
+}

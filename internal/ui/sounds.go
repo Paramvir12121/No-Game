@@ -13,10 +13,12 @@ import (
 	"nogame/internal/sound"
 )
 
-// soundPlayer plays the ambient sounds (sound.Player; tests use a fake).
+// soundPlayer plays the ambient sounds and the timer's cues (sound.Player;
+// tests use a fake).
 type soundPlayer interface {
 	Set(id string, v float64) error
 	StopAll()
+	Cue(sound.Cue) error
 }
 
 const (

@@ -44,6 +44,7 @@ type UI struct {
 
 	toast         *toast
 	sound         soundPlayer
+	cues          *cuePlayer
 	pendingDelete map[int64]bool // tasks deleted while Undo is offered
 
 	pages   []page
@@ -80,6 +81,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.applyTheme()
 	u.toast, u.pendingDelete = newToast(), map[int64]bool{}
 	u.sound = sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
+	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
 	u.w.SetIcon(icon)
@@ -137,8 +139,32 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 
 	u.setupTray()
-	svc.Subscribe(func(e app.Event) { fyne.Do(func() { u.onEvent(e) }) })
+	svc.Subscribe(func(e app.Event) {
+		// Cues are planned at once, whether or not the window is open.
+		switch e.Kind {
+		case app.EvFocus:
+			u.cues.update(e.Focus, e.Transition)
+		case app.EvSettings: // sound cues turned on or off
+			u.cues.update(u.svc.Focus(), nil)
+		}
+		fyne.Do(func() { u.onEvent(e) })
+	})
+	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
+}
+
+// playCue plays a timer sound cue without holding anything up (the audio
+// device may take a moment to open). If it can't be played, the end of a
+// phase still gets the system's beep.
+func (u *UI) playCue(c sound.Cue) {
+	go func() {
+		if err := u.sound.Cue(c); err != nil {
+			switch c {
+			case sound.CueFocusEnd, sound.CueShortBreakEnd, sound.CueLongBreakEnd:
+				u.svc.Beep()
+			}
+		}
+	}()
 }
 
 func (u *UI) currentPage() page { return u.pages[u.current] }

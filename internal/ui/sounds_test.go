@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"sync"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -14,6 +15,16 @@ type fakeSound struct {
 	vol     map[string]float64
 	stopped int
 	err     error
+
+	mu   sync.Mutex
+	cues []sound.Cue
+}
+
+func (f *fakeSound) Cue(c sound.Cue) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.cues = append(f.cues, c)
+	return nil
 }
 
 func (f *fakeSound) Set(id string, v float64) error {

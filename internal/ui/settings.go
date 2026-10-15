@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -16,6 +17,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/model"
+	"nogame/internal/sound"
 	"nogame/internal/system"
 	"nogame/internal/update"
 )
@@ -62,7 +64,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
-	p.sound = widget.NewCheck("Play a sound when a phase ends", nil)
+	p.sound = widget.NewCheck("Sound cues for the timer", nil)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
@@ -91,12 +93,18 @@ func newSettingsPage(u *UI) *settingsPage {
 	save := p.saveBtn.obj
 	revert := widget.NewButton("Revert", p.refresh)
 
+	cueHelp := widget.NewLabel("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
+		"of a focus session, then a brighter chime as it ends. A soft wooden sound when a short break ends. On a long break, " +
+		"a soft chime a minute before the end, then a three-second countdown.")
+	cueHelp.Wrapping = fyne.TextWrapWord
+	cueHelp.Importance = widget.LowImportance
+
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
 	pomodoro := card("Pomodoro", form(
 		fi("Focus (minutes)", p.focus), fi("Short break", p.short), fi("Long break", p.long),
 		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.every), widget.NewLabel("focus sessions"))),
-		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound)))
+		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview())))
 	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
 	goals := card("Goals", form(fi("Daily focus goal (min)", p.goal), fi("Streak day needs (min)", p.streak)))
 	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security.")
@@ -396,3 +404,38 @@ func (u *UI) CheckUpdatesQuietly() {
 }
 
 var clockSizes = map[int]string{model.ClockSmall: "Small", model.ClockMedium: "Medium", model.ClockLarge: "Large"}
+
+// cuePreview plays a timer sound cue, as it sounds at that moment of a
+// session (countdowns included), to hear what the cues are like.
+func (p *settingsPage) cuePreview() fyne.CanvasObject {
+	tick := func(t, end sound.Cue) []sound.Cue { return []sound.Cue{t, t, t, end} }
+	previews := []struct {
+		name string
+		cues []sound.Cue // one a second
+	}{
+		{"First focus session starts", []sound.Cue{sound.CueStart}},
+		{"Focus session ends", tick(sound.CueFocusTick, sound.CueFocusEnd)},
+		{"Short break ends", []sound.Cue{sound.CueShortBreakEnd}},
+		{"Long break: a minute left", []sound.Cue{sound.CueLongBreakSoon}},
+		{"Long break ends", tick(sound.CueBreakTick, sound.CueLongBreakEnd)},
+	}
+	var names []string
+	for _, pv := range previews {
+		names = append(names, pv.name)
+	}
+	sel := widget.NewSelect(names, nil)
+	sel.PlaceHolder = "Hear a sound cue…"
+	sel.OnChanged = func(name string) {
+		for _, pv := range previews {
+			if pv.name != name {
+				continue
+			}
+			for i, c := range pv.cues {
+				c := c
+				time.AfterFunc(time.Duration(i)*time.Second, func() { p.u.playCue(c) })
+			}
+		}
+		sel.ClearSelected() // so the same one can be picked again
+	}
+	return container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), sel))
+}

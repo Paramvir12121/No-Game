@@ -18,6 +18,10 @@ import (
 // Focus returns the timer state.
 func (s *Service) Focus() focus.State { return s.timer.State() }
 
+// Beep plays the system's short notification sound: the UI's fallback
+// when the timer's sound cues can't be played (no audio device).
+func (s *Service) Beep() { s.ctl.Beep() }
+
 // FocusStart starts the next phase (or resumes). taskID < 0 keeps the current task.
 func (s *Service) FocusStart(taskID int64) { s.timer.Start(taskID) }
 

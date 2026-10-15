@@ -1,5 +1,5 @@
 // Package sound plays ambient sound loops (rain, fire, …) mixed together,
-// each at its own volume.
+// each at its own volume, and the timer's short sound cues over them.
 package sound
 
 import (
@@ -31,6 +31,7 @@ type Mixer struct {
 	mu     sync.Mutex
 	load   func(id string) ([]byte, error)
 	tracks map[string]*track
+	cues   []*playing // cues playing once, over the tracks
 	buf    []float32
 	mix    []float32
 }
@@ -40,6 +41,12 @@ type track struct {
 	dec    *oggvorbis.Reader
 	gain   float32 // current
 	target float32 // where gain is heading
+}
+
+// playing is a cue being played: its samples and how far it has got.
+type playing struct {
+	s   []float32
+	pos int
 }
 
 // NewMixer returns a mixer that reads a track's Ogg data with load the
@@ -72,10 +79,27 @@ func (m *Mixer) SetVolume(id string, v float64) error {
 	return nil
 }
 
-// Active reports whether any track is playing or fading out.
+// PlayCue plays samples (interleaved stereo) once, over the tracks.
+func (m *Mixer) PlayCue(s []float32) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cues = append(m.cues, &playing{s: s})
+}
+
+// dropCues forgets the cues not yet played.
+func (m *Mixer) dropCues() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.cues = nil
+}
+
+// Active reports whether any track or cue is playing or fading out.
 func (m *Mixer) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if len(m.cues) > 0 {
+		return true
+	}
 	for _, t := range m.tracks {
 		if t.gain > 0 || t.target > 0 {
 			return true
@@ -84,10 +108,13 @@ func (m *Mixer) Active() bool {
 	return false
 }
 
-// anyOn reports whether any track is meant to be heard.
+// anyOn reports whether any track or cue is meant to be heard.
 func (m *Mixer) anyOn() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if len(m.cues) > 0 {
+		return true
+	}
 	for _, t := range m.tracks {
 		if t.target > 0 {
 			return true
@@ -136,6 +163,18 @@ func (m *Mixer) Read(p []byte) (int, error) {
 			mix[2*f+1] += buf[2*f+1] * t.gain
 		}
 	}
+	live := m.cues[:0]
+	for _, c := range m.cues {
+		k := min(n, len(c.s)-c.pos)
+		for i, x := range c.s[c.pos : c.pos+k] {
+			mix[i] += x
+		}
+		if c.pos += k; c.pos < len(c.s) {
+			live = append(live, c)
+		}
+	}
+	clear(m.cues[len(live):])
+	m.cues = live
 	for i, x := range mix {
 		binary.LittleEndian.PutUint32(p[4*i:], math.Float32bits(limit(x)))
 	}
