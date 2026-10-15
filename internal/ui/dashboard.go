@@ -9,7 +9,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -881,7 +880,7 @@ func (p *dashPage) focusNowDialog() {
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
 	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
-	dialog.ShowForm("Focus now", "Start", "Cancel", []*widget.FormItem{
+	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Block", lists.sel),
 		widget.NewFormItem("Minutes", mins),
 		widget.NewFormItem("When opened", action),
@@ -915,7 +914,7 @@ func (p *dashPage) pauseDialog() {
 	hint := widget.NewLabel(fmt.Sprintf("Up to %d minutes. Pauses: %s.", st.MaxOverrideMin, budget))
 	hint.Importance = widget.LowImportance
 	items = append(items, widget.NewFormItem("", hint))
-	dialog.ShowForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
+	showForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
 		if ok {
 			showErr(p.u.w, svc.PauseAll(atoi(mins.Text, 0), pw.Text))
 		}

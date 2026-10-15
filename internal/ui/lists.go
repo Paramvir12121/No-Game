@@ -185,7 +185,7 @@ func newListsPage(u *UI) *listsPage {
 	save := widget.NewButtonWithIcon("Save", theme.DocumentSaveIcon(), p.save)
 	save.Importance = widget.HighImportance
 	del := widget.NewButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
-		dialog.ShowConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
+		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected
 				withPassword(u.w, u.svc, "Delete an active list", func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
@@ -503,7 +503,7 @@ func (p *listsPage) pickRunning() {
 		}
 		list.Refresh()
 	}
-	d := dialog.NewCustom("Running programs", "Done", container.NewBorder(filter, added, nil, nil, list), p.u.w)
+	d := newCustom("Running programs", "Done", container.NewBorder(filter, added, nil, nil, list), p.u.w)
 	d.Resize(fyne.NewSize(420, 520))
 	d.Show()
 }
@@ -529,7 +529,7 @@ func (p *listsPage) presetDialog() {
 	}
 	sel := widget.NewRadioGroup(names, nil)
 	sel.SetSelected(names[0])
-	dialog.ShowForm("Add a preset list", "Add", "Cancel", []*widget.FormItem{widget.NewFormItem("", sel)}, func(ok bool) {
+	showForm("Add a preset list", "Add", "Cancel", []*widget.FormItem{widget.NewFormItem("", sel)}, func(ok bool) {
 		if !ok {
 			return
 		}

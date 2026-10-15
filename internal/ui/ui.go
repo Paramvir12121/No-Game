@@ -471,11 +471,11 @@ func (u *UI) requestQuit() {
 		u.quit()
 	case errors.Is(err, app.ErrStrict):
 		u.Show()
-		dialog.ShowInformation("Strict block active", "No-Game can't be closed until the strict block ends.", u.w)
+		showInfo("Strict block active", "No-Game can't be closed until the strict block ends.", u.w)
 	case errors.Is(err, app.ErrPassword):
 		u.Show()
 		pw := widget.NewPasswordEntry()
-		dialog.ShowForm("Quit No-Game", "Quit", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
+		showForm("Quit No-Game", "Quit", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
 			if !ok {
 				return
 			}

@@ -336,7 +336,7 @@ func (p *statsPage) export(sessions bool) {
 			showErr(p.u.w, err)
 			return
 		}
-		dialog.ShowInformation("Exported", "Saved "+w.URI().Path(), p.u.w)
+		showInfo("Exported", "Saved "+w.URI().Path(), p.u.w)
 	}, p.u.w)
 	d.SetFileName(name)
 	d.Show()

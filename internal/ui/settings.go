@@ -147,7 +147,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
 
 	delHistory := widget.NewButtonWithIcon("Delete activity history", theme.DeleteIcon(), func() {
-		dialog.ShowConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
+		showConfirm("Delete activity history", "Remove all recorded app usage?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteActivityHistory())
 				p.refresh()
@@ -287,7 +287,7 @@ func (p *settingsPage) save() {
 			return err
 		}
 		p.refresh()
-		dialog.ShowInformation("Saved", "Settings saved.", p.u.w)
+		showInfo("Saved", "Settings saved.", p.u.w)
 		return nil
 	})
 }
@@ -311,7 +311,7 @@ func (p *settingsPage) importPython() {
 		if len(res.Warnings) > 0 {
 			msg += "\n\nSkipped:\n• " + strings.Join(res.Warnings, "\n• ")
 		}
-		dialog.ShowInformation("Import finished", msg, p.u.w)
+		showInfo("Import finished", msg, p.u.w)
 	}, p.u.w)
 	fd.SetFilter(storage.NewExtensionFileFilter([]string{".json"}))
 	fd.Show()
@@ -337,10 +337,10 @@ func (p *settingsPage) checkUpdates(loud bool) {
 			case rel.Newer:
 				link, _ := url.Parse(rel.URL)
 				content := container.NewVBox(widget.NewLabel("No-Game "+rel.Version+" is available."), widget.NewHyperlink("Open the release page", link))
-				dialog.ShowCustom("Update available", "Later", content, p.u.w)
+				showCustom("Update available", "Later", content, p.u.w)
 				p.u.a.SendNotification(fyne.NewNotification("Update available", "No-Game "+rel.Version+" is available."))
 			case loud:
-				dialog.ShowInformation("Up to date", "You have the latest version.", p.u.w)
+				showInfo("Up to date", "You have the latest version.", p.u.w)
 			}
 		})
 	}()

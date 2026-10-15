@@ -10,7 +10,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -494,7 +493,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	if t.Daily() {
 		name = "Edit daily task"
 	}
-	d := dialog.NewForm(name, "Save", "Cancel", items, func(ok bool) {
+	d := newForm(name, "Save", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
 		}
