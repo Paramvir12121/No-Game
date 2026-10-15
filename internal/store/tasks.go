@@ -113,6 +113,15 @@ func (s *Store) SetTaskOrder(ids []int64) error {
 	})
 }
 
+// TaskHasHistory reports whether any focus session or time entry was
+// recorded for the task.
+func (s *Store) TaskHasHistory(id int64) (bool, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM focus_sessions WHERE task_id = ?) +
+		(SELECT COUNT(*) FROM time_entries WHERE task_id = ?)`, id, id).Scan(&n)
+	return n > 0, err
+}
+
 // MarkReminded records that a due reminder was shown.
 func (s *Store) MarkReminded(id int64, at time.Time) error {
 	_, err := s.db.Exec(`UPDATE tasks SET reminded_at = ? WHERE id = ?`, at.Unix(), id)

@@ -2,6 +2,7 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"nogame/internal/model"
 )
@@ -117,6 +118,13 @@ func TestMoveTaskTo(t *testing.T) {
 	if got := order(); got != "DCBAH" {
 		t.Fatalf("order %s", got)
 	}
+
+	// In a filtered view only the visible tasks trade places; the others
+	// keep their slots (here C and H stay 2nd and 5th).
+	e.s.MoveTaskTo([]int64{ids[3], ids[1], ids[0]}, ids[0], 0) // view D B A: A first
+	if got := order(); got != "ACDBH" {
+		t.Fatalf("filtered move: order %s, want ACDBH", got)
+	}
 }
 
 func TestQuickAddInListWithSpaces(t *testing.T) {
@@ -138,5 +146,88 @@ func TestQuickAddInListWithSpaces(t *testing.T) {
 		if p.Name == "My_List" {
 			t.Fatal("no duplicate list may be created")
 		}
+	}
+}
+
+func TestReopenRepeatingTaskRemovesItsNextOccurrence(t *testing.T) {
+	e := newEnv(t)
+	open := func() []model.Task {
+		all, _ := e.s.Tasks()
+		var out []model.Task
+		for _, x := range all {
+			if x.Status == model.TaskTodo {
+				out = append(out, x)
+			}
+		}
+		return out
+	}
+	task, err := e.s.QuickAdd("Water plants today *daily")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.CompleteTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(open()); n != 1 || open()[0].ID == task.ID {
+		t.Fatalf("completing should leave just the next occurrence open, got %d", n)
+	}
+	// Un-ticking it brings the original back and drops the copy.
+	if err := e.s.ReopenTask(task.ID); err != nil {
+		t.Fatal(err)
+	}
+	if o := open(); len(o) != 1 || o[0].ID != task.ID {
+		t.Fatalf("after reopening: %+v, want only the original", o)
+	}
+
+	// A next occurrence that has been worked on is kept.
+	e.s.CompleteTask(task.ID)
+	next := open()[0]
+	if err := e.s.AddManualEntry(next.ID, e.now.Add(-time.Hour), 10*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	e.s.ReopenTask(task.ID)
+	if n := len(open()); n != 2 {
+		t.Fatalf("a worked-on occurrence must be kept, %d open", n)
+	}
+	// So is one that was changed.
+	e2 := newEnv(t)
+	task2, _ := e2.s.QuickAdd("Stretch today *daily")
+	e2.s.CompleteTask(task2.ID)
+	all, _ := e2.s.Tasks()
+	for _, x := range all {
+		if x.Status == model.TaskTodo {
+			x.Title = "Stretch (longer)"
+			e2.s.SaveTask(x)
+		}
+	}
+	e2.s.ReopenTask(task2.ID)
+	all, _ = e2.s.Tasks()
+	if len(all) != 2 {
+		t.Fatalf("a renamed occurrence must be kept, %d tasks", len(all))
+	}
+}
+
+func TestProjectNamesAreUnique(t *testing.T) {
+	e := newEnv(t)
+	school, err := e.s.SaveProject(model.Project{Name: "School"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.SaveProject(model.Project{Name: " school "}); err == nil {
+		t.Fatal("a second project called school must be refused")
+	}
+	work, _ := e.s.SaveProject(model.Project{Name: "Work"})
+	work.Name = "SCHOOL"
+	if _, err := e.s.SaveProject(work); err == nil {
+		t.Fatal("renaming onto another project's name must be refused")
+	}
+	school.Name, school.Archived = "School", true // saving itself is fine
+	if _, err := e.s.SaveProject(school); err != nil {
+		t.Fatal(err)
+	}
+	// Quick add with #school finds the existing project.
+	task, _ := e.s.QuickAdd("Essay #school")
+	if task.ProjectID != school.ID {
+		t.Fatalf("quick add made project %d, want %d", task.ProjectID, school.ID)
 	}
 }

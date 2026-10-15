@@ -305,7 +305,7 @@ func (p *settingsPage) importPython() {
 			showErr(p.u.w, err)
 			return
 		}
-		msg := fmt.Sprintf("Imported %d schedules and %d block lists.", res.Schedules, res.Lists)
+		msg := fmt.Sprintf("Imported %s and %s.", plural(res.Schedules, "schedule"), plural(res.Lists, "block list"))
 		if res.PasswordImported {
 			msg += " The override password was imported too."
 		}

@@ -323,8 +323,11 @@ func (u *UI) clock() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	n := 0
+	minute := time.Now().Truncate(time.Minute)
 	for now := range t.C {
 		n++
+		newMinute := !now.Truncate(time.Minute).Equal(minute)
+		minute = now.Truncate(time.Minute)
 		fyne.Do(func() {
 			if u.visible {
 				for _, p := range []page{u.dash, u.stats} {
@@ -332,11 +335,26 @@ func (u *UI) clock() {
 						tk.tick(now)
 					}
 				}
+				if newMinute {
+					u.everyMinute()
+				}
 			}
 			if n%5 == 0 {
 				u.updateTray()
 			}
 		})
+	}
+}
+
+// everyMinute redraws the task list on screen, so due dates move on at
+// midnight ("Tomorrow" becomes "Today") and tasks turn overdue when their
+// due time passes. Unchanged rows are reused, so this is cheap.
+func (u *UI) everyMinute() {
+	switch u.current {
+	case pageTasks:
+		u.tasks.refresh()
+	case pageDash:
+		u.dash.refreshChecklist()
 	}
 }
 
@@ -392,7 +410,7 @@ func (u *UI) updateTray() {
 		src := pol.Active[0]
 		status = fmt.Sprintf("Blocking: %s until %s", src.Title, src.Until.Format("15:04"))
 		if len(pol.Active) > 1 {
-			status = fmt.Sprintf("Blocking: %d sources", len(pol.Active))
+			status = "Blocking: " + plural(len(pol.Active), "source")
 		}
 	} else if len(pol.Overridden) > 0 {
 		status = "Blocking paused"

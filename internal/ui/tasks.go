@@ -60,16 +60,7 @@ func newTasksPage(u *UI) *tasksPage {
 
 	p.quick = widget.NewEntry()
 	p.quick.SetPlaceHolder("Add a task: Read ch.4 #french !2 ~3 tomorrow 9am *weekdays")
-	p.quick.OnSubmitted = func(s string) {
-		if strings.TrimSpace(s) == "" {
-			return
-		}
-		if _, err := u.svc.QuickAdd(s); err != nil {
-			showErr(u.w, err)
-			return
-		}
-		p.quick.SetText("")
-	}
+	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.quick.OnSubmitted(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
 	const syntax = "#project   !1–!3 priority   ~N pomodoros   today/tomorrow/mon…/2026-10-31   9am/14:30   *daily *weekdays *weekly *every3"
@@ -90,7 +81,16 @@ func newTasksPage(u *UI) *tasksPage {
 			return
 		}
 		hint.Importance = widget.LowImportance
-		hint.SetText(previewText(parsed, parsed.Project, u.svc.Now()))
+		project := parsed.Project
+		if project == "" {
+			if id := p.projIDs[p.project.Selected]; id > 0 {
+				project = p.project.Selected
+			}
+		}
+		if parsed.Due.IsZero() {
+			parsed.Due = p.defaultDue()
+		}
+		hint.SetText(previewText(parsed, project, u.svc.Now()))
 	}
 
 	p.rows = newRowCache()
@@ -111,6 +111,46 @@ func newTasksPage(u *UI) *tasksPage {
 }
 
 func (p *tasksPage) content() fyne.CanvasObject { return p.root }
+
+// addTask adds quick-add text where you are looking: into the selected
+// project (unless the text names one with #), due today in the Today view
+// and tomorrow in Upcoming (unless it has a date), so it doesn't vanish
+// from view. Added from Completed, it switches to All open.
+func (p *tasksPage) addTask(s string) {
+	if strings.TrimSpace(s) == "" {
+		return
+	}
+	t, err := p.u.svc.QuickAddIn(s, max(p.projIDs[p.project.Selected], 0))
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	if due := p.defaultDue(); t.DueAt.IsZero() && !due.IsZero() {
+		t.DueAt = due
+		if _, err := p.u.svc.SaveTask(t); err != nil {
+			showErr(p.u.w, err)
+		}
+	}
+	p.quick.SetText("")
+	if p.view.Selected == viewDone {
+		p.view.SetSelected(viewOpen)
+	}
+}
+
+// defaultDue is the due date a task added in the current view gets when
+// its text has none: today in Today, tomorrow in Upcoming (no time of day).
+func (p *tasksPage) defaultDue() time.Time {
+	day := p.u.svc.Now()
+	switch p.view.Selected {
+	case viewToday:
+	case viewUpcoming:
+		day = day.AddDate(0, 0, 1)
+	default:
+		return time.Time{}
+	}
+	y, m, d := day.Date()
+	return time.Date(y, m, d, 23, 59, 0, 0, day.Location())
+}
 
 func (p *tasksPage) refresh() {
 	if p.sort.deferRefresh(p.refresh) { // not under a drag
@@ -189,7 +229,7 @@ func (p *tasksPage) refresh() {
 	if len(p.shown) == 0 {
 		p.empty.SetText("No tasks here.")
 	} else {
-		p.empty.SetText(fmt.Sprintf("%d tasks", len(p.shown)))
+		p.empty.SetText(plural(len(p.shown), "task"))
 	}
 }
 
@@ -200,9 +240,14 @@ func (p *tasksPage) canReorder() bool {
 }
 
 // rowSig is everything a task row shows, so unchanged rows are reused.
+// The date and whether the task is overdue are part of it: "Tomorrow"
+// must become "Today" after midnight, and a task turns overdue when its
+// due time passes.
 func (p *tasksPage) rowSig(t model.Task, now time.Time) string {
-	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%s|%v|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
-		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.projects[t.ProjectID].Name, p.canReorder(), relDay(now, now))
+	overdue := !t.DueAt.IsZero() && t.DueAt.Before(now)
+	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%s|%v|%s|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
+		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.projects[t.ProjectID].Name, p.canReorder(),
+		now.Format("2006-01-02"), overdue)
 }
 
 // taskRow: [grip][check] title / meta ............ [focus][edit][delete].
@@ -237,10 +282,10 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		parts = append(parts, d)
 	}
 	if t.EstimatePomos > 0 {
-		parts = append(parts, fmt.Sprintf("~%d pomodoros", t.EstimatePomos))
+		parts = append(parts, "~"+plural(t.EstimatePomos, "pomodoro"))
 	}
 	if c := p.steps[t.ID]; c[1] > 0 {
-		parts = append(parts, fmt.Sprintf("%d/%d steps", c[0], c[1]))
+		parts = append(parts, fmt.Sprintf("%d/%s", c[0], plural(c[1], "step")))
 	}
 	if r := tasks.DescribeRecurrence(t.Recurrence); r != "" {
 		parts = append(parts, "repeats "+strings.ToLower(r))
@@ -319,9 +364,32 @@ func (p *tasksPage) editDialog(t model.Task) {
 			tm.SetText(d.Format("15:04"))
 		}
 	}
-	repeat := widget.NewSelect(repeatOptions, nil)
 	every := widget.NewEntry()
-	every.SetPlaceHolder("N")
+	every.SetPlaceHolder("2")
+	every.OnChanged = func(s string) { // whole days only
+		digits := strings.Map(func(r rune) rune {
+			if r >= '0' && r <= '9' {
+				return r
+			}
+			return -1
+		}, s)
+		if digits != s {
+			every.SetText(digits)
+		}
+	}
+	everyBox := container.NewBorder(nil, nil, widget.NewLabel("every"), widget.NewLabel("days"), every)
+	// The number of days is only asked for "Every N days".
+	repeat := widget.NewSelect(repeatOptions, func(string) {})
+	repeat.OnChanged = func(string) {
+		if repeat.SelectedIndex() == 4 {
+			if every.Text == "" {
+				every.SetText("2")
+			}
+			everyBox.Show()
+		} else {
+			everyBox.Hide()
+		}
+	}
 	switch {
 	case t.Recurrence == "":
 		repeat.SetSelectedIndex(0)
@@ -335,6 +403,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		repeat.SetSelectedIndex(4)
 		every.SetText(strings.TrimPrefix(t.Recurrence, "every:"))
 	}
+	repeat.OnChanged(repeat.Selected) // show or hide the day count
 	name := "Edit task"
 	if t.ID == 0 {
 		name = "New task"
@@ -347,7 +416,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		widget.NewFormItem("Estimate (pomodoros)", est),
 		widget.NewFormItem("Due date", date),
 		widget.NewFormItem("Due time", tm),
-		widget.NewFormItem("Repeat", container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(60, 36), every), repeat)),
+		widget.NewFormItem("Repeat", container.NewVBox(repeat, everyBox)),
 	}
 	if t.ID != 0 { // steps are saved as they are edited
 		items = append(items, widget.NewFormItem("Steps", p.stepsEditor(t.ID)))
@@ -389,7 +458,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 			}
 			t.Recurrence = fmt.Sprintf("weekly:%d", int(base.Weekday()))
 		case 4:
-			t.Recurrence = "every:" + strings.TrimSpace(every.Text)
+			t.Recurrence = fmt.Sprintf("every:%d", max(atoi(every.Text, 2), 1))
 		default:
 			t.Recurrence = ""
 		}

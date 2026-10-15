@@ -165,7 +165,7 @@ func (p *statsPage) refresh() {
 	if r.FocusPhases > 0 {
 		rate = fmt.Sprintf("%.0f%%", r.CompletionRate*100)
 	}
-	p.rateT.set(rate, fmt.Sprintf("%d of %d focus sessions ran to the end", r.TotalPomodoros, r.FocusPhases))
+	p.rateT.set(rate, fmt.Sprintf("%d of %s ran to the end", r.TotalPomodoros, plural(r.FocusPhases, "focus session")))
 	p.taskT.set(fmt.Sprint(r.TotalTasksDone), delta(r.TotalTasksDone, prevVal(prev, func(x *stats.Report) int { return x.TotalTasksDone })))
 	p.blkT.set(fmt.Sprint(r.TotalBlocks), "")
 
@@ -180,7 +180,7 @@ func (p *statsPage) refresh() {
 		} else {
 			labels[i] = d.Format("2 Jan")
 		}
-		tips[i] = fmt.Sprintf("%s: %s focus, %d pomodoros", d.Format("Mon 2 Jan"), fmtDur(r.FocusSec[i]), r.Pomodoros[i])
+		tips[i] = fmt.Sprintf("%s: %s focus, %s", d.Format("Mon 2 Jan"), fmtDur(r.FocusSec[i]), plural(r.Pomodoros[i], "pomodoro"))
 	}
 	goal := float64(p.u.svc.Settings().DailyGoalMin)
 	p.daily.setDraw(barSpec{values: vals, labels: labels, tips: tips, color: cFocus(), goal: goal, fmtY: minutesAxis, steps: minuteSteps}.draw)

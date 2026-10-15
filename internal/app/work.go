@@ -166,15 +166,53 @@ func (s *Service) UndoComplete(c Completion) error {
 	return nil
 }
 
-// ReopenTask marks a done task as todo again.
+// ReopenTask marks a done task as todo again. For a repeating task it also
+// removes the next occurrence that completing it created, unless that one
+// has been worked on or changed since, so the task isn't listed twice.
 func (s *Service) ReopenTask(id int64) error {
 	t, err := s.st.Task(id)
 	if err != nil {
 		return err
 	}
+	if t.Status == model.TaskDone && t.Recurrence != "" {
+		if next, ok := s.spawnedBy(t); ok {
+			if err := s.st.DeleteTask(next.ID); err != nil {
+				return err
+			}
+		}
+	}
 	t.Status, t.CompletedAt = model.TaskTodo, time.Time{}
 	_, err = s.SaveTask(t)
 	return err
+}
+
+// spawnedBy finds the untouched next occurrence that completing t created:
+// an open copy made at the moment t was completed, still with t's title,
+// project, repeat rule and the due date that completion gave it, never
+// worked on and not the timer's current task.
+func (s *Service) spawnedBy(t model.Task) (model.Task, bool) {
+	due, ok := tasks.NextDue(t.Recurrence, t.DueAt, t.CompletedAt)
+	if !ok {
+		return model.Task{}, false
+	}
+	all, err := s.st.Tasks()
+	if err != nil {
+		return model.Task{}, false
+	}
+	for _, n := range all {
+		if n.ID == t.ID || n.Status != model.TaskTodo || !n.CreatedAt.Equal(t.CompletedAt) ||
+			n.Title != t.Title || n.ProjectID != t.ProjectID || n.Recurrence != t.Recurrence || !n.DueAt.Equal(due) {
+			continue
+		}
+		if s.timer.State().TaskID == n.ID {
+			continue
+		}
+		if worked, err := s.st.TaskHasHistory(n.ID); err != nil || worked {
+			continue
+		}
+		return n, true
+	}
+	return model.Task{}, false
 }
 
 // DeleteTask removes a task.
@@ -202,36 +240,44 @@ func (s *Service) MoveTask(visible []int64, id int64, delta int) error {
 }
 
 // MoveTaskTo moves a task to position to among the given visible IDs (as
-// when dragging it in a list). Tasks not in view keep their order after
-// the visible ones.
+// when dragging it in a filtered list). Only the visible tasks swap places:
+// tasks not in view keep their positions, so reordering "Today" or one
+// project doesn't shuffle the rest.
 func (s *Service) MoveTaskTo(visible []int64, id int64, to int) error {
-	order := make([]int64, 0, len(visible))
+	moved := make([]int64, 0, len(visible))
 	found := false
 	for _, v := range visible {
 		if v == id {
 			found = true
 			continue
 		}
-		order = append(order, v)
+		moved = append(moved, v)
 	}
 	if !found {
 		return nil
 	}
-	to = min(max(to, 0), len(order))
-	order = append(order[:to], append([]int64{id}, order[to:]...)...)
+	to = min(max(to, 0), len(moved))
+	moved = append(moved[:to], append([]int64{id}, moved[to:]...)...)
 	all, err := s.st.Tasks()
 	if err != nil {
 		return err
 	}
 	inView := map[int64]bool{}
-	for _, v := range order {
+	for _, v := range moved {
 		inView[v] = true
 	}
+	// Visible tasks fill the slots visible tasks held, in their new order.
+	order := make([]int64, 0, len(all))
+	next := 0
 	for _, t := range all {
-		if !inView[t.ID] {
+		if inView[t.ID] {
+			order = append(order, moved[next])
+			next++
+		} else {
 			order = append(order, t.ID)
 		}
 	}
+	order = append(order, moved[next:]...) // visible IDs the store didn't know (none in practice)
 	if err := s.st.SetTaskOrder(order); err != nil {
 		return err
 	}
@@ -245,7 +291,16 @@ func (s *Service) SaveProject(p model.Project) (model.Project, error) {
 	if p.Name == "" {
 		return p, fmt.Errorf("a project needs a name")
 	}
-	p, err := s.st.SaveProject(p)
+	existing, err := s.st.Projects()
+	if err != nil {
+		return p, err
+	}
+	for _, o := range existing {
+		if o.ID != p.ID && strings.EqualFold(o.Name, p.Name) {
+			return p, fmt.Errorf("there is already a project called %q", o.Name)
+		}
+	}
+	p, err = s.st.SaveProject(p)
 	if err == nil {
 		s.emit(Event{Kind: EvTasks})
 	}
