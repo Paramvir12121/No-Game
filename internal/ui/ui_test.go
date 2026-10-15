@@ -663,6 +663,18 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 			t.Errorf("%s button is right of the full-screen button", p.key)
 		}
 	}
+	clockX, soundsX := float32(0), float32(0)
+	for _, p := range d.panels {
+		switch p.key {
+		case "clock":
+			clockX = abs(p.btn).X
+		case "sounds":
+			soundsX = abs(p.btn).X
+		}
+	}
+	if clockX >= soundsX {
+		t.Error("the clock button comes first, then sounds")
+	}
 	if abs(d.lock).X < mid {
 		t.Error("the lock stays on the right")
 	}

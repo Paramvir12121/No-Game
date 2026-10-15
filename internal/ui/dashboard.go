@@ -93,14 +93,14 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, p.clockWidth()) })
 
 	// Panels the bottom docks show and hide (like the reference app): the
-	// sounds and clock on the left, the rest on the right.
+	// clock and sounds on the left, the rest on the right.
 	p.panels = []*dockPanel{
 		{key: "tasks", icon: iconTasksDock, on: true},
 		{key: "timer", icon: iconTomato, on: true},
 		{key: "today", icon: theme.CalendarIcon(), on: true},
 		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
-		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
 		{key: "clock", icon: iconBreak, on: true, left: true},
+		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
