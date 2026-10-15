@@ -43,7 +43,8 @@ type schedPage struct {
 
 func newSchedPage(u *UI) *schedPage {
 	p := &schedPage{u: u, start: app.WeekStart(time.Now())}
-	p.head = newChart(fyne.NewSize(420, 40), nil)
+	p.head = newChart(fyne.NewSize(420, calHeadH), nil)
+	p.head.onTap = p.tapped
 	p.strip = newChart(fyne.NewSize(420, calRowH), nil)
 	p.strip.onTap = p.tapped
 	p.grid = newChart(fyne.NewSize(420, 24*calHourH), nil)
@@ -57,11 +58,11 @@ func newSchedPage(u *UI) *schedPage {
 	p.weekLb = widget.NewLabelWithStyle("", fyne.TextAlignLeading, headingStyle)
 	p.sum = widget.NewLabel("")
 	p.sum.Importance = widget.LowImportance
-	legend := legend([]string{"Focus time", "Done", "Not done", "Schedule block"},
-		[]color.Color{cFocus(), cProductive(), cDistracting(), withAlpha(accent, 0x60)})
+	legend := legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})
 	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), container.NewHBox(p.sum, legend))
 
-	p.body = container.NewBorder(container.NewVBox(top, p.head, p.strip, widget.NewSeparator()), nil, nil, nil, p.scroll)
+	p.body = container.NewBorder(container.NewVBox(top, p.head, widget.NewSeparator()),
+		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)
 	blocks := widget.NewButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
 	blocks.Importance = widget.HighImportance
 	p.root = u.newPageFrame("Calendar", "Your week: tasks done, not done and to come, time focused, and schedule blocks. Click an empty hour to schedule a block there.",
@@ -133,8 +134,8 @@ func (p *schedPage) tapped(id int) {
 	case id >= calIDNone:
 	case id >= calIDSlot:
 		day, hour := (id-calIDSlot)/24, (id-calIDSlot)%24
-		wd := stats.AddDays(p.start, day).Weekday()
-		p.editDialog(p.newBlock(1<<uint(wd), hour*60, min(hour+1, 24)*60%(24*60)))
+		date := stats.AddDays(p.start, day)
+		p.editDialog(p.newBlock(1<<uint(date.Weekday()), hour*60, min(hour+1, 24)*60%(24*60), date))
 	case id >= calIDMore:
 		p.dayDialog(id - calIDMore)
 	case id >= calIDTask:
@@ -150,9 +151,10 @@ func (p *schedPage) tapped(id int) {
 	}
 }
 
-// newBlock is a new schedule block with the given days and times.
-func (p *schedPage) newBlock(days uint8, from, to int) model.Schedule {
-	return model.Schedule{DaysMask: days, StartMin: from, EndMin: to, Enabled: true,
+// newBlock is a new schedule block with the given days and times, starting
+// on the given date.
+func (p *schedPage) newBlock(days uint8, from, to int, starts time.Time) model.Schedule {
+	return model.Schedule{DaysMask: days, StartMin: from, EndMin: to, Enabled: true, ValidFrom: starts.Format(stats.DayLayout),
 		Action: model.ActionTerminate, Priority: 1, Color: nextColor(len(p.u.svc.Schedules())),
 		BlockListID: p.u.svc.Settings().FocusBlockListID}
 }
@@ -161,7 +163,7 @@ func (p *schedPage) newBlock(days uint8, from, to int) model.Schedule {
 func (p *schedPage) dayDialog(i int) {
 	day := stats.AddDays(p.week.Start, i)
 	box := container.NewVBox()
-	for _, t := range tasksByDay(p.week)[i] {
+	for _, t := range tasksByDay(p.week, nil)[i] {
 		fill, dotC, hollow := calTaskColors(t.State)
 		dot := canvas.NewCircle(dotC)
 		if hollow {
@@ -180,7 +182,7 @@ func (p *schedPage) dayDialog(i int) {
 // blocksDialog lists the schedule blocks, with a button for a new one.
 func (p *schedPage) blocksDialog() {
 	add := widget.NewButtonWithIcon("New block", theme.ContentAddIcon(), func() {
-		p.editDialog(p.newBlock(0b0111110, 9*60, 17*60))
+		p.editDialog(p.newBlock(0b0111110, 9*60, 17*60, time.Now()))
 	})
 	add.Importance = widget.HighImportance
 	hint := widget.NewLabel("A schedule block shuts out a block list at set times each week, and can start a focus session. Blocks that end before they start run past midnight.")
@@ -295,9 +297,9 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 			days.Selected = append(days.Selected, dayNames[i])
 		}
 	}
-	start := widget.NewEntry()
+	start := newTimeField(p.u.w)
 	start.SetText(schedule.FormatMin(sc.StartMin))
-	end := widget.NewEntry()
+	end := newTimeField(p.u.w)
 	end.SetText(schedule.FormatMin(sc.EndMin))
 	lists := newListPicker("Don't block (focus block only)")
 	lists.load(svc.BlockLists(), sc.BlockListID)
@@ -309,14 +311,21 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	strict.SetChecked(sc.Strict)
 	enabled := widget.NewCheck("Enabled", nil)
 	enabled.SetChecked(sc.Enabled)
-	from := widget.NewEntry()
-	from.SetPlaceHolder("YYYY-MM-DD (optional)")
+	from := newDateField(p.u.w, "YYYY-MM-DD (optional)", nil)
 	from.SetText(sc.ValidFrom)
-	until := widget.NewEntry()
-	until.SetPlaceHolder("YYYY-MM-DD (optional)")
+	until := newDateField(p.u.w, "YYYY-MM-DD (optional)", nil)
 	until.SetText(sc.ValidUntil)
-	skips := widget.NewEntry()
-	skips.SetPlaceHolder("Dates to skip, comma separated")
+	// Picking a day adds it to the dates to skip.
+	skips := newDateField(p.u.w, "Dates to skip, comma separated", func(e *widget.Entry, d time.Time) {
+		day := d.Format(stats.DayLayout)
+		if strings.Contains(e.Text, day) {
+			return
+		}
+		if t := strings.TrimRight(strings.TrimSpace(e.Text), ","); t != "" {
+			day = t + ", " + day
+		}
+		e.SetText(day)
+	})
 	skips.SetText(strings.Join(sc.Exceptions, ", "))
 
 	name := "New schedule block"

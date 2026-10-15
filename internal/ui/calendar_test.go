@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
@@ -181,5 +182,133 @@ func TestColorPicker(t *testing.T) {
 	w.Resize(p.obj.MinSize())
 	if a, b := p.swatches[0].Position().Y, p.swatches[colorRow].Position().Y; b <= a {
 		t.Fatal("two rows")
+	}
+}
+
+func TestCalendarTasksDoneDuringFocus(t *testing.T) {
+	test.NewTempApp(t)
+	now := time.Date(2026, 10, 15, 11, 0, 0, 0, time.Local) // Thursday
+	mon := app.WeekStart(now)
+	tue := mon.AddDate(0, 0, 1)
+	w := &app.CalWeek{Start: mon, TaskTitles: map[int64]string{},
+		Focus: []model.TimeEntry{{Start: tue.Add(9 * time.Hour), End: tue.Add(11 * time.Hour), Seconds: 7200}}}
+	w.Tasks = []app.CalTask{
+		{TaskID: 1, Title: "Essay", Day: tue, At: tue.Add(10 * time.Hour), State: app.CalDone},   // during focus
+		{TaskID: 2, Title: "Laundry", Day: tue, At: tue.Add(18 * time.Hour), State: app.CalDone}, // after it
+		{TaskID: 3, Title: "Gym", Day: tue, State: app.CalMissed},
+	}
+	// The task row lists only what wasn't done during focus time.
+	var row []string
+	for _, x := range stripTasks(w)[1] {
+		row = append(row, x.Title)
+	}
+	if strings.Join(row, ",") != "Laundry,Gym" {
+		t.Fatalf("task row %v", row)
+	}
+	// The focus block shows the task done in it.
+	objs, hits := calGridDraw(w, nil, now)(fyne.NewSize(1000, 24*calHourH))
+	var names []string
+	for _, o := range objs {
+		if x, ok := o.(*canvas.Text); ok {
+			names = append(names, x.Text)
+		}
+	}
+	if !strings.Contains(strings.Join(names, "|"), "Essay") {
+		t.Fatalf("focus block texts %v", names)
+	}
+	tipOK := false
+	for _, h := range hits {
+		tipOK = tipOK || strings.Contains(h.tip, "done: Essay (10:00)")
+	}
+	if !tipOK {
+		t.Fatal("the focus tip names the task done")
+	}
+	// The top shows the share done as a bar: 2 of 3, green over orange.
+	objs, hits = calHeadDraw(w, now)(fyne.NewSize(1000, calHeadH))
+	tip := ""
+	for _, h := range hits {
+		tip += h.tip
+	}
+	if tip != "2 of 3 tasks done · 1 not done" {
+		t.Fatalf("head tip %q", tip)
+	}
+	var green, orange float32
+	for _, o := range objs {
+		if r, ok := o.(*canvas.Rectangle); ok {
+			switch r.FillColor {
+			case cProductive():
+				green = r.Size().Width
+			case calOrange():
+				orange = r.Size().Width
+			}
+		}
+	}
+	if orange == 0 || green < orange*0.6 || green > orange*0.7 {
+		t.Fatalf("bar green %v of %v", green, orange)
+	}
+}
+
+func TestBlockDialogPickers(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSched)
+	p := u.sched
+	// A new block from the button starts today.
+	for _, b := range deepFind[*widget.Button](p.root) {
+		if b.Text == "Schedule blocks" {
+			test.Tap(b)
+		}
+	}
+	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
+		if b.Text == "New block" {
+			test.Tap(b)
+		}
+	}
+	top := u.w.Canvas().Overlays().Top()
+	var dates, times []*widget.Entry
+	for _, e := range deepFind[*widget.Entry](top) {
+		if b, ok := e.ActionItem.(*widget.Button); ok {
+			if b.Icon == theme.CalendarIcon() {
+				dates = append(dates, e)
+			} else {
+				times = append(times, e)
+			}
+		}
+	}
+	if len(dates) != 3 || len(times) != 2 {
+		t.Fatalf("%d date fields, %d time fields", len(dates), len(times))
+	}
+	if today := time.Now().Format("2006-01-02"); dates[0].Text != today {
+		t.Fatalf("Starts on %q, want today %s", dates[0].Text, today)
+	}
+	// The time picker sets hours and minutes.
+	test.Tap(times[0].ActionItem.(*widget.Button))
+	pick := u.w.Canvas().Overlays().Top()
+	for _, label := range []string{"14", ":30"} {
+		for _, b := range deepFind[*widget.Button](pick) {
+			if b.Text == label {
+				test.Tap(b)
+				break
+			}
+		}
+	}
+	if times[0].Text != "14:30" {
+		t.Fatalf("From %q", times[0].Text)
+	}
+	// The calendar picker fills a date in; for skip dates it adds one.
+	test.Tap(dates[2].ActionItem.(*widget.Button))
+	cal := deepFind[*widget.Calendar](u.w.Canvas().Overlays().Top())
+	if len(cal) != 1 {
+		t.Fatal("a calendar opens")
+	}
+	for _, b := range deepFind[*widget.Button](cal[0]) {
+		if b.Text == "20" {
+			test.Tap(b)
+			break
+		}
+	}
+	if !strings.HasSuffix(dates[2].Text, "-20") {
+		t.Fatalf("skip dates %q", dates[2].Text)
 	}
 }
