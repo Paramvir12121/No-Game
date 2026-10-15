@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"sort"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -17,13 +18,15 @@ import (
 )
 
 // The calendar shows one week, Monday to Sunday, in three parts that share
-// their columns: the day names, a row of each day's tasks, and an hour grid
-// (scrolled) with the focus time as solid blocks over the schedule blocks,
-// which are drawn semi-transparent.
+// their columns: the day names with the time focused and how many tasks got
+// done, an hour grid (scrolled) with the focus time as solid blocks over the
+// schedule blocks, drawn semi-transparent, and under it each day's tasks.
+// A task ticked off during focus time shows in that block instead.
 
 const (
 	calLeft    = 48 // the hour labels' gutter
-	calHourH   = 44
+	calHourH   = 30
+	calHeadH   = 54
 	calRowH    = 20 // one task in the task row
 	calMaxRows = 5  // more than this and the last row says "+N more"
 )
@@ -41,13 +44,16 @@ const (
 func calCols(width float32) float32 { return (width - calLeft) / 7 }
 
 // calHeadDraw draws the day names, today highlighted, with the time
-// focused under each.
+// focused under each and a bar of the tasks done (green) and not done
+// (orange). Days to come say how many tasks are planned.
 func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 		var objs []fyne.CanvasObject
+		var hits []hit
 		colW := calCols(size.Width)
 		focused := focusPerDay(w)
 		today := stats.StartOfDay(now)
+		done, open := dayCounts(w)
 		for i := 0; i < 7; i++ {
 			day := stats.AddDays(w.Start, i)
 			x := calLeft + float32(i)*colW
@@ -65,9 +71,62 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 			if secs := focused[i]; secs > 0 {
 				objs = append(objs, place(text(fmtDur(secs)+" focused", cMuted(), theme.CaptionTextSize(), fyne.TextAlignCenter), x, 25, colW, 12))
 			}
+			bx, bw, by := x+12, colW-24, float32(42)
+			switch n := done[i] + open[i]; {
+			case n == 0:
+			case day.After(today):
+				objs = append(objs, place(text(plural(open[i], "task")+" to do", cMuted(), theme.CaptionTextSize(), fyne.TextAlignCenter), x, by-3, colW, 12))
+			default:
+				track := canvas.NewRectangle(calOrange())
+				track.CornerRadius = 3
+				objs = append(objs, place(track, bx, by, bw, 6))
+				if done[i] > 0 {
+					g := canvas.NewRectangle(cProductive())
+					g.CornerRadius = 3
+					objs = append(objs, place(g, bx, by, bw*float32(done[i])/float32(n), 6))
+				}
+				hits = append(hits, hit{pos: fyne.NewPos(bx, by-4), size: fyne.NewSize(bw, 14),
+					tip: fmt.Sprintf("%d of %d tasks done · %d not done", done[i], n, open[i])})
+			}
 		}
-		return objs, nil
+		return objs, hits
 	}
+}
+
+// calOrange marks tasks not done.
+func calOrange() color.Color { return cDistracting() }
+
+// dayCounts is how many tasks each day had done and not (yet) done.
+func dayCounts(w *app.CalWeek) (done, open [7]int) {
+	for i, list := range tasksByDay(w, nil) {
+		for _, t := range list {
+			if t.State == app.CalDone {
+				done[i]++
+			} else {
+				open[i]++
+			}
+		}
+	}
+	return done, open
+}
+
+// focusDone matches each task ticked off during focus time to that focus
+// entry (by index): it shows in the focus block, not in the task row.
+func focusDone(w *app.CalWeek) (byFocus map[int][]app.CalTask, inFocus map[int]bool) {
+	byFocus, inFocus = map[int][]app.CalTask{}, map[int]bool{}
+	for ti, t := range w.Tasks {
+		if t.State != app.CalDone || t.At.IsZero() {
+			continue
+		}
+		for fi, e := range w.Focus {
+			if !t.At.Before(e.Start) && !t.At.After(e.End.Add(time.Minute)) {
+				byFocus[fi] = append(byFocus[fi], t)
+				inFocus[ti] = true
+				break
+			}
+		}
+	}
+	return byFocus, inFocus
 }
 
 // focusPerDay is the time worked on each day of the week, in seconds.
@@ -89,10 +148,14 @@ func focusPerDay(w *app.CalWeek) [7]int {
 	return out
 }
 
-// tasksByDay splits the week's tasks into its seven days.
-func tasksByDay(w *app.CalWeek) [7][]app.CalTask {
+// tasksByDay splits the week's tasks into its seven days, leaving out
+// those in skip (indexes into w.Tasks).
+func tasksByDay(w *app.CalWeek, skip map[int]bool) [7][]app.CalTask {
 	var out [7][]app.CalTask
-	for _, t := range w.Tasks {
+	for ti, t := range w.Tasks {
+		if skip[ti] {
+			continue
+		}
 		i := int(t.Day.Sub(w.Start).Hours()+12) / 24
 		if i >= 0 && i < 7 {
 			out[i] = append(out[i], t)
@@ -101,10 +164,17 @@ func tasksByDay(w *app.CalWeek) [7][]app.CalTask {
 	return out
 }
 
+// stripTasks are the tasks the row under the grid lists: all but those
+// ticked off during focus time.
+func stripTasks(w *app.CalWeek) [7][]app.CalTask {
+	_, inFocus := focusDone(w)
+	return tasksByDay(w, inFocus)
+}
+
 // calStripRows is how many task rows the strip needs (at least one).
 func calStripRows(w *app.CalWeek) int {
 	n := 1
-	for _, d := range tasksByDay(w) {
+	for _, d := range stripTasks(w) {
 		n = max(n, min(len(d), calMaxRows))
 	}
 	return n
@@ -128,9 +198,9 @@ func calTaskColors(s app.CalState) (fill, dot color.Color, hollow bool) {
 	case app.CalDone:
 		return withAlpha(cProductive(), 0x30), cProductive(), false
 	case app.CalMissed:
-		return withAlpha(cDistracting(), 0x28), cDistracting(), false
+		return withAlpha(calOrange(), 0x28), calOrange(), false
 	case app.CalOverdue:
-		return withAlpha(cDistracting(), 0x18), cDistracting(), true
+		return withAlpha(calOrange(), 0x18), calOrange(), true
 	}
 	return tileFill(), cMuted(), true
 }
@@ -144,7 +214,7 @@ func calStripDraw(w *app.CalWeek) drawFunc {
 		colW := calCols(size.Width)
 		capSize := theme.CaptionTextSize() + 1
 		objs = append(objs, place(text("Tasks", cMuted(), theme.CaptionTextSize(), fyne.TextAlignTrailing), 0, 4, calLeft-8, 12))
-		for i, list := range tasksByDay(w) {
+		for i, list := range stripTasks(w) {
 			x := calLeft + float32(i)*colW + 2
 			shown := list
 			more := 0
@@ -280,56 +350,65 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			}
 			return blocks[i].from < blocks[j].from
 		})
+		// Blocks that overlap, directly or through others, form a group
+		// that shares the width; a block on its own keeps all of it.
 		lanes := make([]int, len(blocks))
-		laneCount := map[int]int{}
+		group := make([]int, len(blocks))
+		laneCount := map[int]int{} // per group
+		groupEnd := float32(0)
 		for i := range blocks {
+			if i == 0 || blocks[i].col != blocks[i-1].col || blocks[i].from >= groupEnd {
+				group[i], groupEnd = i, blocks[i].to
+			} else {
+				group[i], groupEnd = group[i-1], max(groupEnd, blocks[i].to)
+			}
 			lane := 0
-			for j := 0; j < i; j++ {
-				if blocks[j].col == blocks[i].col && blocks[j].to > blocks[i].from && lanes[j] == lane {
+			for j := group[i]; j < i; j++ {
+				if blocks[j].to > blocks[i].from && lanes[j] == lane {
 					lane++
-					j = -1
+					j = group[i] - 1
 				}
 			}
 			lanes[i] = lane
-			laneCount[blocks[i].col] = max(laneCount[blocks[i].col], lane+1)
+			laneCount[group[i]] = max(laneCount[group[i]], lane+1)
 		}
 		// Focus time that falls inside a block gets a lane of its own on
 		// the right of that day, so neither hides the other.
 		type focusSeg struct {
 			calSeg
 			e    model.TimeEntry
+			fi   int // index in w.Focus
 			over bool
 		}
 		var focus []focusSeg
-		split := map[int]bool{}
-		for _, e := range w.Focus {
+		split := map[int]bool{} // groups of blocks with focus time inside
+		for fi, e := range w.Focus {
 			for _, sg := range daySegs(w.Start, e.Start, e.End) {
-				f := focusSeg{calSeg: sg, e: e}
-				for _, b := range blocks {
+				f := focusSeg{calSeg: sg, e: e, fi: fi}
+				for bi, b := range blocks {
 					if b.col == sg.col && b.from < sg.to && sg.from < b.to {
-						f.over, split[sg.col] = true, true
-						break
+						f.over, split[group[bi]] = true, true
 					}
 				}
 				focus = append(focus, f)
 			}
 		}
-		const blockShare = 0.6 // of the column, on a day with its own focus lane
+		const blockShare = 0.6 // of the column, for blocks with focus time beside them
 		for i, b := range blocks {
 			area := colW - 4
-			if split[b.col] {
+			if split[group[i]] {
 				area *= blockShare
 			}
-			bw := area / float32(laneCount[b.col])
+			bw := area / float32(laneCount[group[i]])
 			x := calLeft + float32(b.col)*colW + 2 + float32(lanes[i])*bw
 			y, h := b.from*calHourH, (b.to-b.from)*calHourH
 			c := parseHex(b.sc.Color)
-			r := canvas.NewRectangle(withAlpha(c, 0x3c))
-			r.StrokeColor = withAlpha(c, 0x99)
-			r.StrokeWidth = 1
+			r := canvas.NewRectangle(withAlpha(c, 0x73)) // the block's own colour, semi-transparent
+			r.StrokeColor = withAlpha(c, 0xd0)
+			r.StrokeWidth = 1.5
 			r.CornerRadius = 5
 			objs = append(objs, place(r, x, y+1, bw-2, h-2))
-			if h >= capSize+8 {
+			if h >= capSize+6 {
 				t := text(ellipsize(b.sc.Title, int(bw/(capSize*0.6))), cInk(), capSize, fyne.TextAlignLeading)
 				t.TextStyle.Bold = true
 				objs = append(objs, place(t, x+5, y+4, bw-10, capSize))
@@ -341,7 +420,10 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(bw, h), tip: tip + " · click to edit", id: int(b.sc.ID)})
 		}
 
-		// Focus time, solid.
+		// Focus time, solid, with the tasks ticked off during it.
+		byFocus, _ := focusDone(w)
+		onInk := theme.Color(theme.ColorNameForegroundOnPrimary)
+		lineH := capSize + 2
 		for _, f := range focus {
 			sg, e := f.calSeg, f.e
 			title := w.TaskTitles[e.TaskID]
@@ -357,17 +439,73 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			if e.Seconds > 0 {
 				mins = (e.Seconds + 30) / 60
 			}
-			if h >= capSize+6 {
-				label := fmt.Sprintf("%dm", mins)
-				if title != "" {
-					label += " " + title
+			// The tasks done in this piece of the focus time.
+			var doneHere []app.CalTask
+			ds := stats.AddDays(w.Start, sg.col)
+			for _, t := range byFocus[f.fi] {
+				if !t.At.Before(ds) && t.At.Before(stats.AddDays(ds, 1)) {
+					doneHere = append(doneHere, t)
 				}
-				t := text(ellipsize(label, int(fw/(capSize*0.6))), theme.Color(theme.ColorNameForegroundOnPrimary), capSize, fyne.TextAlignLeading)
-				objs = append(objs, place(t, x+4, y+3, fw-8, capSize))
+			}
+			chars := int((fw - 8) / (capSize * 0.6))
+			lines := int((h - 2) / lineH)
+			label := fmt.Sprintf("%dm", mins)
+			if title != "" {
+				label += " " + title
+			}
+			switch {
+			case lines == 1 && len(doneHere) > 0:
+				// One line: the minutes, a green tick dot, the tasks done.
+				m := fmt.Sprintf("%dm", mins)
+				mw := fyne.MeasureText(m, capSize, fyne.TextStyle{}).Width
+				var names []string
+				for _, t := range doneHere {
+					names = append(names, t.Title)
+				}
+				dot := canvas.NewCircle(cProductive())
+				dot.StrokeColor, dot.StrokeWidth = onInk, 1
+				rest := fw - 8 - mw - 12
+				objs = append(objs, place(text(m, onInk, capSize, fyne.TextAlignLeading), x+4, y+2, mw, capSize),
+					place(dot, x+4+mw+3, y+2+capSize/2-3, 6, 6),
+					place(text(ellipsize(strings.Join(names, ", "), int(rest/(capSize*0.6))), onInk, capSize, fyne.TextAlignLeading), x+4+mw+12, y+2, rest, capSize))
+			case lines >= 1:
+				objs = append(objs, place(text(ellipsize(label, chars), onInk, capSize, fyne.TextAlignLeading), x+4, y+2, fw-8, capSize))
+			case len(doneHere) > 0:
+				// No room for words: a white tick-mark dot at the right.
+				dot := canvas.NewCircle(onInk)
+				objs = append(objs, place(dot, x+fw-8, y+h/2-2.5, 5, 5))
+			}
+			if lines >= 2 && len(doneHere) > 0 {
+				// A line per task; if they don't all fit, the last line
+				// lists the rest.
+				rows := min(len(doneHere), lines-1)
+				for k := 0; k < rows; k++ {
+					name := doneHere[k].Title
+					if k == rows-1 && len(doneHere) > rows {
+						var rest []string
+						for _, t := range doneHere[k:] {
+							rest = append(rest, t.Title)
+						}
+						name = strings.Join(rest, ", ")
+					}
+					ly := y + 2 + float32(k+1)*lineH
+					dot := canvas.NewCircle(cProductive())
+					dot.StrokeColor, dot.StrokeWidth = onInk, 1
+					objs = append(objs, place(dot, x+5, ly+capSize/2-3, 6, 6),
+						place(text(ellipsize(name, chars-2), onInk, capSize, fyne.TextAlignLeading), x+14, ly, fw-18, capSize))
+				}
 			}
 			tip := fmt.Sprintf("Focused %d min · %s–%s", mins, e.Start.Format("15:04"), e.End.Format("15:04"))
 			if title != "" {
 				tip += " · " + title
+			}
+			for i, t := range doneHere {
+				if i == 0 {
+					tip += " · done: "
+				} else {
+					tip += ", "
+				}
+				tip += t.Title + " (" + t.At.Format("15:04") + ")"
 			}
 			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(fw, h), tip: tip, id: calIDNone})
 		}
