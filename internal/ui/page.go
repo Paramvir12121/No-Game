@@ -17,6 +17,7 @@ const (
 	pageMarginLeft   = 22
 	pageMarginBottom = 28
 	pageGap          = 12 // between the header and the page
+	scrollGap        = 12 // between scrolled content and its scroll bar
 )
 
 // newPageFrame frames every page but Home: a margin from the window edges
@@ -37,4 +38,12 @@ func (u *UI) newPageFrame(title, subtitle string, actions, body fyne.CanvasObjec
 		container.NewBorder(nil, nil, nil, container.NewCenter(actions), container.NewVBox(layout.NewSpacer(), heading, layout.NewSpacer())))
 	return container.New(layout.NewCustomPaddedLayout(pageMarginTop, pageMarginBottom, pageMarginLeft, pageMarginSide),
 		container.NewBorder(container.New(layout.NewCustomPaddedLayout(0, pageGap, 0, 0), header), nil, nil, nil, body))
+}
+
+// scrollGutter scrolls content with the scroll bar in a gutter of its own
+// to the right of it: the scroll area reaches scrollGap into the page's
+// right margin, so the content keeps its place and the bar doesn't cover it.
+func scrollGutter(content fyne.CanvasObject) fyne.CanvasObject {
+	return container.New(layout.NewCustomPaddedLayout(0, 0, 0, -scrollGap),
+		container.NewVScroll(container.New(layout.NewCustomPaddedLayout(0, 0, 0, scrollGap), content)))
 }

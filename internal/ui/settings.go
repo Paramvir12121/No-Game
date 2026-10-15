@@ -167,7 +167,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	ver.Wrapping = fyne.TextWrapWord
 	data := card("Data", container.NewVBox(container.NewHBox(importBtn, updBtn), ver))
 
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), container.NewVScroll(container.NewVBox(
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
 		appearance, pomodoro, focusBlock, goals, protection, sys, activity, data,
 	)))
 	return p

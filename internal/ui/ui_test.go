@@ -11,6 +11,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 
@@ -766,5 +767,27 @@ func TestPagesHaveMarginAndHeader(t *testing.T) {
 			p.Y+body.Size().Height != at.Y+size.Height-pageMarginBottom {
 			t.Errorf("page %d: body at %v, size %v", i+1, p, body.Size())
 		}
+	}
+}
+
+// On Settings the scroll bar has a gutter of its own, in the right margin,
+// so it doesn't cover the cards.
+func TestSettingsScrollBarHasAGutter(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(len(u.pages) - 1)
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	frame := u.settings.content()
+	right := abs(frame).X + frame.Size().Width
+	scroll := deepFind[*container.Scroll](frame)[0]
+	cards := scroll.Content.(*fyne.Container).Objects[0]
+	if r := abs(scroll).X + scroll.Size().Width; r != right-pageMarginSide+scrollGap {
+		t.Errorf("scroll area ends at %v, want %v", r, right-pageMarginSide+scrollGap)
+	}
+	if r := abs(cards).X + cards.Size().Width; r != right-pageMarginSide {
+		t.Errorf("cards end at %v, want %v (same as the header)", r, right-pageMarginSide)
 	}
 }
