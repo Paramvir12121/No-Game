@@ -285,25 +285,52 @@ func TestChecklistAutoScroll(t *testing.T) {
 }
 
 func TestQuickAddPreview(t *testing.T) {
-	_, d := newChecklistUI(t)
-	test.Type(d.addEntry, "Read ch. 4 ~2 !3 tomorrow 9am")
-	got := d.preview.Text
+	u, _ := newChecklistUI(t)
+	preview := func(text string) string {
+		parsed, err := u.svc.QuickAddPreview(text)
+		if err != nil {
+			t.Fatalf("%q: %v", text, err)
+		}
+		return previewText(parsed, u.svc.Now())
+	}
+	got := preview("Read ch. 4 ~2 !3 tomorrow 9am")
 	for _, want := range []string{"Adds to-do “Read ch. 4”", "due tomorrow 09:00", "1 day left", "2 pomodoros", "high priority"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("preview %q lacks %q", got, want)
 		}
 	}
-	d.addEntry.SetText("Stretch *mon *wed")
-	if got := d.preview.Text; got != "Adds daily task “Stretch” · mon, wed" {
+	if got := preview("Stretch *mon *wed"); got != "Adds daily task “Stretch” · mon, wed" {
 		t.Errorf("daily preview %q", got)
 	}
-	d.addEntry.SetText("Essay ~99")
-	if d.preview.Importance != widget.DangerImportance || !strings.Contains(d.preview.Text, "~99") {
-		t.Fatalf("bad input should show the problem: %q", d.preview.Text)
+}
+
+// TestHomeTaskField: Home adds tasks from one plain field, "Create new
+// task", with Enter; there is no button and no line under the field.
+func TestHomeTaskField(t *testing.T) {
+	u, d := newChecklistUI(t)
+	if d.addEntry.PlaceHolder != "Create new task" || d.addEntry.MultiLine {
+		t.Fatalf("field %q, multi-line %v", d.addEntry.PlaceHolder, d.addEntry.MultiLine)
 	}
-	d.addEntry.SetText("")
-	if d.preview.Visible() {
-		t.Fatal("no preview for an empty field")
+	for _, b := range findAll[*widget.Button](u.dash.root) {
+		if strings.Contains(strings.ToLower(b.Text), "new task") {
+			t.Fatalf("Home still has a %q button", b.Text)
+		}
+	}
+	before, _ := u.svc.Tasks()
+	test.Type(d.addEntry, "Buy milk")
+	d.addEntry.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	after, _ := u.svc.Tasks()
+	if len(after) != len(before)+1 {
+		t.Fatalf("Enter should add one task: %d -> %d", len(before), len(after))
+	}
+	var added string
+	for _, tk := range after {
+		if tk.Title == "Buy milk" {
+			added = tk.Title
+		}
+	}
+	if added == "" || d.addEntry.Text != "" {
+		t.Fatalf("added %q, field left with %q", added, d.addEntry.Text)
 	}
 }
 

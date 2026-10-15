@@ -37,48 +37,19 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.doneBar = newChart(fyne.NewSize(100, 8), nil)
 	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, headingStyle)
 
+	// Enter adds the task; the field is the only way to add one here.
 	p.addEntry = widget.NewEntry()
-	p.addEntry.SetPlaceHolder("Write a task, e.g. Essay fri, or Stretch *daily")
+	p.addEntry.SetPlaceHolder("Create new task")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
-	p.addEntry.OnChanged = func(string) { p.updatePreview() }
-	p.preview = widget.NewLabel("")
-	p.preview.Wrapping = fyne.TextWrapWord
-	p.preview.Importance = widget.LowImportance
-	p.preview.Hide()
-	add := widget.NewButtonWithIcon("ADD NEW TASK", theme.ContentAddIcon(), func() {
-		if strings.TrimSpace(p.addEntry.Text) == "" {
-			p.u.w.Canvas().Focus(p.addEntry)
-			return
-		}
-		p.addTask()
-	})
 
 	bottom := container.NewVBox(
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
-		p.addEntry, p.preview, add,
+		p.addEntry,
 	)
 	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), boardPadTop)
 }
 
 // ---------------------------------------------------------------- preview
-
-// updatePreview shows what the add field will create as it is typed.
-func (p *dashPage) updatePreview() {
-	text := strings.TrimSpace(p.addEntry.Text)
-	if text == "" {
-		p.preview.Hide()
-		return
-	}
-	parsed, err := p.u.svc.QuickAddPreview(text)
-	if err != nil {
-		p.preview.Importance = widget.DangerImportance
-		p.preview.SetText(capitalize(err.Error()))
-	} else {
-		p.preview.Importance = widget.LowImportance
-		p.preview.SetText(previewText(parsed, p.u.svc.Now()))
-	}
-	p.preview.Show()
-}
 
 // previewText describes a parsed quick-add, e.g. "Adds to-do “Essay” ·
 // due Fri 17 Oct · 2 days left · 3 pomodoros" or "Adds daily task
