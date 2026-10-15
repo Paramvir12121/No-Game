@@ -767,8 +767,10 @@ func TestPagesHaveHeaderAndFooter(t *testing.T) {
 		if h := foot.Size().Height; h > 26 {
 			t.Errorf("page %d: footer is %v tall", i+1, h)
 		}
-		if f.info.Text == "" || f.block.Text != "Nothing blocked" {
-			t.Errorf("page %d: footer %q / %q", i+1, f.info.Text, f.block.Text)
+		// The test data has a nightly schedule, so this depends on the time.
+		want, on := u.blockingStatus()
+		if f.info.Text == "" || f.block.Text != want || (f.dot.FillColor == cDistracting()) != on {
+			t.Errorf("page %d: footer %q / %q, want status %q", i+1, f.info.Text, f.block.Text, want)
 		}
 	}
 	if got := u.frames[3].info.Text; !strings.Contains(got, " to ") {
