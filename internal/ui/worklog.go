@@ -30,8 +30,10 @@ func newWorkLog(u *UI) *workLog {
 	l.swLabel = widget.NewLabel("")
 	l.swBtn = widget.NewButtonWithIcon("Start timer", theme.MediaPlayIcon(), l.toggleStopwatch)
 	addTime := widget.NewButtonWithIcon("Add time…", theme.ContentAddIcon(), l.addTimeDialog)
+	intro := widget.NewLabel("Track work that doesn't fit a Pomodoro, or add time afterwards.")
+	intro.Wrapping = fyne.TextWrapWord
 	timer := card("Manual timer", container.NewVBox(
-		widget.NewLabel("Track work that doesn't fit a Pomodoro, or add time afterwards."),
+		intro,
 		container.NewBorder(nil, nil, nil, container.NewHBox(l.swBtn, addTime), l.swTask.e),
 		l.swLabel,
 	))

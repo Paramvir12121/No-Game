@@ -27,9 +27,9 @@ const (
 func (u *UI) newPageFrame(title, subtitle string, actions, body fyne.CanvasObject) fyne.CanvasObject {
 	_, _, heading := shadowText(title, theme.Size(theme.SizeNameHeadingText), headingStyle)
 	if subtitle != "" {
-		sub, _, s := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
+		sub, sh, _ := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
 		sub.Color = color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xc8}
-		heading = container.NewVBox(heading, s)
+		heading = container.NewVBox(heading, newFitLabel(true, sh, sub).obj)
 	}
 	if actions == nil {
 		actions = layout.NewSpacer()

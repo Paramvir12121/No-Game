@@ -43,11 +43,11 @@ type schedPage struct {
 
 func newSchedPage(u *UI) *schedPage {
 	p := &schedPage{u: u, start: app.WeekStart(time.Now())}
-	p.head = newChart(fyne.NewSize(420, calHeadH), nil)
+	p.head = newChart(fyne.NewSize(chartMinW, calHeadH), nil)
 	p.head.onTap = p.tapped
-	p.strip = newChart(fyne.NewSize(420, calRowH), nil)
+	p.strip = newChart(fyne.NewSize(chartMinW, calRowH), nil)
 	p.strip.onTap = p.tapped
-	p.grid = newChart(fyne.NewSize(420, 24*calHourH), nil)
+	p.grid = newChart(fyne.NewSize(chartMinW, 24*calHourH), nil)
 	p.grid.onTap = p.tapped
 	p.scroll = container.NewVScroll(p.grid)
 	p.list = container.NewVBox()
@@ -58,8 +58,10 @@ func newSchedPage(u *UI) *schedPage {
 	p.weekLb = widget.NewLabelWithStyle("", fyne.TextAlignLeading, headingStyle)
 	p.sum = widget.NewLabel("")
 	p.sum.Importance = widget.LowImportance
+	p.sum.Alignment = fyne.TextAlignTrailing
+	p.sum.Truncation = fyne.TextTruncateEllipsis
 	legend := legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})
-	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), container.NewHBox(p.sum, legend))
+	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), legend, p.sum)
 
 	p.body = container.NewBorder(container.NewVBox(top, p.head, widget.NewSeparator()),
 		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)

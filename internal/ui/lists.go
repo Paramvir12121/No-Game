@@ -40,12 +40,12 @@ type listsPage struct {
 	progBox  *fyne.Container // program rules
 	siteBox  *fyne.Container // website rules
 	tabs     *container.AppTabs
-	quick    map[string]*widget.Button // one-click website buttons
-	appBtns  []appButton               // one-click program buttons
-	mostBtns []appButton               // the same for the most-used apps
-	mostBox  *fyne.Container           // the most-used apps' buttons
-	siteMost *fyne.Container           // the most-visited websites' buttons
-	mostSite map[string]*widget.Button // the same, by site
+	quick    map[string]*fitButton // one-click website buttons
+	appBtns  []appButton           // one-click program buttons
+	mostBtns []appButton           // the same for the most-used apps
+	mostBox  *fyne.Container       // the most-used apps' buttons
+	siteMost *fyne.Container       // the most-visited websites' buttons
+	mostSite map[string]*fitButton // the same, by site
 	usedBy   *widget.Label
 	dirty    bool
 	saveBtn  *saveButton // orange while the list has unsaved changes
@@ -161,11 +161,11 @@ func newListsPage(u *UI) *listsPage {
 	site.OnSubmitted = func(string) { addSite() }
 	addSiteBtn := widget.NewButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
 	addSiteBtn.Importance = widget.HighImportance
-	p.quick = map[string]*widget.Button{}
+	p.quick = map[string]*fitButton{}
 	quickRow := container.NewGridWithColumns(4)
 	for _, q := range quickSites {
 		q := q
-		b := widget.NewButton(q.name, func() { showErr(u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: q.domain})) })
+		b := newFitButton(q.name, func() { showErr(u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: q.domain})) })
 		p.quick[q.domain] = b
 		quickRow.Add(b)
 	}
@@ -307,12 +307,13 @@ var quickApps = []quickApp{
 // appButton is a quick-add program button and the names it adds.
 type appButton struct {
 	exes []string
-	b    *widget.Button
+	b    *fitButton
 }
 
 func caption(s string) fyne.CanvasObject {
 	l := widget.NewLabel(s)
 	l.Importance = widget.LowImportance
+	l.Wrapping = fyne.TextWrapWord
 	return l
 }
 
@@ -328,7 +329,7 @@ func (p *listsPage) quickGroup(title string, apps []quickApp) fyne.CanvasObject 
 }
 
 func (p *listsPage) appButton(name string, exes []string) appButton {
-	b := widget.NewButton(name, func() {
+	b := newFitButton(name, func() {
 		for _, x := range exes {
 			if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: x}); err != nil {
 				showErr(p.u.w, err)
@@ -377,7 +378,7 @@ func (p *listsPage) refreshMostUsed() {
 	}
 
 	// The six websites visited most lately that aren't offered above.
-	p.mostSite = map[string]*widget.Button{}
+	p.mostSite = map[string]*fitButton{}
 	p.siteMost.RemoveAll()
 	sites, err := p.u.svc.MostVisitedSites(30)
 	if err != nil {
@@ -396,7 +397,7 @@ func (p *listsPage) refreshMostUsed() {
 			continue
 		}
 		s := s
-		b := widget.NewButton(s, func() { showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: s})) })
+		b := newFitButton(s, func() { showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: s})) })
 		p.mostSite[s] = b
 		siteGrid.Add(b)
 	}
@@ -428,7 +429,7 @@ func (p *listsPage) renderRules() {
 		if r.Kind == model.RuleWebsite {
 			nSite++
 			have[r.Value] = true
-			p.siteBox.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), rm, widget.NewLabel(r.Value)))
+			p.siteBox.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), rm, truncLabel(r.Value)))
 			continue
 		}
 		nProg++
@@ -437,7 +438,7 @@ func (p *listsPage) renderRules() {
 		}
 		k := widget.NewLabel(ruleKindLabels[r.Kind])
 		k.Importance = widget.LowImportance
-		p.progBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, widget.NewLabel(r.Value)))
+		p.progBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, truncLabel(r.Value)))
 	}
 	empty := func(box *fyne.Container, msg string) {
 		l := widget.NewLabel(msg)

@@ -27,6 +27,7 @@ func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
 	var body fyne.CanvasObject = content
 	if title != "" {
 		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
+		h.Truncation = fyne.TextTruncateEllipsis
 		body = container.NewBorder(h, nil, nil, nil, content)
 	}
 	return glass(body)
@@ -37,7 +38,7 @@ func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
 type statTile struct {
 	label *canvas.Text
 	value *canvas.Text
-	sub   *canvas.Text
+	sub   *fitLabel
 	obj   fyne.CanvasObject
 }
 
@@ -49,8 +50,8 @@ func newStatTile(label string) *statTile {
 	v.TextStyle = headingStyle
 	sub := canvas.NewText("", cMuted())
 	sub.TextSize = theme.CaptionTextSize()
-	t := &statTile{label: l, value: v, sub: sub}
-	t.obj = card("", container.NewVBox(l, v, sub))
+	t := &statTile{label: l, value: v, sub: newFitLabel(false, sub)}
+	t.obj = card("", container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj))
 	return t
 }
 
@@ -58,8 +59,7 @@ func (t *statTile) set(value, sub string) {
 	t.value.Text = value
 	t.value.Color = theme.Color(theme.ColorNameForeground)
 	t.value.Refresh()
-	t.sub.Text = sub
-	t.sub.Refresh()
+	t.sub.SetText(sub)
 }
 
 // swatch is a small colored square for list colors.
