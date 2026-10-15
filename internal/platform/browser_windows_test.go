@@ -89,11 +89,12 @@ func TestUIAutomationCalls(t *testing.T) {
 		if !e.ok() || u.controlType(e) != uiaEditControlType || !u.matches(e, uiaControlTypeProperty, uiaEditControlType) {
 			t.Errorf("the text box is not an Edit (%d)", u.controlType(e))
 		}
+		// Wine names a text box after its text; Windows gives it no name.
 		name := u.str(e, mGetCurrentName)
-		if name != "www.example.com/page" {
-			t.Errorf("name %q", name)
-		}
 		if underWine() {
+			if name != "www.example.com/page" {
+				t.Errorf("name %q", name)
+			}
 			return // Wine 9 doesn't read properties through VARIANTs
 		}
 		if v, ok := u.propString(e, uiaNameProperty); !ok || v != name {
@@ -115,7 +116,15 @@ func TestReadAddressBar(t *testing.T) {
 	}
 	w, _ := fakeBrowser(t, "Cats - Fake Browser", "www.example.com/page?q=1")
 	inForeground(t, w)
-	tab := Windows{}.ForegroundTab(uint32(os.Getpid()), "chrome.exe")
+	// The first call starts UI Automation, which can take longer than a
+	// sample is allowed; the tracker just tries again at the next one.
+	var tab BrowserTab
+	for i := 0; i < 20 && !tab.Known; i++ {
+		tab = Windows{}.ForegroundTab(uint32(os.Getpid()), "chrome.exe")
+		if !tab.Known {
+			time.Sleep(250 * time.Millisecond)
+		}
+	}
 	if !tab.Known || tab.Address != "www.example.com/page?q=1" || tab.Private {
 		t.Fatalf("tab %+v", tab)
 	}

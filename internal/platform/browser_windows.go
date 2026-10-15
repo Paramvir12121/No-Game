@@ -25,6 +25,7 @@ var (
 	oleaut32             = windows.NewLazySystemDLL("oleaut32.dll")
 	procCoCreateInstance = ole32.NewProc("CoCreateInstance")
 	procSysFreeString    = oleaut32.NewProc("SysFreeString")
+	procSysAllocString   = oleaut32.NewProc("SysAllocString")
 	procVariantClear     = oleaut32.NewProc("VariantClear")
 	procGetWindowTextW   = user32.NewProc("GetWindowTextW")
 	procGetClassNameW    = user32.NewProc("GetClassNameW")
@@ -123,13 +124,13 @@ type variantBSTR struct {
 	_   uintptr
 }
 
-// bstr makes a BSTR in Go memory: a byte-length prefix, then the text. UI
-// Automation copies the value, so it only needs to live through the call.
-func bstr(s string) ([]uint16, *uint16) {
-	u, _ := windows.UTF16FromString(s)
-	n := (len(u) - 1) * 2
-	buf := append([]uint16{uint16(n), uint16(n >> 16)}, u...)
-	return buf, &buf[2]
+// variantBSTRIn is a VARIANT holding a BSTR made by SysAllocString, kept as
+// a number: it is Windows memory, freed with SysFreeString.
+type variantBSTRIn struct {
+	VT  uint16
+	_   [3]uint16
+	Str uintptr
+	_   uintptr
 }
 
 func freeBSTR(p *uint16) {
@@ -291,10 +292,14 @@ func (u *uia) condition(prop int, value any) com {
 		vr := variantI4{VT: vtI4, I4: int32(v)}
 		u.auto.call(mCreatePropertyCondition, uintptr(prop), uintptr(unsafe.Pointer(&vr)), uintptr(unsafe.Pointer(&p)))
 	case string:
-		buf, s := bstr(v)
-		vr := variantBSTR{VT: vtBSTR, Str: s}
+		w, _ := windows.UTF16PtrFromString(v)
+		b, _, _ := procSysAllocString.Call(uintptr(unsafe.Pointer(w)))
+		if b == 0 {
+			return com{}
+		}
+		vr := variantBSTRIn{VT: vtBSTR, Str: b}
 		u.auto.call(mCreatePropertyCondition, uintptr(prop), uintptr(unsafe.Pointer(&vr)), uintptr(unsafe.Pointer(&p)))
-		runtime.KeepAlive(buf)
+		procSysFreeString.Call(b) // the condition keeps its own copy
 	}
 	return com{p}
 }
@@ -415,8 +420,11 @@ func (u *uia) propString(el com, prop int) (string, bool) {
 		return "", false
 	}
 	defer procVariantClear.Call(uintptr(unsafe.Pointer(&v)))
-	if v.VT != vtBSTR || v.Str == nil {
+	if v.VT != vtBSTR {
 		return "", false
+	}
+	if v.Str == nil { // a null BSTR is an empty string
+		return "", true
 	}
 	return windows.UTF16PtrToString(v.Str), true
 }
