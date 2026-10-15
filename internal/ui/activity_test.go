@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -58,39 +59,45 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	u.Show()
 	u.w.Resize(fyne.NewSize(1100, 760))
 	day := time.Now().Format("2006-01-02")
-	st.AddAppUsage(day, map[string]int{"chrome.exe": 3600, "steam.exe": 1200})
-	st.AddSiteUsage(day, map[string]int{"youtube.com": 1800, "github.com": 600})
+	apps, sites := map[string]int{"chrome.exe": 3600, "steam.exe": 1200}, map[string]int{"youtube.com": 1800, "github.com": 600}
+	for i := 0; i < 25; i++ { // more than the cards list
+		apps[fmt.Sprintf("tool%02d.exe", i)] = 10 + i
+		sites[fmt.Sprintf("site%02d.example", i)] = 10 + i
+	}
+	st.AddAppUsage(day, apps)
+	st.AddSiteUsage(day, sites)
 	u.showPage(pageSettings)
-	u.settings.deleteHistoryDialog()
-	dlg := u.w.Canvas().Overlays().Top()
-	var labels []string
-	for _, l := range deepFind[*widget.Label](dlg) {
-		labels = append(labels, l.Text)
+	p := u.settings
+	if n, m := len(p.apps.Objects), len(p.siteRows.Objects); n != topUsage || m != topUsage {
+		t.Fatalf("%d app rows, %d website rows, want %d each", n, m, topUsage)
 	}
-	got := strings.Join(labels, "|")
-	for _, want := range []string{"chrome.exe", "steam.exe", "youtube.com", "github.com", "1h 00m"} {
-		if !strings.Contains(got, want) {
-			t.Fatalf("dialog %q lacks %q", got, want)
-		}
+	label := func(o fyne.CanvasObject) string { return deepFind[*widget.Label](o)[0].Text }
+	if label(p.apps.Objects[0]) != "chrome.exe" || label(p.siteRows.Objects[0]) != "youtube.com" {
+		t.Fatal("the most used come first")
 	}
-	// Delete youtube.com: its row's button, then Yes.
-	rows := deepFind[*fyne.Container](dlg)
-	for _, r := range rows {
-		ls := deepFind[*widget.Label](r)
-		bs := deepFind[*widget.Button](r)
-		if len(ls) == 2 && ls[0].Text == "youtube.com" && len(bs) == 1 {
-			test.Tap(bs[0])
-			break
-		}
+	// The App tracking card comes before the Website tracking card.
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
+	if abs(p.apps).Y >= abs(p.siteRows).Y {
+		t.Fatal("app tracking is above website tracking")
+	}
+
+	// Delete youtube.com: its row's bin, then Yes.
+	test.Tap(deepFind[*widget.Button](p.siteRows.Objects[0])[0])
 	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
 		if b.Text == "Yes" {
 			test.Tap(b)
 		}
 	}
-	apps, sites, _ := u.svc.RecordedUsage()
-	if len(apps) != 2 || len(sites) != 1 || sites[0].Name != "github.com" {
-		t.Fatalf("apps %v sites %v", apps, sites)
+	if label(p.siteRows.Objects[0]) != "github.com" {
+		t.Fatalf("first site now %q", label(p.siteRows.Objects[0]))
+	}
+	_, left, _ := u.svc.RecordedUsage()
+	for _, x := range left {
+		if x.Name == "youtube.com" {
+			t.Fatal("youtube.com is deleted")
+		}
 	}
 
 	// The Block lists Websites tab offers the most-visited sites.

@@ -138,3 +138,26 @@ func TestSiteFromAddress(t *testing.T) {
 		}
 	}
 }
+
+// Websites can be tracked with app tracking off: only sites are recorded.
+func TestWebsitesWithoutApps(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "chrome.exe"}, Path: `C:\Chrome\chrome.exe`})
+	f.Foreground = 7
+	f.SetTab(platform.BrowserTab{Known: true, Address: "github.com/x"})
+	s := &sink{}
+	tr := New(f, s, func() time.Time { return time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC) })
+	tr.Configure(false, 2*time.Minute)
+	tr.ConfigureSites(true, true, true, nil)
+	tr.Sample(2 * time.Second)
+	tr.Flush()
+	if s.sites["2026-10-06"]["github.com"] != 2 || len(s.got) != 0 {
+		t.Fatalf("apps %v sites %v", s.got, s.sites)
+	}
+	tr.ConfigureSites(false, true, true, nil) // both off: nothing
+	tr.Sample(2 * time.Second)
+	tr.Flush()
+	if s.sites["2026-10-06"]["github.com"] != 2 || len(s.got) != 0 {
+		t.Fatalf("apps %v sites %v", s.got, s.sites)
+	}
+}

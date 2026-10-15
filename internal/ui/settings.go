@@ -41,9 +41,10 @@ type settingsPage struct {
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
 
-	// Activity tracking: websites (activity.go)
+	// App and Website tracking cards (activity.go)
 	sites, skipPriv, countPriv *widget.Check
-	never                      []string // sites never recorded, until saved
+	siteRows                   *fyne.Container // the top websites
+	never                      []string        // sites never recorded, until saved
 	neverBox                   *fyne.Container
 	neverEntry                 *widget.Entry
 }
@@ -152,7 +153,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
 
-	activity := card("Activity tracking", p.buildActivity())
+	appTrack := card("App tracking", p.buildAppTracking())
+	webTrack := card("Website tracking", p.buildWebTracking())
 
 	dir, _ := system.DataDir()
 	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -163,7 +165,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := card("Data", container.NewVBox(container.NewHBox(importBtn, updBtn), ver))
 
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
-		appearance, pomodoro, focusBlock, goals, protection, sys, activity, data,
+		appearance, pomodoro, focusBlock, goals, protection, sys, appTrack, webTrack, data,
 	)))
 	return p
 }
@@ -228,29 +230,6 @@ func (p *settingsPage) refresh() {
 	p.refreshAppearance()
 	p.refreshActivity()
 
-	p.apps.RemoveAll()
-	apps, _ := p.u.svc.Apps()
-	if len(apps) == 0 {
-		l := widget.NewLabel("Apps appear here once activity tracking has seen them.")
-		l.Importance = widget.LowImportance
-		p.apps.Add(l)
-	}
-	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
-	grid := container.NewGridWithColumns(2)
-	for _, a := range apps {
-		a := a
-		sel := widget.NewSelect(opts, nil)
-		sel.SetSelected(categoryLabels[a.Category])
-		sel.OnChanged = func(s string) {
-			for c, l := range categoryLabels {
-				if l == s {
-					showErr(p.u.w, p.u.svc.SetAppCategory(a.ExeName, c))
-				}
-			}
-		}
-		grid.Add(container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), sel), widget.NewLabel(a.ExeName)))
-	}
-	p.apps.Add(grid)
 }
 
 func (p *settingsPage) save() {

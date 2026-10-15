@@ -44,13 +44,13 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - click an empty hour to schedule a block there (starting that day), or a block to edit it. **Schedule blocks** lists every block (skip today, edit, delete, New block).
 - **Schedule blocks.** Weekly blocks that enforce a block list, including overnight windows such as 23:00–06:00, date ranges and skip dates. A block can start a focus session automatically, using whatever you're working on. Its colour comes from two rows of ten swatches (block lists use the same picker). Times can be typed or picked from an hour and minute picker, and dates from a small calendar; a new block starts today.
 - **Time recording.** Pomodoro and manual-timer time is logged per task, and you can add time afterwards. The manual timer, Add time and today's log are at the top of the Stats page. Time inside scheduled blocks is tracked separately. Optional foreground-app tracking pauses when you're idle.
-- **Activity tracking** (Settings → Activity tracking; everything stays on this PC):
-  - the app in the foreground, every 2 seconds, except while you're idle;
-  - **websites in browsers**: in Chrome, Edge, Brave, Opera, Vivaldi and Firefox the site in the address bar is recorded (only the site, such as youtube.com, never full links), read the way screen readers do: no browser extension and no admin rights. A site's time is part of its browser's time. Search text being typed and the browser's own pages aren't sites; when a window can't be read, no site is recorded;
-  - **private and incognito windows** are skipped (on by default): no site is recorded, and you choose whether the time still counts as browser time. They are recognised by the browser's own marker (Chrome's "Incognito" badge, Edge's "InPrivate", Firefox's "Private Browsing"), in common languages;
-  - **never record** a list of sites (e.g. your bank); subdomains included;
-  - **Check a browser window…** saves what the reader sees in a browser window to `browser-check.txt` in the data folder, to confirm it finds the address and spots private windows;
-  - **delete history** of one app or one website (subdomains included), or all of it;
+- **Activity tracking** (everything stays on this PC), in two Settings cards:
+  - **App tracking**: the app in the foreground, every 2 seconds, except while you're idle. Lists your 20 most-used apps with their time, their category for Stats, and a button to delete one app's history; "Delete all app history" clears them all.
+  - **Website tracking** (below it, and usable on its own): in Chrome, Edge, Brave, Opera, Vivaldi and Firefox the site in the address bar is recorded (only the site, such as youtube.com, never full links), read the way screen readers do: no browser extension and no admin rights. A site's time is part of its browser's time. Search text being typed and the browser's own pages aren't sites; when a window can't be read, no site is recorded.
+    - **Private and incognito windows** are skipped (on by default): no site is recorded, and you choose whether the time still counts as browser time. They are recognised by the browser's own marker (Chrome's "Incognito" badge, Edge's "InPrivate", Firefox's "Private Browsing"), in common languages.
+    - **Never record** a list of sites (e.g. your bank); subdomains included.
+    - **Check a browser window…** saves what the reader sees in a browser window to `browser-check.txt` in the data folder, to confirm it finds the address and spots private windows.
+    - Lists your 20 most-visited websites with their time and a button to delete one site's history (subdomains included); "Delete all website history" clears them all.
   - Stats shows **Most-visited websites** next to Most-used apps, and the Websites tab of a block list offers your six most-visited sites as quick-add buttons.
 - **Stats.** Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, tasks done and missed per day, breakdowns by task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
 - **Protection.**

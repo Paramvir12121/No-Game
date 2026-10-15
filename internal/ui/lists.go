@@ -363,7 +363,7 @@ func (p *listsPage) refreshMostUsed() {
 	}
 	p.mostBox.Add(grid)
 	if shown == 0 {
-		p.mostBox.Add(caption("None yet: they appear once activity tracking (Settings) has recorded some use."))
+		p.mostBox.Add(caption("None yet: they appear once app tracking (Settings → App tracking) has recorded some use."))
 	}
 
 	// The six websites visited most lately that aren't offered above.
@@ -392,7 +392,7 @@ func (p *listsPage) refreshMostUsed() {
 	}
 	p.siteMost.Add(siteGrid)
 	if len(p.mostSite) == 0 {
-		p.siteMost.Add(caption("None yet: they appear once website tracking (Settings → Activity tracking) has recorded some."))
+		p.siteMost.Add(caption("None yet: they appear once website tracking (Settings → Website tracking) has recorded some."))
 	}
 }
 

@@ -98,6 +98,18 @@ func (s *Store) DeleteActivityHistory() error {
 	})
 }
 
+// DeleteAllAppUsage removes all foreground-app history.
+func (s *Store) DeleteAllAppUsage() error {
+	_, err := s.db.Exec(`DELETE FROM app_usage`)
+	return err
+}
+
+// DeleteAllSiteUsage removes all website history.
+func (s *Store) DeleteAllSiteUsage() error {
+	_, err := s.db.Exec(`DELETE FROM site_usage`)
+	return err
+}
+
 // DeleteAppUsage removes the recorded time of one app (exe name).
 func (s *Store) DeleteAppUsage(exe string) error {
 	_, err := s.db.Exec(`DELETE FROM app_usage WHERE exe = ?`, exe)
