@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"sync"
 	"testing"
 	"time"
 
@@ -133,10 +134,25 @@ func TestBadSoundIsReported(t *testing.T) {
 	}
 }
 
-type fakeDevice struct{ playing bool }
+type fakeDevice struct {
+	mu      sync.Mutex
+	playing bool
+	err     error // Play fails with it
+}
 
-func (d *fakeDevice) Play()  { d.playing = true }
-func (d *fakeDevice) Pause() { d.playing = false }
+func (d *fakeDevice) Play() error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.err != nil {
+		return d.err
+	}
+	d.playing = true
+	return nil
+}
+
+func (d *fakeDevice) Pause() { d.mu.Lock(); d.playing = false; d.mu.Unlock() }
+
+func (d *fakeDevice) isPlaying() bool { d.mu.Lock(); defer d.mu.Unlock(); return d.playing }
 
 func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
 	dev := &fakeDevice{}
@@ -150,11 +166,11 @@ func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
 	}
 	p.Set("rain", 0.7)
 	p.Set("fire", 0.4)
-	if opened != 1 || !dev.playing {
-		t.Fatalf("device opened %d times, playing %v", opened, dev.playing)
+	if opened != 1 || !dev.isPlaying() {
+		t.Fatalf("device opened %d times, playing %v", opened, dev.isPlaying())
 	}
 	p.Set("rain", 0)
-	if len(pending) != 0 || !dev.playing {
+	if len(pending) != 0 || !dev.isPlaying() {
 		t.Fatal("fire is still on")
 	}
 	p.Set("fire", 0)
@@ -162,7 +178,7 @@ func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
 	for _, f := range pending {
 		f()
 	}
-	if dev.playing {
+	if dev.isPlaying() {
 		t.Fatal("the device pauses once everything has faded out")
 	}
 
@@ -174,7 +190,7 @@ func TestPlayerOpensAndPausesTheDevice(t *testing.T) {
 	for _, f := range pending {
 		f()
 	}
-	if !dev.playing {
+	if !dev.isPlaying() {
 		t.Fatal("a stale pause check must not pause a playing sound")
 	}
 
@@ -222,8 +238,8 @@ func TestCuesPlayOnceOverTheSounds(t *testing.T) {
 	p := NewPlayerWith(load, func(io.Reader) (Device, error) { return dev, nil })
 	var pending []func()
 	p.after = func(_ time.Duration, f func()) { pending = append(pending, f) }
-	if err := p.Cue(CueFocusTick); err != nil || !dev.playing {
-		t.Fatalf("cue: %v, playing %v", err, dev.playing)
+	if err := p.Cue(CueFocusTick); err != nil || !dev.isPlaying() {
+		t.Fatalf("cue: %v, playing %v", err, dev.isPlaying())
 	}
 	samples(t, p.Mixer, len(CueSamples(CueFocusTick))/Channels+10)
 	for len(pending) > 0 {
@@ -231,11 +247,81 @@ func TestCuesPlayOnceOverTheSounds(t *testing.T) {
 		pending = pending[1:]
 		f()
 	}
-	if dev.playing {
+	if dev.isPlaying() {
 		t.Fatal("the device pauses after the cue")
 	}
 	bad := NewPlayerWith(load, func(io.Reader) (Device, error) { return nil, errors.New("no audio device") })
 	if err := bad.Cue(CueStart); err == nil || bad.Mixer.Active() {
 		t.Fatal("a missing device is reported and the cue is dropped")
+	}
+}
+
+// Opening the audio device can take a while: the UI thread's Set doesn't
+// wait for it (nor does anything else wait on the player's lock), and the
+// sound starts once the device is ready.
+func TestPlayerOpensASlowDeviceInTheBackground(t *testing.T) {
+	dev := &fakeDevice{}
+	release := make(chan struct{})
+	var opened sync.WaitGroup
+	opened.Add(1)
+	calls := 0
+	p := NewPlayerWith(load, func(io.Reader) (Device, error) {
+		calls++
+		opened.Done()
+		<-release
+		return dev, nil
+	})
+	p.setWait = 20 * time.Millisecond
+	start := time.Now()
+	if err := p.Set("rain", 1); err != nil {
+		t.Fatal(err)
+	}
+	opened.Wait()
+	if err := p.Set("fire", 1); err != nil { // the lock isn't held while opening
+		t.Fatal(err)
+	}
+	p.StopAll()
+	p.Set("rain", 1)
+	if d := time.Since(start); d > time.Second {
+		t.Fatalf("Set waited %v for the device", d)
+	}
+	if dev.isPlaying() {
+		t.Fatal("not open yet")
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for !dev.isPlaying() && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if !dev.isPlaying() || calls != 1 {
+		t.Fatalf("playing %v once the device is open, opened %d times", dev.isPlaying(), calls)
+	}
+}
+
+// A device that fails to open after a while, or stops working, is reported
+// to Cue (whose caller then beeps) and nothing stays on.
+func TestPlayerReportsDeviceErrors(t *testing.T) {
+	release := make(chan struct{})
+	p := NewPlayerWith(load, func(io.Reader) (Device, error) {
+		<-release
+		return nil, errors.New("audio initialization failed")
+	})
+	p.after = func(time.Duration, func()) {}
+	go func() { time.Sleep(50 * time.Millisecond); close(release) }()
+	if err := p.Cue(CueFocusEnd); err == nil || p.Mixer.Active() {
+		t.Fatal("a device failing to open is reported to Cue, and the cue dropped")
+	}
+
+	dev := &fakeDevice{}
+	p = NewPlayerWith(load, func(io.Reader) (Device, error) { return dev, nil })
+	p.after = func(time.Duration, func()) {}
+	if err := p.Cue(CueFocusEnd); err != nil {
+		t.Fatal(err)
+	}
+	dev.mu.Lock()
+	dev.err = errors.New("device lost")
+	dev.mu.Unlock()
+	if err := p.Cue(CueFocusEnd); err == nil || p.Mixer.Active() {
+		t.Fatal("a device that stopped working is reported, and the cue dropped")
 	}
 }
