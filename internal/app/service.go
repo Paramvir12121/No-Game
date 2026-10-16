@@ -278,9 +278,9 @@ func (s *Service) Start() {
 // webOff is the system proxy when website blocking isn't wired up.
 type webOff struct{}
 
-func (webOff) Install(string) (string, error) { return "", errWebOff }
-func (webOff) Current() (string, error)       { return "", nil }
-func (webOff) Uninstall() error               { return nil }
+func (webOff) Install(string) (webblock.Upstream, error) { return webblock.Upstream{}, errWebOff }
+func (webOff) Current() (string, error)                  { return "", nil }
+func (webOff) Uninstall() error                          { return nil }
 
 var errWebOff = errors.New("website blocking is not available")
 
