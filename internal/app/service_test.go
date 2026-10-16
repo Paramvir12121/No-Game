@@ -85,10 +85,12 @@ func TestScheduleBlocksAndRecordsTime(t *testing.T) {
 	if len(e.n.got) < 2 {
 		t.Fatalf("expected start + block notifications, got %v", e.n.got)
 	}
-	e.now = e.now.Add(time.Hour) // 11:01, ended
-	e.s.syncSchedules(e.now)
+	for i := 0; i < 60; i++ { // the loop runs every second; minutes will do
+		e.now = e.now.Add(time.Minute) // until 11:01, ended at 11:00
+		e.s.syncSchedules(e.now)
+	}
 	r, _ := e.s.Report(e.now, e.now.AddDate(0, 0, 1))
-	if r.ScheduledSec[0] != 3600 || r.TotalBlocks != 1 || r.BlocksBySource[0].Name != sc.Title {
+	if r.ScheduledSec[0] != 3540 || r.TotalBlocks != 1 || r.BlocksBySource[0].Name != sc.Title {
 		t.Fatalf("scheduled %v blocks %d by source %+v", r.ScheduledSec, r.TotalBlocks, r.BlocksBySource)
 	}
 }
@@ -495,6 +497,45 @@ func TestStaleFocusStateIsNotFinishedTwice(t *testing.T) {
 		}
 		if es, _ := e.st.TimeEntriesOverlapping(day, stats.AddDays(day, 1)); len(es) != 1 || es[0].Seconds != 600 {
 			t.Fatalf("%v: entries %+v", later, es)
+		}
+	}
+}
+
+// A schedule's time entry ends with its block, or when the computer went
+// to sleep, not when the app next looks after waking up.
+func TestScheduleEntryEndsAtBlockEndOrSleep(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		sleep time.Duration // after 10:31
+		want  int
+	}{
+		{"slept past the end", 7*time.Hour + 29*time.Minute, 30 * 60}, // asleep at 10:31
+		{"loop late after the end", 0, 59 * 60},                       // awake until 11:00
+	} {
+		e := newEnv(t)
+		g := e.games(t)
+		if _, err := e.s.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 600, EndMin: 660, BlockListID: g.ID, Enabled: true}, ""); err != nil {
+			t.Fatal(err)
+		}
+		e.now = e.now.Add(2 * time.Minute) // 10:01
+		e.s.syncSchedules(e.now)
+		for i := 0; i < 30; i++ {
+			e.now = e.now.Add(time.Minute)
+			e.s.syncSchedules(e.now)
+		}
+		if c.sleep > 0 {
+			e.now = e.now.Add(c.sleep)
+		} else {
+			for e.now.Before(time.Date(2026, 10, 6, 10, 58, 30, 0, time.Local)) { // last pass at 10:59
+				e.now = e.now.Add(time.Minute)
+				e.s.syncSchedules(e.now)
+			}
+			e.now = e.now.Add(90 * time.Second) // one late pass, after 11:00
+		}
+		e.s.syncSchedules(e.now)
+		r, _ := e.s.Report(stats.StartOfDay(e.now), stats.AddDays(stats.StartOfDay(e.now), 1))
+		if r.ScheduledSec[0] != c.want {
+			t.Errorf("%s: scheduled %d s, want %d", c.name, r.ScheduledSec[0], c.want)
 		}
 	}
 }

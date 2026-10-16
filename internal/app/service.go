@@ -90,7 +90,7 @@ type Service struct {
 	manual     *policy.ManualInput
 	lastFP     string
 	lastActive string
-	schedEntry map[int64]int64 // active schedule ID → running time entry ID
+	schedEntry map[int64]*schedRun // active schedule ID → its running time entry
 	stopwatch  *model.TimeEntry
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
@@ -137,7 +137,7 @@ func New(o Options) (*Service, error) {
 		o.DataDir, _ = system.DataDir()
 	}
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
-		schedEntry: map[int64]int64{}, cooldown: map[string]time.Time{}}
+		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}}
 
 	if err := s.seed(); err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
@@ -311,8 +311,8 @@ func (s *Service) Shutdown() {
 	}
 	now := s.now()
 	s.mu.Lock()
-	for id, eid := range s.schedEntry {
-		s.st.FinishTimeEntry(eid, now, -1)
+	for id, r := range s.schedEntry {
+		s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
 		delete(s.schedEntry, id)
 	}
 	if s.stopwatch != nil {
@@ -416,6 +416,31 @@ func (s *Service) refreshOverrides(now time.Time) {
 	s.mu.Unlock()
 }
 
+// schedRun is the running time entry of an active schedule.
+type schedRun struct {
+	entry int64
+	end   time.Time // when the block ends
+	seen  time.Time // last time the block was seen active
+}
+
+// endAt is when the entry ends if it is closed at now: at the block's end,
+// or when the app last saw it if that was long ago (the computer slept, so
+// waking up at 18:00 doesn't make a 10–11 block last 8 hours).
+func (r *schedRun) endAt(now time.Time) time.Time {
+	end := now
+	if r.end.Before(end) {
+		end = r.end
+	}
+	if now.Sub(r.seen) > sleepGap && r.seen.Before(end) {
+		end = r.seen
+	}
+	return end
+}
+
+// sleepGap: a loop pass this late means the computer slept (the loop runs
+// every second).
+const sleepGap = 2 * time.Minute
+
 // syncSchedules starts and ends schedule time entries, auto-starts focus
 // for scheduled tasks and announces policy changes.
 func (s *Service) syncSchedules(now time.Time) {
@@ -427,8 +452,18 @@ func (s *Service) syncSchedules(now time.Time) {
 	s.mu.Lock()
 	var started []model.Schedule
 	var ended []int64
-	for id := range current {
-		if _, ok := s.schedEntry[id]; ok {
+	// End entries first: one whose block ended while the computer slept
+	// may be followed by the next block of the same schedule.
+	for id, r := range s.schedEntry {
+		if src, ok := current[id]; !ok || now.Sub(r.seen) > sleepGap || !src.Until.Equal(r.end) {
+			s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
+			delete(s.schedEntry, id)
+			ended = append(ended, id)
+		}
+	}
+	for id, src := range current {
+		if r, ok := s.schedEntry[id]; ok {
+			r.seen = now
 			continue
 		}
 		sc, ok := s.scheduleByID(id)
@@ -440,15 +475,8 @@ func (s *Service) syncSchedules(now time.Time) {
 			s.log.Error("start schedule entry", "err", err)
 			continue
 		}
-		s.schedEntry[id] = e.ID
+		s.schedEntry[id] = &schedRun{entry: e.ID, end: src.Until, seen: now}
 		started = append(started, sc)
-	}
-	for id, eid := range s.schedEntry {
-		if _, ok := current[id]; !ok {
-			s.st.FinishTimeEntry(eid, now, -1)
-			delete(s.schedEntry, id)
-			ended = append(ended, id)
-		}
 	}
 	s.mu.Unlock()
 
@@ -500,8 +528,8 @@ func (s *Service) scheduleByID(id int64) (model.Schedule, bool) {
 func (s *Service) heartbeat(now time.Time) {
 	s.mu.RLock()
 	ids := make([]int64, 0, len(s.schedEntry)+1)
-	for _, id := range s.schedEntry {
-		ids = append(ids, id)
+	for _, r := range s.schedEntry {
+		ids = append(ids, r.entry)
 	}
 	if s.stopwatch != nil {
 		ids = append(ids, s.stopwatch.ID)
