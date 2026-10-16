@@ -206,3 +206,58 @@ func TestMissedTasksAreRecorded(t *testing.T) {
 		t.Fatal("history must survive deleting the task")
 	}
 }
+
+// A task hidden while its deletion can be undone is gone from every view:
+// the task lists, Home, the calendar, the stats and the timer's lookup by
+// title. Showing it again brings it all back.
+func TestHiddenTasks(t *testing.T) {
+	e := newEnv(t)
+	task, err := e.s.QuickAdd("Essay today 18:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.AddManualEntry(task.ID, e.now.Add(-time.Hour), 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	seen := func() (where []string) {
+		all, _ := e.s.Tasks()
+		for _, x := range all {
+			if x.ID == task.ID {
+				where = append(where, "Tasks")
+			}
+		}
+		items, _ := e.s.Checklist()
+		for _, x := range items {
+			if x.Task.ID == task.ID {
+				where = append(where, "Checklist")
+			}
+		}
+		w, _ := e.s.CalendarWeek(e.now)
+		for _, x := range w.Tasks {
+			if x.TaskID == task.ID {
+				where = append(where, "CalendarWeek")
+			}
+		}
+		r, _ := e.s.Report(e.now.Add(-24*time.Hour), e.now.Add(24*time.Hour))
+		for _, x := range r.ByTask {
+			if x.TaskID == task.ID {
+				where = append(where, "Report")
+			}
+		}
+		return where
+	}
+	if got := fmt.Sprint(seen()); got != "[Tasks Checklist CalendarWeek Report]" {
+		t.Fatalf("setup: seen in %s", got)
+	}
+	e.s.HideTask(task.ID, true)
+	if got := seen(); len(got) != 0 {
+		t.Fatalf("a hidden task still shows in %v", got)
+	}
+	if id, _ := e.s.ResolveTask("Essay"); id == task.ID {
+		t.Fatal("typing the title of a hidden task must not pick it")
+	}
+	e.s.HideTask(task.ID, false)
+	if got := fmt.Sprint(seen()); got != "[Tasks Checklist CalendarWeek Report]" {
+		t.Fatalf("shown again, seen in %s", got)
+	}
+}

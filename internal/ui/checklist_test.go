@@ -642,3 +642,42 @@ func TestUndoBarDropsReopenedTasks(t *testing.T) {
 		t.Fatalf("message %q", got)
 	}
 }
+
+// A task deleted while Undo is offered is gone from the calendar and from
+// the tasks the timer and Stats offer, not just from the task lists.
+func TestPendingDeleteHiddenEverywhere(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	exam, err := u.svc.QuickAdd("Exam today 23:59")
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := func() (out []string) {
+		w, _ := u.svc.CalendarWeek(time.Now())
+		for _, x := range w.Tasks {
+			if x.TaskID == exam.ID {
+				out = append(out, "calendar")
+			}
+		}
+		for _, x := range u.openTasks() {
+			if x.ID == exam.ID {
+				out = append(out, "open tasks")
+			}
+		}
+		if strings.Contains(titles(d), "Exam") {
+			out = append(out, "Home")
+		}
+		return out
+	}
+	if len(where()) != 3 {
+		t.Fatalf("setup: %v", where())
+	}
+	u.deleteTask(exam, d.toastSpot)
+	if got := where(); len(got) != 0 {
+		t.Fatalf("a task being deleted still shows in %v", got)
+	}
+	u.toast.doUndo()
+	if got := where(); len(got) != 3 {
+		t.Fatalf("Undo brings it back everywhere: %v", got)
+	}
+}

@@ -123,12 +123,7 @@ func (p *dashPage) refreshChecklist() {
 		return
 	}
 	now := svc.Now()
-	p.items = p.items[:0]
-	for _, it := range all {
-		if !p.u.pendingDelete[it.Task.ID] {
-			p.items = append(p.items, it)
-		}
-	}
+	p.items = append(p.items[:0], all...)
 	current := svc.Focus().TaskID
 	keys := make([]int64, 0, len(p.items))
 	objs := make([]fyne.CanvasObject, 0, len(p.items)+1)

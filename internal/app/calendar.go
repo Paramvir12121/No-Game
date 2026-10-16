@@ -53,7 +53,7 @@ func (s *Service) CalendarWeek(start time.Time) (*CalWeek, error) {
 	today := stats.StartOfDay(now)
 	w := &CalWeek{Start: mon, TaskTitles: map[int64]string{}}
 
-	all, err := s.st.Tasks()
+	all, err := s.Tasks() // not those being deleted
 	if err != nil {
 		return nil, err
 	}

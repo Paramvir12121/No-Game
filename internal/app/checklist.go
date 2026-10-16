@@ -20,7 +20,7 @@ func (s *Service) ResolveTask(text string) (int64, error) {
 	if err != nil {
 		p = tasks.Parsed{Title: text} // not quick-add syntax: use it verbatim
 	}
-	all, err := s.st.Tasks()
+	all, err := s.Tasks() // not those being deleted
 	if err != nil {
 		return 0, err
 	}
@@ -58,7 +58,7 @@ type ChecklistItem struct {
 // tasks (those scheduled on today's weekday), the open to-dos, and the
 // to-dos ticked off today.
 func (s *Service) Checklist() ([]ChecklistItem, error) {
-	all, err := s.st.Tasks()
+	all, err := s.Tasks() // not those being deleted
 	if err != nil {
 		return nil, err
 	}

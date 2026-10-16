@@ -189,9 +189,6 @@ func (p *tasksPage) refresh() {
 	p.shown = p.shown[:0]
 	var done []model.Task
 	for _, t := range all {
-		if p.u.pendingDelete[t.ID] {
-			continue
-		}
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
 		switch {
 		case p.view.Selected == viewDaily && t.Daily():

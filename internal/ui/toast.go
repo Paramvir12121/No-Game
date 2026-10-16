@@ -193,28 +193,21 @@ func (u *UI) reopenTask(id int64) {
 }
 
 // deleteTask hides a task at once and deletes it when the Undo offer ends,
-// so Undo keeps its recorded time attached.
+// so Undo keeps its steps, history and recorded time attached. The service
+// hides it, so that every view (the calendar and stats too) and the
+// timer's lookup by title leave it out meanwhile.
 func (u *UI) deleteTask(t model.Task, place toastPlace) {
 	wasCurrent := u.svc.Focus().TaskID == t.ID
-	u.pendingDelete[t.ID] = true
 	if wasCurrent {
 		u.svc.FocusSetTask(0)
 	}
-	u.refreshTaskViews()
+	u.svc.HideTask(t.ID, true) // the views refresh on its event
 	u.toast.show("Deleted", t.ID, t.Title, func() {
-		delete(u.pendingDelete, t.ID)
+		u.svc.HideTask(t.ID, false)
 		if wasCurrent && u.svc.Focus().TaskID == 0 {
 			u.svc.FocusSetTask(t.ID)
 		}
-		u.refreshTaskViews()
 	}, func() {
-		delete(u.pendingDelete, t.ID)
 		showErr(u.w, u.svc.DeleteTask(t.ID))
 	}, place)
-}
-
-func (u *UI) refreshTaskViews() {
-	u.dash.refresh()
-	u.tasks.refresh()
-	u.stats.log.refresh()
 }

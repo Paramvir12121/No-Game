@@ -42,10 +42,9 @@ type UI struct {
 
 	background func(func()) // runs slow work off the UI thread
 
-	toast         *toast
-	sound         soundPlayer
-	cues          *cuePlayer
-	pendingDelete map[int64]bool // tasks deleted while Undo is offered
+	toast *toast
+	sound soundPlayer
+	cues  *cuePlayer
 
 	pages   []page
 	navs    []*navButton
@@ -79,7 +78,7 @@ func (n Notifier) Notify(title, body string) {
 func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQuit func()) *UI {
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
-	u.toast, u.pendingDelete = newToast(), map[int64]bool{}
+	u.toast = newToast()
 	u.sound = sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
 	a.SetIcon(icon)
