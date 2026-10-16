@@ -539,3 +539,48 @@ func TestScheduleEntryEndsAtBlockEndOrSleep(t *testing.T) {
 		}
 	}
 }
+
+// Deleting the focus list clears Settings' focus list even while a strict
+// block is on (the settings guard used to refuse silently), and a new list
+// never gets a deleted list's ID.
+func TestDeleteFocusListClearsItAndIDsAreNotReused(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Social", Rules: []model.BlockRule{{Value: "discord.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra, err := e.s.SaveBlockList(model.BlockList{Name: "Extra", Rules: []model.BlockRule{{Value: "x.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StartManualFocus(other.ID, 60, model.ActionTerminate, true); err != nil { // strict, another list
+		t.Fatal(err)
+	}
+	e.s.FocusStart(0) // focus blocks Games
+	if err := e.s.DeleteBlockList(g.ID, ""); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if id := e.s.Settings().FocusBlockListID; id != 0 {
+		t.Fatalf("FocusBlockListID = %d, still the deleted list", id)
+	}
+	stored, _ := e.st.Settings()
+	if stored.FocusBlockListID != 0 {
+		t.Fatal("the cleared focus list must be saved")
+	}
+	if err := e.s.DeleteBlockList(extra.ID, ""); err != nil { // the highest ID
+		t.Fatal(err)
+	}
+	nl, err := e.s.SaveBlockList(model.BlockList{Name: "Homework apps", Rules: []model.BlockRule{{Value: "notion.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nl.ID == g.ID || nl.ID == extra.ID {
+		t.Fatalf("new list got a deleted list's ID %d", nl.ID)
+	}
+	sc, _ := e.s.SaveSchedule(model.Schedule{Title: "A", DaysMask: model.AllDays, StartMin: 0, EndMin: 1, Enabled: true}, "")
+	e.s.DeleteSchedule(sc.ID, "")
+	if sc2, _ := e.s.SaveSchedule(model.Schedule{Title: "B", DaysMask: model.AllDays, StartMin: 0, EndMin: 1, Enabled: true}, ""); sc2.ID == sc.ID {
+		t.Fatalf("new schedule got a deleted schedule's ID %d", sc.ID)
+	}
+}

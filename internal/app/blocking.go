@@ -121,13 +121,18 @@ func (s *Service) DeleteBlockList(id int64, password string) error {
 			return err
 		}
 	}
+	// Point focus blocking away from the list first, and straight in the
+	// store: deleting the list was allowed above, and SaveSettings' guards
+	// (e.g. under another strict block) would refuse and leave the setting
+	// pointing at a deleted list.
+	if st := s.Settings(); st.FocusBlockListID == id {
+		st.FocusBlockListID = 0
+		if err := s.st.SaveSettings(st); err != nil {
+			return err
+		}
+	}
 	if err := s.st.DeleteBlockList(id); err != nil {
 		return err
-	}
-	st := s.Settings()
-	if st.FocusBlockListID == id {
-		st.FocusBlockListID = 0
-		s.SaveSettings(st, password)
 	}
 	s.afterChange(EvLists)
 	s.emit(Event{Kind: EvSchedules})
