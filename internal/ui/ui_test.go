@@ -1034,3 +1034,44 @@ func TestFollowWindowsThemeSwitch(t *testing.T) {
 		t.Fatal("task rows keep their colours: they should be rebuilt")
 	}
 }
+
+// While the window is too small for the saved arrangement, the default one
+// is shown; moving a panel then saves that panel only, not the default
+// spots of all the others in place of the saved arrangement.
+func TestMoveInDefaultLayoutKeepsSavedOne(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1600, 1000))
+	d := u.dash
+	for _, dp := range d.panels {
+		if dp.key == "notes" && !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	b := d.board
+	notes := b.item("notes")
+	notes.fixedW, notes.fixedH = 640, 520
+	b.relayout()
+	b.commit(notes)
+	today := b.item("today")
+	b.put(today, b.free(today, b.at(today, 700, 40), b.others(today)))
+	b.commit(today)
+	big := map[string]rect{}
+	for _, it := range b.items {
+		if it.obj.Visible() {
+			big[it.key] = it.rect()
+		}
+	}
+	u.w.Resize(fyne.NewSize(1000, 700))
+	if notes.rect().w == 640 {
+		t.Fatal("setup: the small window should show the default arrangement")
+	}
+	clock := b.item("clock")
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp}) // any move saves
+	u.w.Resize(fyne.NewSize(1600, 1000))
+	for _, it := range b.items {
+		if want, ok := big[it.key]; ok && it != clock && it.rect() != want {
+			t.Errorf("%s at %+v, was %+v before the move in the small window", it.key, it.rect(), want)
+		}
+	}
+}

@@ -96,8 +96,8 @@ type board struct {
 	onKey   func(*fyne.KeyEvent) // keys a selected panel doesn't use
 
 	// defaults is set while laying out the default arrangement because the
-	// saved one doesn't fit the window.
-	defaults bool
+	// saved one doesn't fit the window; fallback while it is shown.
+	defaults, fallback bool
 }
 
 func newBoard() *board {
@@ -377,7 +377,10 @@ func (b *board) put(it *boardItem, r rect) {
 }
 
 // commit saves every visible panel where it is now, with it on top of the
-// priority list, so moving one panel never makes another jump.
+// priority list, so moving one panel never makes another jump. While the
+// default arrangement stands in for the saved one (the window is too small
+// for it), only it is saved: the others' default spots would replace the
+// saved arrangement for good.
 func (b *board) commit(it *boardItem) {
 	order := b.priority()
 	if it != nil {
@@ -393,7 +396,7 @@ func (b *board) commit(it *boardItem) {
 		if o.saved != nil {
 			o.saved.Seq = o.seq
 		}
-		if o.obj.Visible() {
+		if o.obj.Visible() && (!b.fallback || o == it) {
 			o.fix()
 			a := b.anchorFor(o)
 			o.saved = &a
@@ -527,9 +530,14 @@ func (l *boardLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 	b := l.b
 	b.size = size
 	rects, ok := b.pass(false)
-	if !ok && b.active == nil {
+	useDefaults := !ok
+	if b.active != nil { // no switching between the two under a drag
+		useDefaults = b.fallback
+	}
+	b.fallback = false
+	if useDefaults {
 		if def, ok := b.pass(true); ok {
-			rects = def
+			rects, b.fallback = def, true
 		}
 	}
 	for it, r := range rects {
