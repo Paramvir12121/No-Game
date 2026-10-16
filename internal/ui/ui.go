@@ -367,6 +367,9 @@ func (u *UI) onEvent(e app.Event) {
 		if u.current == pageSched {
 			u.sched.refresh()
 		}
+		if u.current == pageStats { // the tiles and charts, not only Today's log
+			u.stats.refreshSoon()
+		}
 	}
 	switch e.Kind {
 	case app.EvFocus:

@@ -36,7 +36,15 @@ type statsPage struct {
 	table                                   *widget.Table
 	report                                  *stats.Report
 	log                                     *workLog
+
+	// Time recorded, sessions and ticked tasks redraw the page a moment
+	// later, once for a burst of them.
+	after   func(time.Duration, func()) // time.AfterFunc; tests run it at once
+	pending bool
 }
+
+// statsDelay is how long the page waits before redrawing for new data.
+const statsDelay = time.Second
 
 // chartMinW is the least width of a chart: charts stretch to the space
 // they get, so two side by side still fit a small window.
@@ -44,6 +52,7 @@ const chartMinW = 280
 
 func newStatsPage(u *UI) *statsPage {
 	p := &statsPage{u: u, log: newWorkLog(u)}
+	p.after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
 	var opts []string
 	for _, r := range ranges {
 		opts = append(opts, r.label)
@@ -133,6 +142,24 @@ func newStatsPage(u *UI) *statsPage {
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
 
 func (p *statsPage) tick(now time.Time) { p.log.tick(now) }
+
+// refreshSoon redraws the tiles and charts for new data while the page is
+// open. A Pomodoro or a ticked task sends several events; the page is
+// built again once for all of them.
+func (p *statsPage) refreshSoon() {
+	if p.pending {
+		return
+	}
+	p.pending = true
+	p.after(statsDelay, func() {
+		fyne.Do(func() {
+			p.pending = false
+			if p.u.visible && p.u.current == pageStats {
+				p.refresh()
+			}
+		})
+	})
+}
 
 func (p *statsPage) days() int {
 	for _, r := range ranges {
