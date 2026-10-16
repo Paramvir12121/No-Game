@@ -219,6 +219,7 @@ func TestWebsiteRulesMigration(t *testing.T) {
 		`DROP TABLE task_log`, // made again by the next migrations
 		`DROP TABLE site_usage`,
 		`DROP TABLE site_categories`,
+		`DROP TABLE music_tracks`,
 		`CREATE TABLE old_rules (id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES block_lists (id) ON DELETE CASCADE,
 			kind TEXT NOT NULL DEFAULT 'exe_name' CHECK (kind IN ('exe_name', 'exe_path', 'glob')), value TEXT NOT NULL)`,
 		`INSERT INTO old_rules SELECT * FROM block_rules`,

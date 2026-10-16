@@ -37,6 +37,7 @@ const (
 	EvLists                      // block lists changed
 	EvSettings                   // settings changed
 	EvTime                       // time entries changed (stopwatch, manual entries)
+	EvMusic                      // the music library changed
 )
 
 // Event is delivered to subscribers. Handlers run on a service goroutine:
