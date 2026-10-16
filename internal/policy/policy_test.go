@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -157,6 +158,50 @@ func TestValidateRule(t *testing.T) {
 	for _, r := range good {
 		if err := ValidateRule(r); err != nil {
 			t.Errorf("unexpected error for %+v: %v", r, err)
+		}
+	}
+}
+
+// A pattern ending in \* names a folder and covers its subfolders too, as
+// the help text's example C:/Games/* suggests.
+func TestFolderPatternCoversSubfolders(t *testing.T) {
+	for _, pat := range []string{`C:\Games\*`, `C:/Games/**`} {
+		p := Resolve(Input{Now: now, Lists: map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{{Kind: model.RuleGlob, Value: pat}}}},
+			Manual: &ManualInput{ListID: 1, Action: model.ActionTerminate, Until: now.Add(time.Hour)}})
+		for _, c := range []struct {
+			path string
+			want bool
+		}{
+			{`C:\Games\x.exe`, true},
+			{`C:\Games\Witcher 3\bin\x64\witcher3.exe`, true},
+			{`C:\GamesX\y.exe`, false},
+			{`D:\Games\y.exe`, false},
+		} {
+			if _, ok := p.Match(platformBase(c.path), c.path); ok != c.want {
+				t.Errorf("%s: Match(%q) = %v", pat, c.path, ok)
+			}
+		}
+	}
+	// Other patterns still stop at a folder.
+	if globMatch("c:/games/*.exe", "c:/games/sub/x.exe") {
+		t.Error("*.exe should not cross folders")
+	}
+}
+
+func platformBase(p string) string {
+	return strings.ToLower(p[strings.LastIndexAny(p, `\/`)+1:])
+}
+
+// Patterns that would match common programs are refused.
+func TestCatchAllPatternsRejected(t *testing.T) {
+	for _, v := range []string{"?*", "*?*.exe", "[a-z]*", "*e", "*.EX?", "*o*.exe", `C:\*`, `C:\Program Files\*`} {
+		if ValidateRule(model.BlockRule{Kind: model.RuleGlob, Value: v}) == nil {
+			t.Errorf("%q should be refused", v)
+		}
+	}
+	for _, v := range []string{"*launcher*.exe", "chrome*.exe", `C:\Games\*`, `D:\Steam\steamapps\common\**`, "roblox*"} {
+		if err := ValidateRule(model.BlockRule{Kind: model.RuleGlob, Value: v}); err != nil {
+			t.Errorf("%q: %v", v, err)
 		}
 	}
 }

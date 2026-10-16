@@ -155,3 +155,115 @@ func TestImportWithAScheduleBlockingNow(t *testing.T) {
 		t.Fatalf("%d schedules after one import", n)
 	}
 }
+
+// A running "Focus now" can't be swapped for a weaker one (shorter, a
+// weaker action, another list) without the password that stopping it
+// needs; a stronger one is fine.
+func TestReplacingFocusNowWithAWeakerOneNeedsThePassword(t *testing.T) {
+	e := newEnv(t)
+	protect(t, e)
+	g := e.games(t)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Social", Rules: []model.BlockRule{{Value: "discord.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StartManualFocus(g.ID, 120, model.ActionMinimize, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		list    int64
+		minutes int
+		action  model.Action
+	}{
+		{g.ID, 1, model.ActionMinimize},
+		{g.ID, 120, model.ActionNotify},
+		{other.ID, 120, model.ActionMinimize},
+	} {
+		if err := e.s.StartManualFocus(c.list, c.minutes, c.action, false); !errors.Is(err, ErrWeakerFocusNow) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	if m, _ := e.s.ManualFocus(); m.Action != model.ActionMinimize || m.Until.Sub(e.now) != 2*time.Hour || m.ListID != g.ID {
+		t.Fatalf("the running block must be unchanged: %+v", m)
+	}
+	if err := e.s.StartManualFocus(g.ID, 180, model.ActionTerminate, false); err != nil {
+		t.Fatalf("a stronger block: %v", err)
+	}
+}
+
+// A pause of a "Focus now" or of a timer session ends with that session:
+// the next one blocks.
+func TestPauseEndsWithItsSession(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.PauseAll(30, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StopManualFocus(""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
+		t.Fatal(err)
+	}
+	if pol := e.s.Policy(); len(pol.Active) != 1 || len(pol.Overridden) != 0 {
+		t.Fatalf("the new Focus now should block: active %+v, paused %+v", pol.Active, pol.Overridden)
+	}
+	e.s.StopManualFocus("")
+
+	// The same for the timer: a pause taken in one session doesn't carry
+	// over to the next.
+	e.s.FocusStart(0)
+	if err := e.s.PauseAll(30, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(25 * time.Minute)
+	e.s.timer.Tick() // the break starts on its own
+	e.s.FocusStartNow(-1)
+	if pol := e.s.Policy(); len(pol.Active) != 1 || len(pol.Overridden) != 0 {
+		t.Fatalf("the next session should block: active %+v, paused %+v", pol.Active, pol.Overridden)
+	}
+}
+
+// Skipping a schedule that is blocking right now is a pause: it needs
+// overrides to be allowed and uses one of the day's pauses.
+func TestSkippingAnActiveScheduleIsAPause(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	st := e.s.Settings()
+	st.DailyOverrideBudget = 1
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(title string) model.Schedule {
+		sc, err := e.s.SaveSchedule(model.Schedule{Title: title, DaysMask: model.AllDays, StartMin: 600, EndMin: 720, BlockListID: g.ID, Enabled: true}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	a, b, c := mk("A"), mk("B"), mk("C")
+	e.now = e.now.Add(2 * time.Minute) // 10:01, all three blocking
+	if err := e.s.SkipScheduleToday(a.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SkipScheduleToday(b.ID, ""); !errors.Is(err, ErrBudget) {
+		t.Fatalf("second skip with a budget of 1: %v", err)
+	}
+	st = e.s.Settings()
+	st.AllowOverrides, st.DailyOverrideBudget = false, 0
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SkipScheduleToday(c.ID, ""); !errors.Is(err, ErrNoOverrides) {
+		t.Fatalf("skip with overrides off: %v", err)
+	}
+	// A schedule that isn't on yet can still be skipped for today.
+	e.now = e.now.Add(-time.Hour)
+	if err := e.s.SkipScheduleToday(c.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+}

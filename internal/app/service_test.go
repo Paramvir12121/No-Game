@@ -16,6 +16,7 @@ import (
 	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/policy"
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -84,10 +85,12 @@ func TestScheduleBlocksAndRecordsTime(t *testing.T) {
 	if len(e.n.got) < 2 {
 		t.Fatalf("expected start + block notifications, got %v", e.n.got)
 	}
-	e.now = e.now.Add(time.Hour) // 11:01, ended
-	e.s.syncSchedules(e.now)
+	for i := 0; i < 60; i++ { // the loop runs every second; minutes will do
+		e.now = e.now.Add(time.Minute) // until 11:01, ended at 11:00
+		e.s.syncSchedules(e.now)
+	}
 	r, _ := e.s.Report(e.now, e.now.AddDate(0, 0, 1))
-	if r.ScheduledSec[0] != 3600 || r.TotalBlocks != 1 || r.BlocksBySource[0].Name != sc.Title {
+	if r.ScheduledSec[0] != 3540 || r.TotalBlocks != 1 || r.BlocksBySource[0].Name != sc.Title {
 		t.Fatalf("scheduled %v blocks %d by source %+v", r.ScheduledSec, r.TotalBlocks, r.BlocksBySource)
 	}
 }
@@ -481,5 +484,121 @@ func TestMostUsedApps(t *testing.T) {
 	want := []string{"code.exe", "discord.exe", "spotify.exe"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v, want %v (busiest first, no system apps, no No-Game, last 30 days)", got, want)
+	}
+}
+
+// If saving the timer state fails after a phase was finished, the saved
+// state still shows that phase running. Starting the app again must not
+// finish it a second time (with 0 s, or as a second time entry).
+func TestStaleFocusStateIsNotFinishedTwice(t *testing.T) {
+	for _, later := range []time.Duration{time.Hour, 5 * time.Minute} {
+		e := newEnv(t)
+		e.s.FocusStart(0)
+		running := e.s.Focus()
+		e.now = e.now.Add(10 * time.Minute)
+		if err := e.s.FocusStop("phone", ""); err != nil {
+			t.Fatal(err)
+		}
+		e.st.SetJSON(kvFocusState, running) // the save after Stop failed
+		e.now = e.now.Add(later)
+		s2, err := New(Options{Store: e.st, Controller: e.fake, Now: func() time.Time { return e.now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := s2.Focus(); st.Active() {
+			t.Fatalf("%v: a finished phase must not run again: %+v", later, st)
+		}
+		day := stats.StartOfDay(e.now)
+		fs, _ := e.st.FocusSessionsBetween(day, stats.AddDays(day, 1))
+		if len(fs) != 1 || fs[0].ActualSec != 600 || fs[0].InterruptReason != "phone" {
+			t.Fatalf("%v: sessions %+v", later, fs)
+		}
+		if es, _ := e.st.TimeEntriesOverlapping(day, stats.AddDays(day, 1)); len(es) != 1 || es[0].Seconds != 600 {
+			t.Fatalf("%v: entries %+v", later, es)
+		}
+	}
+}
+
+// A schedule's time entry ends with its block, or when the computer went
+// to sleep, not when the app next looks after waking up.
+func TestScheduleEntryEndsAtBlockEndOrSleep(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		sleep time.Duration // after 10:31
+		want  int
+	}{
+		{"slept past the end", 7*time.Hour + 29*time.Minute, 30 * 60}, // asleep at 10:31
+		{"loop late after the end", 0, 59 * 60},                       // awake until 11:00
+	} {
+		e := newEnv(t)
+		g := e.games(t)
+		if _, err := e.s.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 600, EndMin: 660, BlockListID: g.ID, Enabled: true}, ""); err != nil {
+			t.Fatal(err)
+		}
+		e.now = e.now.Add(2 * time.Minute) // 10:01
+		e.s.syncSchedules(e.now)
+		for i := 0; i < 30; i++ {
+			e.now = e.now.Add(time.Minute)
+			e.s.syncSchedules(e.now)
+		}
+		if c.sleep > 0 {
+			e.now = e.now.Add(c.sleep)
+		} else {
+			for e.now.Before(time.Date(2026, 10, 6, 10, 58, 30, 0, time.Local)) { // last pass at 10:59
+				e.now = e.now.Add(time.Minute)
+				e.s.syncSchedules(e.now)
+			}
+			e.now = e.now.Add(90 * time.Second) // one late pass, after 11:00
+		}
+		e.s.syncSchedules(e.now)
+		r, _ := e.s.Report(stats.StartOfDay(e.now), stats.AddDays(stats.StartOfDay(e.now), 1))
+		if r.ScheduledSec[0] != c.want {
+			t.Errorf("%s: scheduled %d s, want %d", c.name, r.ScheduledSec[0], c.want)
+		}
+	}
+}
+
+// Deleting the focus list clears Settings' focus list even while a strict
+// block is on (the settings guard used to refuse silently), and a new list
+// never gets a deleted list's ID.
+func TestDeleteFocusListClearsItAndIDsAreNotReused(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Social", Rules: []model.BlockRule{{Value: "discord.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra, err := e.s.SaveBlockList(model.BlockList{Name: "Extra", Rules: []model.BlockRule{{Value: "x.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StartManualFocus(other.ID, 60, model.ActionTerminate, true); err != nil { // strict, another list
+		t.Fatal(err)
+	}
+	e.s.FocusStart(0) // focus blocks Games
+	if err := e.s.DeleteBlockList(g.ID, ""); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if id := e.s.Settings().FocusBlockListID; id != 0 {
+		t.Fatalf("FocusBlockListID = %d, still the deleted list", id)
+	}
+	stored, _ := e.st.Settings()
+	if stored.FocusBlockListID != 0 {
+		t.Fatal("the cleared focus list must be saved")
+	}
+	if err := e.s.DeleteBlockList(extra.ID, ""); err != nil { // the highest ID
+		t.Fatal(err)
+	}
+	nl, err := e.s.SaveBlockList(model.BlockList{Name: "Homework apps", Rules: []model.BlockRule{{Value: "notion.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if nl.ID == g.ID || nl.ID == extra.ID {
+		t.Fatalf("new list got a deleted list's ID %d", nl.ID)
+	}
+	sc, _ := e.s.SaveSchedule(model.Schedule{Title: "A", DaysMask: model.AllDays, StartMin: 0, EndMin: 1, Enabled: true}, "")
+	e.s.DeleteSchedule(sc.ID, "")
+	if sc2, _ := e.s.SaveSchedule(model.Schedule{Title: "B", DaysMask: model.AllDays, StartMin: 0, EndMin: 1, Enabled: true}, ""); sc2.ID == sc.ID {
+		t.Fatalf("new schedule got a deleted schedule's ID %d", sc.ID)
 	}
 }

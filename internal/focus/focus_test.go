@@ -128,17 +128,90 @@ func TestStopRecordsPartialWithReason(t *testing.T) {
 	}
 }
 
-func TestSleepThroughEndCreditsPlannedOnly(t *testing.T) {
-	tm, m, cl, _ := setup(Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, Long: 15 * time.Minute, LongEvery: 4, AutoStartBreaks: true})
-	tm.Start(0)
+// A phase the machine slept through is closed as it was when the machine
+// went to sleep, and the next phase does not start on waking (it could be
+// the next morning).
+func TestSleepThroughEnd(t *testing.T) {
+	c := Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, Long: 15 * time.Minute, LongEvery: 4, AutoStartBreaks: true, AutoStartFocus: true}
+
+	// Asleep 30 s before the end: the session counts as completed.
+	tm, m, cl, trs := setup(c)
+	tm.Start(3)
+	for i := 0; i < 49; i++ { // ticks every 30 s up to 24:30
+		cl.add(30 * time.Second)
+		tm.Tick()
+	}
 	cl.add(3 * time.Hour) // laptop lid closed
 	tm.Tick()
 	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
 		t.Fatalf("session %+v", s)
 	}
+	if len(m.entries) != 1 || m.entries[0].Seconds != 1500 || m.entries[0].TaskID != 3 {
+		t.Fatalf("entries %+v", m.entries)
+	}
 	st := tm.State()
-	if st.Phase != model.PhaseShortBreak || !st.StartedAt.Equal(cl.t) {
+	if st.Phase != model.PhaseIdle || st.Next != model.PhaseShortBreak || st.Cycle != 1 {
+		t.Fatalf("the break should not start on waking, got %+v", st)
+	}
+	if tr := (*trs)[len(*trs)-1]; !tr.Completed || !tr.Late {
+		t.Fatalf("transition %+v", tr)
+	}
+
+	// Asleep 1 minute in: 1 minute of work, interrupted.
+	tm, m, cl, _ = setup(c)
+	tm.Start(0)
+	cl.add(time.Minute)
+	tm.Tick()
+	cl.add(3 * time.Hour)
+	tm.Tick()
+	if s := m.sessions[1]; s.Completed || s.ActualSec != 60 || s.InterruptReason != "asleep" {
+		t.Fatalf("session %+v", s)
+	}
+	if len(m.entries) != 1 || m.entries[0].Seconds != 60 {
+		t.Fatalf("entries %+v", m.entries)
+	}
+	if st := tm.State(); st.Phase != model.PhaseIdle || st.Cycle != 0 {
+		t.Fatalf("state %+v", st)
+	}
+
+	// A tick just a little late is not sleep: the next phase starts.
+	tm, m, cl, _ = setup(c)
+	tm.Start(0)
+	cl.add(26 * time.Minute)
+	tm.Tick()
+	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
+		t.Fatalf("session %+v", s)
+	}
+	if st := tm.State(); st.Phase != model.PhaseShortBreak || !st.StartedAt.Equal(cl.t) {
 		t.Fatalf("break should start now, got %+v", st)
+	}
+}
+
+// A phase that ended while the app was closed overnight does not start
+// the next phase when the app starts the next morning.
+func TestRestoreLateDoesNotAutoStart(t *testing.T) {
+	c := cfg
+	c.AutoStartFocus = true
+	tm, m, cl, _ := setup(c)
+	m.sessions[1], m.nextID = model.FocusSession{ID: 1}, 1
+	start := cl.t.Add(-10 * time.Hour) // quit 24 minutes into a session last night
+	st := State{Phase: model.PhaseFocus, StartedAt: start, EndsAt: start.Add(25 * time.Minute), Planned: 25 * time.Minute, SessionID: 1}
+	tm.Restore(st, start.Add(24*time.Minute))
+	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
+		t.Fatalf("session %+v", s)
+	}
+	if got := tm.State(); got.Phase != model.PhaseIdle || got.Next != model.PhaseShortBreak {
+		t.Fatalf("nothing should start at boot, got %+v", got)
+	}
+
+	// Restarted moments after the end (an update): carry on as usual.
+	tm, m, cl, _ = setup(c)
+	m.sessions[1], m.nextID = model.FocusSession{ID: 1}, 1
+	start = cl.t.Add(-26 * time.Minute)
+	st = State{Phase: model.PhaseFocus, StartedAt: start, EndsAt: start.Add(25 * time.Minute), Planned: 25 * time.Minute, SessionID: 1}
+	tm.Restore(st, start.Add(24*time.Minute+30*time.Second))
+	if got := tm.State(); got.Phase != model.PhaseShortBreak || !got.Running() {
+		t.Fatalf("break should start, got %+v", got)
 	}
 }
 
@@ -203,5 +276,34 @@ func TestRestore(t *testing.T) {
 	}
 	if got := tm.State(); got.Phase != model.PhaseIdle || got.Next != model.PhaseShortBreak || got.Cycle != 1 {
 		t.Fatalf("state %+v", got)
+	}
+}
+
+// Ending a long break early, by Stop or by starting focus, still ends the
+// cycle: the next long break comes after LongEvery more sessions, not after
+// every one.
+func TestEndingLongBreakEarlyResetsCycle(t *testing.T) {
+	for _, end := range []string{"stop", "start focus"} {
+		tm, _, cl, _ := setup(cfg) // LongEvery 2, breaks auto-start
+		for i := 0; i < 2; i++ {
+			tm.StartFocus(0)
+			cl.add(25 * time.Minute)
+			tm.Tick()
+		}
+		if tm.State().Phase != model.PhaseLongBreak {
+			t.Fatalf("setup: %+v", tm.State())
+		}
+		cl.add(time.Minute)
+		if end == "stop" {
+			tm.Stop("")
+			tm.Start(0)
+		} else {
+			tm.StartFocus(0)
+		}
+		cl.add(25 * time.Minute)
+		tm.Tick()
+		if st := tm.State(); st.Phase != model.PhaseShortBreak || st.Cycle != 1 {
+			t.Fatalf("%s: after the long break, a session should be followed by a short break, got %s cycle %d", end, st.Phase, st.Cycle)
+		}
 	}
 }

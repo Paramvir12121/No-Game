@@ -261,3 +261,39 @@ func TestHiddenTasks(t *testing.T) {
 		t.Fatalf("shown again, seen in %s", got)
 	}
 }
+
+// Ticking off the timer's task during a session keeps it attached until
+// the session ends, so the session's time is the task's time.
+func TestCompletingCurrentTaskKeepsItsFocusTime(t *testing.T) {
+	e := newEnv(t)
+	task, _ := e.s.QuickAdd("Essay")
+	e.s.FocusStart(task.ID)
+	e.now = e.now.Add(20 * time.Minute)
+	e.s.timer.Tick()
+	c, err := e.s.CompleteTaskUndoable(task.ID)
+	if err != nil || !c.WasCurrent {
+		t.Fatalf("complete %+v %v", c, err)
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	e.s.timer.Tick()
+	entries, _ := e.s.EntriesOn(e.now)
+	if len(entries) != 1 || entries[0].TaskID != task.ID || entries[0].Seconds != 1500 {
+		t.Fatalf("the session should be credited to the task: %+v", entries)
+	}
+	if id := e.s.Focus().TaskID; id != 0 {
+		t.Fatalf("the done task should be detached after the session, got %d", id)
+	}
+
+	// Undo during the session: the task stays on for the next ones too.
+	other, _ := e.s.QuickAdd("Maths")
+	e.s.FocusStartNow(other.ID)
+	c, _ = e.s.CompleteTaskUndoable(other.ID)
+	if err := e.s.UndoComplete(c); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(25 * time.Minute)
+	e.s.timer.Tick()
+	if id := e.s.Focus().TaskID; id != other.ID {
+		t.Fatalf("an undone task stays current, got %d", id)
+	}
+}

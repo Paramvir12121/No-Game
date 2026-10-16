@@ -211,10 +211,9 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 		Status: model.LogDone, At: now}); err != nil {
 		return c, err
 	}
-	if s.timer.State().TaskID == id {
-		c.WasCurrent = true
-		s.timer.SetTask(0)
-	}
+	// The timer's task is detached when the phase ends, not now, so the
+	// time already worked on it in this phase is credited to it.
+	c.WasCurrent = s.timer.ReleaseTask(id)
 	s.emit(Event{Kind: EvTasks})
 	return c, nil
 }
@@ -225,7 +224,8 @@ func (s *Service) UndoComplete(c Completion) error {
 	if err := s.uncheck(c.TaskID, c.Day); err != nil {
 		return err
 	}
-	if c.WasCurrent && s.timer.State().TaskID == 0 {
+	// Still attached (the phase hasn't ended) or nothing chosen since.
+	if cur := s.timer.State().TaskID; c.WasCurrent && (cur == 0 || cur == c.TaskID) {
 		s.timer.SetTask(c.TaskID)
 		// The event carries the timer's state like every timer event: the UI
 		// plans the session's sound cues from it.

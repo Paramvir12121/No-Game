@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -120,13 +121,18 @@ func (s *Service) DeleteBlockList(id int64, password string) error {
 			return err
 		}
 	}
+	// Point focus blocking away from the list first, and straight in the
+	// store: deleting the list was allowed above, and SaveSettings' guards
+	// (e.g. under another strict block) would refuse and leave the setting
+	// pointing at a deleted list.
+	if st := s.Settings(); st.FocusBlockListID == id {
+		st.FocusBlockListID = 0
+		if err := s.st.SaveSettings(st); err != nil {
+			return err
+		}
+	}
 	if err := s.st.DeleteBlockList(id); err != nil {
 		return err
-	}
-	st := s.Settings()
-	if st.FocusBlockListID == id {
-		st.FocusBlockListID = 0
-		s.SaveSettings(st, password)
 	}
 	s.afterChange(EvLists)
 	s.emit(Event{Kind: EvSchedules})
@@ -290,24 +296,59 @@ func (s *Service) SkipScheduleToday(id int64, password string) error {
 		if s.activeStrictSchedule(id) {
 			return ErrStrict
 		}
-		if s.activeSchedule(id) {
+		// Skipping a block that is on now is a pause until its end, so
+		// the pause rules apply: overrides allowed, the password, and one
+		// of the day's pauses.
+		active := s.activeSchedule(id)
+		if active {
+			if !s.Settings().AllowOverrides {
+				return ErrNoOverrides
+			}
 			if err := s.guard(password); err != nil {
 				return err
 			}
+			if err := s.checkBudget(); err != nil {
+				return err
+			}
 		}
-		w, ok := schedule.ActiveWindow(sc, s.now())
-		day := s.now()
+		now := s.now()
+		w, ok := schedule.ActiveWindow(sc, now)
+		day := now
 		if ok {
 			day = w.Start
 		}
 		sc.Exceptions = append(sc.Exceptions, day.Format(stats.DayLayout))
-		_, err := s.st.SaveSchedule(sc)
-		if err == nil {
-			s.afterChange(EvSchedules)
+		if _, err := s.st.SaveSchedule(sc); err != nil {
+			return err
 		}
-		return err
+		if active {
+			// Counted in the budget; it ends at once, as the skip does
+			// the rest.
+			if _, err := s.st.AddOverride(model.Override{Source: model.SourceSchedule, SourceID: id, CreatedAt: now,
+				Until: now, Reason: "skip today"}); err != nil {
+				s.log.Error("record skip", "err", err)
+			}
+		}
+		s.afterChange(EvSchedules)
+		return nil
 	}
 	return fmt.Errorf("schedule not found")
+}
+
+// checkBudget refuses a pause when today's pauses are used up.
+func (s *Service) checkBudget() error {
+	budget := s.Settings().DailyOverrideBudget
+	if budget <= 0 {
+		return nil
+	}
+	n, err := s.st.CountOverridesSince(stats.StartOfDay(s.now()))
+	if err != nil {
+		return err
+	}
+	if n >= budget {
+		return ErrBudget
+	}
+	return nil
 }
 
 // UpcomingBlock returns the next scheduled window (active or future) within a week.
@@ -423,7 +464,14 @@ func (s *Service) ResumeBlocking() {
 	s.emit(Event{Kind: EvPolicy})
 }
 
-// StartManualFocus blocks a list for minutes ("Focus now").
+// ErrWeakerFocusNow refuses to replace a running "Focus now" with a weaker
+// one while stopping it needs the password.
+var ErrWeakerFocusNow = errors.New("Focus now is running: stop it first (with the password) to start a shorter or weaker one")
+
+// StartManualFocus blocks a list for minutes ("Focus now"). Replacing a
+// running one with a weaker block (ending sooner, a weaker action or
+// another list) would be a way round the password that stopping it needs,
+// so it is refused then.
 func (s *Service) StartManualFocus(listID int64, minutes int, action model.Action, strict bool) error {
 	if _, ok := s.BlockList(listID); !ok {
 		return fmt.Errorf("pick a block list")
@@ -434,20 +482,40 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 	if !action.Valid() {
 		action = model.ActionTerminate
 	}
+	needPw := s.PasswordNeeded()
 	s.mu.Lock()
-	if s.manual != nil && s.manual.Strict && s.manual.Until.After(s.now()) {
+	old := s.manual
+	running := old != nil && old.Until.After(s.now())
+	if running && old.Strict {
 		s.mu.Unlock()
 		return ErrStrict
 	}
 	m := policy.ManualInput{ListID: listID, Action: action, Until: s.now().Add(time.Duration(minutes) * time.Minute), Strict: strict}
+	if running && needPw && (m.Until.Before(old.Until) || m.ListID != old.ListID || m.Action.Strength() < old.Action.Strength()) {
+		s.mu.Unlock()
+		return ErrWeakerFocusNow
+	}
 	s.manual = &m
 	s.mu.Unlock()
+	s.endSessionOverrides(model.SourceManual)
 	if err := s.st.SetJSON(kvManual, m); err != nil {
 		return err
 	}
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil
+}
+
+// endSessionOverrides ends the pauses of the "Focus now" or timer session
+// that just started or ended. Those sources have no ID of their own
+// ("manual:0", "focus:0"), so a pause would otherwise carry over to the
+// next session and silence it.
+func (s *Service) endSessionOverrides(kind model.SourceKind) {
+	now := s.now()
+	if err := s.st.EndOverrides(kind, 0, now); err != nil {
+		s.log.Error("end overrides", "err", err)
+	}
+	s.refreshOverrides(now)
 }
 
 // ManualFocus returns the running "Focus now" block, if any.
@@ -475,9 +543,15 @@ func (s *Service) StopManualFocus(password string) error {
 		return ErrPassword
 	}
 	s.mu.Lock()
+	if s.manual != m {
+		// Replaced meanwhile (maybe by a strict block): check that one.
+		s.mu.Unlock()
+		return s.StopManualFocus(password)
+	}
 	s.manual = nil
 	s.mu.Unlock()
 	s.st.DeleteKV(kvManual)
+	s.endSessionOverrides(model.SourceManual)
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil
