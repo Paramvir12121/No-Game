@@ -194,3 +194,39 @@ func TestLegendsFollowTheTheme(t *testing.T) {
 		}
 	}
 }
+
+// The tasks in a day's "+N more" list open the task editor, as on the
+// calendar.
+func TestDayListTasksOpenTheEditor(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	for _, n := range []string{"Alpha", "Bravo", "Charlie", "Delta", "Echo", "Foxtrot"} {
+		if _, err := u.svc.QuickAdd(n + " today 11pm"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	u.showPage(pageSched)
+	p := u.sched
+	today := int(time.Now().Weekday()+6) % 7
+	p.dayDialog(today)
+	var foxtrot *widget.Button
+	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
+		if b.Text == "Foxtrot" {
+			foxtrot = b
+		}
+	}
+	if foxtrot == nil {
+		t.Fatal("Foxtrot can't be clicked")
+	}
+	test.Tap(foxtrot)
+	var title string
+	for _, x := range deepFind[*canvas.Text](u.w.Canvas().Overlays().Top()) {
+		if x.TextSize == dialogTitleSize {
+			title = x.Text
+		}
+	}
+	if title != "Edit to-do" || entryWith(t, u, "Foxtrot") == nil || len(u.w.Canvas().Overlays().List()) != 1 {
+		t.Fatalf("clicking a task edits it, in place of the list: %q", title)
+	}
+}

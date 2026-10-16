@@ -174,11 +174,14 @@ func (p *schedPage) newBlock(days uint8, from, to int, starts time.Time) model.S
 		BlockListID: p.u.svc.Settings().FocusBlockListID}
 }
 
-// dayDialog lists all of a day's tasks.
+// dayDialog lists all of a day's tasks. Clicking one edits it, as on the
+// calendar.
 func (p *schedPage) dayDialog(i int) {
 	day := stats.AddDays(p.week.Start, i)
 	box := container.NewVBox()
+	var d *modal
 	for _, t := range tasksByDay(p.week, nil)[i] {
+		t := t
 		fill, dotC, hollow := calTaskColors(t.State)
 		dot := canvas.NewCircle(dotC)
 		if hollow {
@@ -187,9 +190,21 @@ func (p *schedPage) dayDialog(i int) {
 		dotBox := container.New(layout.NewGridWrapLayout(fyne.NewSize(9, 9)), dot)
 		state := widget.NewLabel(calStateText(t))
 		state.Importance = widget.LowImportance
-		box.Add(container.NewBorder(nil, nil, container.NewCenter(dotBox), state, widget.NewLabel(t.Title)))
+		var name fyne.CanvasObject = widget.NewLabel(t.Title)
+		if t.TaskID != 0 { // 0: deleted since
+			b := widget.NewButton(t.Title, func() {
+				if task, err := p.u.svc.Task(t.TaskID); err == nil {
+					d.Hide()
+					p.u.tasks.editDialog(task)
+				}
+			})
+			b.Alignment = widget.ButtonAlignLeading
+			b.Importance = widget.LowImportance
+			name = b
+		}
+		box.Add(container.NewBorder(nil, nil, container.NewCenter(dotBox), state, name))
 	}
-	d := newCustom(day.Format("Monday 2 January"), "Close", container.NewVScroll(box), p.u.w)
+	d = newCustom(day.Format("Monday 2 January"), "Close", container.NewVScroll(box), p.u.w)
 	d.Resize(fyne.NewSize(440, 420))
 	d.Show()
 }
