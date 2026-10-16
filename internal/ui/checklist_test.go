@@ -712,3 +712,53 @@ func TestChangingPageDropsFocusAndUndo(t *testing.T) {
 		t.Error("the delete becomes final when the Undo offer ends")
 	}
 }
+
+// Home lists daily tasks first, then the to-dos, whatever the saved order:
+// a to-do held over the daily tasks stops below them, so it lands where it
+// is shown instead of jumping back after the drop.
+func TestHomeDropStaysInItsGroup(t *testing.T) {
+	u, d := newChecklistUI(t)
+	for _, s := range []string{"Stretch *daily", "Gym *daily"} {
+		if _, err := u.svc.QuickAdd(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.refresh()
+	if titles(d) != "Stretch,Gym,Alpha,Bravo,Charlie" {
+		t.Fatalf("start %s", titles(d))
+	}
+	shown := func() string {
+		var s []string
+		for _, o := range d.sort.rows.Objects {
+			for i, it := range d.items {
+				if findAll[*sortSurface](o)[0].key == it.Task.ID {
+					s = append(s, d.items[i].Task.Title)
+				}
+			}
+		}
+		return strings.Join(s, ",")
+	}
+	surface := func(i int) *sortSurface { return findAll[*sortSurface](d.sort.rows.Objects[i])[0] }
+	rowH := d.sort.rows.Objects[0].Size().Height
+	drag := func(s *sortSurface, dy float32) string {
+		s.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
+		s.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, dy)})
+		during := shown()
+		s.DragEnd()
+		return during
+	}
+	// Charlie (last) to the very top: it stops under the daily tasks.
+	if during := drag(surface(4), -10*rowH); during != "Stretch,Gym,Charlie,Alpha,Bravo" {
+		t.Fatalf("while held over the daily tasks: %s", during)
+	}
+	if titles(d) != "Stretch,Gym,Charlie,Alpha,Bravo" {
+		t.Fatalf("after the drop: %s", titles(d))
+	}
+	// A daily task stays among the daily tasks.
+	if during := drag(surface(0), 10*rowH); during != "Gym,Stretch,Charlie,Alpha,Bravo" {
+		t.Fatalf("daily task held over the to-dos: %s", during)
+	}
+	if titles(d) != "Gym,Stretch,Charlie,Alpha,Bravo" {
+		t.Fatalf("after the drop: %s", titles(d))
+	}
+}

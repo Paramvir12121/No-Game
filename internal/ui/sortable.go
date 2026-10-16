@@ -27,6 +27,9 @@ type sortable struct {
 	enabled func() bool
 	onDrop  func(keys []int64, key int64, to int)
 	drag    *sortDrag
+	// limit, if set, is the first and last place the row key may be put,
+	// for a list shown in groups whatever the saved order.
+	limit func(key int64) (first, last int)
 }
 
 // sortDrag is the row being held.
@@ -157,6 +160,10 @@ func (l *sortable) moveHeld() {
 		if o.Position().Y+o.Size().Height/2 < l.drag.y {
 			target++
 		}
+	}
+	if l.limit != nil {
+		first, last := l.limit(l.drag.s.key)
+		target = max(min(target, last), first)
 	}
 	if cur < 0 || target == cur {
 		return
