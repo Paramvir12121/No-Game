@@ -274,20 +274,32 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 				r.Usage[i].Neutral += int(secs + 0.5)
 			}
 		}
-		// A site's time is part of its browser's: it counts by the site's
-		// category, and the browsers only for the time not on a site.
-		siteSecs, browserSecs := make([]int, n), make([]int, n)
+		// A site's time is part of its browser's. On a site with a category
+		// it counts by the site's category, so the browsers count only for
+		// the rest; time on other sites keeps the browser's category.
+		siteSecs, otherSecs, browserSecs := make([]int, n), make([]int, n), make([]int, n)
 		bySite := map[string]int{}
 		for _, u := range sites {
 			if i, ok := idx[u.Day]; ok {
-				add(i, siteCat[u.Site], float64(u.Seconds))
-				siteSecs[i] += u.Seconds
 				bySite[u.Site] += u.Seconds
+				if c, ok := siteCat[u.Site]; ok {
+					add(i, c, float64(u.Seconds))
+					siteSecs[i] += u.Seconds
+				} else {
+					otherSecs[i] += u.Seconds
+				}
 			}
 		}
 		for _, u := range usage {
 			if i, ok := idx[u.Day]; ok && platform.IsBrowser(u.Exe) {
 				browserSecs[i] += u.Seconds
+			}
+		}
+		// Websites can be tracked without apps: time on other sites that
+		// no browser time covers has no category to keep, so it is neutral.
+		for i := range otherSecs {
+			if left := otherSecs[i] - max(browserSecs[i]-siteSecs[i], 0); left > 0 {
+				add(i, model.CategoryNeutral, float64(left))
 			}
 		}
 		top := map[string]int{}
