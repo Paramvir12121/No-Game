@@ -10,6 +10,7 @@ import (
 	"context"
 	"log/slog"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"nogame/internal/model"
@@ -30,11 +31,13 @@ type Event struct {
 
 // Enforcer applies a Policy to running processes.
 type Enforcer struct {
-	ctl      platform.Controller
-	resolve  func(time.Time) policy.Policy
-	now      func() time.Time
-	onEvent  func(Event)
-	interval time.Duration
+	ctl     platform.Controller
+	resolve func(time.Time) policy.Policy
+	now     func() time.Time
+	onEvent func(Event)
+	// interval is atomic: Settings changes it from another goroutine
+	// while the loop reads it.
+	interval atomic.Int64 // time.Duration
 	selfPID  uint32
 	log      *slog.Logger
 	wake     chan struct{}
@@ -74,16 +77,18 @@ func New(o Options) *Enforcer {
 	if o.Logger == nil {
 		o.Logger = slog.Default()
 	}
-	return &Enforcer{ctl: o.Controller, resolve: o.Resolve, now: o.Now, onEvent: o.OnEvent, interval: o.Interval,
+	e := &Enforcer{ctl: o.Controller, resolve: o.Resolve, now: o.Now, onEvent: o.OnEvent,
 		selfPID: o.SelfPID, log: o.Logger, wake: make(chan struct{}, 1),
 		known: map[uint32]string{}, tracked: map[uint32]tracked{}}
+	e.interval.Store(int64(o.Interval))
+	return e
 }
 
-// SetInterval changes the poll interval used while a block is active.
-// Call Wake afterwards; it is read by the loop goroutine only via Wake.
+// SetInterval changes the poll interval used while a block is active. It
+// is safe to call while Run is running; call Wake to apply it at once.
 func (e *Enforcer) SetInterval(d time.Duration) {
 	if d > 0 {
-		e.interval = d
+		e.interval.Store(int64(d))
 	}
 }
 
@@ -136,7 +141,7 @@ func (e *Enforcer) Tick() time.Duration {
 		return wait
 	}
 	e.enforce(now, pol)
-	wait := e.interval
+	wait := time.Duration(e.interval.Load())
 	if !pol.Next.IsZero() {
 		if d := pol.Next.Sub(now); d > 0 && d < wait {
 			wait = d

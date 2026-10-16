@@ -1,6 +1,7 @@
 package enforcer
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -138,4 +139,25 @@ func TestPolicyChangeReexamines(t *testing.T) {
 	if h.fake.Alive(10) {
 		t.Fatal("process seen under the old policy must be re-examined after a change")
 	}
+}
+
+// SetInterval is called from Settings (the UI goroutine) while Run polls on
+// its own goroutine; run with -race.
+func TestSetIntervalWhileRunning(t *testing.T) {
+	fake := platform.NewFake()
+	in := policy.Input{Now: t0, Lists: map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{{Value: "steam.exe"}}}},
+		Manual: &policy.ManualInput{ListID: 1, Action: model.ActionTerminate, Until: t0.Add(time.Hour)}}
+	pol := policy.Resolve(in)
+	e := New(Options{Controller: fake, Resolve: func(time.Time) policy.Policy { return pol }, Now: func() time.Time { return t0 },
+		Interval: time.Millisecond})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { e.Run(ctx); close(done) }()
+	for i := 0; i < 50; i++ {
+		e.SetInterval(time.Duration(1+i%3) * time.Millisecond)
+		e.Wake()
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	<-done
 }
