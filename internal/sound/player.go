@@ -65,11 +65,37 @@ func (p *Player) Cue(c Cue) error {
 	return nil
 }
 
-// StopAll fades every sound out.
+// StopAll fades every ambient sound out.
 func (p *Player) StopAll() {
 	p.Mixer.StopAll()
 	p.update(0)
 }
+
+// Music is the music voice. After changing whether it plays, call
+// MusicChanged so the device starts or pauses with it.
+func (p *Player) Music() *Music { return p.Mixer.music }
+
+// PlayMusic makes s the song (see Music.Load) and starts the device if it
+// plays.
+func (p *Player) PlayMusic(s Stream, gain float64, at int64, play bool) (uint64, error) {
+	id := p.Mixer.music.Load(s, gain, at, play)
+	return id, p.update(p.setWait)
+}
+
+// SetMusicPlaying plays or pauses the music.
+func (p *Player) SetMusicPlaying(on bool) error {
+	p.Mixer.music.SetPlaying(on)
+	return p.update(p.setWait)
+}
+
+// StopMusic closes the song.
+func (p *Player) StopMusic() {
+	p.Mixer.music.Stop()
+	p.update(0)
+}
+
+// MusicChanged starts or pauses the device to match the music.
+func (p *Player) MusicChanged() error { return p.update(p.setWait) }
 
 // update plays the device while any sound is on and pauses it once the
 // last one has faded out. If the device must be opened first, it waits at
@@ -150,6 +176,7 @@ func (p *Player) openDevice(done chan struct{}) {
 // and keeps the error for the caller (p.mu held).
 func (p *Player) silence(err error) {
 	p.Mixer.StopAll()
+	p.Mixer.music.SetPlaying(false)
 	p.Mixer.dropCues()
 	p.openErr = err
 }
