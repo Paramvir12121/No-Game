@@ -612,3 +612,153 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 		t.Fatalf("added %+v", r)
 	}
 }
+
+// Unticking a task withdraws its "Completed" from the Undo bar, so ticking
+// it again is still one task, and an action on the same task again
+// replaces the one already offered.
+func TestUndoBarDropsReopenedTasks(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	alpha := d.items[0].Task
+	chk := func() *widget.Check { return findAll[*widget.Check](d.sort.rows.Objects[0])[0] }
+	chk().SetChecked(true)
+	chk().SetChecked(false)
+	if u.toast.bar.Visible() || len(u.toast.pending) != 0 {
+		t.Fatalf("after unticking, nothing is left to undo: %q", u.toast.msg.Text)
+	}
+	chk().SetChecked(true)
+	if got := u.toast.msg.Text; got != "Completed “Alpha”" {
+		t.Fatalf("message %q, want one completed task", got)
+	}
+	// Another task's completion stays when one is unticked.
+	u.completeTask(d.items[1].Task, d.toastSpot)
+	u.reopenTask(alpha.ID)
+	if got := u.toast.msg.Text; got != "Completed “Bravo”" || !u.toast.bar.Visible() {
+		t.Fatalf("message %q", got)
+	}
+	// The same task twice (ticked elsewhere) is counted once.
+	u.toast.show("Completed", d.items[1].Task.ID, "Bravo", nil, nil, nil)
+	if got := u.toast.msg.Text; got != "Completed “Bravo”" {
+		t.Fatalf("message %q", got)
+	}
+}
+
+// A task deleted while Undo is offered is gone from the calendar and from
+// the tasks the timer and Stats offer, not just from the task lists.
+func TestPendingDeleteHiddenEverywhere(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	exam, err := u.svc.QuickAdd("Exam today 23:59")
+	if err != nil {
+		t.Fatal(err)
+	}
+	where := func() (out []string) {
+		w, _ := u.svc.CalendarWeek(time.Now())
+		for _, x := range w.Tasks {
+			if x.TaskID == exam.ID {
+				out = append(out, "calendar")
+			}
+		}
+		for _, x := range u.openTasks() {
+			if x.ID == exam.ID {
+				out = append(out, "open tasks")
+			}
+		}
+		if strings.Contains(titles(d), "Exam") {
+			out = append(out, "Home")
+		}
+		return out
+	}
+	if len(where()) != 3 {
+		t.Fatalf("setup: %v", where())
+	}
+	u.deleteTask(exam, d.toastSpot)
+	if got := where(); len(got) != 0 {
+		t.Fatalf("a task being deleted still shows in %v", got)
+	}
+	u.toast.doUndo()
+	if got := where(); len(got) != 3 {
+		t.Fatalf("Undo brings it back everywhere: %v", got)
+	}
+}
+
+// Changing page drops the keyboard focus, so a selected Home panel (or
+// Home's task field) doesn't keep taking keys on another page, and ends
+// the Undo offer, whose bar belongs to the page it came from.
+func TestChangingPageDropsFocusAndUndo(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	c := u.w.Canvas()
+	clock := d.board.item("clock")
+	test.Tap(clock.surface)
+	if c.Focused() != fyne.Focusable(clock.surface) {
+		t.Fatal("setup: tapping a panel selects it")
+	}
+	p0 := clock.obj.Position()
+	alpha := d.items[0].Task
+	u.deleteTask(alpha, d.toastSpot)
+	u.showPage(pageTasks)
+	if f := c.Focused(); f != nil {
+		f.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
+		t.Errorf("%T still has the focus on the Tasks page", f)
+	}
+	if clock.obj.Position() != p0 {
+		t.Error("arrow keys on the Tasks page moved the hidden clock panel")
+	}
+	if u.toast.bar.Visible() || len(u.toast.pending) != 0 {
+		t.Error("the Undo bar should go when the page changes")
+	}
+	if _, err := u.svc.Task(alpha.ID); err == nil {
+		t.Error("the delete becomes final when the Undo offer ends")
+	}
+}
+
+// Home lists daily tasks first, then the to-dos, whatever the saved order:
+// a to-do held over the daily tasks stops below them, so it lands where it
+// is shown instead of jumping back after the drop.
+func TestHomeDropStaysInItsGroup(t *testing.T) {
+	u, d := newChecklistUI(t)
+	for _, s := range []string{"Stretch *daily", "Gym *daily"} {
+		if _, err := u.svc.QuickAdd(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d.refresh()
+	if titles(d) != "Stretch,Gym,Alpha,Bravo,Charlie" {
+		t.Fatalf("start %s", titles(d))
+	}
+	shown := func() string {
+		var s []string
+		for _, o := range d.sort.rows.Objects {
+			for i, it := range d.items {
+				if findAll[*sortSurface](o)[0].key == it.Task.ID {
+					s = append(s, d.items[i].Task.Title)
+				}
+			}
+		}
+		return strings.Join(s, ",")
+	}
+	surface := func(i int) *sortSurface { return findAll[*sortSurface](d.sort.rows.Objects[i])[0] }
+	rowH := d.sort.rows.Objects[0].Size().Height
+	drag := func(s *sortSurface, dy float32) string {
+		s.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
+		s.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, dy)})
+		during := shown()
+		s.DragEnd()
+		return during
+	}
+	// Charlie (last) to the very top: it stops under the daily tasks.
+	if during := drag(surface(4), -10*rowH); during != "Stretch,Gym,Charlie,Alpha,Bravo" {
+		t.Fatalf("while held over the daily tasks: %s", during)
+	}
+	if titles(d) != "Stretch,Gym,Charlie,Alpha,Bravo" {
+		t.Fatalf("after the drop: %s", titles(d))
+	}
+	// A daily task stays among the daily tasks.
+	if during := drag(surface(0), 10*rowH); during != "Gym,Stretch,Charlie,Alpha,Bravo" {
+		t.Fatalf("daily task held over the to-dos: %s", during)
+	}
+	if titles(d) != "Gym,Stretch,Charlie,Alpha,Bravo" {
+		t.Fatalf("after the drop: %s", titles(d))
+	}
+}

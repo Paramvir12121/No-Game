@@ -15,6 +15,6 @@ var ErrUnsupported = errors.New("website blocking works on Windows")
 
 type unsupported struct{}
 
-func (unsupported) Install(string) (string, error) { return "", ErrUnsupported }
-func (unsupported) Current() (string, error)       { return "", nil }
-func (unsupported) Uninstall() error               { return nil }
+func (unsupported) Install(string) (Upstream, error) { return Upstream{}, ErrUnsupported }
+func (unsupported) Current() (string, error)         { return "", nil }
+func (unsupported) Uninstall() error                 { return nil }

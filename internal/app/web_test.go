@@ -13,6 +13,7 @@ import (
 	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/store"
+	"nogame/internal/webblock"
 )
 
 type fakeSysProxy struct {
@@ -20,11 +21,11 @@ type fakeSysProxy struct {
 	url string
 }
 
-func (f *fakeSysProxy) Install(u string) (string, error) {
+func (f *fakeSysProxy) Install(u string) (webblock.Upstream, error) {
 	f.mu.Lock()
 	f.url = u
 	f.mu.Unlock()
-	return "", nil
+	return webblock.Upstream{}, nil
 }
 func (f *fakeSysProxy) Current() (string, error) { f.mu.Lock(); defer f.mu.Unlock(); return f.url, nil }
 func (f *fakeSysProxy) Uninstall() error         { f.mu.Lock(); f.url = ""; f.mu.Unlock(); return nil }

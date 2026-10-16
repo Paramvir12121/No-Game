@@ -55,8 +55,12 @@ func TestSettingsSaveButtonShowsUnsavedChanges(t *testing.T) {
 	}
 	// Revert drops the changes.
 	p.goal.SetText("200")
-	p.refresh()
-	if b.dirty {
+	for _, btn := range deepFind[*widget.Button](p.root) {
+		if btn.Text == "Revert" {
+			test.Tap(btn)
+		}
+	}
+	if b.dirty || p.goal.Text == "200" {
 		t.Fatal("reverted: nothing to save")
 	}
 }
@@ -84,9 +88,13 @@ func TestBlockListSaveButtonShowsUnsavedChanges(t *testing.T) {
 	if !p.saveBtn.dirty {
 		t.Fatal("a new name is a change")
 	}
-	p.refresh() // opening the list again drops the edit
+	p.refresh() // opening the list again keeps the edit
+	if !p.saveBtn.dirty || p.name.Text != "Renamed" {
+		t.Fatal("refreshed: the new name is still there to save")
+	}
+	p.name.SetText("Games")
 	if p.saveBtn.dirty {
-		t.Fatal("reloaded: nothing to save")
+		t.Fatal("the name typed back: nothing to save")
 	}
 }
 

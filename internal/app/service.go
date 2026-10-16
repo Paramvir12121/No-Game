@@ -90,10 +90,12 @@ type Service struct {
 	manual     *policy.ManualInput
 	lastFP     string
 	lastActive string
-	schedEntry map[int64]int64 // active schedule ID → running time entry ID
-	stopwatch  *model.TimeEntry
+	schedEntry map[int64]*schedRun  // active schedule ID → its running time entry
+	stopwatch  *model.TimeEntry     // its Seconds: worked before a sleep split it
+	swBeat     time.Time            // the manual timer's last heartbeat
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
+	hidden     map[int64]bool // tasks deleted while the UI still offers Undo
 
 	subMu sync.Mutex
 	subs  []func(Event)
@@ -137,7 +139,7 @@ func New(o Options) (*Service, error) {
 		o.DataDir, _ = system.DataDir()
 	}
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
-		schedEntry: map[int64]int64{}, cooldown: map[string]time.Time{}}
+		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}}
 
 	if err := s.seed(); err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
@@ -163,12 +165,18 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	var lastBeat time.Time
+	stillOpen := false
 	for _, f := range open {
 		if hasState && f.ID == fs.SessionID && fs.Active() {
-			lastBeat = f.HeartbeatAt
+			lastBeat, stillOpen = f.HeartbeatAt, true
 			continue
 		}
 		s.closeOrphanSession(f)
+	}
+	if hasState && fs.Active() && fs.SessionID != 0 && !stillOpen {
+		// The phase was finished but saving the state after it failed:
+		// restoring it would finish it again (or run it again).
+		fs = focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus, Cycle: fs.Cycle, TaskID: fs.TaskID}
 	}
 
 	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st}, s.now, s.onFocus)
@@ -278,9 +286,9 @@ func (s *Service) Start() {
 // webOff is the system proxy when website blocking isn't wired up.
 type webOff struct{}
 
-func (webOff) Install(string) (string, error) { return "", errWebOff }
-func (webOff) Current() (string, error)       { return "", nil }
-func (webOff) Uninstall() error               { return nil }
+func (webOff) Install(string) (webblock.Upstream, error) { return webblock.Upstream{}, errWebOff }
+func (webOff) Current() (string, error)                  { return "", nil }
+func (webOff) Uninstall() error                          { return nil }
 
 var errWebOff = errors.New("website blocking is not available")
 
@@ -289,13 +297,24 @@ var errWebOff = errors.New("website blocking is not available")
 func (s *Service) Shutdown() {
 	if s.cancel != nil {
 		s.cancel()
-		s.wg.Wait()
 	}
-	s.web.Stop() // restore the proxy setting
+	// Restore the proxy setting first, so it is undone even if an engine
+	// goroutine is stuck (e.g. in a call to a hung program); Update does
+	// nothing after Stop.
+	s.web.Stop()
+	if s.cancel != nil {
+		done := make(chan struct{})
+		go func() { s.wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(shutdownWait):
+			s.log.Warn("shutdown: the engine didn't stop in time; quitting anyway")
+		}
+	}
 	now := s.now()
 	s.mu.Lock()
-	for id, eid := range s.schedEntry {
-		s.st.FinishTimeEntry(eid, now, -1)
+	for id, r := range s.schedEntry {
+		s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
 		delete(s.schedEntry, id)
 	}
 	if s.stopwatch != nil {
@@ -304,6 +323,9 @@ func (s *Service) Shutdown() {
 	}
 	s.mu.Unlock()
 }
+
+// shutdownWait is how long Shutdown waits for the engine's goroutines.
+var shutdownWait = 3 * time.Second
 
 // Subscribe registers fn for all events.
 func (s *Service) Subscribe(fn func(Event)) {
@@ -329,7 +351,11 @@ func (s *Service) resolve(now time.Time) policy.Policy {
 	in := policy.Input{Now: now, Schedules: s.schedules, Lists: s.lists, Overrides: s.overrides, Manual: s.manual}
 	s.mu.RUnlock()
 	fs := s.timer.State()
-	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), EndsAt: fs.EndsAt,
+	ends := fs.EndsAt
+	if fs.Paused { // when it would end if resumed now
+		ends = now.Add(fs.Remaining(now))
+	}
+	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), Active: fs.Active(), EndsAt: ends,
 		ListID: st.FocusBlockListID, Action: st.FocusAction, BlockDuringBreaks: st.BlockDuringBreaks}
 	return policy.Resolve(in)
 }
@@ -392,6 +418,31 @@ func (s *Service) refreshOverrides(now time.Time) {
 	s.mu.Unlock()
 }
 
+// schedRun is the running time entry of an active schedule.
+type schedRun struct {
+	entry int64
+	end   time.Time // when the block ends
+	seen  time.Time // last time the block was seen active
+}
+
+// endAt is when the entry ends if it is closed at now: at the block's end,
+// or when the app last saw it if that was long ago (the computer slept, so
+// waking up at 18:00 doesn't make a 10–11 block last 8 hours).
+func (r *schedRun) endAt(now time.Time) time.Time {
+	end := now
+	if r.end.Before(end) {
+		end = r.end
+	}
+	if now.Sub(r.seen) > sleepGap && r.seen.Before(end) {
+		end = r.seen
+	}
+	return end
+}
+
+// sleepGap: a loop pass this late means the computer slept (the loop runs
+// every second).
+const sleepGap = 2 * time.Minute
+
 // syncSchedules starts and ends schedule time entries, auto-starts focus
 // for scheduled tasks and announces policy changes.
 func (s *Service) syncSchedules(now time.Time) {
@@ -403,8 +454,18 @@ func (s *Service) syncSchedules(now time.Time) {
 	s.mu.Lock()
 	var started []model.Schedule
 	var ended []int64
-	for id := range current {
-		if _, ok := s.schedEntry[id]; ok {
+	// End entries first: one whose block ended while the computer slept
+	// may be followed by the next block of the same schedule.
+	for id, r := range s.schedEntry {
+		if src, ok := current[id]; !ok || now.Sub(r.seen) > sleepGap || !src.Until.Equal(r.end) {
+			s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
+			delete(s.schedEntry, id)
+			ended = append(ended, id)
+		}
+	}
+	for id, src := range current {
+		if r, ok := s.schedEntry[id]; ok {
+			r.seen = now
 			continue
 		}
 		sc, ok := s.scheduleByID(id)
@@ -416,15 +477,8 @@ func (s *Service) syncSchedules(now time.Time) {
 			s.log.Error("start schedule entry", "err", err)
 			continue
 		}
-		s.schedEntry[id] = e.ID
+		s.schedEntry[id] = &schedRun{entry: e.ID, end: src.Until, seen: now}
 		started = append(started, sc)
-	}
-	for id, eid := range s.schedEntry {
-		if _, ok := current[id]; !ok {
-			s.st.FinishTimeEntry(eid, now, -1)
-			delete(s.schedEntry, id)
-			ended = append(ended, id)
-		}
 	}
 	s.mu.Unlock()
 
@@ -476,8 +530,8 @@ func (s *Service) scheduleByID(id int64) (model.Schedule, bool) {
 func (s *Service) heartbeat(now time.Time) {
 	s.mu.RLock()
 	ids := make([]int64, 0, len(s.schedEntry)+1)
-	for _, id := range s.schedEntry {
-		ids = append(ids, id)
+	for _, r := range s.schedEntry {
+		ids = append(ids, r.entry)
 	}
 	if s.stopwatch != nil {
 		ids = append(ids, s.stopwatch.ID)
@@ -488,6 +542,20 @@ func (s *Service) heartbeat(now time.Time) {
 			s.log.Error("heartbeat", "err", err)
 		}
 	}
+	// The store split a manual timer that ran on through a sleep: the time
+	// before it was saved and the entry starts again now. Mirror that, so
+	// the timer shows the time worked, not the time asleep.
+	s.mu.Lock()
+	if sw := s.stopwatch; sw != nil {
+		if now.Sub(s.swBeat) > store.SleepGap {
+			if s.swBeat.After(sw.Start) {
+				sw.Seconds += int(s.swBeat.Sub(sw.Start).Seconds())
+			}
+			sw.Start = now
+		}
+		s.swBeat = now
+	}
+	s.mu.Unlock()
 }
 
 func (s *Service) remind(now time.Time) {
@@ -503,6 +571,8 @@ func (s *Service) remind(now time.Time) {
 
 func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 	if tr != nil {
+		// A pause was for the phase that just ended, not the next one.
+		s.endSessionOverrides(model.SourceFocus)
 		// The UI plays the sound cues (see Beep).
 		if tr.Completed {
 			switch {
@@ -642,14 +712,28 @@ func (s *Service) CanQuit(password string) error {
 	return nil
 }
 
-// ImportPython imports a No-Game-Python config file.
-func (s *Service) ImportPython(path string) (importer.Result, error) {
+// ImportPython imports a No-Game-Python config file. Its password replaces
+// the current one, so while blocking the import needs the current password,
+// as changing it in Settings does.
+func (s *Service) ImportPython(path, password string) (importer.Result, error) {
+	if err := s.guard(password); err != nil {
+		return importer.Result{}, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return importer.Result{}, err
 	}
 	defer f.Close()
 	res, err := importer.Import(f, s.st)
+	if err == nil && res.Password != "" {
+		// Allowed by the check above (a schedule just imported may be
+		// blocking now, so it isn't asked again); reload applies it.
+		st := s.Settings()
+		st.Password, st.RequirePassword = res.Password, res.RequirePassword
+		if err = s.st.SaveSettings(st); err == nil {
+			res.PasswordImported = true
+		}
+	}
 	if rerr := s.reload(); err == nil {
 		err = rerr
 	}

@@ -12,6 +12,7 @@
 package webblock
 
 import (
+	"bufio"
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
@@ -22,6 +23,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,13 +38,24 @@ var ErrConflict = errors.New("another proxy auto-config script is set up on this
 // SystemProxy changes the operating system's proxy setting.
 type SystemProxy interface {
 	// Install points the system at pacURL. It returns the manual proxy the
-	// user had ("host:port", or "" for none) so other sites keep using it,
-	// or ErrConflict if a different proxy script is configured.
-	Install(pacURL string) (upstream string, err error)
+	// user had (zero for none) so other sites keep using it, or
+	// ErrConflict if a different proxy script is configured.
+	Install(pacURL string) (Upstream, error)
 	// Current returns the configured proxy script URL ("" for none).
 	Current() (string, error)
 	// Uninstall removes our script if it is the configured one.
 	Uninstall() error
+}
+
+// Upstream is the manual proxy the user had before blocking, in the form
+// Windows stores it. While blocking, the script keeps sending other sites
+// through it, except those its bypass list names.
+type Upstream struct {
+	// Server is a proxy for every scheme ("host:port", "http://host:port")
+	// or per scheme ("http=host:port;https=host:port;socks=host:port").
+	Server string
+	// Bypass lists hosts reached directly: "*.corp.example;10.*;<local>".
+	Bypass string
 }
 
 // Hit reports a request for a listed site.
@@ -70,10 +83,14 @@ type Blocker struct {
 
 	mu        sync.Mutex
 	sites     map[string]bool // domain → blocked (false = notify only)
-	upstream  string
-	url       string // the installed script URL, "" when not installed
+	upstream  Upstream
+	url       string // the script URL in place, "" when not installed
+	installed bool   // a script of ours may be in the setting, even after a failed update
 	lastCheck time.Time
 	err       error
+	stopped   bool // after Stop, Update leaves the system setting alone
+
+	transport *http.Transport // forwards notify-only sites' plain HTTP
 }
 
 // New makes a Blocker; onHit is called (on a server goroutine) for every
@@ -85,7 +102,17 @@ func New(sys SystemProxy, log *slog.Logger, onHit func(Hit)) *Blocker {
 	if onHit == nil {
 		onHit = func(Hit) {}
 	}
-	return &Blocker{sys: sys, log: log, onHit: onHit, sites: map[string]bool{}}
+	b := &Blocker{sys: sys, log: log, onHit: onHit, sites: map[string]bool{}}
+	b.transport = http.DefaultTransport.(*http.Transport).Clone()
+	b.transport.Proxy = func(*http.Request) (*url.URL, error) {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if addr := parseProxyServer(b.upstream.Server).httpProxy("http"); addr != "" {
+			return &url.URL{Scheme: "http", Host: addr}, nil
+		}
+		return nil, nil
+	}
+	return b
 }
 
 // Start listens on a free local port and removes a script left behind by
@@ -99,7 +126,8 @@ func (b *Blocker) Start() error {
 		return err
 	}
 	b.ln = ln
-	b.srv = &http.Server{Handler: http.HandlerFunc(b.serve), ReadHeaderTimeout: 10 * time.Second}
+	b.srv = &http.Server{Handler: http.HandlerFunc(b.serve), ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout: 2 * time.Minute}
 	go b.srv.Serve(ln)
 	return nil
 }
@@ -110,12 +138,8 @@ func (b *Blocker) Addr() string { return b.ln.Addr().String() }
 // Stop restores the system setting and stops the proxy.
 func (b *Blocker) Stop() {
 	b.mu.Lock()
-	if b.url != "" {
-		if err := b.sys.Uninstall(); err != nil {
-			b.log.Warn("webblock: uninstall", "err", err)
-		}
-		b.url = ""
-	}
+	b.stopped = true
+	b.uninstall()
 	b.mu.Unlock()
 	if b.srv != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
@@ -132,15 +156,16 @@ func (b *Blocker) Update(sites map[string]bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.sites = sites
+	if b.stopped {
+		return
+	}
 	if b.ln == nil {
 		b.err = errors.New("website blocking could not start")
 		return
 	}
 	if len(sites) == 0 {
-		if b.url != "" {
-			if err := b.sys.Uninstall(); err != nil {
-				b.log.Warn("webblock: uninstall", "err", err)
-			}
+		if b.installed {
+			b.uninstall()
 			b.log.Info("webblock: off")
 		}
 		b.url, b.err = "", nil
@@ -162,11 +187,26 @@ func (b *Blocker) Update(sites map[string]bool) {
 		if b.err == nil || b.err.Error() != err.Error() {
 			b.log.Warn("webblock: install", "err", err)
 		}
+		// b.installed stays as it was: the script an earlier Install put
+		// in place may still be there, and must be removed at the end.
 		b.url, b.err = "", err
 		return
 	}
-	b.url, b.upstream, b.err = want, up, nil
-	b.log.Info("webblock: on", "sites", len(sites), "upstream", up)
+	b.url, b.upstream, b.err, b.installed = want, up, nil, true
+	b.log.Info("webblock: on", "sites", len(sites), "upstream", up.Server, "bypass", up.Bypass)
+}
+
+// uninstall removes our script from the system setting (b.mu held).
+// SystemProxy.Uninstall leaves anyone else's script alone.
+func (b *Blocker) uninstall() {
+	if !b.installed {
+		return
+	}
+	if err := b.sys.Uninstall(); err != nil {
+		b.log.Warn("webblock: uninstall", "err", err)
+		return
+	}
+	b.url, b.installed = "", false
 }
 
 // Status reports whether blocking is in place.
@@ -215,13 +255,24 @@ func (b *Blocker) PAC() string {
 		keys = append(keys, strconv.Quote(d))
 	}
 	sort.Strings(keys)
-	other := "DIRECT"
-	if b.upstream != "" {
-		other = "PROXY " + b.upstream + "; DIRECT"
+	var bypass strings.Builder
+	for _, p := range bypassPatterns(b.upstream.Bypass) {
+		fmt.Fprintf(&bypass, "  if (shExpMatch(h, %q)) {\n    return \"DIRECT\";\n  }\n", p)
 	}
+	up := parseProxyServer(b.upstream.Server)
+	other := fmt.Sprintf("  return %q;\n", up.directive(""))
+	if https, http := up.directive("https"), up.directive("http"); https != http || http != up.directive("") {
+		other = fmt.Sprintf("  if (url.substring(0, 6) == \"https:\") {\n    return %q;\n  }\n"+
+			"  if (url.substring(0, 5) == \"http:\") {\n    return %q;\n  }\n", https, http) + other
+	}
+	// The host is compared without a trailing dot: "youtube.com." is
+	// youtube.com to DNS and to the server, so it must be blocked too.
 	return fmt.Sprintf(`// No-Game website blocking. Only the sites below go through No-Game.
 function FindProxyForURL(url, host) {
   var h = host.toLowerCase();
+  while (h.length > 1 && h.charAt(h.length - 1) == ".") {
+    h = h.substring(0, h.length - 1);
+  }
   var sites = [%s];
   for (var i = 0; i < sites.length; i++) {
     if (h == sites[i] || dnsDomainIs(h, "." + sites[i])) {
@@ -231,9 +282,124 @@ function FindProxyForURL(url, host) {
   if (isPlainHostName(h) || h == "127.0.0.1" || h == "localhost") {
     return "DIRECT";
   }
-  return %q;
+%s%s}
+`, strings.Join(keys, ", "), b.Addr(), bypass.String(), other)
 }
-`, strings.Join(keys, ", "), b.Addr(), other)
+
+// proxies is a manual proxy setting as PAC results by URL scheme.
+type proxies struct {
+	all    string            // proxy for every scheme ("" if per scheme)
+	scheme map[string]string // scheme → "PROXY host:port", "SOCKS host:port", …
+}
+
+// parseProxyServer reads Windows' ProxyServer value: "host:port" for every
+// scheme, or "http=host:port;https=host:port;socks=host:port". A value may
+// name the proxy's own protocol ("http://", "https://", "socks5://"); a
+// "socks=" entry is SOCKS4, and serves the schemes without their own entry.
+func parseProxyServer(v string) proxies {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return proxies{}
+	}
+	if !strings.Contains(v, "=") {
+		return proxies{all: proxyDirective(v, "PROXY")}
+	}
+	p := proxies{scheme: map[string]string{}}
+	for _, part := range strings.Split(v, ";") {
+		k, val, ok := strings.Cut(part, "=")
+		k = strings.ToLower(strings.TrimSpace(k))
+		if !ok || k == "" {
+			continue
+		}
+		def := "PROXY"
+		if k == "socks" {
+			def = "SOCKS"
+		}
+		if d := proxyDirective(val, def); d != "" {
+			p.scheme[k] = d
+		}
+	}
+	return p
+}
+
+// proxyDirective turns "host:port" or "scheme://host:port" into a PAC
+// directive, "" if it names no proxy.
+func proxyDirective(v, def string) string {
+	v = strings.TrimSpace(v)
+	kind := def
+	if scheme, rest, ok := strings.Cut(v, "://"); ok {
+		switch strings.ToLower(scheme) {
+		case "http":
+			kind = "PROXY"
+		case "https":
+			kind = "HTTPS"
+		case "socks", "socks4":
+			kind = "SOCKS"
+		case "socks5":
+			kind = "SOCKS5"
+		default:
+			return ""
+		}
+		v = rest
+	}
+	v = strings.TrimSuffix(v, "/")
+	if v == "" || strings.ContainsAny(v, " \t\"\\/;") {
+		return ""
+	}
+	return kind + " " + v
+}
+
+// directive is the PAC result for a URL scheme ("" for any other), with
+// DIRECT as the fallback the browser uses if the proxy is down.
+func (p proxies) directive(scheme string) string {
+	d := p.all
+	if d == "" && p.scheme != nil {
+		if d = p.scheme[scheme]; d == "" {
+			d = p.scheme["socks"]
+		}
+	}
+	if d == "" {
+		return "DIRECT"
+	}
+	return d + "; DIRECT"
+}
+
+// httpProxy is the host:port of the plain HTTP proxy used for scheme, ""
+// if there is none (direct, or a proxy we can't speak to).
+func (p proxies) httpProxy(scheme string) string {
+	d, _, _ := strings.Cut(p.directive(scheme), ";")
+	if addr, ok := strings.CutPrefix(d, "PROXY "); ok {
+		return addr
+	}
+	return ""
+}
+
+// bypassPatterns turns Windows' ProxyOverride value into shExpMatch host
+// patterns. "<local>" (hosts without a dot) is already sent direct by the
+// script. Entries that aren't host patterns are skipped, so nothing
+// unexpected gets into the script.
+func bypassPatterns(v string) []string {
+	var out []string
+	for _, e := range strings.FieldsFunc(v, func(r rune) bool { return r == ';' || r == ',' || r == ' ' }) {
+		e = strings.ToLower(e)
+		if strings.HasPrefix(e, "<") {
+			continue // <local>, <-loopback>
+		}
+		if _, rest, ok := strings.Cut(e, "://"); ok {
+			e = rest
+		}
+		if h, port, ok := strings.Cut(e, ":"); ok && port != "" && strings.Trim(port, "0123456789*") == "" {
+			e = h // the script sees the host only
+		}
+		if strings.HasPrefix(e, ".") {
+			e = "*" + e
+		}
+		if e == "" || strings.Trim(e, "abcdefghijklmnopqrstuvwxyz0123456789.-_*?") != "" {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func (b *Blocker) serve(w http.ResponseWriter, r *http.Request) {
@@ -243,6 +409,15 @@ func (b *Blocker) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.IsAbs():
 		b.forward(w, r)
 	case r.URL.Path == "/nogame.pac":
+		// Only for the address we gave Windows. A web page can make a
+		// browser fetch this URL through a name it controls that resolves
+		// to 127.0.0.1 (DNS rebinding), and read the block list; its Host
+		// header then names that site.
+		_, port, _ := net.SplitHostPort(b.Addr())
+		if r.Host != b.Addr() && !strings.EqualFold(r.Host, "localhost:"+port) {
+			http.Error(w, "forbidden", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 		w.Header().Set("Cache-Control", "no-store")
 		io.WriteString(w, b.PAC())
@@ -251,31 +426,42 @@ func (b *Blocker) serve(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// connect handles HTTPS: blocked sites are refused, others tunnelled.
+// notListed refuses a request for a site that isn't listed. The script
+// sends only listed sites here; anything else comes from some other local
+// program using us as an open relay (to any host, or to local services).
+func notListed(w http.ResponseWriter, host string) {
+	http.Error(w, "No-Game only handles the sites it blocks: "+host, http.StatusForbidden)
+}
+
+// connect handles HTTPS: blocked sites are refused, notify-only ones
+// tunnelled.
 func (b *Blocker) connect(w http.ResponseWriter, r *http.Request) {
 	host := r.Host
 	if h, _, err := net.SplitHostPort(r.Host); err == nil {
 		host = h
 	}
-	if site, blocked, ok := b.match(host); ok {
-		b.onHit(Hit{Host: host, Site: site, Blocked: blocked})
-		if blocked {
-			// Accept the tunnel and close it: the secure connection fails.
-			// A refusal (403) would make Chrome stop at a blank page when it
-			// tries HTTPS first for an http:// link; a closed connection lets
-			// it fall back to http://, where the block page is shown.
-			if hj, ok := w.(http.Hijacker); ok {
-				if c, _, err := hj.Hijack(); err == nil {
-					io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
-					c.Close()
-					return
-				}
-			}
-			http.Error(w, "Blocked by No-Game: "+site, http.StatusForbidden)
-			return
-		}
+	site, blocked, ok := b.match(host)
+	if !ok {
+		notListed(w, host)
+		return
 	}
-	target, err := net.DialTimeout("tcp", r.Host, 10*time.Second)
+	b.onHit(Hit{Host: host, Site: site, Blocked: blocked})
+	if blocked {
+		// Accept the tunnel and close it: the secure connection fails.
+		// A refusal (403) would make Chrome stop at a blank page when it
+		// tries HTTPS first for an http:// link; a closed connection lets
+		// it fall back to http://, where the block page is shown.
+		if hj, ok := w.(http.Hijacker); ok {
+			if c, _, err := hj.Hijack(); err == nil {
+				io.WriteString(c, "HTTP/1.1 200 Connection established\r\n\r\n")
+				c.Close()
+				return
+			}
+		}
+		http.Error(w, "Blocked by No-Game: "+site, http.StatusForbidden)
+		return
+	}
+	target, err := b.dialTunnel(r.Host)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
@@ -292,40 +478,113 @@ func (b *Blocker) connect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	io.WriteString(client, "HTTP/1.1 200 Connection established\r\n\r\n")
+	// A tunnel nobody uses for a while is closed, so a client that never
+	// hangs up doesn't hold two connections and a goroutine for ever.
+	// Traffic either way keeps both ends open.
+	touch := func() {
+		d := time.Now().Add(tunnelIdle)
+		client.SetDeadline(d)
+		target.SetDeadline(d)
+	}
+	touch()
 	go func() {
 		if buf.Reader.Buffered() > 0 {
 			io.CopyN(target, buf, int64(buf.Reader.Buffered()))
 		}
-		io.Copy(target, client)
+		io.Copy(target, activeReader{client, touch})
 		target.Close()
 	}()
-	io.Copy(client, target)
+	io.Copy(client, activeReader{target, touch})
 	client.Close()
 }
 
-// forward handles plain HTTP: blocked sites get a page saying why.
+// tunnelIdle is how long a tunnel may go without traffic.
+const tunnelIdle = 5 * time.Minute
+
+// activeReader calls touch whenever data arrives.
+type activeReader struct {
+	r     io.Reader
+	touch func()
+}
+
+func (a activeReader) Read(p []byte) (int, error) {
+	n, err := a.r.Read(p)
+	if n > 0 {
+		a.touch()
+	}
+	return n, err
+}
+
+// dialTunnel connects to hostport for a notify-only site: through the
+// user's own HTTP proxy if they had one (the network may only allow
+// that), else directly. If the proxy refuses (it may want a password only
+// the browser has), the site is tried directly.
+func (b *Blocker) dialTunnel(hostport string) (net.Conn, error) {
+	b.mu.Lock()
+	proxy := parseProxyServer(b.upstream.Server).httpProxy("https")
+	b.mu.Unlock()
+	if proxy != "" {
+		c, err := connectVia(proxy, hostport)
+		if err == nil {
+			return c, nil
+		}
+		b.log.Debug("webblock: upstream proxy", "proxy", proxy, "err", err)
+	}
+	return net.DialTimeout("tcp", hostport, 10*time.Second)
+}
+
+// connectVia opens a tunnel to hostport through the HTTP proxy at proxy.
+func connectVia(proxy, hostport string) (net.Conn, error) {
+	c, err := net.DialTimeout("tcp", proxy, 10*time.Second)
+	if err != nil {
+		return nil, err
+	}
+	c.SetDeadline(time.Now().Add(10 * time.Second))
+	fmt.Fprintf(c, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", hostport, hostport)
+	br := bufio.NewReader(c)
+	resp, err := http.ReadResponse(br, &http.Request{Method: http.MethodConnect})
+	if err == nil && resp.StatusCode != http.StatusOK {
+		err = errors.New(resp.Status)
+	}
+	if err == nil && br.Buffered() > 0 {
+		err = errors.New("proxy sent data before the tunnel opened")
+	}
+	if err != nil {
+		c.Close()
+		return nil, err
+	}
+	c.SetDeadline(time.Time{})
+	return c, nil
+}
+
+// forward handles plain HTTP: blocked sites get a page saying why,
+// notify-only ones are fetched.
 func (b *Blocker) forward(w http.ResponseWriter, r *http.Request) {
 	host := r.URL.Hostname()
-	if site, blocked, ok := b.match(host); ok {
-		b.onHit(Hit{Host: host, Site: site, Blocked: blocked})
-		if blocked {
-			// 200, not 403: browsers don't show the body of a proxy's error
-			// response, and this page explains why the site won't open.
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Header().Set("Cache-Control", "no-store")
-			fmt.Fprintf(w, blockPage, html.EscapeString(site))
-			return
-		}
+	site, blocked, ok := b.match(host)
+	if !ok {
+		notListed(w, host)
+		return
+	}
+	b.onHit(Hit{Host: host, Site: site, Blocked: blocked})
+	if blocked {
+		// 200, not 403: browsers don't show the body of a proxy's error
+		// response, and this page explains why the site won't open.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		fmt.Fprintf(w, blockPage, html.EscapeString(site))
+		return
 	}
 	out := r.Clone(r.Context())
 	out.RequestURI = ""
-	out.Header.Del("Proxy-Connection")
-	resp, err := http.DefaultTransport.RoundTrip(out)
+	removeHopHeaders(out.Header)
+	resp, err := b.transport.RoundTrip(out)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
+	removeHopHeaders(resp.Header)
 	for k, vs := range resp.Header {
 		for _, v := range vs {
 			w.Header().Add(k, v)
@@ -333,6 +592,22 @@ func (b *Blocker) forward(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	io.Copy(w, resp.Body)
+}
+
+// removeHopHeaders drops the headers that describe one connection, not the
+// request (RFC 9110 7.6.1): they must not be passed on by a proxy.
+func removeHopHeaders(h http.Header) {
+	for _, v := range h.Values("Connection") {
+		for _, name := range strings.Split(v, ",") {
+			if name = strings.TrimSpace(name); name != "" {
+				h.Del(name)
+			}
+		}
+	}
+	for _, name := range []string{"Connection", "Proxy-Connection", "Keep-Alive", "Proxy-Authenticate",
+		"Proxy-Authorization", "Te", "Trailer", "Transfer-Encoding", "Upgrade"} {
+		h.Del(name)
+	}
 }
 
 const blockPage = `<!doctype html><html><head><meta charset="utf-8"><title>Blocked</title>

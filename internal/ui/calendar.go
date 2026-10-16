@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image/color"
 	"sort"
-	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -96,6 +95,9 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 // calOrange marks tasks not done.
 func calOrange() color.Color { return cDistracting() }
 
+// cSkipped is the line where "Skip today" ended a block.
+func cSkipped() color.Color { return theme.Color(theme.ColorNameError) }
+
 // dayCounts is how many tasks each day had done and not (yet) done.
 func dayCounts(w *app.CalWeek) (done, open [7]int) {
 	for i, list := range tasksByDay(w, nil) {
@@ -132,7 +134,7 @@ func focusDone(w *app.CalWeek) (byFocus map[int][]app.CalTask, inFocus map[int]b
 // focusPerDay is the time worked on each day of the week, in seconds.
 func focusPerDay(w *app.CalWeek) [7]int {
 	var out [7]int
-	for _, e := range w.Focus {
+	for _, e := range stats.MergeOverlaps(w.Focus) { // overlapping time counts once, as in Stats
 		for i := 0; i < 7; i++ {
 			ds, de := stats.AddDays(w.Start, i), stats.AddDays(w.Start, i+1)
 			s, en := maxTime(e.Start, ds), minTime(e.End, de)
@@ -288,10 +290,22 @@ func daySegs(mon, s, e time.Time) []calSeg {
 		ds, de := stats.AddDays(mon, day), stats.AddDays(mon, day+1)
 		a, b := maxTime(s, ds), minTime(e, de)
 		if b.After(a) {
-			out = append(out, calSeg{day, float32(a.Sub(ds).Hours()), float32(b.Sub(ds).Hours()), s, e})
+			from, to := wallHours(a, de), wallHours(b, de)
+			out = append(out, calSeg{day, from, max(to, from), s, e})
 		}
 	}
 	return out
+}
+
+// wallHours is where t goes on the day's 24-hour grid: its clock time, or
+// 24 at the next midnight (de). Counting the hours since midnight instead
+// would put everything an hour off on the days the clocks change, and run
+// past the grid on a 25-hour day.
+func wallHours(t, de time.Time) float32 {
+	if !t.Before(de) {
+		return 24
+	}
+	return min(float32(t.Hour())+float32(t.Minute())/60+float32(t.Second())/3600, 24)
 }
 
 // calGridDraw draws the hours of the week: schedule blocks semi-transparent
@@ -332,15 +346,18 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		}
 
 		// Schedule blocks; overlapping ones share the column side by side.
+		// A past day keeps the blocks it had (ended schedules included),
+		// and one skipped while it was on ends at the skip.
 		type block struct {
 			calSeg
-			sc model.Schedule
+			sc      model.Schedule
+			skipped bool // ends with "Skip today"
 		}
 		var blocks []block
 		for _, sc := range scheds {
-			for _, win := range schedule.Windows(sc, w.Start, end) {
+			for _, win := range schedule.Drawn(sc, w.Start, end) {
 				for _, sg := range daySegs(w.Start, win.Start, win.End) {
-					blocks = append(blocks, block{sg, sc})
+					blocks = append(blocks, block{sg, sc, win.Skipped && sg.end.Equal(win.End)})
 				}
 			}
 		}
@@ -417,13 +434,26 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			if b.sc.Strict {
 				tip += " · strict"
 			}
-			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(bw, h), tip: tip + " · click to edit", id: int(b.sc.ID)})
+			if b.skipped {
+				// A red line where "Skip today" ended it.
+				l := canvas.NewLine(cSkipped())
+				l.StrokeWidth = 2
+				l.Position1, l.Position2 = fyne.NewPos(x, y+h-1), fyne.NewPos(x+bw-2, y+h-1)
+				objs = append(objs, l)
+				tip += " · skipped at " + b.end.Format("15:04")
+			}
+			id := int(b.sc.ID)
+			if b.sc.EndedAt.IsZero() {
+				tip += " · click to edit"
+			} else {
+				id = calIDNone // deleted or changed since
+			}
+			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(bw, h), tip: tip, id: id})
 		}
 
-		// Focus time, solid, with the tasks ticked off during it.
+		// Focus time, solid; hovering lists the tasks ticked off during it.
 		byFocus, _ := focusDone(w)
 		onInk := theme.Color(theme.ColorNameForegroundOnPrimary)
-		lineH := capSize + 2
 		for _, f := range focus {
 			sg, e := f.calSeg, f.e
 			title := w.TaskTitles[e.TaskID]
@@ -447,53 +477,14 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 					doneHere = append(doneHere, t)
 				}
 			}
-			chars := int((fw - 8) / (capSize * 0.6))
-			lines := int((h - 2) / lineH)
-			label := fmt.Sprintf("%dm", mins)
-			if title != "" {
-				label += " " + title
-			}
-			switch {
-			case lines == 1 && len(doneHere) > 0:
-				// One line: the minutes, a green tick dot, the tasks done.
-				m := fmt.Sprintf("%dm", mins)
-				mw := fyne.MeasureText(m, capSize, fyne.TextStyle{}).Width
-				var names []string
-				for _, t := range doneHere {
-					names = append(names, t.Title)
+			// Only the minutes and the task here; the tasks done during
+			// it are in the tooltip.
+			if h-2 >= capSize {
+				label := fmt.Sprintf("%dm", mins)
+				if title != "" {
+					label += " " + title
 				}
-				dot := canvas.NewCircle(cProductive())
-				dot.StrokeColor, dot.StrokeWidth = onInk, 1
-				rest := fw - 8 - mw - 12
-				objs = append(objs, place(text(m, onInk, capSize, fyne.TextAlignLeading), x+4, y+2, mw, capSize),
-					place(dot, x+4+mw+3, y+2+capSize/2-3, 6, 6),
-					place(text(ellipsize(strings.Join(names, ", "), int(rest/(capSize*0.6))), onInk, capSize, fyne.TextAlignLeading), x+4+mw+12, y+2, rest, capSize))
-			case lines >= 1:
-				objs = append(objs, place(text(ellipsize(label, chars), onInk, capSize, fyne.TextAlignLeading), x+4, y+2, fw-8, capSize))
-			case len(doneHere) > 0:
-				// No room for words: a white tick-mark dot at the right.
-				dot := canvas.NewCircle(onInk)
-				objs = append(objs, place(dot, x+fw-8, y+h/2-2.5, 5, 5))
-			}
-			if lines >= 2 && len(doneHere) > 0 {
-				// A line per task; if they don't all fit, the last line
-				// lists the rest.
-				rows := min(len(doneHere), lines-1)
-				for k := 0; k < rows; k++ {
-					name := doneHere[k].Title
-					if k == rows-1 && len(doneHere) > rows {
-						var rest []string
-						for _, t := range doneHere[k:] {
-							rest = append(rest, t.Title)
-						}
-						name = strings.Join(rest, ", ")
-					}
-					ly := y + 2 + float32(k+1)*lineH
-					dot := canvas.NewCircle(cProductive())
-					dot.StrokeColor, dot.StrokeWidth = onInk, 1
-					objs = append(objs, place(dot, x+5, ly+capSize/2-3, 6, 6),
-						place(text(ellipsize(name, chars-2), onInk, capSize, fyne.TextAlignLeading), x+14, ly, fw-18, capSize))
-				}
+				objs = append(objs, place(text(ellipsize(label, int((fw-8)/(capSize*0.6))), onInk, capSize, fyne.TextAlignLeading), x+4, y+2, fw-8, capSize))
 			}
 			tip := fmt.Sprintf("Focused %d min · %s–%s", mins, e.Start.Format("15:04"), e.End.Format("15:04"))
 			if title != "" {
@@ -514,7 +505,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		if !now.Before(w.Start) && now.Before(end) {
 			col := int(today.Sub(w.Start).Hours()+12) / 24
 			x := calLeft + float32(col)*colW
-			y := float32(now.Sub(today).Hours()) * calHourH
+			y := wallHours(now, stats.AddDays(today, 1)) * calHourH
 			l := canvas.NewLine(cBlocks())
 			l.StrokeWidth = 2
 			l.Position1, l.Position2 = fyne.NewPos(x, y), fyne.NewPos(x+colW, y)

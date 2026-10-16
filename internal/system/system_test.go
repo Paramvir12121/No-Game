@@ -2,6 +2,7 @@ package system
 
 import (
 	"os"
+	"sync"
 	"testing"
 	"time"
 )
@@ -60,11 +61,61 @@ func TestPIDAliveAndRestartBudget(t *testing.T) {
 		t.Fatal("budget should recover after the window")
 	}
 	MarkCleanExit()
-	if !cleanExitMarked() {
+	if !cleanExitMarked(os.Getpid()) {
 		t.Fatal("marker not written")
 	}
 	ClearCleanExit()
-	if cleanExitMarked() {
+	if cleanExitMarked(os.Getpid()) {
 		t.Fatal("marker not cleared")
+	}
+}
+
+// Quitting and starting again at once: the new instance clears its own
+// marker, not the one the old instance's watchdog is about to read.
+func TestCleanExitMarkerIsPerProcess(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("APPDATA", dir)
+	t.Setenv("XDG_CONFIG_HOME", dir)
+	os.MkdirAll(dir+"/"+AppName, 0o755)
+	markCleanExit(111)              // the old instance quits
+	clearCleanExit(222, time.Now()) // a new one starts at once
+	if !cleanExitMarked(111) {
+		t.Fatal("the old instance's watchdog must still see its clean exit")
+	}
+	if cleanExitMarked(222) || cleanExitMarked(333) {
+		t.Fatal("other instances didn't quit cleanly")
+	}
+	clearCleanExit(222, time.Now().Add(2*time.Minute)) // much later
+	if cleanExitMarked(111) {
+		t.Fatal("old markers are cleaned up")
+	}
+	MarkCleanExitAll() // the installer is stopping whatever runs
+	if !cleanExitMarked(444) {
+		t.Fatal("the installer's marker counts for any instance")
+	}
+	clearCleanExit(555, time.Now())
+	if cleanExitMarked(444) {
+		t.Fatal("cleared at the next start")
+	}
+}
+
+// A watchdog that dies as soon as it starts isn't replaced in a tight loop.
+func TestGuardBacksOff(t *testing.T) {
+	var mu sync.Mutex
+	spawns := 0
+	g := newGuard(func() (int, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		spawns++
+		return 1000 + spawns, nil
+	}, func(int) {}, 20*time.Millisecond)
+	go g.loop()
+	time.Sleep(300 * time.Millisecond)
+	g.Stop()
+	mu.Lock()
+	defer mu.Unlock()
+	// 20 + 40 + 80 + 160 ms: about 5 in 300 ms.
+	if spawns < 2 || spawns > 6 {
+		t.Fatalf("%d watchdogs started in 300 ms", spawns)
 	}
 }

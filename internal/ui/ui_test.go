@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"nogame/assets"
 	"nogame/internal/app"
@@ -176,7 +178,7 @@ func TestDashboardTypedTasksAndChecklist(t *testing.T) {
 	}
 
 	// Steppers change the settings.
-	u.svc.FocusStop("")
+	u.svc.FocusStop("", "")
 	before := u.svc.Settings().FocusMin
 	d.refresh()
 	test.Tap(d.steppers[0].up)
@@ -882,5 +884,216 @@ func TestSettingsScrollBarHasAGutter(t *testing.T) {
 	}
 	if r := abs(cards).X + cards.Size().Width; r != right-pageMarginSide {
 		t.Errorf("cards end at %v, want %v (same as the header)", r, right-pageMarginSide)
+	}
+}
+
+// Settings imported (or saved anywhere else) show in the Settings form, so
+// the next Save keeps them instead of writing back the old values.
+func TestSettingsSaveAfterImportKeepsImportedPassword(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.showPage(pageSettings)
+	for _, sc := range u.svc.Schedules() { // nothing blocking: no password asked
+		if err := u.svc.DeleteSchedule(sc.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := `{"settings": {"enforcement": {"require_password_for_override": true, "override_password": 1234}}, "schedules": []}`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.svc.ImportPython(path, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := u.settings
+	if p.password.Text != "1234" || !p.requirePw.Checked {
+		t.Fatalf("the form should show the imported password: %q, %v", p.password.Text, p.requirePw.Checked)
+	}
+	p.goal.SetText("90")
+	p.save()
+	if st := u.svc.Settings(); st.Password != "1234" || !st.RequirePassword || st.DailyGoalMin != 90 {
+		t.Fatalf("after Save: %+v", st)
+	}
+}
+
+// A chart draws its marks again only when its size or data changes: Fyne
+// lays it out again whenever something in it refreshes (an image finishing
+// loading), and redrawing then made new images that did the same, endlessly.
+func TestChartsDontRedrawOnEveryLayout(t *testing.T) {
+	test.NewTempApp(t)
+	draws := 0
+	c := newChart(fyne.NewSize(100, 40), func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
+		draws++
+		return []fyne.CanvasObject{canvas.NewImageFromResource(iconTomato)}, nil
+	})
+	r := test.WidgetRenderer(c)
+	r.Layout(fyne.NewSize(200, 40))
+	r.Layout(fyne.NewSize(200, 40))
+	r.Layout(fyne.NewSize(200, 40))
+	if draws != 1 {
+		t.Fatalf("drawn %d times for one size", draws)
+	}
+	r.Layout(fyne.NewSize(250, 40))
+	c.Refresh()
+	if draws != 3 {
+		t.Fatalf("a new size and new data are drawn: %d", draws)
+	}
+
+	// Home's idle timer doesn't redraw its cycle every second.
+	u := newTestUI(t)
+	u.Show()
+	now := time.Now()
+	u.dash.tick(now)
+	before := test.WidgetRenderer(u.dash.cycle).Objects()
+	u.dash.tick(now.Add(time.Second))
+	if after := test.WidgetRenderer(u.dash.cycle).Objects(); len(before) == 0 || after[0] != before[0] {
+		t.Fatal("an idle timer's cycle shouldn't be redrawn each second")
+	}
+}
+
+// The steppers show plain numbers: "Repeat 4 times", not "04".
+func TestSteppersShowPlainNumbers(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	st := u.svc.Settings()
+	st.LongBreakEvery = 4
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.dash.refresh()
+	if got := u.dash.steppers[3].value.Text; got != "4" {
+		t.Fatalf("Repeat shows %q", got)
+	}
+}
+
+// F11 and Esc work while typing in the app's own fields (Home keeps its
+// task field focused after adding a task), and Esc leaves full screen in
+// one press even with a Home panel selected.
+func TestFullScreenKeysWhileTyping(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	c := u.w.Canvas()
+	d := u.dash
+	for _, dp := range d.panels {
+		if dp.key == "notes" && !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	for _, f := range []struct {
+		name string
+		obj  fyne.Focusable
+		page int
+	}{{"Home's task field", d.addEntry, pageDash}, {"Notes", d.notes, pageDash}, {"the Tasks page's field", u.tasks.quick, pageTasks}} {
+		u.showPage(f.page)
+		c.Focus(f.obj)
+		pressKey(c, fyne.KeyF11)
+		if !u.w.FullScreen() {
+			t.Fatalf("F11 in %s: no full screen", f.name)
+		}
+		pressKey(c, fyne.KeyEscape)
+		if u.w.FullScreen() {
+			t.Fatalf("Esc in %s: still full screen", f.name)
+		}
+	}
+	u.showPage(pageDash)
+	u.setFullScreen(true)
+	test.Tap(d.board.item("clock").surface)
+	pressKey(c, fyne.KeyEscape)
+	if u.w.FullScreen() {
+		t.Fatal("Esc with a panel selected should leave full screen at once")
+	}
+}
+
+// With "Follow Windows", Windows switching between light and dark while
+// the app runs recolours the glass panels and rebuilds the task rows.
+func TestFollowWindowsThemeSwitch(t *testing.T) {
+	u, d := newChecklistUI(t)
+	if u.svc.Settings().Theme != model.ThemeSystem {
+		t.Fatal("setup: follows Windows")
+	}
+	fill := d.board.item("tasks").content.(*fyne.Container).Objects[1].(*canvas.Rectangle)
+	row := d.sort.rows.Objects[0]
+	light := fill.FillColor
+	// What Fyne does when Windows goes dark: the variant changes under the
+	// same (following) theme and the settings' listeners are told.
+	u.a.Settings().SetTheme(appTheme{mode: model.ThemeDark})
+	if fill.FillColor == light || fill.FillColor != panelFill() {
+		t.Fatalf("glass panel still %v after the switch to dark", fill.FillColor)
+	}
+	if d.sort.rows.Objects[0] == row {
+		t.Fatal("task rows keep their colours: they should be rebuilt")
+	}
+}
+
+// While the window is too small for the saved arrangement, the default one
+// is shown; moving a panel then saves that panel only, not the default
+// spots of all the others in place of the saved arrangement.
+func TestMoveInDefaultLayoutKeepsSavedOne(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1600, 1000))
+	d := u.dash
+	for _, dp := range d.panels {
+		if dp.key == "notes" && !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	b := d.board
+	notes := b.item("notes")
+	notes.fixedW, notes.fixedH = 640, 520
+	b.relayout()
+	b.commit(notes)
+	today := b.item("today")
+	b.put(today, b.free(today, b.at(today, 700, 40), b.others(today)))
+	b.commit(today)
+	big := map[string]rect{}
+	for _, it := range b.items {
+		if it.obj.Visible() {
+			big[it.key] = it.rect()
+		}
+	}
+	u.w.Resize(fyne.NewSize(1000, 700))
+	if notes.rect().w == 640 {
+		t.Fatal("setup: the small window should show the default arrangement")
+	}
+	clock := b.item("clock")
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp}) // any move saves
+	u.w.Resize(fyne.NewSize(1600, 1000))
+	for _, it := range b.items {
+		if want, ok := big[it.key]; ok && it != clock && it.rect() != want {
+			t.Errorf("%s at %+v, was %+v before the move in the small window", it.key, it.rect(), want)
+		}
+	}
+}
+
+// With every panel shown, at every clock size, the window still fits a
+// 1280×720 screen (1080p at 150%) with room for the title bar: a minimum
+// taller than the screen draws the UI off from where clicks land.
+func TestHomeFitsSmallScreens(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	d := u.dash
+	for _, dp := range d.panels {
+		if !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	for _, size := range []int{model.ClockSmall, model.ClockMedium, model.ClockLarge} {
+		st := u.svc.Settings()
+		st.ClockSize = size
+		if err := u.svc.SaveSettings(st, ""); err != nil {
+			t.Fatal(err)
+		}
+		d.refresh()
+		m := u.w.Content().MinSize()
+		t.Logf("clock %d%%: window minimum %v", size, m)
+		if m.Height > 680 || m.Width > 1280 {
+			t.Errorf("clock %d%%: window minimum %v, too big for a 1280×720 screen", size, m)
+		}
+		u.w.Resize(m.AddWidthHeight(2*theme.Padding(), 2*theme.Padding())) // the window's own padding
+		noOverlap(t, d, fmt.Sprintf("clock %d%% in the smallest window", size))
+		u.w.Resize(fyne.NewSize(1280, 680))
+		noOverlap(t, d, fmt.Sprintf("clock %d%% in 1280×680", size))
 	}
 }

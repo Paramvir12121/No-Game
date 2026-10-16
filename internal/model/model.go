@@ -86,6 +86,17 @@ type Schedule struct {
 	Enabled        bool
 	Priority       int
 	Exceptions     []string // YYYY-MM-DD dates on which the schedule is skipped
+	// SkippedAt is when "Skip today" was used for a date of Exceptions; a
+	// date typed in (not in the map) skips the whole day. The calendar ends
+	// that day's block there.
+	SkippedAt map[string]time.Time
+
+	// History, for the calendar's past days. A schedule that is deleted or
+	// changed isn't lost: its old version ends at EndedAt (then it is no
+	// longer enforced or listed, only drawn before then), and the version
+	// replacing it is drawn from ShownFrom on. Zero means no limit.
+	ShownFrom time.Time
+	EndedAt   time.Time
 }
 
 // HasDay reports whether the schedule runs on weekday d.

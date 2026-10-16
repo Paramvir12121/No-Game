@@ -129,3 +129,72 @@ func TestWindowsAndParse(t *testing.T) {
 		t.Error("FormatMin")
 	}
 }
+
+// Where DST starts at midnight, that day has no 00:00: the schedule still
+// runs on its own day, not the one before.
+func TestOccurrenceWhereMidnightIsSkipped(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip("no time zone data")
+	}
+	day := time.Date(2026, 9, 6, 15, 0, 0, 0, loc) // a Sunday; clocks went 00:00 → 01:00
+	sc := model.Schedule{DaysMask: 1 << uint(time.Sunday), StartMin: 9 * 60, EndMin: 10 * 60, Enabled: true}
+	w, ok := Occurrence(sc, day)
+	if !ok || w.Start.Day() != 6 || w.Start.Hour() != 9 {
+		t.Fatalf("a Sunday block on the DST Sunday: %v %v", w, ok)
+	}
+	sc.Exceptions = []string{"2026-09-06"}
+	if _, ok := Occurrence(sc, day); ok {
+		t.Fatal("skipping that date must skip it")
+	}
+}
+
+// The calendar keeps a day skipped once its block was on: it ends at the
+// skip, and one skipped after its end stays whole. A day skipped before
+// the start, or typed in, has nothing. History cuts it to its time in use.
+func TestDrawn(t *testing.T) {
+	loc := time.Local
+	s := model.Schedule{DaysMask: model.AllDays, StartMin: 10 * 60, EndMin: 12 * 60, Enabled: true,
+		Exceptions: []string{"2026-10-12", "2026-10-13", "2026-10-14", "2026-10-15"},
+		SkippedAt: map[string]time.Time{
+			"2026-10-12": at(t, loc, "2026-10-12 09:30"), // before the start
+			"2026-10-13": at(t, loc, "2026-10-13 11:15"), // while it was on
+			"2026-10-14": at(t, loc, "2026-10-14 18:00"), // after its end
+		}, // 15th: typed in, the whole day
+	}
+	got := map[string]Shown{}
+	for _, w := range Drawn(s, at(t, loc, "2026-10-12 00:00"), at(t, loc, "2026-10-17 00:00")) {
+		got[w.Start.Format(dateLayout)] = w
+	}
+	if _, ok := got["2026-10-12"]; ok {
+		t.Error("skipped before the start: no block")
+	}
+	if w := got["2026-10-13"]; !w.Skipped || w.End.Format("15:04") != "11:15" || w.Start.Format("15:04") != "10:00" {
+		t.Errorf("skipped while on: %+v", w)
+	}
+	if w := got["2026-10-14"]; w.Skipped || w.End.Format("15:04") != "12:00" {
+		t.Errorf("skipped after the end: %+v", w)
+	}
+	if _, ok := got["2026-10-15"]; ok {
+		t.Error("a typed-in skip: no block")
+	}
+	if w, ok := got["2026-10-16"]; !ok || w.Skipped {
+		t.Errorf("an ordinary day: %+v", w)
+	}
+
+	// Made on the 13th at 11:00 and deleted on the 16th at 10:30.
+	s.ShownFrom, s.EndedAt = at(t, loc, "2026-10-13 11:00"), at(t, loc, "2026-10-16 10:30")
+	got = map[string]Shown{}
+	for _, w := range Drawn(s, at(t, loc, "2026-10-12 00:00"), at(t, loc, "2026-10-19 00:00")) {
+		got[w.Start.Format(dateLayout)] = w
+	}
+	if len(got) != 3 { // the 13th, 14th and 16th
+		t.Fatalf("drawn %v", got)
+	}
+	if w := got["2026-10-13"]; w.Start.Format("15:04") != "11:00" || !w.Skipped {
+		t.Errorf("first day, from when it was made: %+v", w)
+	}
+	if w := got["2026-10-16"]; w.End.Format("15:04") != "10:30" || w.Skipped {
+		t.Errorf("last day, until it was deleted: %+v", w)
+	}
+}

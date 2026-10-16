@@ -53,6 +53,7 @@ const (
 	clsctxInprocServer   = 1
 	coinitMultithreaded  = 0
 	uiaTimeout           = 800 * time.Millisecond
+	addressRetry         = 5 * time.Second // how often a missing address bar is looked for again
 	reportMaxNodes       = 900
 	reportMaxDepth       = 12
 	maxAncestorsToSearch = 4
@@ -93,6 +94,17 @@ type com struct{ p unsafe.Pointer }
 func (c com) ok() bool { return c.p != nil }
 
 // call invokes method idx of the interface and returns the HRESULT.
+//
+// Callers pass out-parameters as uintptr(unsafe.Pointer(&v)). Outside a
+// syscall's own argument list such a uintptr is just a number: if the
+// goroutine's stack grew on the way to SyscallN, v would move and the COM
+// method would write its result (often a BSTR or an interface we must
+// free) into the old stack. uintptrescapes makes the compiler put those
+// variables on the heap and keep them alive for the call, as it does for
+// LazyProc.Call; noinline keeps the directive in effect.
+//
+//go:uintptrescapes
+//go:noinline
 func (c com) call(idx int, args ...uintptr) int32 {
 	vtbl := *(*unsafe.Pointer)(c.p)
 	fn := *(*uintptr)(unsafe.Add(vtbl, uintptr(idx)*unsafe.Sizeof(uintptr(0))))
@@ -144,8 +156,10 @@ func freeBSTR(p *uint16) {
 type uia struct {
 	auto    com
 	walker  com
-	hwnd    uintptr // window the cache below is about
-	edit    com     // its address bar
+	hwnd    uintptr   // window the cache below is about
+	exe     string    // the program it belongs to
+	edit    com       // its address bar
+	looked  time.Time // when the address bar was looked for
 	private bool
 	last    string // the last address read in this window
 }
@@ -257,12 +271,20 @@ func (u *uia) tab(pid uint32, exe string) BrowserTab {
 	if hwnd == 0 || owner != pid {
 		return BrowserTab{}
 	}
-	if hwnd != u.hwnd {
+	// Look for the address bar in a new window, and again every few
+	// seconds while it can't be found: a window still opening, or a
+	// full-screen video that hides it, shows it again later.
+	if hwnd != u.hwnd || (!u.edit.ok() && time.Since(u.looked) >= addressRetry) {
+		if hwnd != u.hwnd {
+			u.hwnd, u.exe, u.last, u.private = hwnd, exe, "", false
+		}
 		u.edit.release()
-		u.hwnd, u.last = hwnd, ""
+		u.looked = time.Now()
 		root := u.fromHandle(hwnd)
 		u.edit = u.addressBar(root, exe)
-		u.private = titlePrivate(windowText(hwnd, procGetWindowTextW)) || u.badgePrivate()
+		// A window seen as private stays private: in full screen Chrome
+		// hides the badge that told.
+		u.private = u.private || titlePrivate(windowText(hwnd, procGetWindowTextW)) || u.badgePrivate()
 		root.release()
 	}
 	if !u.edit.ok() {
@@ -466,7 +488,7 @@ func (u *uia) badgePrivate() bool {
 	defer cur.release()
 	private := false
 	for _, b := range u.findAll(cur, uiaControlTypeProperty, uiaButtonControlType, 200) {
-		if !private && IsPrivateBadge(u.str(b, mGetCurrentName), u.str(b, mGetCurrentClassName)) {
+		if !private && IsPrivateBadge(u.exe, u.str(b, mGetCurrentName), u.str(b, mGetCurrentClassName)) {
 			private = true
 		}
 		b.release()
@@ -523,6 +545,10 @@ func (u *uia) report() string {
 		}
 		for c != nil {
 			child := com{c}
+			if count >= reportMaxNodes {
+				child.release() // cut short: don't walk the rest of the siblings
+				break
+			}
 			walk(child, depth+1)
 			var next unsafe.Pointer
 			if u.walker.call(mGetNextSiblingElement, uintptr(child.p), uintptr(unsafe.Pointer(&next))) < 0 {

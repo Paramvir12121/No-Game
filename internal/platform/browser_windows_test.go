@@ -144,3 +144,34 @@ func TestForegroundTabOtherProgram(t *testing.T) {
 		t.Fatalf("report:\n%s", r)
 	}
 }
+
+// A COM method's out-parameter arrives even when the call grows the
+// goroutine's stack (and so moves it) before the method writes it.
+func TestCOMCallOutParamSurvivesStackGrowth(t *testing.T) {
+	var deep func(n int) byte
+	deep = func(n int) byte {
+		var pad [1024]byte
+		pad[n%len(pad)] = byte(n)
+		if n == 0 {
+			return pad[0]
+		}
+		return deep(n-1) + pad[n%len(pad)]
+	}
+	method := windows.NewCallback(func(this uintptr, out *uintptr) uintptr {
+		deep(256) // 256 KB of stack: the goroutine's stack is copied
+		*out = 0xC0FFEE
+		return 0
+	})
+	vtbl := []uintptr{method}
+	obj := &struct{ vtbl *uintptr }{&vtbl[0]}
+	c := com{unsafe.Pointer(obj)}
+	done := make(chan uintptr)
+	go func() { // a fresh goroutine with a small stack, like uiaLoop's
+		var p uintptr
+		c.call(0, uintptr(unsafe.Pointer(&p)))
+		done <- p
+	}()
+	if got := <-done; got != 0xC0FFEE {
+		t.Fatalf("out-parameter lost: got %#x", got)
+	}
+}

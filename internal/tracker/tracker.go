@@ -29,14 +29,18 @@ type Tracker struct {
 	sample time.Duration
 	flush  time.Duration
 
+	// flushMu is held while a flush writes, so Forget can't run in the
+	// middle of one (the flush would write back what Forget dropped).
+	flushMu sync.Mutex
+
 	mu      sync.Mutex
 	enabled bool
 	idleMax time.Duration
 	pending map[string]map[string]int // day → exe → seconds
 	sites   map[string]map[string]int // day → site → seconds
-	names   map[uint32]string         // pid → exe cache
 	current string                    // exe in foreground at last sample ("" if idle/unknown)
 	site    string                    // website in foreground at last sample
+	carry   time.Duration             // the part of a second not yet credited
 
 	// Websites
 	trackSites   bool
@@ -51,7 +55,7 @@ func New(ctl platform.Controller, sink Sink, now func() time.Time) *Tracker {
 		now = time.Now
 	}
 	return &Tracker{ctl: ctl, sink: sink, now: now, sample: 2 * time.Second, flush: time.Minute,
-		idleMax: 2 * time.Minute, pending: map[string]map[string]int{}, sites: map[string]map[string]int{}, names: map[uint32]string{}}
+		idleMax: 2 * time.Minute, pending: map[string]map[string]int{}, sites: map[string]map[string]int{}}
 }
 
 // Configure turns tracking on/off and sets the idle threshold.
@@ -111,35 +115,36 @@ func (t *Tracker) Sample(d time.Duration) {
 	if pid == 0 {
 		return
 	}
-	exe, ok := t.names[pid]
-	if !ok {
-		path, err := t.ctl.ImagePath(pid)
-		if err != nil {
-			return
-		}
-		exe = platform.ExeBase(path)
-		if len(t.names) > 512 {
-			t.names = map[uint32]string{}
-		}
-		t.names[pid] = exe
+	// Read the path every time: Windows reuses PIDs, so a cache by PID
+	// credits a new app's time to the one that had its PID before. The
+	// lookup is cheap (one OpenProcess every 2 s).
+	path, err := t.ctl.ImagePath(pid)
+	if err != nil {
+		return
 	}
+	exe := platform.ExeBase(path)
 	site, count := t.siteOf(pid, exe)
 	if !count {
 		return
 	}
 	t.current, t.site = exe, site
+	// Samples are about 2 s apart but never exactly: crediting whole seconds
+	// would drop 1.99 s to 1 s. Carry the fraction to the next sample.
+	d += t.carry
+	secs := int(d / time.Second)
+	t.carry = d - time.Duration(secs)*time.Second
 	day := t.now().Format("2006-01-02")
 	if t.enabled { // app tracking; websites can be tracked without it
 		if t.pending[day] == nil {
 			t.pending[day] = map[string]int{}
 		}
-		t.pending[day][exe] += int(d.Seconds())
+		t.pending[day][exe] += secs
 	}
 	if site != "" {
 		if t.sites[day] == nil {
 			t.sites[day] = map[string]int{}
 		}
-		t.sites[day][site] += int(d.Seconds())
+		t.sites[day][site] += secs
 	}
 }
 
@@ -196,23 +201,78 @@ func SiteFromAddress(a string) (string, bool) {
 	return d, true
 }
 
-// Flush writes pending samples.
+// Flush writes pending samples. What couldn't be written is kept for the
+// next flush.
 func (t *Tracker) Flush() error {
+	t.flushMu.Lock()
+	defer t.flushMu.Unlock()
 	t.mu.Lock()
 	pending, sites := t.pending, t.sites
 	t.pending, t.sites = map[string]map[string]int{}, map[string]map[string]int{}
 	t.mu.Unlock()
-	for day, m := range pending {
-		if err := t.sink.AddAppUsage(day, m); err != nil {
-			return err
-		}
+	err := write(pending, t.sink.AddAppUsage)
+	if err == nil {
+		err = write(sites, t.sink.AddSiteUsage)
 	}
-	for day, m := range sites {
-		if err := t.sink.AddSiteUsage(day, m); err != nil {
+	if err != nil {
+		t.mu.Lock()
+		merge(t.pending, pending)
+		merge(t.sites, sites)
+		t.mu.Unlock()
+	}
+	return err
+}
+
+// write hands each day to fn, removing the days written from m, so m is
+// left with what still has to be written.
+func write(m map[string]map[string]int, fn func(string, map[string]int) error) error {
+	for day, secs := range m {
+		if err := fn(day, secs); err != nil {
 			return err
 		}
+		delete(m, day)
 	}
 	return nil
+}
+
+func merge(into, from map[string]map[string]int) {
+	for day, secs := range from {
+		if into[day] == nil {
+			into[day] = map[string]int{}
+		}
+		for k, v := range secs {
+			into[day][k] += v
+		}
+	}
+}
+
+// ForgetApp drops the time of exe ("" for every app) not written yet, so
+// the next flush doesn't bring back history that was just deleted. Call it
+// before deleting the recorded time.
+func (t *Tracker) ForgetApp(exe string) {
+	t.forget(func(m *Tracker) map[string]map[string]int { return m.pending }, func(k string) bool { return exe == "" || k == exe })
+}
+
+// ForgetSite is ForgetApp for a website, subdomains included ("" for
+// every site).
+func (t *Tracker) ForgetSite(site string) {
+	t.forget(func(m *Tracker) map[string]map[string]int { return m.sites }, func(k string) bool {
+		return site == "" || k == site || strings.HasSuffix(k, "."+site)
+	})
+}
+
+func (t *Tracker) forget(which func(*Tracker) map[string]map[string]int, match func(string) bool) {
+	t.flushMu.Lock() // wait for a flush in progress
+	defer t.flushMu.Unlock()
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, secs := range which(t) {
+		for k := range secs {
+			if match(k) {
+				delete(secs, k)
+			}
+		}
+	}
 }
 
 // Run samples until ctx is done, then flushes.

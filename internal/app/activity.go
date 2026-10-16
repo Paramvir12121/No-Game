@@ -59,20 +59,31 @@ func (s *Service) RecordedUsage() (apps, sites []UsageItem, err error) {
 	return list(a), list(w), nil
 }
 
+// The tracker holds up to a minute of time not yet written; it is dropped
+// first so its next flush doesn't bring deleted history back.
+
 // DeleteAllAppHistory removes the recorded time of every app.
-func (s *Service) DeleteAllAppHistory() error { return s.st.DeleteAllAppUsage() }
+func (s *Service) DeleteAllAppHistory() error {
+	s.trk.ForgetApp("")
+	return s.st.DeleteAllAppUsage()
+}
 
 // DeleteAllSiteHistory removes the recorded time of every website.
-func (s *Service) DeleteAllSiteHistory() error { return s.st.DeleteAllSiteUsage() }
+func (s *Service) DeleteAllSiteHistory() error {
+	s.trk.ForgetSite("")
+	return s.st.DeleteAllSiteUsage()
+}
 
 // DeleteAppHistory removes the recorded time of one app.
 func (s *Service) DeleteAppHistory(exe string) error {
+	s.trk.ForgetApp(exe)
 	return s.st.DeleteAppUsage(exe)
 }
 
 // DeleteSiteHistory removes the recorded time of one website (subdomains
 // included).
 func (s *Service) DeleteSiteHistory(site string) error {
+	s.trk.ForgetSite(site)
 	return s.st.DeleteSiteUsage(site)
 }
 

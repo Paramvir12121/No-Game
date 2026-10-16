@@ -32,11 +32,19 @@ type statsPage struct {
 	taskDays, taskBars, reasons             *chart
 	blockApps, blockSrc, topApps            *chart
 	topSites                                *chart
-	usageLegend                             *fyne.Container
+	usageLegend, taskLegend                 *fyne.Container
 	table                                   *widget.Table
 	report                                  *stats.Report
 	log                                     *workLog
+
+	// Time recorded, sessions and ticked tasks redraw the page a moment
+	// later, once for a burst of them.
+	after   func(time.Duration, func()) // time.AfterFunc; tests run it at once
+	pending bool
 }
+
+// statsDelay is how long the page waits before redrawing for new data.
+const statsDelay = time.Second
 
 // chartMinW is the least width of a chart: charts stretch to the space
 // they get, so two side by side still fit a small window.
@@ -44,6 +52,7 @@ const chartMinW = 280
 
 func newStatsPage(u *UI) *statsPage {
 	p := &statsPage{u: u, log: newWorkLog(u)}
+	p.after = func(d time.Duration, f func()) { time.AfterFunc(d, f) }
 	var opts []string
 	for _, r := range ranges {
 		opts = append(opts, r.label)
@@ -68,7 +77,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.blockSrc = newChart(fyne.NewSize(chartMinW, 40), nil)
 	p.topApps = newChart(fyne.NewSize(chartMinW, 40), nil)
 	p.topSites = newChart(fyne.NewSize(chartMinW, 40), nil)
-	p.usageLegend = container.NewHBox()
+	p.usageLegend, p.taskLegend = container.NewHBox(), container.NewHBox() // filled in by refresh, in the theme's colours
 
 	p.table = widget.NewTable(
 		func() (int, int) {
@@ -120,7 +129,7 @@ func newStatsPage(u *UI) *statsPage {
 		card("Productive time per day (apps and websites marked productive)", p.productive),
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
-		two(card("Tasks done and missed", container.NewBorder(legend([]string{"Done", "Missed"}, []color.Color{cProductive(), cDistracting()}), nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
+		two(card("Tasks done and missed", container.NewBorder(p.taskLegend, nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
 		two(card("Most-used apps", p.topApps), card("Most-visited websites", p.topSites)),
 		two(card("Why sessions were stopped", p.reasons), card("Blocks by source", p.blockSrc)),
 		card("Blocked apps", p.blockApps),
@@ -133,6 +142,24 @@ func newStatsPage(u *UI) *statsPage {
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
 
 func (p *statsPage) tick(now time.Time) { p.log.tick(now) }
+
+// refreshSoon redraws the tiles and charts for new data while the page is
+// open. A Pomodoro or a ticked task sends several events; the page is
+// built again once for all of them.
+func (p *statsPage) refreshSoon() {
+	if p.pending {
+		return
+	}
+	p.pending = true
+	p.after(statsDelay, func() {
+		fyne.Do(func() {
+			p.pending = false
+			if p.u.visible && p.u.current == pageStats {
+				p.refresh()
+			}
+		})
+	})
+}
 
 func (p *statsPage) days() int {
 	for _, r := range ranges {
@@ -264,8 +291,11 @@ func (p *statsPage) refresh() {
 		tstacks[i] = []float64{float64(r.TasksDone[i]), float64(r.TasksMissed[i])}
 		ttips[i] = fmt.Sprintf("%s: %d done, %d missed", r.Days[i].Format("Mon 2 Jan"), r.TasksDone[i], r.TasksMissed[i])
 	}
-	p.taskDays.setDraw(barSpec{stacks: tstacks, colors: []color.Color{cProductive(), cDistracting()}, labels: labels, tips: ttips,
+	tcolors := []color.Color{cProductive(), cDistracting()}
+	p.taskDays.setDraw(barSpec{stacks: tstacks, colors: tcolors, labels: labels, tips: ttips,
 		fmtY: func(v float64) string { return fmt.Sprintf("%.0f", v) }, steps: []float64{1, 2, 5, 10, 20, 50, 100}}.draw)
+	p.taskLegend.Objects = []fyne.CanvasObject{legend([]string{"Done", "Missed"}, tcolors)}
+	p.taskLegend.Refresh()
 	var items []hbarItem
 	for i, x := range r.ByTask {
 		if i == 10 {

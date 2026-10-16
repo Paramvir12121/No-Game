@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // A task with a repeat rule is a daily task: it comes back every day it is
@@ -86,9 +87,12 @@ func ValidRecurrence(rule string) bool {
 	return ok && (rule == "" || days != [7]bool{})
 }
 
+// addDays returns noon n calendar days after t's date. Only the date is
+// used: going by noon, which always exists, keeps each step on the next
+// date where midnight is skipped (summer time starting at 00:00).
 func addDays(t time.Time, n int) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
+	return time.Date(y, m, d+n, 12, 0, 0, 0, t.Location())
 }
 
 // DayNames are the short weekday names, Sunday first.
@@ -157,13 +161,49 @@ func inDays(n, unit string) int {
 	return 0
 }
 
+// token is a word of quick-add text; literal words (in quotes) are title.
+type token struct {
+	text    string
+	literal bool
+}
+
+// tokenize splits s into words. Text in double quotes is one literal token,
+// so "SAT prep" stays a title instead of becoming "prep" due Saturday. A
+// quote that isn't closed is an ordinary character.
+func tokenize(s string) []token {
+	var out []token
+	for {
+		s = strings.TrimLeftFunc(s, unicode.IsSpace)
+		if s == "" {
+			return out
+		}
+		if s[0] == '"' {
+			if j := strings.IndexByte(s[1:], '"'); j >= 0 {
+				if lit := strings.TrimSpace(s[1 : 1+j]); lit != "" {
+					out = append(out, token{lit, true})
+				}
+				s = s[2+j:]
+				continue
+			}
+		}
+		j := strings.IndexFunc(s, unicode.IsSpace)
+		if j < 0 {
+			j = len(s)
+		}
+		out = append(out, token{s[:j], false})
+		s = s[j:]
+	}
+}
+
 // ParseQuickAdd understands:
 //
 //	!1..!3 priority   ~N pomodoro estimate
 //	today | tomorrow | yesterday | mon..sun | YYYY-MM-DD
-//	next week (Monday) | in N days | in N weeks  (due date of a to-do)
+//	next week (Monday) | next mon..sun (that day of next week)
+//	in N days | in N weeks                       (due date of a to-do)
 //	9am | 9:30pm | 14:00                         (due time; today if no date)
 //	*daily | *weekdays | *weekends | *mon *thu…  (a daily task on those days)
+//	"..."                                        (kept as typed, in the title)
 //
 // Everything else is the title. Example: "Read ch.4 !2 ~3 tomorrow 9am".
 // A daily task has no due date: it is due every day it is scheduled on.
@@ -174,17 +214,26 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 	var days [7]bool
 	repeats, weekly := false, false
 	hour, minute, hasTime := 0, 0, false
-	toks := strings.Fields(s)
+	toks := tokenize(s)
 	for i := 0; i < len(toks); i++ {
-		tok := toks[i]
+		tok := toks[i].text
 		low := strings.ToLower(tok)
 		next := func(k int) string { // the token k places ahead, lower-cased
-			if i+k < len(toks) {
-				return strings.ToLower(toks[i+k])
+			if i+k < len(toks) && !toks[i+k].literal {
+				return strings.ToLower(toks[i+k].text)
 			}
 			return ""
 		}
+		nextMonday := func() time.Time {
+			d := addDays(now, 1)
+			for d.Weekday() != time.Monday {
+				d = addDays(d, 1)
+			}
+			return d
+		}
 		switch {
+		case toks[i].literal:
+			title = append(title, tok)
 		case len(tok) == 2 && tok[0] == '!' && tok[1] >= '1' && tok[1] <= '3':
 			p.Priority = int(tok[1] - '0')
 		case len(tok) > 1 && tok[0] == '~':
@@ -219,8 +268,11 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 		case low == "yesterday":
 			date = addDays(now, -1)
 		case low == "next" && next(1) == "week": // next Monday
-			d := addDays(now, 1)
-			for d.Weekday() != time.Monday {
+			date = nextMonday()
+			i++
+		case low == "next" && isWeekday(next(1)): // that day of next week
+			d := nextMonday()
+			for d.Weekday() != weekdays[next(1)] {
 				d = addDays(d, 1)
 			}
 			date = d
@@ -236,12 +288,12 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 			}
 			date = d
 		case len(tok) == 10 && tok[4] == '-' && tok[7] == '-':
-			d, err := time.ParseInLocation("2006-01-02", tok, now.Location())
+			d, err := time.Parse("2006-01-02", tok)
 			if err != nil {
 				title = append(title, tok)
 				continue
 			}
-			date = d
+			date = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, now.Location())
 		case timeRe.MatchString(low) && (strings.Contains(low, ":") || strings.HasSuffix(low, "am") || strings.HasSuffix(low, "pm")):
 			m := timeRe.FindStringSubmatch(low)
 			h, _ := strconv.Atoi(m[1])

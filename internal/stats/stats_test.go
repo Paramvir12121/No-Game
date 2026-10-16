@@ -95,7 +95,7 @@ func TestComputeReport(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1)); err != nil {
+	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1), now); err != nil {
 		t.Fatal(err)
 	}
 	if lines := strings.Count(buf.String(), "\n"); lines != 4 || !strings.Contains(buf.String(), "pomodoro,Vocab") {
@@ -134,7 +134,8 @@ func TestEmptyRangeAndStreak(t *testing.T) {
 }
 
 // Browser time on a categorised website counts by the site's category, the
-// rest by the browser's; productive time adds up apps and sites.
+// rest (other sites included) by the browser's; productive time adds up apps
+// and sites.
 func TestProductiveTimeWithWebsites(t *testing.T) {
 	s := newStore(t)
 	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
@@ -150,18 +151,195 @@ func TestProductiveTimeWithWebsites(t *testing.T) {
 		t.Fatal(err)
 	}
 	u := r.Usage[0]
-	// chrome.exe's 3600 s: 3300 on sites, 300 elsewhere (neutral, like the
-	// uncategorised site).
+	// chrome.exe's 3600 s: 3000 on categorised sites, 600 elsewhere (on
+	// other.example or no site), neutral like chrome.exe.
 	if u.Productive != 2400 || u.Distracting != 1200 || u.Neutral != 600 {
 		t.Fatalf("usage %+v", u)
 	}
 	if r.TotalProductiveSec != 2400 || r.AvgProductivePerDay != 2400 || !r.BestProductiveDay.Equal(day) {
 		t.Fatalf("productive %d avg %d best %v", r.TotalProductiveSec, r.AvgProductivePerDay, r.BestProductiveDay)
 	}
+	// A browser marked productive keeps its category on uncategorised
+	// sites.
+	s.SetAppCategory("chrome.exe", model.CategoryProductive)
+	r, _ = Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
+	if u := r.Usage[0]; u.Productive != 1800+600+600 || u.Distracting != 1200 || u.Neutral != 0 {
+		t.Fatalf("productive browser %+v", u)
+	}
+	s.SetAppCategory("chrome.exe", model.CategoryNeutral)
 	// Websites tracked without app tracking still count.
 	s.DeleteAllAppUsage()
 	r, _ = Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
 	if u := r.Usage[0]; u.Productive != 1800 || u.Distracting != 1200 || u.Neutral != 300 {
 		t.Fatalf("sites only %+v", u)
+	}
+}
+
+// Exported text that a spreadsheet would run as a formula is kept as text,
+// and a running entry has its seconds so far.
+func TestCSVExportIsSafe(t *testing.T) {
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	evil := `=HYPERLINK("http://evil.example","x")`
+	task, _ := s.SaveTask(model.Task{Title: evil})
+	s.StartTimeEntry(model.TimeEntry{TaskID: task.ID, Source: model.EntryManual, Start: day.Add(9 * time.Hour), End: day.Add(10 * time.Hour), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{TaskID: task.ID, Source: model.EntryManual, Start: day.Add(11 * time.Hour)}) // running
+	var buf bytes.Buffer
+	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1), day.Add(11*time.Hour+10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.Contains(out, `,"=HYPERLINK(`) || strings.Contains(out, ",=HYPERLINK(") || !strings.Contains(out, `"'=HYPERLINK(`) {
+		t.Fatalf("formula exported unescaped:\n%s", out)
+	}
+	if !strings.Contains(out, ",,600,manual,") {
+		t.Fatalf("running entry should have its 600 s so far:\n%s", out)
+	}
+	f, _ := s.StartFocusSession(model.FocusSession{TaskID: task.ID, Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: day.Add(14 * time.Hour)})
+	f.EndedAt, f.ActualSec, f.InterruptReason = day.Add(14*time.Hour+10*time.Minute), 600, "@SUM(A1:A9)"
+	s.FinishFocusSession(f)
+	buf.Reset()
+	if err := ExportFocusSessionsCSV(&buf, s, day, AddDays(day, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, ",'@SUM(A1:A9),") || !strings.Contains(out, `"'=HYPERLINK(`) {
+		t.Fatalf("formula exported unescaped:\n%s", out)
+	}
+	for in, want := range map[string]string{"-1": "'-1", "+x": "'+x", "\tx": "'\tx", "a=b": "a=b", "": ""} {
+		if got := cell(in); got != want {
+			t.Errorf("cell(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// In zones where summer time starts at midnight (America/Santiago on
+// Sunday 6 September 2026: 00:00 becomes 01:00), that day starts at 01:00
+// and days are still one per date.
+func TestDaysWhereMidnightIsSkipped(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	old := time.Local
+	time.Local = loc
+	defer func() { time.Local = old }()
+
+	now := time.Date(2026, 9, 6, 12, 0, 0, 0, loc)
+	start := StartOfDay(now)
+	if start.Format("2006-01-02 15:04") != "2026-09-06 01:00" || !start.Equal(time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)) {
+		t.Errorf("StartOfDay(%v) = %v", now, start)
+	}
+	if got := StartOfDay(time.Date(2026, 9, 5, 23, 30, 0, 0, loc)); got.Format("2006-01-02 15:04") != "2026-09-05 00:00" {
+		t.Errorf("StartOfDay of Saturday = %v", got)
+	}
+	sat := time.Date(2026, 9, 5, 0, 0, 0, 0, loc)
+	if got := AddDays(sat, 1); !got.Equal(start) {
+		t.Errorf("AddDays(Saturday, 1) = %v, want %v", got, start)
+	}
+	if got := AddDays(start, 1); got.Format("2006-01-02 15:04") != "2026-09-07 00:00" {
+		t.Errorf("AddDays(Sunday, 1) = %v", got)
+	}
+	if got := AddDays(start, -1); !got.Equal(sat) {
+		t.Errorf("AddDays(Sunday, -1) = %v", got)
+	}
+	if got := AddDays(time.Date(2026, 9, 5, 0, 30, 0, 0, loc), 1); got.Format("2006-01-02 15:04") != "2026-09-06 01:30" {
+		t.Errorf("00:30 the next day = %v, want 01:30 (00:30 is skipped)", got)
+	}
+	if got := AddDays(time.Date(2026, 9, 5, 15, 0, 0, 0, loc), 2); got.Format("2006-01-02 15:04") != "2026-09-07 15:00" {
+		t.Errorf("AddDays keeps the time: %v", got)
+	}
+	if got, _ := ParseDay("2026-09-06", loc); !got.Equal(start) {
+		t.Errorf("ParseDay = %v", got)
+	}
+	for i := -40; i <= 40; i++ { // one day per date, every date, all year round
+		d := AddDays(sat, i)
+		if want := time.Date(2026, 9, 5+i, 12, 0, 0, 0, loc).Format(DayLayout); d.Format(DayLayout) != want || !d.Equal(StartOfDay(d)) {
+			t.Errorf("AddDays(Saturday, %d) = %v, want the start of %s", i, d, want)
+		}
+	}
+
+	s := newStore(t)
+	satAt, sunAt := time.Date(2026, 9, 5, 10, 0, 0, 0, loc), time.Date(2026, 9, 6, 10, 0, 0, 0, loc)
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: satAt, End: satAt.Add(time.Hour), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: sunAt, End: sunAt.Add(30 * time.Minute), Seconds: 1800})
+	r, err := Compute(s, start, AddDays(start, 1), now, nil) // what Today does
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.TotalFocusSec != 1800 || len(r.Days) != 1 {
+		t.Errorf("Sunday shows %d s over %v, want Sunday's 1800", r.TotalFocusSec, r.Days)
+	}
+	from := time.Date(2026, 9, 1, 0, 0, 0, 0, loc)
+	r, _ = Compute(s, from, AddDays(from, 10), now, nil)
+	if len(r.Days) != 10 || r.FocusSec[4] != 3600 || r.FocusSec[5] != 1800 {
+		t.Errorf("10 days: %v, focus %v", r.Days, r.FocusSec)
+	}
+}
+
+// Overlapping time counts once: a manual timer running during a Pomodoro,
+// "Add time" over recorded time, two schedules at once.
+func TestOverlappingTimeCountsOnce(t *testing.T) {
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	essay, _ := s.SaveTask(model.Task{Title: "Essay"})
+	vocab, _ := s.SaveTask(model.Task{Title: "Vocab"})
+	// 9:00–10:00 manual on Essay, a Pomodoro 9:30–9:55 on Vocab inside it.
+	s.StartTimeEntry(model.TimeEntry{TaskID: essay.ID, Source: model.EntryManual, Start: at(9, 0), End: at(10, 0), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{TaskID: vocab.ID, Source: model.EntryPomodoro, Start: at(9, 30), End: at(9, 55), Seconds: 1500})
+	// 14:00–14:40 Pomodoro paused 15 min (25 min worked), then "Add time"
+	// 14:30–15:00.
+	s.StartTimeEntry(model.TimeEntry{TaskID: vocab.ID, Source: model.EntryPomodoro, Start: at(14, 0), End: at(14, 40), Seconds: 1500})
+	s.StartTimeEntry(model.TimeEntry{TaskID: essay.ID, Source: model.EntryManual, Start: at(14, 30), End: at(15, 0), Seconds: 1800})
+	// Two schedules: 8:00–12:00 and 11:00–13:00.
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, SourceID: 1, Start: at(8, 0), End: at(12, 0), Seconds: 4 * 3600})
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, SourceID: 2, Start: at(11, 0), End: at(13, 0), Seconds: 2 * 3600})
+	r, err := Compute(s, day, AddDays(day, 1), at(20, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 9–10: 3600. 14:00–14:30 at the Pomodoro's 25/40 rate (1125 s), then
+	// 14:30–15:00 the manual entry (1800 s; it worked all of it).
+	if want := 3600 + 1125 + 1800; r.TotalFocusSec != want {
+		t.Errorf("focus %d s, want %d", r.TotalFocusSec, want)
+	}
+	if h := r.HourWeekday[time.Tuesday][9]; h != 3600 {
+		t.Errorf("9:00 hour has %d s", h)
+	}
+	if r.ScheduledSec[0] != 5*3600 {
+		t.Errorf("scheduled %d s, want 5 h", r.ScheduledSec[0])
+	}
+	got := map[string]int{}
+	for _, ts := range r.ByTask {
+		got[ts.Title] = ts.Seconds
+	}
+	if got["Essay"]+got["Vocab"] != r.TotalFocusSec || got["Vocab"] != 1125 {
+		t.Errorf("by task %v, total %d", got, r.TotalFocusSec)
+	}
+}
+
+func TestFlatten(t *testing.T) {
+	t0 := time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	// Apart: unchanged, seconds exact.
+	out := flatten([]span{{m(0), m(40), 1500, 1}, {m(50), m(60), 600, 2}})
+	if len(out) != 2 || out[0].secs != 1500 || out[1].secs != 600 {
+		t.Fatalf("%+v", out)
+	}
+	// Same rate: the earlier keeps the overlap; a span inside another
+	// splits nothing off.
+	out = flatten([]span{{m(10), m(20), 600, 2}, {m(0), m(60), 3600, 1}})
+	if len(out) != 1 || out[0].taskID != 1 || out[0].secs != 3600 {
+		t.Fatalf("%+v", out)
+	}
+	// A full-rate span inside a slower one splits it in three, the shares
+	// adding up to what each worked outside the overlap.
+	out = flatten([]span{{m(0), m(60), 1800, 1}, {m(20), m(30), 600, 2}})
+	sum := 0
+	for _, sp := range out {
+		sum += sp.secs
+	}
+	if len(out) != 3 || out[1].taskID != 2 || sum != 1500+600 {
+		t.Fatalf("%+v", out)
 	}
 }

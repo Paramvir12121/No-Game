@@ -42,27 +42,61 @@ const (
 	restartWindow = 2 * time.Minute
 )
 
-// MarkCleanExit records that the app is quitting on purpose.
-func MarkCleanExit() {
+// The clean-exit marker names the process that quit ("clean-exit-1234").
+// A single marker was removed by the next instance as it started, so after
+// quitting and starting again within the watchdog's half second, the old
+// watchdog found no marker and relaunched the app (showing its window).
+
+// MarkCleanExit records that this process is quitting on purpose.
+func MarkCleanExit() { markCleanExit(os.Getpid()) }
+
+// MarkCleanExitAll records that whatever instance is running is about to
+// be stopped on purpose (by the installer, from another process).
+func MarkCleanExitAll() { markCleanExit(0) }
+
+func cleanExitPath(dir string, pid int) string {
+	if pid == 0 {
+		return filepath.Join(dir, cleanExitFile)
+	}
+	return filepath.Join(dir, cleanExitFile+"-"+strconv.Itoa(pid))
+}
+
+func markCleanExit(pid int) {
 	if dir, err := DataDir(); err == nil {
-		os.WriteFile(filepath.Join(dir, cleanExitFile), []byte(time.Now().Format(time.RFC3339)), 0o644)
+		os.WriteFile(cleanExitPath(dir, pid), []byte(time.Now().Format(time.RFC3339)), 0o644)
 	}
 }
 
-// ClearCleanExit is called at startup.
-func ClearCleanExit() {
-	if dir, err := DataDir(); err == nil {
-		os.Remove(filepath.Join(dir, cleanExitFile))
+// ClearCleanExit is called at startup. It leaves recent markers of other
+// processes for their watchdogs, and removes old ones.
+func ClearCleanExit() { clearCleanExit(os.Getpid(), time.Now()) }
+
+func clearCleanExit(self int, now time.Time) {
+	dir, err := DataDir()
+	if err != nil {
+		return
+	}
+	os.Remove(cleanExitPath(dir, 0))
+	os.Remove(cleanExitPath(dir, self))
+	old, _ := filepath.Glob(filepath.Join(dir, cleanExitFile+"-*"))
+	for _, f := range old {
+		if fi, err := os.Stat(f); err == nil && now.Sub(fi.ModTime()) > time.Minute {
+			os.Remove(f)
+		}
 	}
 }
 
-func cleanExitMarked() bool {
+func cleanExitMarked(pid int) bool {
 	dir, err := DataDir()
 	if err != nil {
 		return true
 	}
-	_, err = os.Stat(filepath.Join(dir, cleanExitFile))
-	return err == nil
+	for _, p := range []int{pid, 0} {
+		if _, err := os.Stat(cleanExitPath(dir, p)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // RunWatchdog is the body of `--watchdog <pid>`: wait for the main app to
@@ -70,7 +104,10 @@ func cleanExitMarked() bool {
 func RunWatchdog(pid int) {
 	WaitPID(pid)
 	time.Sleep(500 * time.Millisecond) // let the marker be written
-	if cleanExitMarked() {
+	if cleanExitMarked(pid) {
+		if dir, err := DataDir(); err == nil {
+			os.Remove(cleanExitPath(dir, pid))
+		}
 		return
 	}
 	if !allowRestart(time.Now()) {
@@ -140,19 +177,36 @@ type Guard struct {
 	stopping bool
 	pid      int
 	stop     chan struct{}
+
+	spawn   func() (int, error) // starts a watchdog; tests replace it
+	wait    func(pid int)       // waits for it to exit
+	backoff time.Duration       // first pause before replacing a watchdog that died at once
 }
 
 // StartGuard spawns the watchdog and re-spawns it whenever it dies.
 func StartGuard() *Guard {
-	g := &Guard{stop: make(chan struct{})}
+	g := newGuard(spawnWatchdog, func(pid int) { WaitPID(pid) }, 2*time.Second)
 	go g.loop()
 	return g
 }
 
+func newGuard(spawn func() (int, error), wait func(int), backoff time.Duration) *Guard {
+	return &Guard{stop: make(chan struct{}), spawn: spawn, wait: wait, backoff: backoff}
+}
+
+// Watchdogs that die sooner than shortLife after starting are replaced
+// after a pause that doubles each time, up to maxBackoff.
+const (
+	shortLife  = time.Minute
+	maxBackoff = 5 * time.Minute
+)
+
 func (g *Guard) loop() {
+	defer logPanic("watchdog guard") // without its guard the app still blocks
 	failures := 0
+	var delay time.Duration
 	for {
-		pid, err := spawnWatchdog()
+		pid, err := g.spawn()
 		if err != nil {
 			failures++
 			slog.Error("spawn watchdog", "err", err)
@@ -170,13 +224,26 @@ func (g *Guard) loop() {
 		g.mu.Lock()
 		g.pid = pid
 		g.mu.Unlock()
+		started := time.Now()
 		done := make(chan struct{})
-		go func() { WaitPID(pid); close(done) }()
+		go func() { g.wait(pid); close(done) }()
 		select {
 		case <-g.stop:
 			return
 		case <-done:
-			slog.Warn("watchdog exited; restarting it", "pid", pid)
+		}
+		// A watchdog that dies at once (an antivirus, a broken install)
+		// would otherwise be replaced in a tight loop.
+		if time.Since(started) < shortLife {
+			delay = min(max(2*delay, g.backoff), maxBackoff)
+		} else {
+			delay = 0
+		}
+		slog.Warn("watchdog exited; restarting it", "pid", pid, "after", delay)
+		select {
+		case <-g.stop:
+			return
+		case <-time.After(delay):
 		}
 	}
 }

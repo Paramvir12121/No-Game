@@ -29,7 +29,9 @@ func (w Window) Contains(t time.Time) bool { return !t.Before(w.Start) && t.Befo
 func Occurrence(s model.Schedule, day time.Time) (Window, bool) {
 	y, m, d := day.Date()
 	loc := day.Location()
-	date := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	// Noon, not midnight: where DST starts at midnight (e.g. Chile) that
+	// day has no 00:00, and time.Date would give 23:00 the day before.
+	date := time.Date(y, m, d, 12, 0, 0, 0, loc)
 	if !s.HasDay(date.Weekday()) {
 		return Window{}, false
 	}
@@ -120,6 +122,50 @@ func Windows(s model.Schedule, from, to time.Time) []Window {
 		}
 		if w, ok := Occurrence(s, day); ok && w.End.After(from) && w.Start.Before(to) {
 			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// Shown is an occurrence as the calendar draws it.
+type Shown struct {
+	Window
+	// Skipped is set when "Skip today" was used while it was on: it ends
+	// at End, the moment of the skip.
+	Skipped bool
+}
+
+// Drawn returns the occurrences of s the calendar draws in [from, to).
+// Unlike Windows, it keeps a day skipped with "Skip today" after its block
+// started: the block ends at the skip, and one skipped after its end stays
+// as it was. A day skipped before the start, or typed in as a skip, has
+// nothing. Each occurrence is cut to the time the schedule was in use,
+// [ShownFrom, EndedAt).
+func Drawn(s model.Schedule, from, to time.Time) []Shown {
+	whole := s
+	whole.Exceptions = nil
+	for _, d := range s.Exceptions {
+		if _, ok := s.SkippedAt[d]; !ok {
+			whole.Exceptions = append(whole.Exceptions, d)
+		}
+	}
+	var out []Shown
+	for _, w := range Windows(whole, from, to) {
+		sh := Shown{Window: w}
+		if at, ok := s.SkippedAt[w.Start.Format(dateLayout)]; ok && at.Before(w.End) {
+			if !at.After(w.Start) {
+				continue
+			}
+			sh.End, sh.Skipped = at, true
+		}
+		if !s.ShownFrom.IsZero() && sh.Start.Before(s.ShownFrom) {
+			sh.Start = s.ShownFrom
+		}
+		if !s.EndedAt.IsZero() && sh.End.After(s.EndedAt) {
+			sh.End, sh.Skipped = s.EndedAt, false
+		}
+		if sh.End.After(sh.Start) {
+			out = append(out, sh)
 		}
 	}
 	return out

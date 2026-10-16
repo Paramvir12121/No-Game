@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2/test"
 
+	"nogame/internal/app"
 	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/sound"
@@ -210,5 +211,45 @@ func TestStartingTheTimerChimes(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	u.svc.FocusStop("")
+	u.svc.FocusStop("", "")
+}
+
+// A timer event without the timer's state (as undoing "Completed" for the
+// current task used to send) must not cancel the running session's cues.
+func TestCuesSurviveAnEventWithoutState(t *testing.T) {
+	u := newTestUI(t)
+	live := 0
+	u.cues.after = func(time.Duration, func()) func() {
+		live++
+		stopped := false
+		return func() {
+			if !stopped {
+				stopped = true
+				live--
+			}
+		}
+	}
+	task, err := u.svc.QuickAdd("Essay")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.svc.FocusStart(task.ID)
+	t.Cleanup(func() { u.svc.FocusStop("", "") })
+	if !u.svc.Focus().Running() || live == 0 {
+		t.Fatalf("running=%v live cues=%d", u.svc.Focus().Running(), live)
+	}
+	c, err := u.svc.CompleteTaskUndoable(task.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := u.svc.UndoComplete(c); err != nil {
+		t.Fatal(err)
+	}
+	if live == 0 {
+		t.Fatal("undoing a completion cancelled the running session's cues")
+	}
+	u.serviceEvent(app.Event{Kind: app.EvFocus})
+	if live == 0 {
+		t.Fatal("a timer event without a state cancelled the running session's cues")
+	}
 }

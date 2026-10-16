@@ -45,6 +45,14 @@ VIAddVersionKey "LegalCopyright" "Paramvir Singh"
 ; Stop a running copy unless a strict block forbids it. --uninstall-check
 ; exits 1 during a strict block and otherwise tells the watchdog not to
 ; restart the app.
+;
+; taskkill /F gives the app no chance to undo its website blocking, so the
+; Windows proxy setting would keep pointing at a script nobody serves.
+; Browsers then go direct, but Windows waits for the dead address on every
+; connection and shows "Use setup script" on. Remove the setting if it is
+; ours (its URL ends in /nogame.pac; anyone else's is left alone) and tell
+; running programs, as the app does.
+!define INETSETTINGS "Software\Microsoft\Windows\CurrentVersion\Internet Settings"
 !macro StopApp UN
 Function ${UN}StopApp
   IfFileExists "$INSTDIR\NoGame.exe" 0 done
@@ -57,6 +65,22 @@ Function ${UN}StopApp
   Pop $0
   Sleep 800
   done:
+  ; Look for "/nogame.pac" anywhere in AutoConfigURL.
+  ReadRegStr $1 HKCU "${INETSETTINGS}" "AutoConfigURL"
+  StrLen $2 "/nogame.pac"
+  StrCpy $3 0
+  search:
+    StrCpy $4 $1 $2 $3
+    StrCmp $4 "" proxydone
+    StrCmp $4 "/nogame.pac" 0 next
+      DeleteRegValue HKCU "${INETSETTINGS}" "AutoConfigURL"
+      System::Call 'wininet::InternetSetOptionW(p 0, i 39, p 0, i 0) i'
+      System::Call 'wininet::InternetSetOptionW(p 0, i 37, p 0, i 0) i'
+      Goto proxydone
+    next:
+    IntOp $3 $3 + 1
+    Goto search
+  proxydone:
 FunctionEnd
 !macroend
 !insertmacro StopApp ""

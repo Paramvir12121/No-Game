@@ -2,6 +2,9 @@ package app
 
 import (
 	"testing"
+	"time"
+
+	"nogame/internal/platform"
 )
 
 func TestWebsiteHistory(t *testing.T) {
@@ -51,5 +54,38 @@ func TestNeverSitesAreNormalized(t *testing.T) {
 	}
 	if got := e.s.Settings().NeverSites; len(got) != 2 || got[0] != "bank.com" || got[1] != "mail.google.com" {
 		t.Fatalf("never %v", got)
+	}
+}
+
+// Deleting history also drops the time the tracker hasn't written yet, so
+// its next flush doesn't bring it back.
+func TestDeleteHistoryDropsPendingTime(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "code.exe"}, Path: `C:\Code\code.exe`})
+	e.fake.Foreground = 7
+	e.s.trk.Configure(true, 2*time.Minute)
+	e.s.trk.Sample(2 * time.Second)
+	if err := e.s.DeleteAllAppHistory(); err != nil {
+		t.Fatal(err)
+	}
+	e.s.trk.Flush()
+	if apps, _, _ := e.s.RecordedUsage(); len(apps) != 0 {
+		t.Fatalf("deleted history came back: %v", apps)
+	}
+}
+
+// Deleting all activity history also drops time not yet written.
+func TestDeleteActivityHistoryDropsPendingTime(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "code.exe"}, Path: `C:\Code\code.exe`})
+	e.fake.Foreground = 7
+	e.s.trk.Configure(true, 2*time.Minute)
+	e.s.trk.Sample(2 * time.Second)
+	if err := e.s.DeleteActivityHistory(); err != nil {
+		t.Fatal(err)
+	}
+	e.s.trk.Flush()
+	if apps, _, _ := e.s.RecordedUsage(); len(apps) != 0 {
+		t.Fatalf("deleted history came back: %v", apps)
 	}
 }

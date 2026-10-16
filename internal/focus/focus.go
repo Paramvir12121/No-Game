@@ -44,7 +44,10 @@ type State struct {
 	Planned     time.Duration `json:"planned"`
 	Cycle       int           `json:"cycle"` // focus phases completed since the last long break
 	TaskID      int64         `json:"task_id"`
-	SessionID   int64         `json:"session_id"`
+	// DetachTask: TaskID was ticked off during this phase. It stays
+	// attached until the phase ends, so the phase's time goes to it.
+	DetachTask bool  `json:"detach_task,omitempty"`
+	SessionID  int64 `json:"session_id"`
 }
 
 // Running reports whether a phase is counting down.
@@ -72,6 +75,9 @@ func (s State) Remaining(now time.Time) time.Duration {
 type Transition struct {
 	From, To  model.Phase
 	Completed bool // the From phase ran to its end
+	// Late: the From phase ended while the computer slept or the app was
+	// closed, and is only closed now. The next phase is not started.
+	Late bool
 }
 
 // Store is the persistence the timer needs.
@@ -89,6 +95,10 @@ const HeartbeatEvery = time.Minute
 // sleepGap: a tick this late means the machine slept through the phase end.
 const sleepGap = 2 * time.Minute
 
+// aliveSlack: a phase last seen running this close to its end counts as
+// completed (heartbeats are a minute apart).
+const aliveSlack = HeartbeatEvery + 30*time.Second
+
 // Timer is the Pomodoro state machine. All methods are safe for concurrent use.
 type Timer struct {
 	mu       sync.Mutex
@@ -98,6 +108,7 @@ type Timer struct {
 	now      func() time.Time
 	onChange func(State, *Transition)
 	lastBeat time.Time
+	lastTick time.Time // last time Tick saw the phase running
 	log      *slog.Logger
 }
 
@@ -172,7 +183,7 @@ func (t *Timer) begin(p model.Phase, now time.Time) {
 		t.log.Error("start focus session", "err", err)
 	}
 	t.st.SessionID = f.ID
-	t.lastBeat = now
+	t.lastBeat, t.lastTick = now, now
 }
 
 // finish closes the current phase at end. Caller holds the lock.
@@ -206,6 +217,15 @@ func (t *Timer) finish(end time.Time, completed bool, reason string) {
 			t.log.Error("time entry", "err", err)
 		}
 	}
+	if st.DetachTask {
+		t.st.TaskID, t.st.DetachTask = 0, false
+	}
+	// A long break ends the cycle however it ends (run out, skipped,
+	// stopped or replaced by focus); otherwise every later session would be
+	// followed by another long break.
+	if st.Phase == model.PhaseLongBreak {
+		t.st.Cycle = 0
+	}
 }
 
 // nextAfter returns the phase that follows p. Caller holds the lock.
@@ -226,19 +246,18 @@ func (t *Timer) nextAfter(p model.Phase, completed bool) model.Phase {
 	return model.PhaseShortBreak
 }
 
-// advance completes the current phase at end and moves on. Caller holds the lock.
-func (t *Timer) advance(end, now time.Time, completed bool, reason string) *Transition {
+// advance completes the current phase at end and moves on, starting the
+// next phase if the settings say so and autoStart allows it. Caller holds
+// the lock.
+func (t *Timer) advance(end, now time.Time, completed bool, reason string, autoStart bool) *Transition {
 	from := t.st.Phase
 	t.finish(end, completed, reason)
 	if from == model.PhaseFocus && completed {
 		t.st.Cycle++
 	}
-	if from == model.PhaseLongBreak {
-		t.st.Cycle = 0
-	}
 	next := t.nextAfter(from, completed)
 	auto := (next.IsBreak() && t.cfg.AutoStartBreaks) || (next == model.PhaseFocus && t.cfg.AutoStartFocus)
-	if auto {
+	if auto && autoStart {
 		t.begin(next, now)
 	} else {
 		t.st = State{Phase: model.PhaseIdle, Next: next, Cycle: t.st.Cycle, TaskID: t.st.TaskID}
@@ -250,7 +269,7 @@ func (t *Timer) advance(end, now time.Time, completed bool, reason string) *Tran
 func (t *Timer) Start(taskID int64) {
 	t.do(func(now time.Time) *Transition {
 		if taskID >= 0 {
-			t.st.TaskID = taskID
+			t.st.TaskID, t.st.DetachTask = taskID, false
 		}
 		if t.st.Active() {
 			if t.st.Paused {
@@ -287,6 +306,7 @@ func (t *Timer) resume(now time.Time) {
 	t.st.PausedTotal += gap
 	t.st.EndsAt = t.st.EndsAt.Add(gap)
 	t.st.Paused, t.st.PausedAt = false, time.Time{}
+	t.lastTick = now
 }
 
 // Pause pauses a running phase.
@@ -322,7 +342,7 @@ func (t *Timer) Skip() {
 			}
 			return nil
 		}
-		return t.advance(now, now, false, "skipped")
+		return t.advance(now, now, false, "skipped", true)
 	})
 }
 
@@ -357,9 +377,29 @@ func (t *Timer) Extend(d time.Duration) {
 // SetTask attaches a task (0 detaches) to the current and future phases.
 func (t *Timer) SetTask(id int64) {
 	t.do(func(time.Time) *Transition {
-		t.st.TaskID = id
+		t.st.TaskID, t.st.DetachTask = id, false
 		return nil
 	})
+}
+
+// ReleaseTask detaches task id, which is done, and reports whether it was
+// the current task. During a phase it stays attached until the phase ends:
+// the time worked on it in this phase is its time.
+func (t *Timer) ReleaseTask(id int64) bool {
+	was := false
+	t.do(func(time.Time) *Transition {
+		if id == 0 || t.st.TaskID != id {
+			return nil
+		}
+		was = true
+		if t.st.Active() {
+			t.st.DetachTask = true
+		} else {
+			t.st.TaskID = 0
+		}
+		return nil
+	})
+	return was
 }
 
 // Tick must be called about once a second. It ends phases whose time is up
@@ -370,6 +410,7 @@ func (t *Timer) Tick() {
 			return nil
 		}
 		if now.Before(t.st.EndsAt) {
+			t.lastTick = now
 			if now.Sub(t.lastBeat) >= HeartbeatEvery {
 				t.lastBeat = now
 				if err := t.store.HeartbeatFocusSession(t.st.SessionID, now, t.st.TaskID); err != nil {
@@ -378,16 +419,43 @@ func (t *Timer) Tick() {
 			}
 			return nil
 		}
-		// Time is up. If we are very late the machine slept: credit the
-		// planned time only and start the next phase from now.
-		return t.advance(t.st.EndsAt, now, true, "")
+		// Time is up. If we are very late the machine slept through the
+		// end: close the phase as it was when the machine went to sleep,
+		// and don't start the next one on waking.
+		if now.Sub(t.st.EndsAt) > sleepGap {
+			return t.closeLate(t.lastTick, now, "asleep")
+		}
+		return t.advance(t.st.EndsAt, now, true, "", true)
 	})
+}
+
+// closeLate closes a running phase whose end passed while the computer
+// slept or the app was closed; lastSeen is when it was last known to be
+// running. It counts as completed if that was close to its end, otherwise as
+// interrupted then. Either way the timer goes idle: starting a break or a
+// blocking focus session on waking up, maybe hours later, would surprise.
+// Caller holds the lock.
+func (t *Timer) closeLate(lastSeen, now time.Time, reason string) *Transition {
+	if !lastSeen.Before(t.st.EndsAt.Add(-aliveSlack)) {
+		tr := t.advance(t.st.EndsAt, now, true, "", false)
+		tr.Late = true
+		return tr
+	}
+	from := t.st.Phase
+	end := lastSeen
+	if end.Before(t.st.StartedAt) {
+		end = t.st.StartedAt
+	}
+	t.finish(end, false, reason)
+	t.st = State{Phase: model.PhaseIdle, Next: t.nextAfter(from, false), Cycle: t.st.Cycle, TaskID: t.st.TaskID}
+	return &Transition{From: from, To: model.PhaseIdle, Late: true}
 }
 
 // Restore resumes a persisted state after an app restart. lastBeat is the
 // session's last heartbeat. A phase whose end passed while the app was not
 // running is closed: as completed if the app was alive close to its end,
-// otherwise as interrupted at the last heartbeat.
+// otherwise as interrupted at the last heartbeat. The next phase only
+// starts on its own if the end passed moments ago (a quick restart).
 func (t *Timer) Restore(st State, lastBeat time.Time) {
 	t.mu.Lock()
 	now := t.now().Round(0)
@@ -401,23 +469,13 @@ func (t *Timer) Restore(st State, lastBeat time.Time) {
 	if lastBeat.IsZero() {
 		lastBeat = st.StartedAt
 	}
-	t.lastBeat = lastBeat
+	t.lastBeat, t.lastTick = lastBeat, now
 	var tr *Transition
 	if t.st.Running() && !now.Before(t.st.EndsAt) {
-		from := t.st.Phase
-		if !lastBeat.Before(t.st.EndsAt.Add(-HeartbeatEvery - 30*time.Second)) {
-			tr = t.advance(t.st.EndsAt, now, true, "")
+		if !lastBeat.Before(t.st.EndsAt.Add(-aliveSlack)) && now.Sub(t.st.EndsAt) <= sleepGap {
+			tr = t.advance(t.st.EndsAt, now, true, "", true)
 		} else {
-			end := lastBeat
-			if end.Before(t.st.StartedAt) {
-				end = t.st.StartedAt
-			}
-			t.finish(end, false, "app closed")
-			t.st = State{Phase: model.PhaseIdle, Next: t.nextAfter(from, false), Cycle: t.st.Cycle, TaskID: t.st.TaskID}
-			if from != model.PhaseFocus {
-				t.st.Next = model.PhaseFocus
-			}
-			tr = &Transition{From: from, To: model.PhaseIdle}
+			tr = t.closeLate(lastBeat, now, "app closed")
 		}
 		if err := t.store.SaveFocusState(t.st); err != nil {
 			t.log.Error("save focus state", "err", err)

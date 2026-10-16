@@ -13,8 +13,9 @@ import (
 	"nogame/internal/model"
 )
 
-// toastFor is how long Undo is offered.
-const toastFor = 5 * time.Second
+// toastFor is how long Undo is offered: long enough to notice the bar
+// and reach it.
+const toastFor = 8 * time.Second
 
 // toast is the bar that offers Undo for a few seconds after tasks are
 // completed or deleted, instead of asking first. Actions taken while it
@@ -36,6 +37,7 @@ type toastPlace func(bar fyne.Size) fyne.Position
 
 type undoAction struct {
 	verb   string // "Completed" or "Deleted"
+	id     int64  // the task
 	title  string
 	undo   func()
 	commit func() // may be nil
@@ -53,10 +55,13 @@ func newToast() *toast {
 	return t
 }
 
-// show adds an action to the Undo offer and restarts its timer. commit
-// (may be nil) runs when the offer ends without Undo: on timeout or quit.
-func (t *toast) show(verb, title string, undo, commit func(), place toastPlace) {
-	t.pending = append(t.pending, undoAction{verb: verb, title: title, undo: undo, commit: commit})
+// show adds an action on task id to the Undo offer and restarts its
+// timer. commit (may be nil) runs when the offer ends without Undo: on
+// timeout or quit. The same action on the same task replaces the one
+// offered, so a task is never counted twice.
+func (t *toast) show(verb string, id int64, title string, undo, commit func(), place toastPlace) {
+	t.remove(verb, id)
+	t.pending = append(t.pending, undoAction{verb: verb, id: id, title: title, undo: undo, commit: commit})
 	t.place = place
 	t.gen++
 	gen := t.gen
@@ -68,6 +73,35 @@ func (t *toast) show(verb, title string, undo, commit func(), place toastPlace) 
 			t.flush()
 		}
 	})
+}
+
+// drop withdraws the action verb on task id from the offer, e.g.
+// "Completed" when the task is unticked again: there is nothing left to
+// undo. The bar goes when nothing else is offered.
+func (t *toast) drop(verb string, id int64) {
+	if !t.remove(verb, id) {
+		return
+	}
+	if len(t.pending) == 0 {
+		t.gen++ // the running timer has nothing to make final
+		t.bar.Hide()
+		return
+	}
+	t.msg.SetText(t.message())
+}
+
+// remove takes the action verb on task id out of the pending ones,
+// without running it, and reports whether there was one.
+func (t *toast) remove(verb string, id int64) bool {
+	var kept []undoAction
+	for _, a := range t.pending {
+		if a.verb != verb || a.id != id {
+			kept = append(kept, a)
+		}
+	}
+	found := len(kept) != len(t.pending)
+	t.pending = kept
+	return found
 }
 
 // message is "Completed “Essay”" for one action and a count for several,
@@ -149,32 +183,32 @@ func (u *UI) completeTask(t model.Task, place toastPlace) {
 		showErr(u.w, err)
 		return
 	}
-	u.toast.show("Completed", t.Title, func() { showErr(u.w, u.svc.UndoComplete(c)) }, nil, place)
+	u.toast.show("Completed", t.ID, t.Title, func() { showErr(u.w, u.svc.UndoComplete(c)) }, nil, place)
+}
+
+// reopenTask unticks a task. Its "Completed" leaves the Undo bar: there
+// is nothing left to undo, and ticking it again must count it once.
+func (u *UI) reopenTask(id int64) {
+	u.toast.drop("Completed", id)
+	showErr(u.w, u.svc.ReopenTask(id))
 }
 
 // deleteTask hides a task at once and deletes it when the Undo offer ends,
-// so Undo keeps its recorded time attached.
+// so Undo keeps its steps, history and recorded time attached. The service
+// hides it, so that every view (the calendar and stats too) and the
+// timer's lookup by title leave it out meanwhile.
 func (u *UI) deleteTask(t model.Task, place toastPlace) {
 	wasCurrent := u.svc.Focus().TaskID == t.ID
-	u.pendingDelete[t.ID] = true
 	if wasCurrent {
 		u.svc.FocusSetTask(0)
 	}
-	u.refreshTaskViews()
-	u.toast.show("Deleted", t.Title, func() {
-		delete(u.pendingDelete, t.ID)
+	u.svc.HideTask(t.ID, true) // the views refresh on its event
+	u.toast.show("Deleted", t.ID, t.Title, func() {
+		u.svc.HideTask(t.ID, false)
 		if wasCurrent && u.svc.Focus().TaskID == 0 {
 			u.svc.FocusSetTask(t.ID)
 		}
-		u.refreshTaskViews()
 	}, func() {
-		delete(u.pendingDelete, t.ID)
 		showErr(u.w, u.svc.DeleteTask(t.ID))
 	}, place)
-}
-
-func (u *UI) refreshTaskViews() {
-	u.dash.refresh()
-	u.tasks.refresh()
-	u.stats.log.refresh()
 }

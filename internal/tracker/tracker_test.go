@@ -161,3 +161,142 @@ func TestWebsitesWithoutApps(t *testing.T) {
 		t.Fatalf("apps %v sites %v", s.got, s.sites)
 	}
 }
+
+// Samples arrive about 2 s apart but rarely exactly: time is credited in
+// full, not cut down to whole seconds per sample (1.99 s isn't 1 s).
+func TestUnevenSamplesLoseNoTime(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "code.exe"}, Path: `C:\Apps\Code.exe`})
+	f.Foreground = 5
+	s := &sink{}
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	var total time.Duration
+	for i := 0; i < 100; i++ {
+		d := 2*time.Second - 7*time.Millisecond // a ticker running a hair early…
+		if i%2 == 1 {
+			d = 2*time.Second + 7*time.Millisecond // …then a hair late
+		}
+		total += d
+		tr.Sample(d)
+	}
+	if err := tr.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.got["2026-10-06"]["code.exe"], int(total.Seconds()); got < want-1 || got > want {
+		t.Fatalf("credited %d s for %v of use", got, total)
+	}
+}
+
+// Windows reuses PIDs: when an app exits and another gets its PID, the
+// new app's time is its own.
+func TestPIDReuse(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "code.exe"}, Path: `C:\Apps\Code.exe`})
+	f.Foreground = 5
+	s := &sink{}
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	tr.Sample(2 * time.Second)
+	// code.exe exits; a game starts and gets the same PID.
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "game.exe"}, Path: `C:\Games\game.exe`, Created: time.Unix(99, 0)})
+	for i := 0; i < 30; i++ {
+		tr.Sample(2 * time.Second)
+	}
+	tr.Flush()
+	if got := s.got["2026-10-06"]; got["game.exe"] != 60 || got["code.exe"] != 2 {
+		t.Fatalf("got %v", got)
+	}
+}
+
+// failSink fails its first app or site writes.
+type failSink struct {
+	sink
+	appFails, siteFails int
+}
+
+func (s *failSink) AddAppUsage(day string, m map[string]int) error {
+	if s.appFails > 0 {
+		s.appFails--
+		return fmt.Errorf("disk full")
+	}
+	return s.sink.AddAppUsage(day, m)
+}
+
+func (s *failSink) AddSiteUsage(day string, m map[string]int) error {
+	if s.siteFails > 0 {
+		s.siteFails--
+		return fmt.Errorf("disk full")
+	}
+	return s.sink.AddSiteUsage(day, m)
+}
+
+// A flush that fails keeps its data for the next one instead of dropping
+// it, and writes nothing twice.
+func TestFlushKeepsDataOnError(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "chrome.exe"}, Path: `C:\Chrome\chrome.exe`})
+	f.Foreground = 5
+	f.SetTab(platform.BrowserTab{Known: true, Address: "https://github.com/x"})
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	for _, s := range []*failSink{{appFails: 1}, {siteFails: 2}} {
+		fails := s.appFails + s.siteFails
+		tr := New(f, s, func() time.Time { return now })
+		tr.Configure(true, 2*time.Minute)
+		tr.ConfigureSites(true, true, true, nil)
+		for i := 0; i < 10; i++ {
+			tr.Sample(2 * time.Second)
+		}
+		for i := 0; i < fails; i++ {
+			if err := tr.Flush(); err == nil {
+				t.Fatal("flush should fail")
+			}
+		}
+		tr.Sample(2 * time.Second)
+		if err := tr.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		if a, w := s.got["2026-10-06"]["chrome.exe"], s.sites["2026-10-06"]["github.com"]; a != 22 || w != 22 {
+			t.Fatalf("fails %d: app %d s, site %d s, want 22 each", fails, a, w)
+		}
+	}
+}
+
+// Time not yet written when history is deleted doesn't come back with the
+// next flush.
+func TestForgetPending(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "chrome.exe"}, Path: `C:\Chrome\chrome.exe`})
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 6, Exe: "code.exe"}, Path: `C:\Code\code.exe`})
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	s := &sink{}
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	tr.ConfigureSites(true, true, true, nil)
+	f.Foreground = 5
+	for _, a := range []string{"https://youtube.com", "https://m.youtube.com", "https://github.com"} {
+		f.SetTab(platform.BrowserTab{Known: true, Address: a})
+		tr.Sample(2 * time.Second)
+	}
+	f.Foreground = 6
+	tr.Sample(2 * time.Second)
+
+	tr.ForgetSite("youtube.com")
+	tr.ForgetApp("code.exe")
+	tr.Flush()
+	if got := s.sites["2026-10-06"]; len(got) != 1 || got["github.com"] != 2 {
+		t.Fatalf("sites %v", got)
+	}
+	if got := s.got["2026-10-06"]; len(got) != 1 || got["chrome.exe"] != 6 {
+		t.Fatalf("apps %v", got)
+	}
+	tr.Sample(2 * time.Second)
+	tr.ForgetApp("")
+	tr.ForgetSite("")
+	tr.Flush()
+	if got := s.got["2026-10-06"]; got["code.exe"] != 0 {
+		t.Fatalf("apps %v", got)
+	}
+}

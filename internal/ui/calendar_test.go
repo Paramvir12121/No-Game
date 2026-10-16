@@ -205,7 +205,8 @@ func TestCalendarTasksDoneDuringFocus(t *testing.T) {
 	if strings.Join(row, ",") != "Laundry,Gym" {
 		t.Fatalf("task row %v", row)
 	}
-	// The focus block shows the task done in it.
+	// The focus block shows only its minutes; the task done in it is in
+	// its tooltip.
 	objs, hits := calGridDraw(w, nil, now)(fyne.NewSize(1000, 24*calHourH))
 	var names []string
 	for _, o := range objs {
@@ -213,8 +214,17 @@ func TestCalendarTasksDoneDuringFocus(t *testing.T) {
 			names = append(names, x.Text)
 		}
 	}
-	if !strings.Contains(strings.Join(names, "|"), "Essay") {
+	if all := strings.Join(names, "|"); strings.Contains(all, "Essay") || !strings.Contains(all, "120m") {
 		t.Fatalf("focus block texts %v", names)
+	}
+	dots := 0
+	for _, o := range objs {
+		if _, ok := o.(*canvas.Circle); ok {
+			dots++
+		}
+	}
+	if dots != 1 { // the one on the line at now
+		t.Fatalf("%d dots: no tick dots in the focus block", dots)
 	}
 	tipOK := false
 	for _, h := range hits {
@@ -310,5 +320,86 @@ func TestBlockDialogPickers(t *testing.T) {
 	}
 	if !strings.HasSuffix(dates[2].Text, "-20") {
 		t.Fatalf("skip dates %q", dates[2].Text)
+	}
+}
+
+// On the days the clocks change, blocks are drawn at their clock times and
+// never past the end of the grid.
+func TestCalendarDaylightSaving(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Skip(err)
+	}
+	at := func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, loc) }
+	for _, c := range []struct {
+		name     string
+		mon      time.Time
+		from, to time.Time
+		want     [2]float32
+	}{
+		{"clocks go back", at(10, 19, 0), at(10, 25, 9), at(10, 25, 10), [2]float32{9, 10}},
+		{"clocks go forward", at(3, 23, 0), at(3, 29, 9), at(3, 29, 10), [2]float32{9, 10}},
+		{"to midnight on a 25-hour day", at(10, 19, 0), at(10, 25, 22), at(10, 26, 0), [2]float32{22, 24}},
+		{"to midnight on a 23-hour day", at(3, 23, 0), at(3, 29, 22), at(3, 30, 0), [2]float32{22, 24}},
+	} {
+		segs := daySegs(c.mon, c.from, c.to)
+		if len(segs) != 1 || segs[0].col != 6 || segs[0].from != c.want[0] || segs[0].to != c.want[1] {
+			t.Errorf("%s: %+v, want Sunday %v", c.name, segs, c.want)
+		}
+	}
+	if h := wallHours(at(10, 25, 15).Add(30*time.Minute), at(10, 26, 0)); h != 15.5 {
+		t.Errorf("the now line at 15:30 is drawn at %v", h)
+	}
+}
+
+// A day's focused time counts overlapping entries once, as Stats does.
+func TestCalendarFocusCountsOverlapsOnce(t *testing.T) {
+	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.Local)
+	at := start.Add(10 * time.Hour)
+	w := &app.CalWeek{Start: start, Focus: []model.TimeEntry{
+		{Source: model.EntryPomodoro, Start: at, End: at.Add(time.Hour), Seconds: 3600},
+		{Source: model.EntryManual, Start: at.Add(30 * time.Minute), End: at.Add(90 * time.Minute), Seconds: 3600},
+	}}
+	if got := focusPerDay(w)[0]; got != 90*60 {
+		t.Fatalf("Monday focused %d s, want 5400 (10:00–11:30)", got)
+	}
+}
+
+// A block skipped while it was on ends with a red line at the skip; a block
+// that was deleted since is drawn but can't be opened.
+func TestCalendarSkippedAndEndedBlocks(t *testing.T) {
+	test.NewTempApp(t)
+	now := time.Date(2026, 10, 15, 11, 0, 0, 0, time.Local) // Thursday
+	mon := app.WeekStart(now)
+	tue := mon.AddDate(0, 0, 1)
+	w := &app.CalWeek{Start: mon, TaskTitles: map[int64]string{}}
+	scheds := []model.Schedule{
+		{ID: 1, Title: "Study", DaysMask: 1 << 2, StartMin: 9 * 60, EndMin: 12 * 60, Color: "#6250d6", Enabled: true,
+			Exceptions: []string{"2026-10-13"}, SkippedAt: map[string]time.Time{"2026-10-13": tue.Add(10*time.Hour + 30*time.Minute)}},
+		{ID: 2, Title: "Gone", DaysMask: 1 << 1, StartMin: 13 * 60, EndMin: 14 * 60, Color: "#d65050", Enabled: true,
+			EndedAt: now.Add(-time.Hour)},
+	}
+	objs, hits := calGridDraw(w, scheds, now)(fyne.NewSize(1000, 24*calHourH))
+	tips := map[string]int{}
+	for _, h := range hits {
+		tips[h.tip] = h.id
+	}
+	if id, ok := tips["Study · Tue 09:00–10:30 · skipped at 10:30 · click to edit"]; !ok || id != 1 {
+		t.Fatalf("tips %v", tips)
+	}
+	if id, ok := tips["Gone · Mon 13:00–14:00"]; !ok || id != calIDNone {
+		t.Fatalf("tips %v", tips)
+	}
+	red := 0
+	for _, o := range objs {
+		if l, ok := o.(*canvas.Line); ok && l.StrokeColor == cSkipped() {
+			red++
+			if y := l.Position1.Y; y < 10.5*calHourH-2 || y > 10.5*calHourH {
+				t.Errorf("the red line is at %v, want the skip at 10:30", y)
+			}
+		}
+	}
+	if red != 1 {
+		t.Fatalf("%d red lines", red)
 	}
 }

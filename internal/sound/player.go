@@ -9,18 +9,27 @@ import (
 // Player plays a Mixer on the audio device. The device is opened the first
 // time a sound starts and paused while nothing plays, so an idle app uses
 // no CPU for audio.
+//
+// Opening the device can take a moment, so it is opened in the background
+// without holding the lock: Set, called on the UI thread, waits for it only
+// briefly (a sound that starts later just starts a little late), while Cue,
+// called off the UI thread, waits for it so a failure is reported and the
+// caller can beep instead.
 type Player struct {
 	*Mixer
-	mu    sync.Mutex
-	open  func(io.Reader) (Device, error)
-	dev   Device
-	gen   int                         // bumped on every change; stale pause checks do nothing
-	after func(time.Duration, func()) // a timer; tests replace it
+	mu      sync.Mutex
+	open    func(io.Reader) (Device, error)
+	dev     Device
+	opening chan struct{}               // closed once the device being opened is ready or failed; nil when not opening
+	openErr error                       // why the last attempt to open the device failed
+	gen     int                         // bumped on every change; stale pause checks do nothing
+	after   func(time.Duration, func()) // a timer; tests replace it
+	setWait time.Duration               // how long Set waits for the device
 }
 
 // Device is an audio output that pulls samples from the mixer.
 type Device interface {
-	Play()
+	Play() error // fails if the device stopped working
 	Pause()
 }
 
@@ -31,40 +40,63 @@ func NewPlayer(load func(id string) ([]byte, error)) *Player {
 
 // NewPlayerWith returns a player that opens its device with open.
 func NewPlayerWith(load func(id string) ([]byte, error), open func(io.Reader) (Device, error)) *Player {
-	return &Player{Mixer: NewMixer(load), open: open, after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
+	return &Player{Mixer: NewMixer(load), open: open, setWait: 150 * time.Millisecond,
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, f) }}
 }
 
 // Set sets a sound's volume from 0 (off) to 1, starting the device if
-// needed.
+// needed. It reports a device that failed to open, if it knows by then.
 func (p *Player) Set(id string, v float64) error {
 	if err := p.Mixer.SetVolume(id, v); err != nil {
 		return err
 	}
-	return p.update()
+	return p.update(p.setWait)
 }
 
-// Cue plays a cue once, over any ambient sounds.
+// Cue plays a cue once, over any ambient sounds. It returns an error if
+// the device can't play it.
 func (p *Player) Cue(c Cue) error {
 	p.Mixer.PlayCue(CueSamples(c))
-	if err := p.update(); err != nil {
+	if err := p.update(10 * time.Second); err != nil {
 		return err
 	}
 	// Pause the device again once the cue has played (if nothing else is on).
-	p.after(CueLength(c)+200*time.Millisecond, func() { p.update() })
+	p.after(CueLength(c)+200*time.Millisecond, func() { p.update(0) })
 	return nil
 }
 
 // StopAll fades every sound out.
 func (p *Player) StopAll() {
 	p.Mixer.StopAll()
-	p.update()
+	p.update(0)
 }
 
 // update plays the device while any sound is on and pauses it once the
-// last one has faded out.
-func (p *Player) update() error {
+// last one has faded out. If the device must be opened first, it waits at
+// most wait for that and returns why it failed.
+func (p *Player) update(wait time.Duration) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	ready := p.apply()
+	if ready == nil {
+		err := p.openErr
+		p.openErr = nil
+		p.mu.Unlock()
+		return err
+	}
+	p.mu.Unlock()
+	select {
+	case <-ready:
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		return p.openErr
+	case <-time.After(wait):
+		return nil // it plays once the device is ready
+	}
+}
+
+// apply brings the device in line with the mixer (p.mu held). If the
+// device is being opened it returns a channel closed when that is done.
+func (p *Player) apply() chan struct{} {
 	p.gen++
 	if !p.Mixer.anyOn() {
 		if p.dev != nil {
@@ -79,15 +111,45 @@ func (p *Player) update() error {
 		}
 		return nil
 	}
-	if p.dev == nil {
-		dev, err := p.open(p.Mixer)
-		if err != nil {
-			p.Mixer.StopAll()
-			p.Mixer.dropCues()
-			return err
+	if p.dev != nil {
+		if err := p.dev.Play(); err != nil {
+			p.silence(err)
 		}
-		p.dev = dev
+		return nil
 	}
-	p.dev.Play()
-	return nil
+	if p.opening == nil {
+		p.opening = make(chan struct{})
+		go p.openDevice(p.opening)
+	}
+	return p.opening
+}
+
+// openDevice opens the device without holding the lock, then plays it if
+// a sound is still on.
+func (p *Player) openDevice(done chan struct{}) {
+	dev, err := p.open(p.Mixer)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	defer close(done)
+	p.opening, p.openErr = nil, nil
+	if err != nil {
+		p.silence(err)
+		return
+	}
+	p.dev = dev
+	if p.Mixer.anyOn() {
+		if err := dev.Play(); err != nil {
+			p.silence(err)
+		}
+	} else {
+		dev.Pause()
+	}
+}
+
+// silence drops what was meant to play on a device that can't play it,
+// and keeps the error for the caller (p.mu held).
+func (p *Player) silence(err error) {
+	p.Mixer.StopAll()
+	p.Mixer.dropCues()
+	p.openErr = err
 }

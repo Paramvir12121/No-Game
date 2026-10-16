@@ -29,6 +29,7 @@ type schedPage struct {
 	u      *UI
 	root   fyne.CanvasObject
 	start  time.Time // Monday of the week shown
+	thisWk time.Time // Monday of the current week at the last refresh
 	week   *app.CalWeek
 	weekLb *widget.Label
 	sum    *widget.Label
@@ -38,11 +39,13 @@ type schedPage struct {
 	scroll *container.Scroll
 	list   *fyne.Container // the schedule blocks, in the Schedule blocks dialog
 	body   *fyne.Container
+	legend *fyne.Container
 	placed bool // scrolled to the working hours once
 }
 
 func newSchedPage(u *UI) *schedPage {
 	p := &schedPage{u: u, start: app.WeekStart(time.Now())}
+	p.thisWk = p.start
 	p.head = newChart(fyne.NewSize(chartMinW, calHeadH), nil)
 	p.head.onTap = p.tapped
 	p.strip = newChart(fyne.NewSize(chartMinW, calRowH), nil)
@@ -60,8 +63,8 @@ func newSchedPage(u *UI) *schedPage {
 	p.sum.Importance = widget.LowImportance
 	p.sum.Alignment = fyne.TextAlignTrailing
 	p.sum.Truncation = fyne.TextTruncateEllipsis
-	legend := legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})
-	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), legend, p.sum)
+	p.legend = container.NewStack() // filled in by refresh, in the theme's colours
+	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), p.legend, p.sum)
 
 	p.body = container.NewBorder(container.NewVBox(top, p.head, widget.NewSeparator()),
 		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)
@@ -83,13 +86,21 @@ func (p *schedPage) showWeek(t time.Time) {
 
 func (p *schedPage) refresh() {
 	now := time.Now()
+	// The app stays in the tray for days: when a new week begins, the
+	// calendar moves on with it, unless another week was picked.
+	if cur := app.WeekStart(now); !cur.Equal(p.thisWk) {
+		if p.start.Equal(p.thisWk) {
+			p.start, p.placed = cur, false
+		}
+		p.thisWk = cur
+	}
 	w, err := p.u.svc.CalendarWeek(p.start)
 	if err != nil {
 		showErr(p.u.w, err)
 		return
 	}
 	p.week = w
-	scheds := p.u.svc.Schedules()
+	scheds := p.u.svc.CalendarSchedules()
 	end := stats.AddDays(w.Start, 6)
 	if w.Start.Month() == end.Month() {
 		p.weekLb.SetText(fmt.Sprintf("%d – %d %s", w.Start.Day(), end.Day(), end.Format("January 2006")))
@@ -111,6 +122,8 @@ func (p *schedPage) refresh() {
 		}
 	}
 	p.sum.SetText(fmt.Sprintf("%s focused · %d done · %d not done · %d to do", fmtDur(secs), done, missed, todo))
+	p.legend.Objects = []fyne.CanvasObject{legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})}
+	p.legend.Refresh()
 	p.head.setDraw(calHeadDraw(w, now))
 	rows := calStripRows(w)
 	p.strip.min.Height = float32(rows) * calRowH
@@ -127,7 +140,7 @@ func (p *schedPage) refresh() {
 		p.scroll.Refresh()
 		p.placed = true
 	}
-	p.refreshList(scheds, now)
+	p.refreshList(p.u.svc.Schedules(), now)
 }
 
 // tapped handles a click on the calendar.
@@ -161,11 +174,14 @@ func (p *schedPage) newBlock(days uint8, from, to int, starts time.Time) model.S
 		BlockListID: p.u.svc.Settings().FocusBlockListID}
 }
 
-// dayDialog lists all of a day's tasks.
+// dayDialog lists all of a day's tasks. Clicking one edits it, as on the
+// calendar.
 func (p *schedPage) dayDialog(i int) {
 	day := stats.AddDays(p.week.Start, i)
 	box := container.NewVBox()
+	var d *modal
 	for _, t := range tasksByDay(p.week, nil)[i] {
+		t := t
 		fill, dotC, hollow := calTaskColors(t.State)
 		dot := canvas.NewCircle(dotC)
 		if hollow {
@@ -174,9 +190,21 @@ func (p *schedPage) dayDialog(i int) {
 		dotBox := container.New(layout.NewGridWrapLayout(fyne.NewSize(9, 9)), dot)
 		state := widget.NewLabel(calStateText(t))
 		state.Importance = widget.LowImportance
-		box.Add(container.NewBorder(nil, nil, container.NewCenter(dotBox), state, widget.NewLabel(t.Title)))
+		var name fyne.CanvasObject = widget.NewLabel(t.Title)
+		if t.TaskID != 0 { // 0: deleted since
+			b := widget.NewButton(t.Title, func() {
+				if task, err := p.u.svc.Task(t.TaskID); err == nil {
+					d.Hide()
+					p.u.tasks.editDialog(task)
+				}
+			})
+			b.Alignment = widget.ButtonAlignLeading
+			b.Importance = widget.LowImportance
+			name = b
+		}
+		box.Add(container.NewBorder(nil, nil, container.NewCenter(dotBox), state, name))
 	}
-	d := newCustom(day.Format("Monday 2 January"), "Close", container.NewVScroll(box), p.u.w)
+	d = newCustom(day.Format("Monday 2 January"), "Close", container.NewVScroll(box), p.u.w)
 	d.Resize(fyne.NewSize(440, 420))
 	d.Show()
 }
@@ -329,12 +357,15 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		e.SetText(day)
 	})
 	skips.SetText(strings.Join(sc.Exceptions, ", "))
+	skippedAt := sc.SkippedAt
 
 	name := "New schedule block"
 	if sc.ID != 0 {
 		name = "Edit schedule block"
 	}
-	d := newForm(name, "Save", "Cancel", []*widget.FormItem{
+	// Anything wrong (a bad time, no title, the password) is said in the
+	// dialog, which stays open with everything typed.
+	d := newCheckedForm(name, "Save", []*widget.FormItem{
 		widget.NewFormItem("Title", title),
 		widget.NewFormItem("Color", colorSel.obj),
 		widget.NewFormItem("Days", days),
@@ -348,15 +379,11 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		widget.NewFormItem("Starts on", from),
 		widget.NewFormItem("Ends on", until),
 		widget.NewFormItem("Skip dates", skips),
-	}, func(ok bool) {
-		if !ok {
-			return
-		}
+	}, func(pw string) error {
 		s, ok1 := schedule.ParseHHMM(strings.TrimSpace(start.Text))
 		e, ok2 := schedule.ParseHHMM(strings.TrimSpace(end.Text))
 		if !ok1 || !ok2 {
-			showErr(p.u.w, fmt.Errorf("times must look like 09:00 or 21:30"))
-			return
+			return fmt.Errorf("times must look like 09:00 or 21:30")
 		}
 		var mask uint8
 		for i, n := range dayNames {
@@ -372,20 +399,24 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		sc.BlockListID, sc.Action, sc.TaskID = lists.selected(), actionFromLabel(action.Selected), 0
 		sc.AutoStartFocus, sc.Strict, sc.Enabled = auto.Checked, strict.Checked, enabled.Checked
 		sc.ValidFrom, sc.ValidUntil = strings.TrimSpace(from.Text), strings.TrimSpace(until.Text)
-		sc.Exceptions = nil
+		// A date that stays keeps when "Skip today" was used on it.
+		sc.Exceptions, sc.SkippedAt = nil, nil
 		for _, part := range strings.Split(skips.Text, ",") {
 			if part = strings.TrimSpace(part); part != "" {
 				if _, err := time.Parse(stats.DayLayout, part); err != nil {
-					showErr(p.u.w, fmt.Errorf("skip dates must look like 2026-12-25"))
-					return
+					return fmt.Errorf("skip dates must look like 2026-12-25")
 				}
 				sc.Exceptions = append(sc.Exceptions, part)
+				if at, ok := skippedAt[part]; ok {
+					if sc.SkippedAt == nil {
+						sc.SkippedAt = map[string]time.Time{}
+					}
+					sc.SkippedAt[part] = at
+				}
 			}
 		}
-		withPassword(p.u.w, svc, "Change an active schedule block", func(pw string) error {
-			_, err := svc.SaveSchedule(sc, pw)
-			return err
-		})
+		_, err := svc.SaveSchedule(sc, pw)
+		return err
 	}, p.u.w)
 	d.Resize(fyne.NewSize(620, 1)) // as tall as its content
 	d.Show()

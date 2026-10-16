@@ -2,10 +2,16 @@ package webblock
 
 import (
 	"bufio"
+	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -15,16 +21,20 @@ import (
 type fakeProxy struct {
 	mu       sync.Mutex
 	url      string
-	upstream string
+	upstream Upstream
 	conflict bool
+	fail     error // Install fails with it, leaving the setting as it was
 	installs int
 }
 
-func (f *fakeProxy) Install(u string) (string, error) {
+func (f *fakeProxy) Install(u string) (Upstream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.conflict {
-		return "", ErrConflict
+		return Upstream{}, ErrConflict
+	}
+	if f.fail != nil {
+		return Upstream{}, f.fail
 	}
 	f.url = u
 	f.installs++
@@ -113,7 +123,8 @@ func TestBlocksListedSites(t *testing.T) {
 		t.Fatalf("hits %+v", *hits)
 	}
 
-	// Notify-only sites, and anything else, are tunnelled through.
+	// Notify-only sites are tunnelled through.
+	b.Update(map[string]bool{"youtube.com": true, "reddit.com": false, "127.0.0.1": false})
 	echo, _ := net.Listen("tcp", "127.0.0.1:0")
 	defer echo.Close()
 	go func() {
@@ -138,6 +149,7 @@ func TestBlocksListedSites(t *testing.T) {
 	}
 
 	// The same list doesn't rewrite the setting; a new one does (new URL).
+	b.Update(map[string]bool{"youtube.com": true, "reddit.com": false})
 	n = fp.installs
 	b.Update(map[string]bool{"youtube.com": true, "reddit.com": false})
 	if fp.installs != n {
@@ -157,7 +169,7 @@ func TestBlocksListedSites(t *testing.T) {
 
 func TestRestoresSettingAndKeepsUpstream(t *testing.T) {
 	b, fp, _ := start(t)
-	fp.upstream = "proxy.corp:8080"
+	fp.upstream = Upstream{Server: "proxy.corp:8080"}
 	b.Update(map[string]bool{"x.com": true})
 	if !strings.Contains(b.PAC(), `"PROXY proxy.corp:8080; DIRECT"`) {
 		t.Fatalf("other sites keep using the existing proxy:\n%s", b.PAC())
@@ -181,3 +193,309 @@ func TestConflictIsReported(t *testing.T) {
 }
 
 func time7s() time.Duration { return 7 * time.Second }
+
+// After Stop (quitting), a late Update from a goroutine still finishing
+// doesn't put the system setting back.
+func TestNoUpdateAfterStop(t *testing.T) {
+	b, fp, _ := start(t)
+	b.Update(map[string]bool{"x.com": true})
+	if fp.url == "" {
+		t.Fatal("blocking installs the setting")
+	}
+	b.Stop()
+	if fp.url != "" {
+		t.Fatal("Stop restores the setting")
+	}
+	b.Update(map[string]bool{"x.com": true})
+	if fp.url != "" {
+		t.Fatal("an Update after Stop must not install the setting again")
+	}
+}
+
+// pacResults evaluates the blocker's script in node for each URL and
+// returns "url -> result" lines. It skips the test without node.
+func pacResults(t *testing.T, b *Blocker, urls ...string) map[string]string {
+	t.Helper()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node isn't installed")
+	}
+	// The PAC helpers browsers provide (the ones the script uses).
+	js := `function dnsDomainIs(h, d) { return h.length >= d.length && h.substring(h.length - d.length) == d; }
+function isPlainHostName(h) { return h.indexOf(".") < 0; }
+function shExpMatch(s, p) {
+  var re = new RegExp("^" + p.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$");
+  return re.test(s);
+}
+` + b.PAC() + `
+const urls = JSON.parse(process.argv[2]);
+for (const u of urls) {
+  const host = new URL(u).hostname;
+  console.log(u + " -> " + FindProxyForURL(u, host.replace(/^\[|\]$/g, "")));
+}
+`
+	f := filepath.Join(t.TempDir(), "pac.js")
+	if err := os.WriteFile(f, []byte(js), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	arg, _ := json.Marshal(urls)
+	out, err := exec.Command(node, f, string(arg)).CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s\n%s", err, out, b.PAC())
+	}
+	got := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		u, r, _ := strings.Cut(line, " -> ")
+		got[u] = r
+	}
+	return got
+}
+
+// A host with a trailing dot ("youtube.com.") is the same site to DNS and
+// must be sent to the blocker too.
+func TestPACBlocksTrailingDot(t *testing.T) {
+	b, _, _ := start(t)
+	b.Update(map[string]bool{"youtube.com": true})
+	ours := "PROXY " + b.Addr()
+	for u, r := range pacResults(t, b, "https://youtube.com/", "https://youtube.com./", "https://www.youtube.com./x",
+		"https://YOUTUBE.COM./", "https://example.com/", "https://example.com./") {
+		want := ours
+		if strings.Contains(u, "example") {
+			want = "DIRECT"
+		}
+		if r != want {
+			t.Errorf("%s -> %s, want %s", u, r, want)
+		}
+	}
+	if _, blocked, ok := b.match("youtube.com."); !ok || !blocked {
+		t.Error("the proxy blocks it as well")
+	}
+}
+
+// With a manual proxy, other sites keep using it per scheme, and its
+// bypass list (intranet sites, <local>) still goes direct.
+func TestPACKeepsManualProxyAndBypassList(t *testing.T) {
+	b, fp, _ := start(t)
+	fp.upstream = Upstream{Server: "http=web.corp:3128;https=https://secure.corp:443;socks=socks.corp:1080",
+		Bypass: "*.intranet.corp;10.*;<local>;http://wiki.corp:8080;.lab.corp;bad\"entry"}
+	b.Update(map[string]bool{"youtube.com": true})
+	want := map[string]string{
+		"https://youtube.com/":        "PROXY " + b.Addr(),
+		"http://example.com/":         "PROXY web.corp:3128; DIRECT",
+		"https://example.com/":        "HTTPS secure.corp:443; DIRECT",
+		"ftp://example.com/":          "SOCKS socks.corp:1080; DIRECT",
+		"https://jira.intranet.corp/": "DIRECT",
+		"http://10.1.2.3/":            "DIRECT",
+		"http://wiki.corp/":           "DIRECT",
+		"http://build.lab.corp/":      "DIRECT",
+		"http://printer/":             "DIRECT",
+	}
+	urls := make([]string, 0, len(want))
+	for u := range want {
+		urls = append(urls, u)
+	}
+	got := pacResults(t, b, urls...)
+	for u, w := range want {
+		if got[u] != w {
+			t.Errorf("%s -> %s, want %s", u, got[u], w)
+		}
+	}
+	if strings.Contains(b.PAC(), "bad") {
+		t.Errorf("an entry that isn't a host pattern got into the script:\n%s", b.PAC())
+	}
+}
+
+func TestParseProxyServer(t *testing.T) {
+	for v, want := range map[string][3]string{ // https, http, other
+		"":                         {"DIRECT", "DIRECT", "DIRECT"},
+		"proxy:8080":               {"PROXY proxy:8080; DIRECT", "PROXY proxy:8080; DIRECT", "PROXY proxy:8080; DIRECT"},
+		"http://proxy:8080":        {"PROXY proxy:8080; DIRECT", "PROXY proxy:8080; DIRECT", "PROXY proxy:8080; DIRECT"},
+		"http=a:1;https=b:2":       {"PROXY b:2; DIRECT", "PROXY a:1; DIRECT", "DIRECT"},
+		"socks=s:1080":             {"SOCKS s:1080; DIRECT", "SOCKS s:1080; DIRECT", "SOCKS s:1080; DIRECT"},
+		"http=a:1;socks=s:1080":    {"SOCKS s:1080; DIRECT", "PROXY a:1; DIRECT", "SOCKS s:1080; DIRECT"},
+		"https=socks5://s:1":       {"SOCKS5 s:1; DIRECT", "DIRECT", "DIRECT"},
+		"http=a:1;https=gopher://": {"DIRECT", "PROXY a:1; DIRECT", "DIRECT"},
+	} {
+		p := parseProxyServer(v)
+		if got := [3]string{p.directive("https"), p.directive("http"), p.directive("")}; got != want {
+			t.Errorf("%q: %q, want %q", v, got, want)
+		}
+	}
+	if p := parseProxyServer("http=a:1;https=b:2"); p.httpProxy("https") != "b:2" || p.httpProxy("http") != "a:1" {
+		t.Error("httpProxy")
+	}
+	if parseProxyServer("socks=s:1").httpProxy("https") != "" {
+		t.Error("a SOCKS proxy isn't an HTTP proxy")
+	}
+}
+
+// The script is only served to the address we gave Windows: a web page
+// reaching us through DNS rebinding sends its own name as Host.
+func TestPACOnlyForOwnAddress(t *testing.T) {
+	b, _, _ := start(t)
+	b.Update(map[string]bool{"secret-site.com": true})
+	_, port, _ := net.SplitHostPort(b.Addr())
+	for host, ok := range map[string]bool{b.Addr(): true, "localhost:" + port: true, "attacker.example:" + port: false} {
+		c, err := net.Dial("tcp", b.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		io.WriteString(c, "GET /nogame.pac HTTP/1.1\r\nHost: "+host+"\r\n\r\n")
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		c.Close()
+		if got := strings.Contains(string(body), "secret-site.com"); got != ok {
+			t.Errorf("Host %s: served %v (%s)", host, got, resp.Status)
+		}
+	}
+}
+
+// The proxy only handles listed sites: it is no relay for other programs.
+func TestRefusesUnlistedSites(t *testing.T) {
+	b, _, hits := start(t)
+	b.Update(map[string]bool{"youtube.com": true})
+	echo, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer echo.Close()
+	accepted := make(chan struct{}, 1)
+	go func() {
+		if c, err := echo.Accept(); err == nil {
+			accepted <- struct{}{}
+			c.Close()
+		}
+	}()
+	r, c := connect(t, b, echo.Addr().String())
+	c.Close()
+	if r.StatusCode != http.StatusForbidden {
+		t.Fatalf("CONNECT to an unlisted host: %s", r.Status)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "local service") }))
+	defer srv.Close()
+	proxyURL, _ := url.Parse("http://" + b.Addr())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	resp, err := client.Get(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusForbidden || strings.Contains(string(body), "local service") {
+		t.Fatalf("GET of an unlisted site: %s %s", resp.Status, body)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("the proxy connected to an unlisted host")
+	case <-time.After(100 * time.Millisecond):
+	}
+	if len(*hits) != 0 {
+		t.Fatalf("hits %+v", *hits)
+	}
+}
+
+// Notify-only sites go through the user's own proxy, as the script sends
+// every other site; hop-by-hop headers aren't passed on.
+func TestNotifyOnlyUsesUpstreamProxy(t *testing.T) {
+	b, fp, _ := start(t)
+	up, _ := net.Listen("tcp", "127.0.0.1:0")
+	defer up.Close()
+	asked := make(chan string, 1)
+	go func() {
+		for {
+			c, err := up.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				req, err := http.ReadRequest(bufio.NewReader(c))
+				if err != nil {
+					return
+				}
+				asked <- req.Method + " " + req.Host
+				io.WriteString(c, "HTTP/1.1 200 OK\r\n\r\n")
+				io.Copy(c, c)
+			}()
+		}
+	}()
+	fp.upstream = Upstream{Server: up.Addr().String()}
+	b.Update(map[string]bool{"reddit.com": false})
+	r, c := connect(t, b, "www.reddit.com:443")
+	defer c.Close()
+	if r.StatusCode != http.StatusOK {
+		t.Fatalf("CONNECT: %s", r.Status)
+	}
+	select {
+	case got := <-asked:
+		if got != "CONNECT www.reddit.com:443" {
+			t.Fatalf("upstream asked %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the tunnel didn't go through the upstream proxy")
+	}
+	io.WriteString(c, "ping")
+	buf := make([]byte, 4)
+	io.ReadFull(c, buf)
+	if string(buf) != "ping" {
+		t.Fatalf("tunnel echoed %q", buf)
+	}
+
+	// Plain HTTP, without an upstream proxy, to a local notify-only site.
+	fp.upstream = Upstream{}
+	b.Update(map[string]bool{"reddit.com": false, "127.0.0.1": false})
+	b.lastCheck = time.Time{}
+	b.Update(map[string]bool{"reddit.com": false, "127.0.0.1": false})
+	var seen http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen = r.Header.Clone()
+		w.Header().Set("Connection", "X-Hop")
+		w.Header().Set("X-Hop", "1")
+		io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	proxyURL, _ := url.Parse("http://" + b.Addr())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	req, _ := http.NewRequest("GET", srv.URL, nil)
+	req.Header.Set("Connection", "X-Secret")
+	req.Header.Set("X-Secret", "1")
+	req.Header.Set("Proxy-Authorization", "Basic eDp5")
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || seen.Get("X-Secret") != "" || seen.Get("Proxy-Authorization") != "" {
+		t.Fatalf("%s; the site saw %v", resp.Status, seen)
+	}
+	if resp.Header.Get("X-Hop") != "" {
+		t.Fatalf("a hop-by-hop response header was passed on: %v", resp.Header)
+	}
+}
+
+// A failed update after a successful one still removes our script at the
+// end: the setting may still point at the earlier one.
+func TestFailedUpdateStillUninstalls(t *testing.T) {
+	b, fp, _ := start(t)
+	b.Update(map[string]bool{"x.com": true})
+	if fp.url == "" {
+		t.Fatal("blocking installs the setting")
+	}
+	fp.fail = errors.New("registry error")
+	b.Update(map[string]bool{"x.com": true, "y.com": true})
+	if st := b.Status(); st.Active || st.Err == nil {
+		t.Fatalf("status %+v", st)
+	}
+	b.Update(nil)
+	if fp.url != "" {
+		t.Fatal("the earlier script is left in the setting after the block ends")
+	}
+	fp.fail = nil
+	b.Update(map[string]bool{"x.com": true})
+	fp.fail = errors.New("registry error")
+	b.Update(map[string]bool{"y.com": true})
+	b.Stop()
+	if fp.url != "" {
+		t.Fatal("the earlier script is left in the setting after quitting")
+	}
+}

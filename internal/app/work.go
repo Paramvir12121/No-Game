@@ -10,6 +10,7 @@ import (
 	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/stats"
+	"nogame/internal/store"
 	"nogame/internal/tasks"
 )
 
@@ -28,17 +29,40 @@ func (s *Service) FocusStart(taskID int64) { s.timer.Start(taskID) }
 // FocusStartNow starts a focus phase immediately.
 func (s *Service) FocusStartNow(taskID int64) { s.timer.StartFocus(taskID) }
 
-// FocusPause pauses.
+// FocusPause pauses the timer's clock. A focus phase keeps blocking while
+// paused, so pausing needs no password.
 func (s *Service) FocusPause() { s.timer.Pause() }
 
 // FocusResume resumes.
 func (s *Service) FocusResume() { s.timer.Resume() }
 
-// FocusSkip skips the current/next phase.
-func (s *Service) FocusSkip() { s.timer.Skip() }
+// FocusSkip skips the current/next phase. Ending a phase that is blocking
+// needs the password, as stopping "Focus now" does.
+func (s *Service) FocusSkip(password string) error {
+	if err := s.guardFocus(password); err != nil {
+		return err
+	}
+	s.timer.Skip()
+	return nil
+}
 
-// FocusStop stops with an interruption reason.
-func (s *Service) FocusStop(reason string) { s.timer.Stop(reason) }
+// FocusStop stops with an interruption reason. Stopping a phase that is
+// blocking needs the password, as stopping "Focus now" does.
+func (s *Service) FocusStop(reason, password string) error {
+	if err := s.guardFocus(password); err != nil {
+		return err
+	}
+	s.timer.Stop(reason)
+	return nil
+}
+
+// guardFocus asks for the password when the timer's phase is blocking.
+func (s *Service) guardFocus(password string) error {
+	if s.focusBlocking() {
+		return s.guard(password)
+	}
+	return nil
+}
 
 // FocusExtend adds minutes.
 func (s *Service) FocusExtend(min int) { s.timer.Extend(time.Duration(min) * time.Minute) }
@@ -54,8 +78,51 @@ func (s *Service) TodaySessions() ([]model.FocusSession, error) {
 
 // ------------------------------------------------------------------ tasks
 
-// Tasks returns all tasks.
-func (s *Service) Tasks() ([]model.Task, error) { return s.st.Tasks() }
+// Tasks returns all tasks but the hidden ones.
+func (s *Service) Tasks() ([]model.Task, error) {
+	all, err := s.st.Tasks()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.hidden) == 0 {
+		return all, nil
+	}
+	shown := all[:0]
+	for _, t := range all {
+		if !s.hidden[t.ID] {
+			shown = append(shown, t)
+		}
+	}
+	return shown, nil
+}
+
+// HideTask hides a task from every list, the calendar, the stats and the
+// lookup by title, or shows it again. The UI hides a task it is about to
+// delete while it offers Undo, so the task is already gone everywhere but
+// Undo still has it, with its steps, history and recorded time.
+func (s *Service) HideTask(id int64, hide bool) {
+	s.mu.Lock()
+	if hide {
+		if s.hidden == nil {
+			s.hidden = map[int64]bool{}
+		}
+		s.hidden[id] = true
+	} else {
+		delete(s.hidden, id)
+	}
+	s.mu.Unlock()
+	s.emit(Event{Kind: EvTasks})
+}
+
+// shownStore is the store as the stats see it: without hidden tasks.
+type shownStore struct {
+	*store.Store
+	s *Service
+}
+
+func (v shownStore) Tasks() ([]model.Task, error) { return v.s.Tasks() }
 
 // Task returns one task.
 func (s *Service) Task(id int64) (model.Task, error) { return s.st.Task(id) }
@@ -144,10 +211,9 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 		Status: model.LogDone, At: now}); err != nil {
 		return c, err
 	}
-	if s.timer.State().TaskID == id {
-		c.WasCurrent = true
-		s.timer.SetTask(0)
-	}
+	// The timer's task is detached when the phase ends, not now, so the
+	// time already worked on it in this phase is credited to it.
+	c.WasCurrent = s.timer.ReleaseTask(id)
 	s.emit(Event{Kind: EvTasks})
 	return c, nil
 }
@@ -158,9 +224,12 @@ func (s *Service) UndoComplete(c Completion) error {
 	if err := s.uncheck(c.TaskID, c.Day); err != nil {
 		return err
 	}
-	if c.WasCurrent && s.timer.State().TaskID == 0 {
+	// Still attached (the phase hasn't ended) or nothing chosen since.
+	if cur := s.timer.State().TaskID; c.WasCurrent && (cur == 0 || cur == c.TaskID) {
 		s.timer.SetTask(c.TaskID)
-		s.emit(Event{Kind: EvFocus})
+		// The event carries the timer's state like every timer event: the UI
+		// plans the session's sound cues from it.
+		s.emit(Event{Kind: EvFocus, Focus: s.timer.State()})
 	}
 	return nil
 }
@@ -202,6 +271,9 @@ func (s *Service) DeleteTask(id int64) error {
 	if err := s.st.DeleteTask(id); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.hidden, id) // gone for good
+	s.mu.Unlock()
 	if s.timer.State().TaskID == id {
 		s.timer.SetTask(0)
 	}
@@ -287,13 +359,15 @@ func (s *Service) StartStopwatch(taskID int64) error {
 		return err
 	}
 	s.mu.Lock()
-	s.stopwatch = &e
+	s.stopwatch, s.swBeat = &e, e.Start
 	s.mu.Unlock()
 	s.emit(Event{Kind: EvTime})
 	return nil
 }
 
-// StopStopwatch stops the manual timer.
+// StopStopwatch stops the manual timer. If the computer slept since its
+// last heartbeat, it ends there: the sleep isn't work. (Heartbeats split a
+// timer that runs on after a sleep, see store.HeartbeatTimeEntries.)
 func (s *Service) StopStopwatch() error {
 	s.mu.Lock()
 	e := s.stopwatch
@@ -302,7 +376,7 @@ func (s *Service) StopStopwatch() error {
 	if e == nil {
 		return nil
 	}
-	err := s.st.FinishTimeEntry(e.ID, s.now(), -1)
+	err := s.st.StopTimeEntry(e.ID, s.now())
 	s.emit(Event{Kind: EvTime})
 	return err
 }
@@ -315,7 +389,27 @@ func (s *Service) AddManualEntry(taskID int64, start time.Time, d time.Duration)
 	if start.Add(d).After(s.now().Add(time.Minute)) {
 		return fmt.Errorf("that time is in the future")
 	}
-	_, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
+	// Time already recorded would count twice (Stats counts it once, but
+	// the entry would then show more than it adds).
+	end := start.Add(d)
+	recorded, err := s.st.TimeEntriesOverlapping(start, end)
+	if err != nil {
+		return err
+	}
+	for _, e := range append(recorded, s.liveEntries()...) {
+		if e.Source == model.EntrySchedule {
+			continue
+		}
+		eEnd := e.End
+		if eEnd.IsZero() { // the manual timer, running
+			eEnd = s.now()
+		}
+		if e.Start.Before(end) && eEnd.After(start) {
+			return fmt.Errorf("%s–%s is already recorded; add time that doesn't overlap it",
+				e.Start.Format("15:04"), eEnd.Format("15:04"))
+		}
+	}
+	_, err = s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
 		End: start.Add(d), Seconds: int(d.Seconds())})
 	if err == nil {
 		s.emit(Event{Kind: EvTime})
@@ -372,7 +466,7 @@ func (s *Service) liveEntries() []model.TimeEntry {
 
 // Report computes stats for local days [from, to).
 func (s *Service) Report(from, to time.Time) (*stats.Report, error) {
-	return stats.Compute(s.st, from, to, s.now(), s.liveEntries())
+	return stats.Compute(shownStore{s.st, s}, from, to, s.now(), s.liveEntries())
 }
 
 // Today summarises the current day for the dashboard.
@@ -404,5 +498,5 @@ func (s *Service) ExportCSV(w io.Writer, from, to time.Time, sessions bool) erro
 	if sessions {
 		return stats.ExportFocusSessionsCSV(w, s.st, from, to)
 	}
-	return stats.ExportTimeEntriesCSV(w, s.st, from, to)
+	return stats.ExportTimeEntriesCSV(w, s.st, from, to, s.now())
 }

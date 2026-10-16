@@ -8,27 +8,39 @@ import (
 	"nogame/internal/tasks"
 )
 
-// ResolveTask turns what the user typed ("Vocab deck", "Essay #french")
+// ResolveTask turns what the user typed ("Vocab deck", "Essay tomorrow")
 // into a task ID: an open task with the same title is reused, otherwise a
-// new task is created. Empty text means no task (0).
+// new task is created from the text read as quick add. Empty text means no
+// task (0).
 func (s *Service) ResolveTask(text string) (int64, error) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return 0, nil
 	}
+	all, err := s.Tasks() // not those being deleted
+	if err != nil {
+		return 0, err
+	}
+	find := func(title string) (int64, bool) {
+		for _, t := range all {
+			open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
+			if open && strings.EqualFold(t.Title, title) {
+				return t.ID, true
+			}
+		}
+		return 0, false
+	}
+	// The exact title first: quick add would read "SAT prep" as "prep"
+	// due Saturday.
+	if id, ok := find(text); ok {
+		return id, nil
+	}
 	p, err := tasks.ParseQuickAdd(text, s.now())
 	if err != nil {
 		p = tasks.Parsed{Title: text} // not quick-add syntax: use it verbatim
 	}
-	all, err := s.st.Tasks()
-	if err != nil {
-		return 0, err
-	}
-	for _, t := range all {
-		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
-		if open && strings.EqualFold(t.Title, p.Title) {
-			return t.ID, nil
-		}
+	if id, ok := find(p.Title); ok {
+		return id, nil
 	}
 	t, err := s.SaveTask(model.Task{Title: p.Title, Priority: p.Priority,
 		EstimatePomos: p.EstimatePomos, DueAt: p.Due, Recurrence: p.Recurrence})
@@ -58,7 +70,7 @@ type ChecklistItem struct {
 // tasks (those scheduled on today's weekday), the open to-dos, and the
 // to-dos ticked off today.
 func (s *Service) Checklist() ([]ChecklistItem, error) {
-	all, err := s.st.Tasks()
+	all, err := s.Tasks() // not those being deleted
 	if err != nil {
 		return nil, err
 	}

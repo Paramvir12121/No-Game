@@ -26,6 +26,17 @@ type Fake struct {
 	Idle       time.Duration
 	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
+	// Hang, when set, makes Minimize wait for it to close, like a call into
+	// a program that is "Not responding".
+	Hang chan struct{}
+	hung int
+}
+
+// Hung reports how many Minimize calls are waiting on Hang.
+func (f *Fake) Hung() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.hung
 }
 
 // ErrAccessDenied mimics ERROR_ACCESS_DENIED.
@@ -108,6 +119,15 @@ func (f *Fake) Terminate(pid uint32) error {
 }
 
 func (f *Fake) Minimize(pid uint32) (int, error) {
+	f.mu.Lock()
+	hang := f.Hang
+	if hang != nil {
+		f.hung++
+	}
+	f.mu.Unlock()
+	if hang != nil {
+		<-hang
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	p, err := f.get(pid)

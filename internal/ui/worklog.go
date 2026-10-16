@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -99,7 +100,8 @@ func (l *workLog) tick(now time.Time) {
 	if sw, ok := l.u.svc.Stopwatch(); ok {
 		l.swBtn.SetText("Stop timer")
 		l.swBtn.SetIcon(theme.MediaStopIcon())
-		l.swLabel.SetText("Running for " + clock(now.Sub(sw.Start)))
+		// Seconds is what it worked before a sleep split it; sleep isn't counted.
+		l.swLabel.SetText("Running for " + clock(time.Duration(sw.Seconds)*time.Second+now.Sub(sw.Start)))
 	} else {
 		l.swBtn.SetText("Start timer")
 		l.swBtn.SetIcon(theme.MediaPlayIcon())
@@ -124,39 +126,41 @@ func (l *workLog) addTimeDialog() {
 	task := newTaskEntry(l.u.w, l.u.svc, "Task (optional)")
 	task.e.SetText(l.swTask.e.Text)
 	date := widget.NewDateEntry()
-	today := time.Now()
-	date.SetDate(&today)
+	day, at := addTimeDefaults(time.Now())
+	date.SetDate(&day)
 	start := widget.NewEntry()
-	start.SetText(time.Now().Add(-time.Hour).Format("15:04"))
+	start.SetText(at)
 	mins := widget.NewEntry()
 	mins.SetText("30")
-	showForm("Add time", "Add", "Cancel", []*widget.FormItem{
+	// A mistake is said in the dialog, which keeps what was typed.
+	newCheckedForm("Add time", "Add", []*widget.FormItem{
 		widget.NewFormItem("Task", task.e),
 		widget.NewFormItem("Date", date),
 		widget.NewFormItem("Start (HH:MM)", start),
 		widget.NewFormItem("Minutes", mins),
-	}, func(ok bool) {
-		if !ok {
-			return
-		}
+	}, func(string) error {
 		if date.Date == nil {
-			showErr(l.u.w, fmt.Errorf("pick a date"))
-			return
+			return fmt.Errorf("pick a date")
 		}
-		t, err := time.ParseInLocation("15:04", start.Text, time.Local)
+		t, err := time.ParseInLocation("15:04", strings.TrimSpace(start.Text), time.Local)
 		if err != nil {
-			showErr(l.u.w, fmt.Errorf("start time must look like 14:30"))
-			return
+			return fmt.Errorf("start time must look like 14:30")
 		}
 		d := *date.Date
 		at := time.Date(d.Year(), d.Month(), d.Day(), t.Hour(), t.Minute(), 0, 0, time.Local)
 		id, err := task.resolve()
 		if err != nil {
-			showErr(l.u.w, err)
-			return
+			return err
 		}
-		showErr(l.u.w, l.u.svc.AddManualEntry(id, at, time.Duration(atoi(mins.Text, 0))*time.Minute))
-	}, l.u.w)
+		return l.u.svc.AddManualEntry(id, at, time.Duration(atoi(mins.Text, 0))*time.Minute)
+	}, l.u.w).Show()
+}
+
+// addTimeDefaults is the date and start Add time suggests: an hour ago, on
+// that hour's day (just after midnight, that is yesterday).
+func addTimeDefaults(now time.Time) (day time.Time, start string) {
+	t := now.Add(-time.Hour)
+	return t, t.Format("15:04")
 }
 
 // ---------------------------------------------------------------- stop
@@ -167,8 +171,11 @@ var interruptReasons = []string{"Phone", "Got distracted", "Someone interrupted"
 // short (shown in Stats).
 func (u *UI) stopFocusDialog() {
 	fs := u.svc.Focus()
+	stop := func(reason string) {
+		withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
+	}
 	if fs.Phase != model.PhaseFocus {
-		u.svc.FocusStop("")
+		stop("")
 		return
 	}
 	reason := widget.NewSelectEntry(interruptReasons)
@@ -181,7 +188,7 @@ func (u *UI) stopFocusDialog() {
 			if r == "" {
 				r = "stopped"
 			}
-			u.svc.FocusStop(r)
+			stop(r)
 		}
 	}, u.w)
 }

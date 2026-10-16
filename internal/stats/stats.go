@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"nogame/internal/model"
@@ -19,16 +20,47 @@ import (
 // DayLayout is the key format for days.
 const DayLayout = "2006-01-02"
 
-// StartOfDay returns local midnight of t.
+// StartOfDay returns the first instant of t's date: midnight, or where
+// midnight doesn't exist because summer time starts at 00:00 (Chile, Cuba,
+// Paraguay, Egypt), the moment the clocks jump forward. Go turns a missing
+// midnight into 23:00 the day before, which would put a day's start on the
+// previous date.
 func StartOfDay(t time.Time) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	s := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	if s.Day() != d {
+		_, s = s.ZoneBounds() // the end of the zone in effect: the jump
+	}
+	return s
 }
 
-// AddDays adds n calendar days (DST-safe).
+// AddDays moves t by n calendar days. The start of a day gives the start of
+// that day; another time keeps its clock time (moved past the jump if the
+// clocks skip it that day). It goes by date, so a day that starts at 01:00
+// doesn't shift the days after it.
 func AddDays(t time.Time, n int) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	day := time.Date(y, m, d+n, 12, 0, 0, 0, t.Location()) // noon always exists
+	if t.Equal(StartOfDay(t)) {
+		return StartOfDay(day)
+	}
+	y, m, d = day.Date()
+	out := time.Date(y, m, d, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	if out.Day() != d { // in the gap before the clocks jump forward
+		h, mi, sec := t.Clock()
+		out = StartOfDay(day).Add(time.Duration(h)*time.Hour + time.Duration(mi)*time.Minute +
+			time.Duration(sec)*time.Second + time.Duration(t.Nanosecond()))
+	}
+	return out
+}
+
+// ParseDay reads a day key (DayLayout) as the start of that day in loc.
+func ParseDay(s string, loc *time.Location) (time.Time, error) {
+	t, err := time.Parse(DayLayout, s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return StartOfDay(time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)), nil
 }
 
 // Named is a labelled number.
@@ -133,7 +165,10 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		return nil, err
 	}
 	entries = append(entries, extra...)
-	byTask := map[int64]*TaskStat{}
+	// Overlapping time counts once: a manual timer left running during a
+	// Pomodoro, "Add time" over time already recorded, or two schedules at
+	// once. Focus (Pomodoro and manual) and schedules are merged apart.
+	var focus, sched []span
 	for _, e := range entries {
 		end, secs := e.End, e.Seconds
 		if end.IsZero() { // still running
@@ -143,27 +178,36 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		if secs <= 0 || !end.After(e.Start) {
 			continue
 		}
-		var counted int
-		Distribute(e.Start, end, secs, func(h time.Time, s int) {
-			if h.Before(from) || !h.Before(to) {
-				return
+		sp := span{start: e.Start, end: end, secs: secs, taskID: e.TaskID}
+		if e.Source == model.EntrySchedule {
+			sched = append(sched, sp)
+		} else {
+			focus = append(focus, sp)
+		}
+	}
+	for _, sp := range flatten(sched) {
+		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
+			if i, ok := idx[h.Format(DayLayout)]; ok && !h.Before(from) && h.Before(to) {
+				r.ScheduledSec[i] += s
 			}
+		})
+	}
+	byTask := map[int64]*TaskStat{}
+	for _, sp := range flatten(focus) {
+		var counted int
+		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
 			i, ok := idx[h.Format(DayLayout)]
-			if !ok {
+			if !ok || h.Before(from) || !h.Before(to) {
 				return
 			}
 			counted += s
-			if e.Source == model.EntrySchedule {
-				r.ScheduledSec[i] += s
-				return
-			}
 			r.FocusSec[i] += s
 			r.HourWeekday[h.Weekday()][h.Hour()] += s
 		})
-		if e.Source == model.EntrySchedule || counted == 0 {
+		if counted == 0 {
 			continue
 		}
-		if t, hasTask := taskByID[e.TaskID]; hasTask {
+		if t, hasTask := taskByID[sp.taskID]; hasTask {
 			ts := byTask[t.ID]
 			if ts == nil {
 				ts = &TaskStat{TaskID: t.ID, Title: t.Title, EstimatePomos: t.EstimatePomos}
@@ -273,20 +317,32 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 				r.Usage[i].Neutral += int(secs + 0.5)
 			}
 		}
-		// A site's time is part of its browser's: it counts by the site's
-		// category, and the browsers only for the time not on a site.
-		siteSecs, browserSecs := make([]int, n), make([]int, n)
+		// A site's time is part of its browser's. On a site with a category
+		// it counts by the site's category, so the browsers count only for
+		// the rest; time on other sites keeps the browser's category.
+		siteSecs, otherSecs, browserSecs := make([]int, n), make([]int, n), make([]int, n)
 		bySite := map[string]int{}
 		for _, u := range sites {
 			if i, ok := idx[u.Day]; ok {
-				add(i, siteCat[u.Site], float64(u.Seconds))
-				siteSecs[i] += u.Seconds
 				bySite[u.Site] += u.Seconds
+				if c, ok := siteCat[u.Site]; ok {
+					add(i, c, float64(u.Seconds))
+					siteSecs[i] += u.Seconds
+				} else {
+					otherSecs[i] += u.Seconds
+				}
 			}
 		}
 		for _, u := range usage {
 			if i, ok := idx[u.Day]; ok && platform.IsBrowser(u.Exe) {
 				browserSecs[i] += u.Seconds
+			}
+		}
+		// Websites can be tracked without apps: time on other sites that
+		// no browser time covers has no category to keep, so it is neutral.
+		for i := range otherSecs {
+			if left := otherSecs[i] - max(browserSecs[i]-siteSecs[i], 0); left > 0 {
+				add(i, model.CategoryNeutral, float64(left))
 			}
 		}
 		top := map[string]int{}
@@ -343,6 +399,98 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		r.AvgProductivePerDay = r.TotalProductiveSec / n
 	}
 	return r, nil
+}
+
+// span is time worked: secs over the wall-clock time [start, end) (less
+// than its length for a Pomodoro with pauses).
+type span struct {
+	start, end time.Time
+	secs       int
+	taskID     int64
+}
+
+// MergeOverlaps returns time entries that don't overlap, with overlapping
+// time counted once the way the report counts it (see flatten), so other
+// views (the Calendar) add up to the same as Stats. Entries with no time are
+// left out; the results carry only the task, times and seconds.
+func MergeOverlaps(es []model.TimeEntry) []model.TimeEntry {
+	var in []span
+	for _, e := range es {
+		if e.End.After(e.Start) && e.Seconds > 0 {
+			in = append(in, span{start: e.Start, end: e.End, secs: e.Seconds, taskID: e.TaskID})
+		}
+	}
+	out := make([]model.TimeEntry, 0, len(in))
+	for _, sp := range flatten(in) {
+		out = append(out, model.TimeEntry{TaskID: sp.taskID, Start: sp.start, End: sp.end, Seconds: sp.secs})
+	}
+	return out
+}
+
+// flatten returns spans that don't overlap. Where spans overlap, the time
+// goes to the one that worked the larger share of its length (a paused
+// Pomodoro worked less than its wall time), the one that started first on
+// a tie; the others keep the time outside the overlap. Spans that overlap
+// nothing come back as they were.
+func flatten(in []span) []span {
+	sort.SliceStable(in, func(i, j int) bool { return in[i].start.Before(in[j].start) })
+	bounds := make([]time.Time, 0, 2*len(in))
+	for _, sp := range in {
+		bounds = append(bounds, sp.start, sp.end)
+	}
+	sort.Slice(bounds, func(i, j int) bool { return bounds[i].Before(bounds[j]) })
+	rate := func(sp span) float64 { return float64(sp.secs) / float64(sp.end.Sub(sp.start)) }
+	type piece struct {
+		of         int // index in in
+		start, end time.Time
+	}
+	var pieces []piece
+	var active []int
+	next := 0
+	for k := 0; k+1 < len(bounds); k++ {
+		a, b := bounds[k], bounds[k+1]
+		if !b.After(a) {
+			continue
+		}
+		for next < len(in) && !in[next].start.After(a) {
+			active = append(active, next)
+			next++
+		}
+		kept := active[:0]
+		for _, i := range active {
+			if in[i].end.After(a) {
+				kept = append(kept, i)
+			}
+		}
+		active = kept
+		best := -1
+		for _, i := range active {
+			if best < 0 || rate(in[i]) > rate(in[best]) {
+				best = i
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		if n := len(pieces); n > 0 && pieces[n-1].of == best && pieces[n-1].end.Equal(a) {
+			pieces[n-1].end = b
+			continue
+		}
+		pieces = append(pieces, piece{best, a, b})
+	}
+	// Each piece gets its share of its span's seconds, rounded so that the
+	// shares of a span add up.
+	covered := map[int]time.Duration{}
+	out := make([]span, 0, len(pieces))
+	for _, p := range pieces {
+		sp := in[p.of]
+		total := float64(sp.end.Sub(sp.start))
+		before := covered[p.of]
+		covered[p.of] += p.end.Sub(p.start)
+		secs := int(float64(sp.secs)*float64(covered[p.of])/total+0.5) - int(float64(sp.secs)*float64(before)/total+0.5)
+		out = append(out, span{start: p.start, end: p.end, secs: secs, taskID: sp.taskID})
+	}
+	return out
 }
 
 // Distribute spreads secs over the local hours of [start, end) in
@@ -446,29 +594,32 @@ func FormatDuration(secs int) string {
 	return fmt.Sprintf("%ds", secs)
 }
 
-// ExportTimeEntriesCSV writes the entries overlapping [from, to).
-func ExportTimeEntriesCSV(w io.Writer, src Source, from, to time.Time) error {
+// ExportTimeEntriesCSV writes the entries overlapping [from, to). A
+// running entry has no end and its seconds so far, at now.
+func ExportTimeEntriesCSV(w io.Writer, src Source, from, to, now time.Time) error {
 	entries, err := src.TimeEntriesOverlapping(from, to)
 	if err != nil {
 		return err
 	}
-	tasks, _ := src.Tasks()
+	tasks, err := src.Tasks()
+	if err != nil {
+		return err
+	}
 	tt := map[int64]model.Task{}
 	for _, t := range tasks {
 		tt[t.ID] = t
 	}
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"start", "end", "seconds", "source", "task"})
+	rows := [][]string{{"start", "end", "seconds", "source", "task"}}
 	for _, e := range entries {
-		end := ""
-		if !e.End.IsZero() {
+		end, secs := "", e.Seconds
+		if e.End.IsZero() {
+			secs = max(int(now.Sub(e.Start).Seconds()), 0)
+		} else {
 			end = e.End.Format(time.RFC3339)
 		}
-		t := tt[e.TaskID]
-		cw.Write([]string{e.Start.Format(time.RFC3339), end, strconv.Itoa(e.Seconds), string(e.Source), t.Title})
+		rows = append(rows, []string{e.Start.Format(time.RFC3339), end, strconv.Itoa(secs), string(e.Source), cell(tt[e.TaskID].Title)})
 	}
-	cw.Flush()
-	return cw.Error()
+	return writeCSV(w, rows)
 }
 
 // ExportFocusSessionsCSV writes the Pomodoro phases started in [from, to).
@@ -477,21 +628,40 @@ func ExportFocusSessionsCSV(w io.Writer, src Source, from, to time.Time) error {
 	if err != nil {
 		return err
 	}
-	tasks, _ := src.Tasks()
+	tasks, err := src.Tasks()
+	if err != nil {
+		return err
+	}
 	tt := map[int64]string{}
 	for _, t := range tasks {
 		tt[t.ID] = t.Title
 	}
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"started", "ended", "kind", "planned_sec", "actual_sec", "paused_sec", "completed", "interrupt_reason", "task"})
+	rows := [][]string{{"started", "ended", "kind", "planned_sec", "actual_sec", "paused_sec", "completed", "interrupt_reason", "task"}}
 	for _, f := range sessions {
 		end := ""
 		if !f.EndedAt.IsZero() {
 			end = f.EndedAt.Format(time.RFC3339)
 		}
-		cw.Write([]string{f.StartedAt.Format(time.RFC3339), end, string(f.Kind), strconv.Itoa(f.PlannedSec), strconv.Itoa(f.ActualSec),
-			strconv.Itoa(f.PausedSec), strconv.FormatBool(f.Completed), f.InterruptReason, tt[f.TaskID]})
+		rows = append(rows, []string{f.StartedAt.Format(time.RFC3339), end, string(f.Kind), strconv.Itoa(f.PlannedSec), strconv.Itoa(f.ActualSec),
+			strconv.Itoa(f.PausedSec), strconv.FormatBool(f.Completed), cell(f.InterruptReason), cell(tt[f.TaskID])})
 	}
-	cw.Flush()
+	return writeCSV(w, rows)
+}
+
+func writeCSV(w io.Writer, rows [][]string) error {
+	cw := csv.NewWriter(w)
+	if err := cw.WriteAll(rows); err != nil {
+		return err
+	}
 	return cw.Error()
+}
+
+// cell makes text typed by the user safe to open in a spreadsheet: Excel
+// and Sheets run a cell starting with = + - @ (or a tab or carriage return
+// before one) as a formula, e.g. =HYPERLINK(...). A leading ' keeps it text.
+func cell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

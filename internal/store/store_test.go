@@ -1,7 +1,9 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -95,11 +97,60 @@ func TestBlockListsAndSchedules(t *testing.T) {
 	}
 }
 
+// A schedule's history (when it was in use, when "Skip today" was used)
+// is kept, and an edit can keep the old version as an ended one.
+func TestScheduleHistory(t *testing.T) {
+	s := open(t)
+	made, skip := time.Unix(1_700_000_000, 0), time.Unix(1_700_100_000, 0)
+	sc, err := s.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 600, EndMin: 720, Enabled: true,
+		ShownFrom: made, Exceptions: []string{"2026-10-13", "2026-12-25"}, SkippedAt: map[string]time.Time{"2026-10-13": skip}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := s.Schedules()
+	if len(all) != 1 || !all[0].ShownFrom.Equal(made) || !all[0].EndedAt.IsZero() ||
+		len(all[0].SkippedAt) != 1 || !all[0].SkippedAt["2026-10-13"].Equal(skip) || len(all[0].Exceptions) != 2 {
+		t.Fatalf("round trip: %+v", all)
+	}
+
+	edited := time.Unix(1_700_200_000, 0)
+	old := all[0]
+	old.EndedAt = edited
+	sc.StartMin, sc.ShownFrom = 900, edited
+	sc, err = s.ReplaceSchedule(old, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := s.Schedules()
+	ended, _ := s.EndedSchedules()
+	if len(cur) != 1 || cur[0].ID != sc.ID || cur[0].StartMin != 900 || !cur[0].ShownFrom.Equal(edited) {
+		t.Fatalf("current %+v", cur)
+	}
+	if len(ended) != 1 || ended[0].ID == sc.ID || ended[0].StartMin != 600 || !ended[0].EndedAt.Equal(edited) ||
+		!ended[0].ShownFrom.Equal(made) || !ended[0].SkippedAt["2026-10-13"].Equal(skip) {
+		t.Fatalf("ended %+v", ended)
+	}
+
+	if err := s.EndSchedule(sc.ID, edited.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndSchedule(sc.ID, edited.Add(2*time.Hour)); err != ErrNotFound {
+		t.Fatalf("ending an ended schedule: %v", err)
+	}
+	cur, _ = s.Schedules()
+	ended, _ = s.EndedSchedules()
+	if len(cur) != 0 || len(ended) != 2 {
+		t.Fatalf("after ending: %d in use, %d ended", len(cur), len(ended))
+	}
+}
+
 func TestDanglingEntriesClosedAtHeartbeat(t *testing.T) {
 	s := open(t)
 	start := time.Unix(1_700_000_000, 0)
 	e, _ := s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: start})
-	s.HeartbeatTimeEntries([]int64{e.ID}, start.Add(10*time.Minute))
+	for m := 1; m <= 10; m++ { // the app beats every minute
+		s.HeartbeatTimeEntries([]int64{e.ID}, start.Add(time.Duration(m)*time.Minute))
+	}
 	n, err := s.CloseDanglingTimeEntries()
 	if err != nil || n != 1 {
 		t.Fatalf("closed %d, err %v", n, err)
@@ -251,5 +302,89 @@ func TestDailyAndTodosMigration(t *testing.T) {
 	log, _ := s.TaskLog("2026-10-10", "2026-10-10")
 	if len(log) != 2 || !log[0].Daily || log[1].Daily || log[1].TaskID != essay.ID {
 		t.Fatalf("history from completed tasks: %+v", log)
+	}
+}
+
+// A data folder whose path has a character with a meaning in a file: URI
+// (a user name like "Jo#n") still holds the database, where it should be.
+func TestOpenPathWithURICharacters(t *testing.T) {
+	names := []string{"C#dev", "a%41b", "100%", "x&y=z"}
+	if runtime.GOOS != "windows" { // not allowed in Windows file names
+		names = append(names, "what?")
+	}
+	for _, name := range names {
+		path := filepath.Join(t.TempDir(), name, "nogame.db")
+		s, err := Open(path)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		s.SetKV("probe", "1")
+		s.Close()
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s: database not at %s: %v", name, path, err)
+			continue
+		}
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok, _ := s.GetKV("probe"); !ok || v != "1" {
+			t.Errorf("%s: reopened database lost its data", name)
+		}
+		s.Close()
+	}
+}
+
+// A manual timer that runs through a sleep doesn't count the sleep: the
+// first heartbeat after it keeps the time before as its own entry and the
+// timer starts again, and stopping it before that heartbeat ends it at the
+// last one.
+func TestTimerThroughSleep(t *testing.T) {
+	s := open(t)
+	start := time.Unix(1_700_000_000, 0)
+	min := func(n int) time.Time { return start.Add(time.Duration(n) * time.Minute) }
+	e, _ := s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: start})
+	sched, _ := s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, Start: start})
+	for m := 1; m <= 30; m++ {
+		s.HeartbeatTimeEntries([]int64{e.ID, sched.ID}, min(m))
+	}
+	// Asleep 30 → 480; the first heartbeat after waking splits the timer.
+	s.HeartbeatTimeEntries([]int64{e.ID, sched.ID}, min(480))
+	s.HeartbeatTimeEntries([]int64{e.ID, sched.ID}, min(481))
+	if err := s.StopTimeEntry(e.ID, min(482)); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.TimeEntriesOverlapping(start, min(600))
+	var manual []model.TimeEntry
+	for _, x := range got {
+		if x.Source == model.EntryManual {
+			manual = append(manual, x)
+		}
+	}
+	if len(manual) != 2 || manual[0].Seconds != 30*60 || !manual[0].End.Equal(min(30)) ||
+		manual[1].ID != e.ID || !manual[1].Start.Equal(min(480)) || manual[1].Seconds != 2*60 {
+		t.Fatalf("manual entries %+v", manual)
+	}
+	if len(got) != 3 || got[0].Source != model.EntrySchedule || !got[0].Start.Equal(start) {
+		t.Fatalf("a schedule entry is left as it was: %+v", got)
+	}
+	s.FinishTimeEntry(sched.ID, min(482), -1)
+
+	// Stopped right after waking, before any heartbeat: it ends at the last.
+	e, _ = s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: min(1000)})
+	s.HeartbeatTimeEntries([]int64{e.ID}, min(1001))
+	s.StopTimeEntry(e.ID, min(1500))
+	got, _ = s.TimeEntriesOverlapping(min(1000), min(2000))
+	if len(got) != 1 || got[0].Seconds != 60 || !got[0].End.Equal(min(1001)) {
+		t.Fatalf("stopped after sleep: %+v", got)
+	}
+	// Without a sleep it ends when stopped.
+	e, _ = s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: min(2000)})
+	s.HeartbeatTimeEntries([]int64{e.ID}, min(2001))
+	s.StopTimeEntry(e.ID, min(2002))
+	got, _ = s.TimeEntriesOverlapping(min(2000), min(3000))
+	if len(got) != 1 || got[0].Seconds != 120 {
+		t.Fatalf("stopped awake: %+v", got)
 	}
 }

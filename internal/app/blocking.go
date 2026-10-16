@@ -1,9 +1,11 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -120,13 +122,18 @@ func (s *Service) DeleteBlockList(id int64, password string) error {
 			return err
 		}
 	}
+	// Point focus blocking away from the list first, and straight in the
+	// store: deleting the list was allowed above, and SaveSettings' guards
+	// (e.g. under another strict block) would refuse and leave the setting
+	// pointing at a deleted list.
+	if st := s.Settings(); st.FocusBlockListID == id {
+		st.FocusBlockListID = 0
+		if err := s.st.SaveSettings(st); err != nil {
+			return err
+		}
+	}
 	if err := s.st.DeleteBlockList(id); err != nil {
 		return err
-	}
-	st := s.Settings()
-	if st.FocusBlockListID == id {
-		st.FocusBlockListID = 0
-		s.SaveSettings(st, password)
 	}
 	s.afterChange(EvLists)
 	s.emit(Event{Kind: EvSchedules})
@@ -256,7 +263,27 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 			return sc, err
 		}
 	}
-	sc, err := s.st.SaveSchedule(sc)
+	now := s.now()
+	var err error
+	if sc.ID == 0 {
+		// In use from now: the calendar's past days had no such block.
+		sc.ShownFrom, sc.EndedAt = now, time.Time{}
+		sc, err = s.st.SaveSchedule(sc)
+	} else {
+		old, ok := s.schedule(sc.ID)
+		if !ok {
+			return sc, fmt.Errorf("schedule not found")
+		}
+		sc.ShownFrom, sc.EndedAt = old.ShownFrom, time.Time{}
+		if timingChanged(old, sc) && shownBefore(old, now) {
+			// The calendar's past days keep the old times: the old
+			// version ends now, and the new one is drawn from now on.
+			old.EndedAt, sc.ShownFrom = now, now
+			sc, err = s.st.ReplaceSchedule(old, sc)
+		} else {
+			sc, err = s.st.SaveSchedule(sc)
+		}
+	}
 	if err != nil {
 		return sc, err
 	}
@@ -264,7 +291,46 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 	return sc, nil
 }
 
-// DeleteSchedule removes a schedule.
+// schedule returns the schedule in use with id.
+func (s *Service) schedule(id int64) (model.Schedule, bool) {
+	for _, sc := range s.Schedules() {
+		if sc.ID == id {
+			return sc, true
+		}
+	}
+	return model.Schedule{}, false
+}
+
+// CalendarSchedules returns the schedules in use and those that ended (were
+// deleted, or replaced by an edit), for the calendar: a past day shows what
+// was scheduled then.
+func (s *Service) CalendarSchedules() []model.Schedule {
+	out := s.Schedules()
+	ended, err := s.st.EndedSchedules()
+	if err != nil {
+		s.log.Error("ended schedules", "err", err)
+	}
+	return append(out, ended...)
+}
+
+// timingChanged reports whether an edit changes when a schedule is on.
+func timingChanged(a, b model.Schedule) bool {
+	return a.DaysMask != b.DaysMask || a.StartMin != b.StartMin || a.EndMin != b.EndMin ||
+		a.Enabled != b.Enabled || a.ValidFrom != b.ValidFrom || a.ValidUntil != b.ValidUntil
+}
+
+// shownBefore reports whether the calendar draws sc anywhere before now,
+// that is whether it was on at some point since it was made.
+func shownBefore(sc model.Schedule, now time.Time) bool {
+	from := sc.ShownFrom
+	if from.IsZero() {
+		from = now.AddDate(-1, 0, 0) // made before schedules had a history
+	}
+	return len(schedule.Drawn(sc, from, now)) > 0
+}
+
+// DeleteSchedule removes a schedule. One the calendar already drew in the
+// past ends now instead, so those days keep it.
 func (s *Service) DeleteSchedule(id int64, password string) error {
 	if s.activeStrictSchedule(id) {
 		return ErrStrict
@@ -274,14 +340,25 @@ func (s *Service) DeleteSchedule(id int64, password string) error {
 			return err
 		}
 	}
-	if err := s.st.DeleteSchedule(id); err != nil {
+	sc, ok := s.schedule(id)
+	if !ok {
+		return fmt.Errorf("schedule not found")
+	}
+	now := s.now()
+	var err error
+	if shownBefore(sc, now) {
+		err = s.st.EndSchedule(id, now)
+	} else {
+		err = s.st.DeleteSchedule(id)
+	}
+	if err != nil {
 		return err
 	}
 	s.afterChange(EvSchedules)
 	return nil
 }
 
-// SkipScheduleToday adds today's date as an exception.
+// SkipScheduleToday adds today's date as an exception, with when.
 func (s *Service) SkipScheduleToday(id int64, password string) error {
 	for _, sc := range s.Schedules() {
 		if sc.ID != id {
@@ -290,24 +367,72 @@ func (s *Service) SkipScheduleToday(id int64, password string) error {
 		if s.activeStrictSchedule(id) {
 			return ErrStrict
 		}
-		if s.activeSchedule(id) {
+		// Skipping a block that is on now is a pause until its end, so
+		// the pause rules apply: overrides allowed, the password, and one
+		// of the day's pauses.
+		active := s.activeSchedule(id)
+		if active {
+			if !s.Settings().AllowOverrides {
+				return ErrNoOverrides
+			}
 			if err := s.guard(password); err != nil {
 				return err
 			}
+			if err := s.checkBudget(); err != nil {
+				return err
+			}
 		}
-		w, ok := schedule.ActiveWindow(sc, s.now())
-		day := s.now()
+		now := s.now()
+		w, ok := schedule.ActiveWindow(sc, now)
+		day := now
 		if ok {
 			day = w.Start
 		}
-		sc.Exceptions = append(sc.Exceptions, day.Format(stats.DayLayout))
-		_, err := s.st.SaveSchedule(sc)
-		if err == nil {
-			s.afterChange(EvSchedules)
+		// When, too: the calendar ends a block skipped while it was on
+		// there, and leaves one skipped after it ended as it was.
+		date := day.Format(stats.DayLayout)
+		if slices.Contains(sc.Exceptions, date) {
+			return nil // already skipped (it can't be on then)
 		}
-		return err
+		sc.Exceptions = append(sc.Exceptions, date)
+		skipped := map[string]time.Time{date: now}
+		for d, at := range sc.SkippedAt {
+			if d != date {
+				skipped[d] = at
+			}
+		}
+		sc.SkippedAt = skipped
+		if _, err := s.st.SaveSchedule(sc); err != nil {
+			return err
+		}
+		if active {
+			// Counted in the budget; it ends at once, as the skip does
+			// the rest.
+			if _, err := s.st.AddOverride(model.Override{Source: model.SourceSchedule, SourceID: id, CreatedAt: now,
+				Until: now, Reason: "skip today"}); err != nil {
+				s.log.Error("record skip", "err", err)
+			}
+		}
+		s.afterChange(EvSchedules)
+		return nil
 	}
 	return fmt.Errorf("schedule not found")
+}
+
+// checkBudget refuses a pause when today's pauses are used up.
+func (s *Service) checkBudget() error {
+	budget := s.Settings().DailyOverrideBudget
+	if budget <= 0 {
+		return nil
+	}
+	n, err := s.st.CountOverridesSince(stats.StartOfDay(s.now()))
+	if err != nil {
+		return err
+	}
+	if n >= budget {
+		return ErrBudget
+	}
+	return nil
 }
 
 // UpcomingBlock returns the next scheduled window (active or future) within a week.
@@ -423,7 +548,14 @@ func (s *Service) ResumeBlocking() {
 	s.emit(Event{Kind: EvPolicy})
 }
 
-// StartManualFocus blocks a list for minutes ("Focus now").
+// ErrWeakerFocusNow refuses to replace a running "Focus now" with a weaker
+// one while stopping it needs the password.
+var ErrWeakerFocusNow = errors.New("Focus now is running: stop it first (with the password) to start a shorter or weaker one")
+
+// StartManualFocus blocks a list for minutes ("Focus now"). Replacing a
+// running one with a weaker block (ending sooner, a weaker action or
+// another list) would be a way round the password that stopping it needs,
+// so it is refused then.
 func (s *Service) StartManualFocus(listID int64, minutes int, action model.Action, strict bool) error {
 	if _, ok := s.BlockList(listID); !ok {
 		return fmt.Errorf("pick a block list")
@@ -434,20 +566,40 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 	if !action.Valid() {
 		action = model.ActionTerminate
 	}
+	needPw := s.PasswordNeeded()
 	s.mu.Lock()
-	if s.manual != nil && s.manual.Strict && s.manual.Until.After(s.now()) {
+	old := s.manual
+	running := old != nil && old.Until.After(s.now())
+	if running && old.Strict {
 		s.mu.Unlock()
 		return ErrStrict
 	}
 	m := policy.ManualInput{ListID: listID, Action: action, Until: s.now().Add(time.Duration(minutes) * time.Minute), Strict: strict}
+	if running && needPw && (m.Until.Before(old.Until) || m.ListID != old.ListID || m.Action.Strength() < old.Action.Strength()) {
+		s.mu.Unlock()
+		return ErrWeakerFocusNow
+	}
 	s.manual = &m
 	s.mu.Unlock()
+	s.endSessionOverrides(model.SourceManual)
 	if err := s.st.SetJSON(kvManual, m); err != nil {
 		return err
 	}
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil
+}
+
+// endSessionOverrides ends the pauses of the "Focus now" or timer session
+// that just started or ended. Those sources have no ID of their own
+// ("manual:0", "focus:0"), so a pause would otherwise carry over to the
+// next session and silence it.
+func (s *Service) endSessionOverrides(kind model.SourceKind) {
+	now := s.now()
+	if err := s.st.EndOverrides(kind, 0, now); err != nil {
+		s.log.Error("end overrides", "err", err)
+	}
+	s.refreshOverrides(now)
 }
 
 // ManualFocus returns the running "Focus now" block, if any.
@@ -475,9 +627,15 @@ func (s *Service) StopManualFocus(password string) error {
 		return ErrPassword
 	}
 	s.mu.Lock()
+	if s.manual != m {
+		// Replaced meanwhile (maybe by a strict block): check that one.
+		s.mu.Unlock()
+		return s.StopManualFocus(password)
+	}
 	s.manual = nil
 	s.mu.Unlock()
 	s.st.DeleteKV(kvManual)
+	s.endSessionOverrides(model.SourceManual)
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil
@@ -500,4 +658,9 @@ func (s *Service) SetSiteCategory(site string, c model.Category) error {
 }
 
 // DeleteActivityHistory removes foreground-app history.
-func (s *Service) DeleteActivityHistory() error { return s.st.DeleteActivityHistory() }
+func (s *Service) DeleteActivityHistory() error {
+	// Time sampled but not yet written would come back at the next flush.
+	s.trk.ForgetApp("")
+	s.trk.ForgetSite("")
+	return s.st.DeleteActivityHistory()
+}

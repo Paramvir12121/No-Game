@@ -117,16 +117,19 @@ func withPassword(w fyne.Window, svc *app.Service, title string, fn func(pw stri
 	}
 	pw := widget.NewPasswordEntry()
 	pw.SetPlaceHolder("Password")
-	d := newForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
-		if !ok {
-			return
+	d := newForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, nil, w)
+	pw.OnSubmitted = func(string) { d.answer(true) }
+	// A wrong password (or another refusal) keeps the dialog open to try
+	// again, instead of closing it and losing the action.
+	d.check = func() error {
+		err := fn(pw.Text)
+		if errors.Is(err, app.ErrPassword) {
+			pw.SetText("")
+			w.Canvas().Focus(pw)
+			return fmt.Errorf("wrong password")
 		}
-		if err := fn(pw.Text); errors.Is(err, app.ErrPassword) {
-			showErr(w, fmt.Errorf("wrong password"))
-		} else {
-			showErr(w, err)
-		}
-	}, w)
+		return err
+	}
 	d.Resize(fyne.NewSize(360, 180))
 	d.Show()
 	w.Canvas().Focus(pw)
@@ -199,4 +202,37 @@ func atoi(s string, def int) int {
 		return def
 	}
 	return v
+}
+
+// keyEntry is a text field that passes the window's own keys on: F11
+// (full screen) and Esc (leave it) still work while typing. Fyne gives
+// keys to the window only when nothing has the focus, and a plain Entry
+// ignores these two.
+type keyEntry struct {
+	widget.Entry
+	onKey func(*fyne.KeyEvent)
+}
+
+func newKeyEntry(onKey func(*fyne.KeyEvent)) *keyEntry {
+	e := &keyEntry{onKey: onKey}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func newKeyMultiLineEntry(onKey func(*fyne.KeyEvent)) *keyEntry {
+	e := newKeyEntry(onKey)
+	e.MultiLine = true
+	e.Wrapping = fyne.TextWrapWord
+	return e
+}
+
+func (e *keyEntry) TypedKey(k *fyne.KeyEvent) {
+	switch k.Name {
+	case fyne.KeyF11, fyne.KeyEscape:
+		if e.onKey != nil {
+			e.onKey(k)
+		}
+		return
+	}
+	e.Entry.TypedKey(k)
 }

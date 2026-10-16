@@ -5,8 +5,10 @@ package platform
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -62,16 +64,83 @@ var protected = map[string]bool{
 	"kwin_wayland": true, "plasmashell": true, "dbus-daemon": true, "nogame": true,
 }
 
-// IsProtected reports whether an exe name must never be acted on.
+// IsProtected reports whether an exe name is one that must never be acted
+// on. A name alone can be faked (a game renamed svchost.exe): when the
+// process's path is known, use ProtectedProcess.
 func IsProtected(exe string) bool { return protected[strings.ToLower(exe)] }
 
-// IsProtectedPath reports whether a full path is inside the Windows system directories.
+// ProtectedProcess reports whether a running process must be left alone.
+// Everything in the Windows folder is (System32, SysWOW64, SystemApps,
+// explorer.exe, …), whatever its name, so a name or pattern rule like
+// "*host*.exe" cannot hit dllhost.exe. A protected name only counts where
+// that program really lives, so a game renamed svchost.exe or nogame.exe in
+// its own folder can still be blocked. imagePath is "" when it could not be
+// read; the name decides then, erring on the safe side.
+func ProtectedProcess(exe, imagePath string) bool {
+	if imagePath == "" {
+		return IsProtected(exe)
+	}
+	return IsProtectedPath(imagePath)
+}
+
+// IsProtectedPath reports whether the program at path must never be acted
+// on: it is in the Windows folder, or it has a protected name and is where
+// that program is installed.
 func IsProtectedPath(path string) bool {
-	p := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
-	for _, dir := range []string{`\windows\system32\`, `\windows\syswow64\`, `\windows\systemapps\`} {
-		if strings.Contains(p, dir) {
+	p := normPath(path)
+	if inDir(p, systemRoot()) {
+		return true
+	}
+	if !IsProtected(ExeBase(path)) {
+		return false
+	}
+	for _, dir := range trustedDirs() {
+		if inDir(p, dir) {
 			return true
 		}
 	}
-	return IsProtected(ExeBase(path))
+	return false
 }
+
+// normPath lower-cases a path and uses backslashes, without a \\?\ prefix.
+func normPath(path string) string {
+	p := strings.ToLower(strings.ReplaceAll(path, "/", `\`))
+	return strings.TrimPrefix(p, `\\?\`)
+}
+
+func inDir(p, dir string) bool {
+	return dir != "" && strings.HasPrefix(p, strings.TrimSuffix(dir, `\`)+`\`)
+}
+
+func envDir(name, def string) string {
+	if v := os.Getenv(name); v != "" {
+		return normPath(v)
+	}
+	return normPath(def)
+}
+
+// systemRoot is the Windows folder (%SystemRoot%).
+func systemRoot() string { return envDir("SystemRoot", `C:\Windows`) }
+
+// trustedDirs are where programs with protected names really live, besides
+// the Windows folder: Windows Defender, this app's own folder (nogame.exe,
+// its watchdog) and, for local runs on Linux, the system folders.
+func trustedDirs() []string {
+	dirs := []string{
+		envDir("ProgramFiles", `C:\Program Files`) + `\windows defender`,
+		envDir("ProgramData", `C:\ProgramData`) + `\microsoft\windows defender`,
+		`\usr`, `\bin`, `\sbin`, `\lib`, `\lib64`,
+	}
+	if d := selfDir(); d != "" {
+		dirs = append(dirs, d)
+	}
+	return dirs
+}
+
+var selfDir = sync.OnceValue(func() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return ""
+	}
+	return normPath(filepath.Dir(exe))
+})
