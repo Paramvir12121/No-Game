@@ -427,5 +427,5 @@ func (s *Service) ExportCSV(w io.Writer, from, to time.Time, sessions bool) erro
 	if sessions {
 		return stats.ExportFocusSessionsCSV(w, s.st, from, to)
 	}
-	return stats.ExportTimeEntriesCSV(w, s.st, from, to)
+	return stats.ExportTimeEntriesCSV(w, s.st, from, to, s.now())
 }

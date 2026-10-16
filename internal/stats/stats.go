@@ -9,6 +9,7 @@ import (
 	"io"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"nogame/internal/model"
@@ -446,29 +447,32 @@ func FormatDuration(secs int) string {
 	return fmt.Sprintf("%ds", secs)
 }
 
-// ExportTimeEntriesCSV writes the entries overlapping [from, to).
-func ExportTimeEntriesCSV(w io.Writer, src Source, from, to time.Time) error {
+// ExportTimeEntriesCSV writes the entries overlapping [from, to). A
+// running entry has no end and its seconds so far, at now.
+func ExportTimeEntriesCSV(w io.Writer, src Source, from, to, now time.Time) error {
 	entries, err := src.TimeEntriesOverlapping(from, to)
 	if err != nil {
 		return err
 	}
-	tasks, _ := src.Tasks()
+	tasks, err := src.Tasks()
+	if err != nil {
+		return err
+	}
 	tt := map[int64]model.Task{}
 	for _, t := range tasks {
 		tt[t.ID] = t
 	}
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"start", "end", "seconds", "source", "task"})
+	rows := [][]string{{"start", "end", "seconds", "source", "task"}}
 	for _, e := range entries {
-		end := ""
-		if !e.End.IsZero() {
+		end, secs := "", e.Seconds
+		if e.End.IsZero() {
+			secs = max(int(now.Sub(e.Start).Seconds()), 0)
+		} else {
 			end = e.End.Format(time.RFC3339)
 		}
-		t := tt[e.TaskID]
-		cw.Write([]string{e.Start.Format(time.RFC3339), end, strconv.Itoa(e.Seconds), string(e.Source), t.Title})
+		rows = append(rows, []string{e.Start.Format(time.RFC3339), end, strconv.Itoa(secs), string(e.Source), cell(tt[e.TaskID].Title)})
 	}
-	cw.Flush()
-	return cw.Error()
+	return writeCSV(w, rows)
 }
 
 // ExportFocusSessionsCSV writes the Pomodoro phases started in [from, to).
@@ -477,21 +481,40 @@ func ExportFocusSessionsCSV(w io.Writer, src Source, from, to time.Time) error {
 	if err != nil {
 		return err
 	}
-	tasks, _ := src.Tasks()
+	tasks, err := src.Tasks()
+	if err != nil {
+		return err
+	}
 	tt := map[int64]string{}
 	for _, t := range tasks {
 		tt[t.ID] = t.Title
 	}
-	cw := csv.NewWriter(w)
-	cw.Write([]string{"started", "ended", "kind", "planned_sec", "actual_sec", "paused_sec", "completed", "interrupt_reason", "task"})
+	rows := [][]string{{"started", "ended", "kind", "planned_sec", "actual_sec", "paused_sec", "completed", "interrupt_reason", "task"}}
 	for _, f := range sessions {
 		end := ""
 		if !f.EndedAt.IsZero() {
 			end = f.EndedAt.Format(time.RFC3339)
 		}
-		cw.Write([]string{f.StartedAt.Format(time.RFC3339), end, string(f.Kind), strconv.Itoa(f.PlannedSec), strconv.Itoa(f.ActualSec),
-			strconv.Itoa(f.PausedSec), strconv.FormatBool(f.Completed), f.InterruptReason, tt[f.TaskID]})
+		rows = append(rows, []string{f.StartedAt.Format(time.RFC3339), end, string(f.Kind), strconv.Itoa(f.PlannedSec), strconv.Itoa(f.ActualSec),
+			strconv.Itoa(f.PausedSec), strconv.FormatBool(f.Completed), cell(f.InterruptReason), cell(tt[f.TaskID])})
 	}
-	cw.Flush()
+	return writeCSV(w, rows)
+}
+
+func writeCSV(w io.Writer, rows [][]string) error {
+	cw := csv.NewWriter(w)
+	if err := cw.WriteAll(rows); err != nil {
+		return err
+	}
 	return cw.Error()
+}
+
+// cell makes text typed by the user safe to open in a spreadsheet: Excel
+// and Sheets run a cell starting with = + - @ (or a tab or carriage return
+// before one) as a formula, e.g. =HYPERLINK(...). A leading ' keeps it text.
+func cell(s string) string {
+	if s != "" && strings.ContainsRune("=+-@\t\r", rune(s[0])) {
+		return "'" + s
+	}
+	return s
 }

@@ -95,7 +95,7 @@ func TestComputeReport(t *testing.T) {
 	}
 
 	var buf bytes.Buffer
-	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1)); err != nil {
+	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1), now); err != nil {
 		t.Fatal(err)
 	}
 	if lines := strings.Count(buf.String(), "\n"); lines != 4 || !strings.Contains(buf.String(), "pomodoro,Vocab") {
@@ -163,5 +163,42 @@ func TestProductiveTimeWithWebsites(t *testing.T) {
 	r, _ = Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
 	if u := r.Usage[0]; u.Productive != 1800 || u.Distracting != 1200 || u.Neutral != 300 {
 		t.Fatalf("sites only %+v", u)
+	}
+}
+
+// Exported text that a spreadsheet would run as a formula is kept as text,
+// and a running entry has its seconds so far.
+func TestCSVExportIsSafe(t *testing.T) {
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	evil := `=HYPERLINK("http://evil.example","x")`
+	task, _ := s.SaveTask(model.Task{Title: evil})
+	s.StartTimeEntry(model.TimeEntry{TaskID: task.ID, Source: model.EntryManual, Start: day.Add(9 * time.Hour), End: day.Add(10 * time.Hour), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{TaskID: task.ID, Source: model.EntryManual, Start: day.Add(11 * time.Hour)}) // running
+	var buf bytes.Buffer
+	if err := ExportTimeEntriesCSV(&buf, s, day, AddDays(day, 1), day.Add(11*time.Hour+10*time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	out := buf.String()
+	if strings.Contains(out, `,"=HYPERLINK(`) || strings.Contains(out, ",=HYPERLINK(") || !strings.Contains(out, `"'=HYPERLINK(`) {
+		t.Fatalf("formula exported unescaped:\n%s", out)
+	}
+	if !strings.Contains(out, ",,600,manual,") {
+		t.Fatalf("running entry should have its 600 s so far:\n%s", out)
+	}
+	f, _ := s.StartFocusSession(model.FocusSession{TaskID: task.ID, Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: day.Add(14 * time.Hour)})
+	f.EndedAt, f.ActualSec, f.InterruptReason = day.Add(14*time.Hour+10*time.Minute), 600, "@SUM(A1:A9)"
+	s.FinishFocusSession(f)
+	buf.Reset()
+	if err := ExportFocusSessionsCSV(&buf, s, day, AddDays(day, 1)); err != nil {
+		t.Fatal(err)
+	}
+	if out := buf.String(); !strings.Contains(out, ",'@SUM(A1:A9),") || !strings.Contains(out, `"'=HYPERLINK(`) {
+		t.Fatalf("formula exported unescaped:\n%s", out)
+	}
+	for in, want := range map[string]string{"-1": "'-1", "+x": "'+x", "\tx": "'\tx", "a=b": "a=b", "": ""} {
+		if got := cell(in); got != want {
+			t.Errorf("cell(%q) = %q, want %q", in, got, want)
+		}
 	}
 }
