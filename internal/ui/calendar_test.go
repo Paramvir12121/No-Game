@@ -341,3 +341,16 @@ func TestCalendarDaylightSaving(t *testing.T) {
 		t.Errorf("the now line at 15:30 is drawn at %v", h)
 	}
 }
+
+// A day's focused time counts overlapping entries once, as Stats does.
+func TestCalendarFocusCountsOverlapsOnce(t *testing.T) {
+	start := time.Date(2026, 10, 5, 0, 0, 0, 0, time.Local)
+	at := start.Add(10 * time.Hour)
+	w := &app.CalWeek{Start: start, Focus: []model.TimeEntry{
+		{Source: model.EntryPomodoro, Start: at, End: at.Add(time.Hour), Seconds: 3600},
+		{Source: model.EntryManual, Start: at.Add(30 * time.Minute), End: at.Add(90 * time.Minute), Seconds: 3600},
+	}}
+	if got := focusPerDay(w)[0]; got != 90*60 {
+		t.Fatalf("Monday focused %d s, want 5400 (10:00–11:30)", got)
+	}
+}

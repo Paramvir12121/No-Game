@@ -409,6 +409,24 @@ type span struct {
 	taskID     int64
 }
 
+// MergeOverlaps returns time entries that don't overlap, with overlapping
+// time counted once the way the report counts it (see flatten), so other
+// views (the Calendar) add up to the same as Stats. Entries with no time are
+// left out; the results carry only the task, times and seconds.
+func MergeOverlaps(es []model.TimeEntry) []model.TimeEntry {
+	var in []span
+	for _, e := range es {
+		if e.End.After(e.Start) && e.Seconds > 0 {
+			in = append(in, span{start: e.Start, end: e.End, secs: e.Seconds, taskID: e.TaskID})
+		}
+	}
+	out := make([]model.TimeEntry, 0, len(in))
+	for _, sp := range flatten(in) {
+		out = append(out, model.TimeEntry{TaskID: sp.taskID, Start: sp.start, End: sp.end, Seconds: sp.secs})
+	}
+	return out
+}
+
 // flatten returns spans that don't overlap. Where spans overlap, the time
 // goes to the one that worked the larger share of its length (a paused
 // Pomodoro worked less than its wall time), the one that started first on

@@ -132,7 +132,7 @@ func focusDone(w *app.CalWeek) (byFocus map[int][]app.CalTask, inFocus map[int]b
 // focusPerDay is the time worked on each day of the week, in seconds.
 func focusPerDay(w *app.CalWeek) [7]int {
 	var out [7]int
-	for _, e := range w.Focus {
+	for _, e := range stats.MergeOverlaps(w.Focus) { // overlapping time counts once, as in Stats
 		for i := 0; i < 7; i++ {
 			ds, de := stats.AddDays(w.Start, i), stats.AddDays(w.Start, i+1)
 			s, en := maxTime(e.Start, ds), minTime(e.End, de)
