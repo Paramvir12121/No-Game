@@ -29,6 +29,7 @@ type schedPage struct {
 	u      *UI
 	root   fyne.CanvasObject
 	start  time.Time // Monday of the week shown
+	thisWk time.Time // Monday of the current week at the last refresh
 	week   *app.CalWeek
 	weekLb *widget.Label
 	sum    *widget.Label
@@ -43,6 +44,7 @@ type schedPage struct {
 
 func newSchedPage(u *UI) *schedPage {
 	p := &schedPage{u: u, start: app.WeekStart(time.Now())}
+	p.thisWk = p.start
 	p.head = newChart(fyne.NewSize(chartMinW, calHeadH), nil)
 	p.head.onTap = p.tapped
 	p.strip = newChart(fyne.NewSize(chartMinW, calRowH), nil)
@@ -83,6 +85,14 @@ func (p *schedPage) showWeek(t time.Time) {
 
 func (p *schedPage) refresh() {
 	now := time.Now()
+	// The app stays in the tray for days: when a new week begins, the
+	// calendar moves on with it, unless another week was picked.
+	if cur := app.WeekStart(now); !cur.Equal(p.thisWk) {
+		if p.start.Equal(p.thisWk) {
+			p.start, p.placed = cur, false
+		}
+		p.thisWk = cur
+	}
 	w, err := p.u.svc.CalendarWeek(p.start)
 	if err != nil {
 		showErr(p.u.w, err)

@@ -8,6 +8,7 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 )
 
@@ -134,5 +135,26 @@ func TestAddTimeDefaultsAfterMidnight(t *testing.T) {
 	day, start := addTimeDefaults(now)
 	if day.Day() != 15 || start != "23:30" {
 		t.Fatalf("suggests %s %s", day.Format("2 Jan"), start)
+	}
+}
+
+// The app lives in the tray for days: the calendar follows the current
+// week, unless another week was picked.
+func TestCalendarMovesOnToTheNewWeek(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	p := u.sched
+	// As if the app had been started two weeks ago, on that week.
+	old := app.WeekStart(time.Now().AddDate(0, 0, -14))
+	p.start, p.thisWk = old, old
+	u.showPage(pageSched)
+	if !p.week.Start.Equal(app.WeekStart(time.Now())) {
+		t.Fatalf("shows the week of %s, not this week", p.week.Start.Format("2 Jan"))
+	}
+	// A week picked by hand stays, minute after minute.
+	p.showWeek(time.Now().AddDate(0, 0, 21))
+	u.everyMinute()
+	if p.week.Start.Equal(app.WeekStart(time.Now())) {
+		t.Fatal("a week picked by hand should stay")
 	}
 }
