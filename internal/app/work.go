@@ -316,7 +316,9 @@ func (s *Service) StartStopwatch(taskID int64) error {
 	return nil
 }
 
-// StopStopwatch stops the manual timer.
+// StopStopwatch stops the manual timer. If the computer slept since its
+// last heartbeat, it ends there: the sleep isn't work. (Heartbeats split a
+// timer that runs on after a sleep, see store.HeartbeatTimeEntries.)
 func (s *Service) StopStopwatch() error {
 	s.mu.Lock()
 	e := s.stopwatch
@@ -325,7 +327,7 @@ func (s *Service) StopStopwatch() error {
 	if e == nil {
 		return nil
 	}
-	err := s.st.FinishTimeEntry(e.ID, s.now(), -1)
+	err := s.st.StopTimeEntry(e.ID, s.now())
 	s.emit(Event{Kind: EvTime})
 	return err
 }

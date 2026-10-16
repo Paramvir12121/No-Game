@@ -108,16 +108,49 @@ func (s *Store) FinishTimeEntry(id int64, end time.Time, seconds int) error {
 	return err
 }
 
-// HeartbeatTimeEntries marks the given running entries alive at t.
+// SleepGap is how long without a heartbeat means the computer slept (or
+// the app wasn't running): the app beats running entries every minute.
+const SleepGap = 2 * time.Minute
+
+// HeartbeatTimeEntries marks the given running entries alive at t. A
+// running manual timer whose last heartbeat is more than SleepGap old went
+// through a sleep: the time before it is kept as a finished entry ending at
+// that heartbeat, and the running entry (same ID) starts again at t, so the
+// sleep isn't counted as work.
 func (s *Store) HeartbeatTimeEntries(ids []int64, t time.Time) error {
 	return s.tx(func(tx *sql.Tx) error {
 		for _, id := range ids {
+			if _, err := tx.Exec(`INSERT INTO time_entries (task_id, source, source_id, start_at, end_at, seconds, heartbeat_at)
+				SELECT task_id, source, source_id, start_at, heartbeat_at, heartbeat_at - start_at, heartbeat_at FROM time_entries
+				WHERE id = ? AND end_at IS NULL AND source = ? AND ? - heartbeat_at > ? AND heartbeat_at > start_at`,
+				id, model.EntryManual, t.Unix(), int64(SleepGap/time.Second)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(`UPDATE time_entries SET start_at = ? WHERE id = ? AND end_at IS NULL AND source = ? AND ? - heartbeat_at > ?`,
+				t.Unix(), id, model.EntryManual, t.Unix(), int64(SleepGap/time.Second)); err != nil {
+				return err
+			}
 			if _, err := tx.Exec(`UPDATE time_entries SET heartbeat_at = ? WHERE id = ? AND end_at IS NULL`, t.Unix(), id); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// StopTimeEntry ends a running entry at end, or at its last heartbeat when
+// that is more than SleepGap earlier: the computer slept since, and the
+// time asleep isn't work.
+func (s *Store) StopTimeEntry(id int64, end time.Time) error {
+	_, err := s.db.Exec(`UPDATE time_entries SET
+		end_at = CASE WHEN ? - heartbeat_at > ? THEN heartbeat_at ELSE ? END,
+		seconds = MAX(0, CASE WHEN ? - heartbeat_at > ? THEN heartbeat_at ELSE ? END - start_at),
+		heartbeat_at = CASE WHEN ? - heartbeat_at > ? THEN heartbeat_at ELSE ? END
+		WHERE id = ? AND end_at IS NULL`,
+		end.Unix(), int64(SleepGap/time.Second), end.Unix(),
+		end.Unix(), int64(SleepGap/time.Second), end.Unix(),
+		end.Unix(), int64(SleepGap/time.Second), end.Unix(), id)
+	return err
 }
 
 // CloseDanglingTimeEntries ends every running entry at its last heartbeat.

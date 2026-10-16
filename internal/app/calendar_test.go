@@ -164,3 +164,30 @@ func TestAddTimeOverlapping(t *testing.T) {
 		t.Fatal("overlapping the running Pomodoro should be refused")
 	}
 }
+
+// A manual timer left running while the computer sleeps doesn't count the
+// sleep, whether it is stopped before or after the first heartbeat.
+func TestStopwatchThroughSleep(t *testing.T) {
+	for _, beatAfterWaking := range []bool{false, true} {
+		e := newEnv(t)
+		e.now = time.Date(2026, 10, 6, 22, 0, 0, 0, time.Local)
+		e.s.StartStopwatch(0)
+		e.now = e.now.Add(time.Minute)
+		e.s.heartbeat(e.now) // asleep from 22:01 to 07:00
+		e.now = time.Date(2026, 10, 7, 7, 0, 0, 0, time.Local)
+		if beatAfterWaking {
+			e.s.heartbeat(e.now)
+			e.now = e.now.Add(time.Minute)
+			e.s.heartbeat(e.now)
+		}
+		e.s.StopStopwatch()
+		r, _ := e.s.Report(time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local), time.Date(2026, 10, 8, 0, 0, 0, 0, time.Local))
+		want := 60
+		if beatAfterWaking {
+			want = 120
+		}
+		if r.TotalFocusSec != want {
+			t.Errorf("beat after waking %v: %d s of focus, want %d", beatAfterWaking, r.TotalFocusSec, want)
+		}
+	}
+}
