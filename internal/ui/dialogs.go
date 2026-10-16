@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"errors"
 	"image/color"
+	"strings"
+	"sync"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -9,6 +12,8 @@ import (
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/app"
 )
 
 // The app's dialogs replace Fyne's, whose padding and title size are fixed
@@ -25,13 +30,25 @@ const (
 
 type modal struct {
 	pop      *widget.PopUp
+	canvas   fyne.Canvas
+	overlay  fyne.CanvasObject // the pop-up's overlay while it shows
 	callback func(bool)
+	confirm  bool              // has a confirm button: Enter confirms
+	check    func() error      // a checked form's confirm; an error keeps it open
+	errText  *widget.Label     // the error that kept it open
+	content  fyne.CanvasObject // walked for the fields to focus and submit
 }
 
+// dialogMaxH is the share of the window a dialog may take; taller content
+// scrolls, so the buttons and the fields at the end stay in view.
+const dialogMaxH = 0.85
+
 // newModal builds a dialog; buttons answer false (dismiss) or true (confirm).
-// An empty confirm text leaves only the dismiss button.
+// An empty confirm text leaves only the dismiss button. Esc dismisses it,
+// Enter confirms it (in a one-line field too), and the first text field
+// has the focus.
 func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callback func(bool), w fyne.Window) *modal {
-	m := &modal{callback: callback}
+	m := &modal{canvas: w.Canvas(), callback: callback, confirm: confirm != "", content: content}
 	heading := canvas.NewText(title, cInk())
 	heading.TextSize = dialogTitleSize
 	heading.TextStyle = headingStyle
@@ -46,13 +63,26 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 		no.SetIcon(nil)
 		no.Importance = widget.HighImportance
 	}
+	m.errText = widget.NewLabel("")
+	m.errText.Importance = widget.DangerImportance
+	m.errText.Wrapping = fyne.TextWrapWord
+	m.errText.Hide()
 
 	minW := canvas.NewRectangle(color.Transparent)
 	minW.SetMinSize(fyne.NewSize(dialogMinW, 0))
-	body := container.NewBorder(
-		container.New(layout.NewCustomPaddedLayout(0, dialogGap, 0, 0), heading),
-		container.New(layout.NewCustomPaddedLayout(dialogGap, 0, 0, 0), buttons),
-		nil, nil, content)
+	top := container.New(layout.NewCustomPaddedLayout(0, dialogGap, 0, 0), heading)
+	bottom := container.NewVBox(m.errText, container.New(layout.NewCustomPaddedLayout(dialogGap, 0, 0, 0), buttons))
+	// The title, the error and the buttons stay put; the content scrolls
+	// when the window is too short for it.
+	room := func() float32 {
+		h := m.canvas.Size().Height
+		if h <= 0 {
+			return 0 // not shown yet: no limit
+		}
+		return max(h*dialogMaxH-top.MinSize().Height-bottom.MinSize().Height-2*dialogPadV, 80)
+	}
+	scroll := container.NewVScroll(content)
+	body := container.NewBorder(top, bottom, nil, nil, container.New(&cappedLayout{room: room}, scroll))
 
 	blur := canvas.NewBlur(16)
 	blur.CornerRadius = glassRadius
@@ -66,7 +96,85 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	panel := container.NewStack(blur, bg, minW,
 		container.New(layout.NewCustomPaddedLayout(dialogPadV, dialogPadV, dialogPadH, dialogPadH), body))
 	m.pop = widget.NewModalPopUp(panel, w.Canvas())
+	if m.confirm {
+		// Enter in a one-line field confirms, unless the field does
+		// something of its own with it (such as adding a step).
+		eachEntry(content, func(e *widget.Entry) {
+			if !e.MultiLine && e.OnSubmitted == nil {
+				e.OnSubmitted = func(string) { m.answer(true) }
+			}
+		})
+	}
 	return m
+}
+
+// cappedLayout gives a scroll its content's height, up to room (0 = no
+// limit), so a short dialog fits its content and a long one scrolls.
+type cappedLayout struct{ room func() float32 }
+
+func (l *cappedLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	s := objs[0].(*container.Scroll).Content.MinSize()
+	if r := l.room(); r > 0 && s.Height > r {
+		s.Height = r
+	}
+	return s
+}
+
+func (l *cappedLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	objs[0].Move(fyne.NewPos(0, 0))
+	objs[0].Resize(size)
+}
+
+// eachEntry calls f for every text field in o, a dialog's content.
+func eachEntry(o fyne.CanvasObject, f func(*widget.Entry)) {
+	switch x := o.(type) {
+	case *widget.Entry:
+		f(x)
+	case *widget.SelectEntry:
+		f(&x.Entry)
+	case *widget.DateEntry:
+		f(&x.Entry)
+	case *fyne.Container:
+		for _, k := range x.Objects {
+			eachEntry(k, f)
+		}
+	case *widget.Form:
+		for _, it := range x.Items {
+			eachEntry(it.Widget, f)
+		}
+	case *container.Scroll:
+		eachEntry(x.Content, f)
+	}
+}
+
+// firstField is the first text field in o that can take the focus.
+func firstField(o fyne.CanvasObject) fyne.Focusable {
+	var found fyne.Focusable
+	var walk func(o fyne.CanvasObject)
+	walk = func(o fyne.CanvasObject) {
+		if found != nil || !o.Visible() {
+			return
+		}
+		switch x := o.(type) {
+		case *widget.Entry, *widget.SelectEntry, *widget.DateEntry:
+			if d, ok := o.(fyne.Disableable); ok && d.Disabled() {
+				return
+			}
+			found = x.(fyne.Focusable)
+		case *fyne.Container:
+			for _, k := range x.Objects {
+				walk(k)
+			}
+		case *widget.Form:
+			for _, it := range x.Items {
+				walk(it.Widget)
+			}
+		case *container.Scroll:
+			walk(x.Content)
+		}
+	}
+	walk(o)
+	return found
 }
 
 // dialogFill is a little more solid than a panel: a dialog sits over
@@ -76,14 +184,109 @@ func dialogFill() color.Color {
 }
 
 func (m *modal) answer(ok bool) {
+	if ok && m.check != nil {
+		if err := m.check(); err != nil {
+			m.showError(err)
+			return // stays open with everything typed
+		}
+	}
 	m.Hide()
 	if m.callback != nil {
 		m.callback(ok)
 	}
 }
 
-func (m *modal) Show() { m.pop.Show() }
-func (m *modal) Hide() { m.pop.Hide() }
+// showError shows why a checked form can't be saved yet, under the form.
+func (m *modal) showError(err error) {
+	msg := err.Error()
+	if len(msg) > 0 {
+		msg = strings.ToUpper(msg[:1]) + msg[1:]
+	}
+	m.errText.SetText(msg)
+	m.errText.Show()
+	m.relayout()
+}
+
+// relayout fits and centres the dialog again after its content grew.
+func (m *modal) relayout() {
+	if m.overlay != nil {
+		m.overlay.Refresh()
+	}
+}
+
+func (m *modal) Show() {
+	m.pop.Show()
+	m.overlay = m.canvas.Overlays().Top()
+	modalKeys.open(m)
+	if f := firstField(m.content); f != nil {
+		m.canvas.Focus(f)
+	}
+}
+
+func (m *modal) Hide() {
+	modalKeys.close(m)
+	m.pop.Hide()
+}
+
+// typedKey answers the dialog from the keyboard. A text field with the
+// focus gets the keys itself (Enter there is set up in newModal).
+func (m *modal) typedKey(e *fyne.KeyEvent) {
+	switch e.Name {
+	case fyne.KeyEscape:
+		m.answer(false)
+	case fyne.KeyReturn, fyne.KeyEnter:
+		m.answer(m.confirm) // a dialog with one button: Enter is that button
+	}
+}
+
+// modalKeys sends the window's keys to the dialog on top. The window's own
+// key handler is kept for everything else.
+var modalKeys = &keyRouter{open_: map[fyne.CanvasObject]*modal{}, hooked: map[fyne.Canvas]bool{}}
+
+type keyRouter struct {
+	mu     sync.Mutex
+	open_  map[fyne.CanvasObject]*modal // by the overlay showing them
+	hooked map[fyne.Canvas]bool
+}
+
+func (k *keyRouter) open(m *modal) {
+	k.mu.Lock()
+	k.open_[m.overlay] = m
+	hook := !k.hooked[m.canvas]
+	k.hooked[m.canvas] = true
+	k.mu.Unlock()
+	if !hook {
+		return
+	}
+	c := m.canvas
+	prev := c.OnTypedKey()
+	c.SetOnTypedKey(func(e *fyne.KeyEvent) {
+		if top := k.top(c); top != nil {
+			top.typedKey(e)
+			return
+		}
+		if prev != nil {
+			prev(e)
+		}
+	})
+}
+
+func (k *keyRouter) close(m *modal) {
+	k.mu.Lock()
+	delete(k.open_, m.overlay)
+	k.mu.Unlock()
+}
+
+// top is the dialog on top of the canvas, if the top overlay is one.
+func (k *keyRouter) top(c fyne.Canvas) *modal {
+	o := c.Overlays().Top()
+	if o == nil {
+		return nil
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.open_[o]
+}
 
 // Resize asks for a size; the dialog never gets smaller than its content.
 func (m *modal) Resize(s fyne.Size) { m.pop.Resize(s) }
@@ -91,6 +294,35 @@ func (m *modal) Resize(s fyne.Size) { m.pop.Resize(s) }
 // newForm is a dialog with a form of items.
 func newForm(title, confirm, dismiss string, items []*widget.FormItem, callback func(bool), w fyne.Window) *modal {
 	return newModal(title, confirm, dismiss, widget.NewForm(items...), callback, w)
+}
+
+// newCheckedForm is a form whose confirm button runs save. If save fails
+// the dialog stays open, with everything typed, and says why under the
+// form. When blocking makes the change need the password, a Password
+// field appears and save gets what is typed in it.
+func newCheckedForm(title, confirm string, items []*widget.FormItem, save func(pw string) error, w fyne.Window) *modal {
+	form := widget.NewForm(items...)
+	m := newModal(title, confirm, "Cancel", form, nil, w)
+	pw := widget.NewPasswordEntry()
+	pw.SetPlaceHolder("Password")
+	pw.OnSubmitted = func(string) { m.answer(true) }
+	asked := false
+	m.check = func() error {
+		err := save(pw.Text)
+		if !errors.Is(err, app.ErrPassword) {
+			return err
+		}
+		if !asked {
+			asked = true
+			form.AppendItem(widget.NewFormItem("Password", pw))
+			err = errors.New("blocking is on, so this needs the password")
+		} else {
+			pw.SetText("")
+		}
+		m.canvas.Focus(pw)
+		return err
+	}
+	return m
 }
 
 func showForm(title, confirm, dismiss string, items []*widget.FormItem, callback func(bool), w fyne.Window) {
