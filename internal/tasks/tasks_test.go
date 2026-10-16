@@ -105,3 +105,25 @@ func TestRepeatDays(t *testing.T) {
 		}
 	}
 }
+
+// Where summer time starts at midnight (America/Santiago, Sunday 6
+// September 2026), dates still land on the right day.
+func TestDatesWhereMidnightIsSkipped(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	sat := time.Date(2026, 9, 5, 0, 30, 0, 0, loc)
+	for text, want := range map[string]string{
+		"Essay 2026-09-06": "2026-09-06 23:59",
+		"Essay tomorrow":   "2026-09-06 23:59",
+		"Essay sun":        "2026-09-06 23:59",
+		"Essay mon":        "2026-09-07 23:59",
+		"Essay in 2 days":  "2026-09-07 23:59",
+	} {
+		p, _ := ParseQuickAdd(text, sat)
+		if got := p.Due.Format("2006-01-02 15:04"); got != want {
+			t.Errorf("%q: due %s, want %s", text, got, want)
+		}
+	}
+}

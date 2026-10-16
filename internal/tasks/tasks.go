@@ -86,9 +86,12 @@ func ValidRecurrence(rule string) bool {
 	return ok && (rule == "" || days != [7]bool{})
 }
 
+// addDays returns noon n calendar days after t's date. Only the date is
+// used: going by noon, which always exists, keeps each step on the next
+// date where midnight is skipped (summer time starting at 00:00).
 func addDays(t time.Time, n int) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), 0, t.Location())
+	return time.Date(y, m, d+n, 12, 0, 0, 0, t.Location())
 }
 
 // DayNames are the short weekday names, Sunday first.
@@ -236,12 +239,12 @@ func ParseQuickAdd(s string, now time.Time) (Parsed, error) {
 			}
 			date = d
 		case len(tok) == 10 && tok[4] == '-' && tok[7] == '-':
-			d, err := time.ParseInLocation("2006-01-02", tok, now.Location())
+			d, err := time.Parse("2006-01-02", tok)
 			if err != nil {
 				title = append(title, tok)
 				continue
 			}
-			date = d
+			date = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, now.Location())
 		case timeRe.MatchString(low) && (strings.Contains(low, ":") || strings.HasSuffix(low, "am") || strings.HasSuffix(low, "pm")):
 			m := timeRe.FindStringSubmatch(low)
 			h, _ := strconv.Atoi(m[1])

@@ -52,7 +52,7 @@ func (s *Service) closeDays(now time.Time) error {
 	if err != nil {
 		return err
 	}
-	from, err := time.ParseInLocation(stats.DayLayout, closed, now.Location())
+	from, err := stats.ParseDay(closed, now.Location())
 	if err != nil {
 		from = yesterday
 	}

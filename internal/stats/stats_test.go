@@ -211,3 +211,67 @@ func TestCSVExportIsSafe(t *testing.T) {
 		}
 	}
 }
+
+// In zones where summer time starts at midnight (America/Santiago on
+// Sunday 6 September 2026: 00:00 becomes 01:00), that day starts at 01:00
+// and days are still one per date.
+func TestDaysWhereMidnightIsSkipped(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	old := time.Local
+	time.Local = loc
+	defer func() { time.Local = old }()
+
+	now := time.Date(2026, 9, 6, 12, 0, 0, 0, loc)
+	start := StartOfDay(now)
+	if start.Format("2006-01-02 15:04") != "2026-09-06 01:00" || !start.Equal(time.Date(2026, 9, 6, 4, 0, 0, 0, time.UTC)) {
+		t.Errorf("StartOfDay(%v) = %v", now, start)
+	}
+	if got := StartOfDay(time.Date(2026, 9, 5, 23, 30, 0, 0, loc)); got.Format("2006-01-02 15:04") != "2026-09-05 00:00" {
+		t.Errorf("StartOfDay of Saturday = %v", got)
+	}
+	sat := time.Date(2026, 9, 5, 0, 0, 0, 0, loc)
+	if got := AddDays(sat, 1); !got.Equal(start) {
+		t.Errorf("AddDays(Saturday, 1) = %v, want %v", got, start)
+	}
+	if got := AddDays(start, 1); got.Format("2006-01-02 15:04") != "2026-09-07 00:00" {
+		t.Errorf("AddDays(Sunday, 1) = %v", got)
+	}
+	if got := AddDays(start, -1); !got.Equal(sat) {
+		t.Errorf("AddDays(Sunday, -1) = %v", got)
+	}
+	if got := AddDays(time.Date(2026, 9, 5, 0, 30, 0, 0, loc), 1); got.Format("2006-01-02 15:04") != "2026-09-06 01:30" {
+		t.Errorf("00:30 the next day = %v, want 01:30 (00:30 is skipped)", got)
+	}
+	if got := AddDays(time.Date(2026, 9, 5, 15, 0, 0, 0, loc), 2); got.Format("2006-01-02 15:04") != "2026-09-07 15:00" {
+		t.Errorf("AddDays keeps the time: %v", got)
+	}
+	if got, _ := ParseDay("2026-09-06", loc); !got.Equal(start) {
+		t.Errorf("ParseDay = %v", got)
+	}
+	for i := -40; i <= 40; i++ { // one day per date, every date, all year round
+		d := AddDays(sat, i)
+		if want := time.Date(2026, 9, 5+i, 12, 0, 0, 0, loc).Format(DayLayout); d.Format(DayLayout) != want || !d.Equal(StartOfDay(d)) {
+			t.Errorf("AddDays(Saturday, %d) = %v, want the start of %s", i, d, want)
+		}
+	}
+
+	s := newStore(t)
+	satAt, sunAt := time.Date(2026, 9, 5, 10, 0, 0, 0, loc), time.Date(2026, 9, 6, 10, 0, 0, 0, loc)
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: satAt, End: satAt.Add(time.Hour), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: sunAt, End: sunAt.Add(30 * time.Minute), Seconds: 1800})
+	r, err := Compute(s, start, AddDays(start, 1), now, nil) // what Today does
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.TotalFocusSec != 1800 || len(r.Days) != 1 {
+		t.Errorf("Sunday shows %d s over %v, want Sunday's 1800", r.TotalFocusSec, r.Days)
+	}
+	from := time.Date(2026, 9, 1, 0, 0, 0, 0, loc)
+	r, _ = Compute(s, from, AddDays(from, 10), now, nil)
+	if len(r.Days) != 10 || r.FocusSec[4] != 3600 || r.FocusSec[5] != 1800 {
+		t.Errorf("10 days: %v, focus %v", r.Days, r.FocusSec)
+	}
+}

@@ -72,7 +72,7 @@ func (s *Service) CalendarWeek(start time.Time) (*CalWeek, error) {
 	}
 	logged := map[key]bool{}
 	for _, e := range log {
-		day, err := time.ParseInLocation(stats.DayLayout, e.Day, now.Location())
+		day, err := stats.ParseDay(e.Day, now.Location())
 		if err != nil {
 			continue
 		}

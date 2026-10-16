@@ -20,16 +20,47 @@ import (
 // DayLayout is the key format for days.
 const DayLayout = "2006-01-02"
 
-// StartOfDay returns local midnight of t.
+// StartOfDay returns the first instant of t's date: midnight, or where
+// midnight doesn't exist because summer time starts at 00:00 (Chile, Cuba,
+// Paraguay, Egypt), the moment the clocks jump forward. Go turns a missing
+// midnight into 23:00 the day before, which would put a day's start on the
+// previous date.
 func StartOfDay(t time.Time) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	s := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
+	if s.Day() != d {
+		_, s = s.ZoneBounds() // the end of the zone in effect: the jump
+	}
+	return s
 }
 
-// AddDays adds n calendar days (DST-safe).
+// AddDays moves t by n calendar days. The start of a day gives the start of
+// that day; another time keeps its clock time (moved past the jump if the
+// clocks skip it that day). It goes by date, so a day that starts at 01:00
+// doesn't shift the days after it.
 func AddDays(t time.Time, n int) time.Time {
 	y, m, d := t.Date()
-	return time.Date(y, m, d+n, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	day := time.Date(y, m, d+n, 12, 0, 0, 0, t.Location()) // noon always exists
+	if t.Equal(StartOfDay(t)) {
+		return StartOfDay(day)
+	}
+	y, m, d = day.Date()
+	out := time.Date(y, m, d, t.Hour(), t.Minute(), t.Second(), t.Nanosecond(), t.Location())
+	if out.Day() != d { // in the gap before the clocks jump forward
+		h, mi, sec := t.Clock()
+		out = StartOfDay(day).Add(time.Duration(h)*time.Hour + time.Duration(mi)*time.Minute +
+			time.Duration(sec)*time.Second + time.Duration(t.Nanosecond()))
+	}
+	return out
+}
+
+// ParseDay reads a day key (DayLayout) as the start of that day in loc.
+func ParseDay(s string, loc *time.Location) (time.Time, error) {
+	t, err := time.Parse(DayLayout, s)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return StartOfDay(time.Date(t.Year(), t.Month(), t.Day(), 12, 0, 0, 0, loc)), nil
 }
 
 // Named is a labelled number.

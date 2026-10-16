@@ -74,3 +74,64 @@ Wed Stretch missed`
 		t.Fatalf("next week has %d tasks, %d focus entries", n, len(w.Focus))
 	}
 }
+
+// santiagoEnv runs a test in America/Santiago, where summer time starts at
+// midnight: on Sunday 6 September 2026, 00:00 becomes 01:00.
+func santiagoEnv(t *testing.T, now time.Time) *env {
+	t.Helper()
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip(err)
+	}
+	old := time.Local
+	time.Local = loc
+	t.Cleanup(func() { time.Local = old })
+	e := newEnv(t)
+	y, m, d := now.Date()
+	h, mi, s := now.Clock()
+	e.now = time.Date(y, m, d, h, mi, s, 0, loc)
+	return e
+}
+
+// The week with the skipped midnight has seven days, each task on its
+// own day.
+func TestCalendarWhereMidnightIsSkipped(t *testing.T) {
+	e := santiagoEnv(t, time.Date(2026, 8, 31, 8, 0, 0, 0, time.UTC)) // Monday
+	e.s.closeDays(e.now)
+	e.s.QuickAdd("Gym *sat")
+	e.s.QuickAdd("Essay 2026-09-06") // due Sunday
+	w, err := e.s.CalendarWeek(e.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, x := range w.Tasks {
+		got = append(got, x.Day.Format("Mon 2 15:04")+" "+x.Title)
+	}
+	if want := "Sat 5 00:00 Gym|Sun 6 01:00 Essay"; strings.Join(got, "|") != want {
+		t.Fatalf("tasks %q, want %q", strings.Join(got, "|"), want)
+	}
+}
+
+// Each day is closed once, the one with the skipped midnight too: a daily
+// task not ticked has a "not done" entry for every day.
+func TestCloseDaysWhereMidnightIsSkipped(t *testing.T) {
+	e := santiagoEnv(t, time.Date(2026, 9, 1, 8, 0, 0, 0, time.UTC))
+	e.s.closeDays(e.now)
+	e.s.QuickAddDaily("Stretch")
+	for d := 2; d <= 10; d++ { // just after each midnight, yesterday is closed
+		e.now = time.Date(2026, 9, d, 2, 0, 30, 0, e.now.Location())
+		if err := e.s.closeDays(e.now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	log, _ := e.st.TaskLog("2026-09-01", "2026-09-09")
+	var days []string
+	for _, x := range log {
+		days = append(days, x.Day)
+	}
+	sort.Strings(days)
+	if got := strings.Join(days, " "); got != "2026-09-01 2026-09-02 2026-09-03 2026-09-04 2026-09-05 2026-09-06 2026-09-07 2026-09-08 2026-09-09" {
+		t.Fatalf("history for %s", got)
+	}
+}
