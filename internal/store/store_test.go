@@ -1,7 +1,9 @@
 package store
 
 import (
+	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -251,5 +253,36 @@ func TestDailyAndTodosMigration(t *testing.T) {
 	log, _ := s.TaskLog("2026-10-10", "2026-10-10")
 	if len(log) != 2 || !log[0].Daily || log[1].Daily || log[1].TaskID != essay.ID {
 		t.Fatalf("history from completed tasks: %+v", log)
+	}
+}
+
+// A data folder whose path has a character with a meaning in a file: URI
+// (a user name like "Jo#n") still holds the database, where it should be.
+func TestOpenPathWithURICharacters(t *testing.T) {
+	names := []string{"C#dev", "a%41b", "100%", "x&y=z"}
+	if runtime.GOOS != "windows" { // not allowed in Windows file names
+		names = append(names, "what?")
+	}
+	for _, name := range names {
+		path := filepath.Join(t.TempDir(), name, "nogame.db")
+		s, err := Open(path)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		s.SetKV("probe", "1")
+		s.Close()
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s: database not at %s: %v", name, path, err)
+			continue
+		}
+		s, err = Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if v, ok, _ := s.GetKV("probe"); !ok || v != "1" {
+			t.Errorf("%s: reopened database lost its data", name)
+		}
+		s.Close()
 	}
 }

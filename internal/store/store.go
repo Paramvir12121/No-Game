@@ -47,7 +47,7 @@ func Open(path string) (*Store, error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, err
 		}
-		dsn = "file:" + filepath.ToSlash(path) +
+		dsn = "file:" + uriPath(path) +
 			"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
 	}
 	db, err := sql.Open("sqlite", dsn)
@@ -63,6 +63,13 @@ func Open(path string) (*Store, error) {
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
 	return s, nil
+}
+
+// uriPath escapes path for a file: URI. SQLite reads ? as the start of the
+// options, # as a fragment and %xx as an escaped character, so a folder
+// like "Jo#n" would otherwise cut the path short or point elsewhere.
+func uriPath(path string) string {
+	return strings.NewReplacer("%", "%25", "?", "%3F", "#", "%23").Replace(filepath.ToSlash(path))
 }
 
 // Close closes the database.
