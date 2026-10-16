@@ -46,7 +46,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, headingStyle)
 
 	// Enter adds the task; the field is the only way to add one here.
-	p.addEntry = widget.NewEntry()
+	p.addEntry = newKeyEntry(p.u.typedKey)
 	p.addEntry.SetPlaceHolder("Create new task")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
 

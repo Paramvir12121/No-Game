@@ -28,7 +28,7 @@ type dashPage struct {
 	root   *fyne.Container
 	board  *board
 	panels []*dockPanel
-	notes  *widget.Entry
+	notes  *keyEntry
 	sounds *soundsPanel
 	lock   *navButton
 	full   *navButton // full screen on and off
@@ -53,7 +53,7 @@ type dashPage struct {
 	rowCache *rowCache
 	doneBar  *chart
 	doneLbl  *widget.Label
-	addEntry *widget.Entry
+	addEntry *keyEntry
 
 	// Clock
 	clock                                          fyne.CanvasObject
@@ -296,8 +296,7 @@ func (p *dashPage) toggle(dp *dockPanel) {
 
 // buildNotes is a free-text scratchpad saved as you type.
 func (p *dashPage) buildNotes() fyne.CanvasObject {
-	p.notes = widget.NewMultiLineEntry()
-	p.notes.Wrapping = fyne.TextWrapWord
+	p.notes = newKeyMultiLineEntry(p.u.typedKey)
 	p.notes.SetMinRowsVisible(5)
 	p.notes.SetPlaceHolder("Notes for today…")
 	var text string

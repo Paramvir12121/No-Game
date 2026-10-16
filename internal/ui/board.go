@@ -668,9 +668,12 @@ func (s *dragSurface) TypedKey(e *fyne.KeyEvent) {
 		dy = -10
 	case fyne.KeyDown:
 		dy = 10
-	case fyne.KeyEscape:
+	case fyne.KeyEscape: // deselect, and leave full screen too
 		if c := fyne.CurrentApp().Driver().CanvasForObject(s); c != nil {
 			c.Unfocus()
+		}
+		if s.b.onKey != nil {
+			s.b.onKey(e)
 		}
 		return
 	default:

@@ -38,7 +38,7 @@ type tasksPage struct {
 	root fyne.CanvasObject
 
 	view     *widget.RadioGroup
-	quick    *widget.Entry
+	quick    *keyEntry
 	hint     *widget.Label
 	addArea  fyne.CanvasObject
 	sort     *sortable // task rows; drag to reorder
@@ -67,7 +67,7 @@ func newTasksPage(u *UI) *tasksPage {
 		p.refresh()
 	}
 
-	p.quick = widget.NewEntry()
+	p.quick = newKeyEntry(u.typedKey)
 	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance

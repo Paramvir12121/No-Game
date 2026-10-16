@@ -964,3 +964,52 @@ func TestSteppersShowPlainNumbers(t *testing.T) {
 		t.Fatalf("Repeat shows %q", got)
 	}
 }
+
+// pressKey delivers a key the way the desktop driver does: to the focused
+// widget, or to the window when nothing has the focus.
+func pressKey(c fyne.Canvas, k fyne.KeyName) {
+	ev := &fyne.KeyEvent{Name: k}
+	if f := c.Focused(); f != nil {
+		f.TypedKey(ev)
+	} else if c.OnTypedKey() != nil {
+		c.OnTypedKey()(ev)
+	}
+}
+
+// F11 and Esc work while typing in the app's own fields (Home keeps its
+// task field focused after adding a task), and Esc leaves full screen in
+// one press even with a Home panel selected.
+func TestFullScreenKeysWhileTyping(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	c := u.w.Canvas()
+	d := u.dash
+	for _, dp := range d.panels {
+		if dp.key == "notes" && !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	for _, f := range []struct {
+		name string
+		obj  fyne.Focusable
+		page int
+	}{{"Home's task field", d.addEntry, pageDash}, {"Notes", d.notes, pageDash}, {"the Tasks page's field", u.tasks.quick, pageTasks}} {
+		u.showPage(f.page)
+		c.Focus(f.obj)
+		pressKey(c, fyne.KeyF11)
+		if !u.w.FullScreen() {
+			t.Fatalf("F11 in %s: no full screen", f.name)
+		}
+		pressKey(c, fyne.KeyEscape)
+		if u.w.FullScreen() {
+			t.Fatalf("Esc in %s: still full screen", f.name)
+		}
+	}
+	u.showPage(pageDash)
+	u.setFullScreen(true)
+	test.Tap(d.board.item("clock").surface)
+	pressKey(c, fyne.KeyEscape)
+	if u.w.FullScreen() {
+		t.Fatal("Esc with a panel selected should leave full screen at once")
+	}
+}
