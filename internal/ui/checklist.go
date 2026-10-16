@@ -40,12 +40,13 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
 		showErr(p.u.w, p.u.svc.MoveTaskTo(keys, id, to))
 	})
+	p.sort.limit = p.dropRange
 
 	p.doneBar = newChart(fyne.NewSize(100, 8), nil)
 	p.doneLbl = widget.NewLabelWithStyle("0/0", fyne.TextAlignTrailing, headingStyle)
 
 	// Enter adds the task; the field is the only way to add one here.
-	p.addEntry = widget.NewEntry()
+	p.addEntry = newKeyEntry(p.u.typedKey)
 	p.addEntry.SetPlaceHolder("Create new task")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
 
@@ -123,12 +124,7 @@ func (p *dashPage) refreshChecklist() {
 		return
 	}
 	now := svc.Now()
-	p.items = p.items[:0]
-	for _, it := range all {
-		if !p.u.pendingDelete[it.Task.ID] {
-			p.items = append(p.items, it)
-		}
-	}
+	p.items = append(p.items[:0], all...)
 	current := svc.Focus().TaskID
 	keys := make([]int64, 0, len(p.items))
 	objs := make([]fyne.CanvasObject, 0, len(p.items)+1)
@@ -180,7 +176,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 		if on {
 			p.u.completeTask(t, p.toastSpot)
 		} else {
-			showErr(p.u.w, svc.ReopenTask(t.ID))
+			p.u.reopenTask(t.ID)
 		}
 	}
 	txt := newStrikeText()
@@ -236,6 +232,41 @@ func styleRow(bg *canvas.Rectangle, current, held bool) {
 		bg.StrokeColor, bg.StrokeWidth = accent, 1
 	}
 	bg.Refresh()
+}
+
+// dropRange is where a held task may go: among its own group. The list
+// shows today's daily tasks first, then the open to-dos, then those done
+// today, whatever the saved order, so a task dropped in another group
+// would jump back after the drop.
+func (p *dashPage) dropRange(id int64) (first, last int) {
+	group := func(it app.ChecklistItem) int {
+		switch {
+		case it.Task.Daily():
+			return 0
+		case it.Done:
+			return 2
+		}
+		return 1
+	}
+	g := -1
+	for _, it := range p.items {
+		if it.Task.ID == id {
+			g = group(it)
+		}
+	}
+	first, last = -1, -1
+	for i, it := range p.items {
+		if group(it) == g {
+			if first < 0 {
+				first = i
+			}
+			last = i
+		}
+	}
+	if first < 0 { // not listed: no limit
+		return 0, len(p.items) - 1
+	}
+	return first, last
 }
 
 // canReorder: the Home list can always be put in your own order.

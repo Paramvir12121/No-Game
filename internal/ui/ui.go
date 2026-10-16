@@ -42,16 +42,16 @@ type UI struct {
 
 	background func(func()) // runs slow work off the UI thread
 
-	toast         *toast
-	sound         soundPlayer
-	cues          *cuePlayer
-	pendingDelete map[int64]bool // tasks deleted while Undo is offered
+	toast *toast
+	sound soundPlayer
+	cues  *cuePlayer
 
 	pages   []page
 	navs    []*navButton
 	current int
 	visible bool
 	theme   string
+	variant fyne.ThemeVariant // light or dark, as last drawn
 	bg      *backdrop
 
 	dash     *dashPage
@@ -79,7 +79,7 @@ func (n Notifier) Notify(title, body string) {
 func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQuit func()) *UI {
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
-	u.toast, u.pendingDelete = newToast(), map[int64]bool{}
+	u.toast = newToast()
 	u.sound = sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
 	a.SetIcon(icon)
@@ -139,18 +139,34 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 
 	u.setupTray()
-	svc.Subscribe(func(e app.Event) {
-		// Cues are planned at once, whether or not the window is open.
-		switch e.Kind {
-		case app.EvFocus:
-			u.cues.update(e.Focus, e.Transition)
-		case app.EvSettings: // sound cues turned on or off
-			u.cues.update(u.svc.Focus(), nil)
-		}
-		fyne.Do(func() { u.onEvent(e) })
+	// Following Windows, light and dark change with no setting of ours
+	// changing: Fyne only tells its settings' listeners.
+	a.Settings().AddListener(func(fyne.Settings) {
+		fyne.Do(func() {
+			if u.restyle() && u.visible {
+				u.dash.refresh()
+			}
+		})
 	})
+	svc.Subscribe(u.serviceEvent)
 	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
+}
+
+// serviceEvent receives the service's events, on a service goroutine.
+func (u *UI) serviceEvent(e app.Event) {
+	// Cues are planned at once, whether or not the window is open.
+	switch e.Kind {
+	case app.EvFocus:
+		fs := e.Focus
+		if fs.Phase == "" { // an event without the timer's state: don't cancel the cues
+			fs = u.svc.Focus()
+		}
+		u.cues.update(fs, e.Transition)
+	case app.EvSettings: // sound cues turned on or off
+		u.cues.update(u.svc.Focus(), nil)
+	}
+	fyne.Do(func() { u.onEvent(e) })
 }
 
 // playCue plays a timer sound cue without holding anything up (the audio
@@ -185,6 +201,11 @@ func (u *UI) showPage(i int) {
 		u.pages[i].refresh()
 		return
 	}
+	// What had the keyboard is on the page being left: a selected Home
+	// panel would go on taking the arrow keys, a field the typing. The
+	// Undo offer ends too, as its bar belongs to that page.
+	u.w.Canvas().Unfocus()
+	u.toast.flush()
 	u.pages[u.current].content().Hide()
 	u.navs[u.current].setSelected(false)
 	u.current = i
@@ -319,12 +340,22 @@ func (u *UI) refreshAll() {
 }
 
 func (u *UI) applyTheme() {
-	mode := u.svc.Settings().Theme
-	if mode == u.theme {
-		return
+	if mode := u.svc.Settings().Theme; mode != u.theme {
+		u.theme = mode
+		u.a.Settings().SetTheme(appTheme{mode: mode})
 	}
-	u.theme = mode
-	u.a.Settings().SetTheme(appTheme{mode: mode})
+	u.restyle()
+}
+
+// restyle redraws what keeps its colours once built (glass panels, tiles,
+// reused task rows, the rail) if light or dark changed since it was last
+// drawn, and reports whether it did.
+func (u *UI) restyle() bool {
+	v := variant()
+	if v == u.variant {
+		return false
+	}
+	u.variant = v
 	if u.dash != nil { // reused task rows keep their colours: build them anew
 		u.dash.rowCache = newRowCache()
 		u.tasks.rows = newRowCache()
@@ -337,6 +368,7 @@ func (u *UI) applyTheme() {
 			n.Refresh()
 		}
 	}
+	return true
 }
 
 func (u *UI) onEvent(e app.Event) {
@@ -397,6 +429,9 @@ func (u *UI) clock() {
 	minute := time.Now().Truncate(time.Minute)
 	for now := range t.C {
 		n++
+		// Decided here, not in the closure: it runs later on the UI thread,
+		// while this goroutine goes on counting.
+		tray := n%5 == 0
 		newMinute := !now.Truncate(time.Minute).Equal(minute)
 		minute = now.Truncate(time.Minute)
 		fyne.Do(func() {
@@ -410,7 +445,7 @@ func (u *UI) clock() {
 					u.everyMinute()
 				}
 			}
-			if n%5 == 0 {
+			if tray {
 				u.updateTray()
 			}
 		})

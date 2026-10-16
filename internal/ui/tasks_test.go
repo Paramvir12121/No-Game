@@ -223,3 +223,67 @@ func TestEditDailyTaskDays(t *testing.T) {
 		t.Fatalf("a daily task needs a day: %q", again.Recurrence)
 	}
 }
+
+// The edit dialog saves only what it edits, onto the task as it is when
+// Save is pressed: a reorder made meanwhile (rows are reused, so the row's
+// copy is old) and a reminder already shown are kept.
+func TestEditDialogKeepsOrderAndReminder(t *testing.T) {
+	u, st := newTestUIStore(t)
+	u.Show()
+	p := u.tasks
+	u.showPage(pageTasks)
+	var ids []int64
+	for _, s := range []string{"Alpha", "Bravo today 08:00"} {
+		task, err := u.svc.QuickAdd(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, task.ID)
+	}
+	alpha, _ := u.svc.Task(ids[0])
+	bravo, _ := u.svc.Task(ids[1])
+	if err := u.svc.MoveTaskTo(ids, ids[0], 1); err != nil { // Alpha after Bravo
+		t.Fatal(err)
+	}
+	if err := st.MarkReminded(bravo.ID, time.Now()); err != nil { // its reminder was shown
+		t.Fatal(err)
+	}
+	reminded, _ := u.svc.Task(bravo.ID)
+	save := func(task model.Task, edit func(fyne.CanvasObject)) {
+		t.Helper()
+		p.editDialog(task)
+		top := u.w.Canvas().Overlays().Top()
+		if edit != nil {
+			edit(top)
+		}
+		for _, b := range deepFind[*widget.Button](top) {
+			if b.Text == "Save" {
+				test.Tap(b)
+				return
+			}
+		}
+		t.Fatal("no Save button")
+	}
+	save(alpha, nil) // the copy from before the move
+	save(bravo, func(top fyne.CanvasObject) {
+		for _, e := range deepFind[*widget.Entry](top) {
+			if e.Text == "Bravo" {
+				e.SetText("Bravo 2")
+			}
+		}
+	})
+	order, _ := u.svc.Tasks()
+	var got []string
+	for _, x := range order {
+		if x.ID == ids[0] || x.ID == ids[1] {
+			got = append(got, x.Title)
+		}
+	}
+	if strings.Join(got, ",") != "Bravo 2,Alpha" {
+		t.Fatalf("order after saving the dialogs: %v", got)
+	}
+	after, _ := u.svc.Task(bravo.ID)
+	if !after.RemindedAt.Equal(reminded.RemindedAt) {
+		t.Fatalf("saving without changing the due date re-armed the reminder: %v, was %v", after.RemindedAt, reminded.RemindedAt)
+	}
+}

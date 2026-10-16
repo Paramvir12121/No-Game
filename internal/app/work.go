@@ -10,6 +10,7 @@ import (
 	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/stats"
+	"nogame/internal/store"
 	"nogame/internal/tasks"
 )
 
@@ -77,8 +78,51 @@ func (s *Service) TodaySessions() ([]model.FocusSession, error) {
 
 // ------------------------------------------------------------------ tasks
 
-// Tasks returns all tasks.
-func (s *Service) Tasks() ([]model.Task, error) { return s.st.Tasks() }
+// Tasks returns all tasks but the hidden ones.
+func (s *Service) Tasks() ([]model.Task, error) {
+	all, err := s.st.Tasks()
+	if err != nil {
+		return nil, err
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if len(s.hidden) == 0 {
+		return all, nil
+	}
+	shown := all[:0]
+	for _, t := range all {
+		if !s.hidden[t.ID] {
+			shown = append(shown, t)
+		}
+	}
+	return shown, nil
+}
+
+// HideTask hides a task from every list, the calendar, the stats and the
+// lookup by title, or shows it again. The UI hides a task it is about to
+// delete while it offers Undo, so the task is already gone everywhere but
+// Undo still has it, with its steps, history and recorded time.
+func (s *Service) HideTask(id int64, hide bool) {
+	s.mu.Lock()
+	if hide {
+		if s.hidden == nil {
+			s.hidden = map[int64]bool{}
+		}
+		s.hidden[id] = true
+	} else {
+		delete(s.hidden, id)
+	}
+	s.mu.Unlock()
+	s.emit(Event{Kind: EvTasks})
+}
+
+// shownStore is the store as the stats see it: without hidden tasks.
+type shownStore struct {
+	*store.Store
+	s *Service
+}
+
+func (v shownStore) Tasks() ([]model.Task, error) { return v.s.Tasks() }
 
 // Task returns one task.
 func (s *Service) Task(id int64) (model.Task, error) { return s.st.Task(id) }
@@ -183,7 +227,9 @@ func (s *Service) UndoComplete(c Completion) error {
 	}
 	if c.WasCurrent && s.timer.State().TaskID == 0 {
 		s.timer.SetTask(c.TaskID)
-		s.emit(Event{Kind: EvFocus})
+		// The event carries the timer's state like every timer event: the UI
+		// plans the session's sound cues from it.
+		s.emit(Event{Kind: EvFocus, Focus: s.timer.State()})
 	}
 	return nil
 }
@@ -225,6 +271,9 @@ func (s *Service) DeleteTask(id int64) error {
 	if err := s.st.DeleteTask(id); err != nil {
 		return err
 	}
+	s.mu.Lock()
+	delete(s.hidden, id) // gone for good
+	s.mu.Unlock()
 	if s.timer.State().TaskID == id {
 		s.timer.SetTask(0)
 	}
@@ -395,7 +444,7 @@ func (s *Service) liveEntries() []model.TimeEntry {
 
 // Report computes stats for local days [from, to).
 func (s *Service) Report(from, to time.Time) (*stats.Report, error) {
-	return stats.Compute(s.st, from, to, s.now(), s.liveEntries())
+	return stats.Compute(shownStore{s.st, s}, from, to, s.now(), s.liveEntries())
 }
 
 // Today summarises the current day for the dashboard.

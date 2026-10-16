@@ -38,7 +38,7 @@ type tasksPage struct {
 	root fyne.CanvasObject
 
 	view     *widget.RadioGroup
-	quick    *widget.Entry
+	quick    *keyEntry
 	hint     *widget.Label
 	addArea  fyne.CanvasObject
 	sort     *sortable // task rows; drag to reorder
@@ -67,7 +67,7 @@ func newTasksPage(u *UI) *tasksPage {
 		p.refresh()
 	}
 
-	p.quick = widget.NewEntry()
+	p.quick = newKeyEntry(u.typedKey)
 	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
@@ -189,9 +189,6 @@ func (p *tasksPage) refresh() {
 	p.shown = p.shown[:0]
 	var done []model.Task
 	for _, t := range all {
-		if p.u.pendingDelete[t.ID] {
-			continue
-		}
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
 		switch {
 		case p.view.Selected == viewDaily && t.Daily():
@@ -303,7 +300,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		if on {
 			p.u.completeTask(t, p.toastSpot) // offers Undo
 		} else {
-			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
+			p.u.reopenTask(t.ID)
 		}
 	}
 	onToday := !t.Daily() || tasks.OnDay(t.Recurrence, now.Weekday())
@@ -496,6 +493,18 @@ func (p *tasksPage) editDialog(t model.Task) {
 	d := newForm(name, "Save", "Cancel", items, func(ok bool) {
 		if !ok {
 			return
+		}
+		// Edit the task as it is now, not the copy the dialog was opened
+		// with: rows are reused, so that copy may be old, and saving it would
+		// undo a reorder or re-arm a reminder already shown. Only the fields
+		// of the dialog change.
+		if t.ID != 0 {
+			now, err := p.u.svc.Task(t.ID)
+			if err != nil {
+				showErr(p.u.w, err)
+				return
+			}
+			t = now
 		}
 		t.Title, t.Notes = title.Text, notes.Text
 		t.EstimatePomos = atoi(est.Text, 0)

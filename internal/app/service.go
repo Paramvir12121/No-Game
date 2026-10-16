@@ -94,6 +94,7 @@ type Service struct {
 	stopwatch  *model.TimeEntry
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
+	hidden     map[int64]bool // tasks deleted while the UI still offers Undo
 
 	subMu sync.Mutex
 	subs  []func(Event)

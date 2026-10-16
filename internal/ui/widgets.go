@@ -200,3 +200,36 @@ func atoi(s string, def int) int {
 	}
 	return v
 }
+
+// keyEntry is a text field that passes the window's own keys on: F11
+// (full screen) and Esc (leave it) still work while typing. Fyne gives
+// keys to the window only when nothing has the focus, and a plain Entry
+// ignores these two.
+type keyEntry struct {
+	widget.Entry
+	onKey func(*fyne.KeyEvent)
+}
+
+func newKeyEntry(onKey func(*fyne.KeyEvent)) *keyEntry {
+	e := &keyEntry{onKey: onKey}
+	e.ExtendBaseWidget(e)
+	return e
+}
+
+func newKeyMultiLineEntry(onKey func(*fyne.KeyEvent)) *keyEntry {
+	e := newKeyEntry(onKey)
+	e.MultiLine = true
+	e.Wrapping = fyne.TextWrapWord
+	return e
+}
+
+func (e *keyEntry) TypedKey(k *fyne.KeyEvent) {
+	switch k.Name {
+	case fyne.KeyF11, fyne.KeyEscape:
+		if e.onKey != nil {
+			e.onKey(k)
+		}
+		return
+	}
+	e.Entry.TypedKey(k)
+}
