@@ -312,3 +312,32 @@ func TestBlockDialogPickers(t *testing.T) {
 		t.Fatalf("skip dates %q", dates[2].Text)
 	}
 }
+
+// On the days the clocks change, blocks are drawn at their clock times and
+// never past the end of the grid.
+func TestCalendarDaylightSaving(t *testing.T) {
+	loc, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Skip(err)
+	}
+	at := func(m time.Month, d, h int) time.Time { return time.Date(2026, m, d, h, 0, 0, 0, loc) }
+	for _, c := range []struct {
+		name     string
+		mon      time.Time
+		from, to time.Time
+		want     [2]float32
+	}{
+		{"clocks go back", at(10, 19, 0), at(10, 25, 9), at(10, 25, 10), [2]float32{9, 10}},
+		{"clocks go forward", at(3, 23, 0), at(3, 29, 9), at(3, 29, 10), [2]float32{9, 10}},
+		{"to midnight on a 25-hour day", at(10, 19, 0), at(10, 25, 22), at(10, 26, 0), [2]float32{22, 24}},
+		{"to midnight on a 23-hour day", at(3, 23, 0), at(3, 29, 22), at(3, 30, 0), [2]float32{22, 24}},
+	} {
+		segs := daySegs(c.mon, c.from, c.to)
+		if len(segs) != 1 || segs[0].col != 6 || segs[0].from != c.want[0] || segs[0].to != c.want[1] {
+			t.Errorf("%s: %+v, want Sunday %v", c.name, segs, c.want)
+		}
+	}
+	if h := wallHours(at(10, 25, 15).Add(30*time.Minute), at(10, 26, 0)); h != 15.5 {
+		t.Errorf("the now line at 15:30 is drawn at %v", h)
+	}
+}

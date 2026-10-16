@@ -288,10 +288,22 @@ func daySegs(mon, s, e time.Time) []calSeg {
 		ds, de := stats.AddDays(mon, day), stats.AddDays(mon, day+1)
 		a, b := maxTime(s, ds), minTime(e, de)
 		if b.After(a) {
-			out = append(out, calSeg{day, float32(a.Sub(ds).Hours()), float32(b.Sub(ds).Hours()), s, e})
+			from, to := wallHours(a, de), wallHours(b, de)
+			out = append(out, calSeg{day, from, max(to, from), s, e})
 		}
 	}
 	return out
+}
+
+// wallHours is where t goes on the day's 24-hour grid: its clock time, or
+// 24 at the next midnight (de). Counting the hours since midnight instead
+// would put everything an hour off on the days the clocks change, and run
+// past the grid on a 25-hour day.
+func wallHours(t, de time.Time) float32 {
+	if !t.Before(de) {
+		return 24
+	}
+	return min(float32(t.Hour())+float32(t.Minute())/60+float32(t.Second())/3600, 24)
 }
 
 // calGridDraw draws the hours of the week: schedule blocks semi-transparent
@@ -514,7 +526,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		if !now.Before(w.Start) && now.Before(end) {
 			col := int(today.Sub(w.Start).Hours()+12) / 24
 			x := calLeft + float32(col)*colW
-			y := float32(now.Sub(today).Hours()) * calHourH
+			y := wallHours(now, stats.AddDays(today, 1)) * calHourH
 			l := canvas.NewLine(cBlocks())
 			l.StrokeWidth = 2
 			l.Position1, l.Position2 = fyne.NewPos(x, y), fyne.NewPos(x+colW, y)
