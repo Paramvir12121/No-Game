@@ -967,17 +967,6 @@ func TestSteppersShowPlainNumbers(t *testing.T) {
 	}
 }
 
-// pressKey delivers a key the way the desktop driver does: to the focused
-// widget, or to the window when nothing has the focus.
-func pressKey(c fyne.Canvas, k fyne.KeyName) {
-	ev := &fyne.KeyEvent{Name: k}
-	if f := c.Focused(); f != nil {
-		f.TypedKey(ev)
-	} else if c.OnTypedKey() != nil {
-		c.OnTypedKey()(ev)
-	}
-}
-
 // F11 and Esc work while typing in the app's own fields (Home keeps its
 // task field focused after adding a task), and Esc leaves full screen in
 // one press even with a Home panel selected.
