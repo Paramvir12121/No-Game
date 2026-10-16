@@ -145,6 +145,7 @@ type uia struct {
 	auto    com
 	walker  com
 	hwnd    uintptr // window the cache below is about
+	exe     string  // the program it belongs to
 	edit    com     // its address bar
 	private bool
 	last    string // the last address read in this window
@@ -259,7 +260,7 @@ func (u *uia) tab(pid uint32, exe string) BrowserTab {
 	}
 	if hwnd != u.hwnd {
 		u.edit.release()
-		u.hwnd, u.last = hwnd, ""
+		u.hwnd, u.exe, u.last = hwnd, exe, ""
 		root := u.fromHandle(hwnd)
 		u.edit = u.addressBar(root, exe)
 		u.private = titlePrivate(windowText(hwnd, procGetWindowTextW)) || u.badgePrivate()
@@ -466,7 +467,7 @@ func (u *uia) badgePrivate() bool {
 	defer cur.release()
 	private := false
 	for _, b := range u.findAll(cur, uiaControlTypeProperty, uiaButtonControlType, 200) {
-		if !private && IsPrivateBadge(u.str(b, mGetCurrentName), u.str(b, mGetCurrentClassName)) {
+		if !private && IsPrivateBadge(u.exe, u.str(b, mGetCurrentName), u.str(b, mGetCurrentClassName)) {
 			private = true
 		}
 		b.release()
