@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -423,7 +424,14 @@ func (s *Service) ResumeBlocking() {
 	s.emit(Event{Kind: EvPolicy})
 }
 
-// StartManualFocus blocks a list for minutes ("Focus now").
+// ErrWeakerFocusNow refuses to replace a running "Focus now" with a weaker
+// one while stopping it needs the password.
+var ErrWeakerFocusNow = errors.New("Focus now is running: stop it first (with the password) to start a shorter or weaker one")
+
+// StartManualFocus blocks a list for minutes ("Focus now"). Replacing a
+// running one with a weaker block (ending sooner, a weaker action or
+// another list) would be a way round the password that stopping it needs,
+// so it is refused then.
 func (s *Service) StartManualFocus(listID int64, minutes int, action model.Action, strict bool) error {
 	if _, ok := s.BlockList(listID); !ok {
 		return fmt.Errorf("pick a block list")
@@ -434,12 +442,19 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 	if !action.Valid() {
 		action = model.ActionTerminate
 	}
+	needPw := s.PasswordNeeded()
 	s.mu.Lock()
-	if s.manual != nil && s.manual.Strict && s.manual.Until.After(s.now()) {
+	old := s.manual
+	running := old != nil && old.Until.After(s.now())
+	if running && old.Strict {
 		s.mu.Unlock()
 		return ErrStrict
 	}
 	m := policy.ManualInput{ListID: listID, Action: action, Until: s.now().Add(time.Duration(minutes) * time.Minute), Strict: strict}
+	if running && needPw && (m.Until.Before(old.Until) || m.ListID != old.ListID || m.Action.Strength() < old.Action.Strength()) {
+		s.mu.Unlock()
+		return ErrWeakerFocusNow
+	}
 	s.manual = &m
 	s.mu.Unlock()
 	if err := s.st.SetJSON(kvManual, m); err != nil {
@@ -475,6 +490,11 @@ func (s *Service) StopManualFocus(password string) error {
 		return ErrPassword
 	}
 	s.mu.Lock()
+	if s.manual != m {
+		// Replaced meanwhile (maybe by a strict block): check that one.
+		s.mu.Unlock()
+		return s.StopManualFocus(password)
+	}
 	s.manual = nil
 	s.mu.Unlock()
 	s.st.DeleteKV(kvManual)

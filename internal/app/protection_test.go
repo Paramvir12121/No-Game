@@ -155,3 +155,38 @@ func TestImportWithAScheduleBlockingNow(t *testing.T) {
 		t.Fatalf("%d schedules after one import", n)
 	}
 }
+
+// A running "Focus now" can't be swapped for a weaker one (shorter, a
+// weaker action, another list) without the password that stopping it
+// needs; a stronger one is fine.
+func TestReplacingFocusNowWithAWeakerOneNeedsThePassword(t *testing.T) {
+	e := newEnv(t)
+	protect(t, e)
+	g := e.games(t)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Social", Rules: []model.BlockRule{{Value: "discord.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StartManualFocus(g.ID, 120, model.ActionMinimize, false); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		list    int64
+		minutes int
+		action  model.Action
+	}{
+		{g.ID, 1, model.ActionMinimize},
+		{g.ID, 120, model.ActionNotify},
+		{other.ID, 120, model.ActionMinimize},
+	} {
+		if err := e.s.StartManualFocus(c.list, c.minutes, c.action, false); !errors.Is(err, ErrWeakerFocusNow) {
+			t.Errorf("%+v: %v", c, err)
+		}
+	}
+	if m, _ := e.s.ManualFocus(); m.Action != model.ActionMinimize || m.Until.Sub(e.now) != 2*time.Hour || m.ListID != g.ID {
+		t.Fatalf("the running block must be unchanged: %+v", m)
+	}
+	if err := e.s.StartManualFocus(g.ID, 180, model.ActionTerminate, false); err != nil {
+		t.Fatalf("a stronger block: %v", err)
+	}
+}
