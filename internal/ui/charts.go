@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"image/color"
 	"math"
 
@@ -311,8 +310,10 @@ func (b barSpec) draw(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 				if base < top+plotH {
 					gap = 2 // surface gap between stacked segments
 				}
-				r := canvas.NewRectangle(b.colors[k])
-				objs = append(objs, place(r, x, base-h, bw, h-gap))
+				if h > gap { // thinner than the gap: nothing to draw
+					r := canvas.NewRectangle(b.colors[k])
+					objs = append(objs, place(r, x, base-h, bw, h-gap))
+				}
 				base -= h
 			}
 		}
@@ -468,44 +469,18 @@ func hbarHeight(n int) float32 {
 	return float32(n) * (theme.TextSize() + 14)
 }
 
+// ellipsize cuts s to at most max characters, ending in "…". With no room
+// at all it gives "", never the whole text, which would spill over its
+// neighbours.
 func ellipsize(s string, max int) string {
 	r := []rune(s)
-	if max < 4 || len(r) <= max {
+	switch {
+	case len(r) <= max:
 		return s
+	case max <= 0:
+		return ""
 	}
 	return string(r[:max-1]) + "…"
-}
-
-// ------------------------------------------------------------- ring
-
-// ringDraw is a progress ring: track + value arc, big number in the middle.
-func ringDraw(frac float64, big, small string, c color.Color) drawFunc {
-	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
-		d := math32min(size.Width, size.Height)
-		cx, cy := size.Width/2, size.Height/2
-		// Arc positions are top-left in practice (not centre as documented).
-		track := canvas.NewArc(0, 360, 0.84, cGrid())
-		track.Move(fyne.NewPos(cx-d/2, cy-d/2))
-		track.Resize(fyne.NewSize(d, d))
-		objs := []fyne.CanvasObject{track}
-		if frac > 0 {
-			f := frac
-			if f > 1 {
-				f = 1
-			}
-			arc := canvas.NewArc(0, float32(360*f), 0.84, c)
-			arc.CornerRadius = 4
-			arc.Move(fyne.NewPos(cx-d/2, cy-d/2))
-			arc.Resize(fyne.NewSize(d, d))
-			objs = append(objs, arc)
-		}
-		bs := theme.TextSize() * 1.6
-		bt := text(big, cInk(), bs, fyne.TextAlignCenter)
-		bt.TextStyle.Bold = true
-		objs = append(objs, place(bt, 0, cy-bs/2-8, size.Width, bs))
-		objs = append(objs, place(text(small, cMuted(), theme.CaptionTextSize(), fyne.TextAlignCenter), 0, cy+bs/2-2, size.Width, theme.CaptionTextSize()))
-		return objs, []hit{{pos: fyne.NewPos(0, 0), size: size, tip: fmt.Sprintf("%.0f%% of daily goal", frac*100)}}
-	}
 }
 
 // legend renders colored swatches with labels (text stays in ink colors).
