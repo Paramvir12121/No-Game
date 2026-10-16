@@ -404,6 +404,9 @@ func (u *UI) clock() {
 	minute := time.Now().Truncate(time.Minute)
 	for now := range t.C {
 		n++
+		// Decided here, not in the closure: it runs later on the UI thread,
+		// while this goroutine goes on counting.
+		tray := n%5 == 0
 		newMinute := !now.Truncate(time.Minute).Equal(minute)
 		minute = now.Truncate(time.Minute)
 		fyne.Do(func() {
@@ -417,7 +420,7 @@ func (u *UI) clock() {
 					u.everyMinute()
 				}
 			}
-			if n%5 == 0 {
+			if tray {
 				u.updateTray()
 			}
 		})
