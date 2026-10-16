@@ -74,6 +74,7 @@ type Blocker struct {
 	url       string // the installed script URL, "" when not installed
 	lastCheck time.Time
 	err       error
+	stopped   bool // after Stop, Update leaves the system setting alone
 }
 
 // New makes a Blocker; onHit is called (on a server goroutine) for every
@@ -110,6 +111,7 @@ func (b *Blocker) Addr() string { return b.ln.Addr().String() }
 // Stop restores the system setting and stops the proxy.
 func (b *Blocker) Stop() {
 	b.mu.Lock()
+	b.stopped = true
 	if b.url != "" {
 		if err := b.sys.Uninstall(); err != nil {
 			b.log.Warn("webblock: uninstall", "err", err)
@@ -132,6 +134,9 @@ func (b *Blocker) Update(sites map[string]bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.sites = sites
+	if b.stopped {
+		return
+	}
 	if b.ln == nil {
 		b.err = errors.New("website blocking could not start")
 		return

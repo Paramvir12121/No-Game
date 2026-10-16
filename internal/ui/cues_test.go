@@ -210,5 +210,5 @@ func TestStartingTheTimerChimes(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	u.svc.FocusStop("")
+	u.svc.FocusStop("", "")
 }

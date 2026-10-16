@@ -289,9 +289,20 @@ var errWebOff = errors.New("website blocking is not available")
 func (s *Service) Shutdown() {
 	if s.cancel != nil {
 		s.cancel()
-		s.wg.Wait()
 	}
-	s.web.Stop() // restore the proxy setting
+	// Restore the proxy setting first, so it is undone even if an engine
+	// goroutine is stuck (e.g. in a call to a hung program); Update does
+	// nothing after Stop.
+	s.web.Stop()
+	if s.cancel != nil {
+		done := make(chan struct{})
+		go func() { s.wg.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(shutdownWait):
+			s.log.Warn("shutdown: the engine didn't stop in time; quitting anyway")
+		}
+	}
 	now := s.now()
 	s.mu.Lock()
 	for id, eid := range s.schedEntry {
@@ -304,6 +315,9 @@ func (s *Service) Shutdown() {
 	}
 	s.mu.Unlock()
 }
+
+// shutdownWait is how long Shutdown waits for the engine's goroutines.
+var shutdownWait = 3 * time.Second
 
 // Subscribe registers fn for all events.
 func (s *Service) Subscribe(fn func(Event)) {
@@ -329,7 +343,11 @@ func (s *Service) resolve(now time.Time) policy.Policy {
 	in := policy.Input{Now: now, Schedules: s.schedules, Lists: s.lists, Overrides: s.overrides, Manual: s.manual}
 	s.mu.RUnlock()
 	fs := s.timer.State()
-	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), EndsAt: fs.EndsAt,
+	ends := fs.EndsAt
+	if fs.Paused { // when it would end if resumed now
+		ends = now.Add(fs.Remaining(now))
+	}
+	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), Active: fs.Active(), EndsAt: ends,
 		ListID: st.FocusBlockListID, Action: st.FocusAction, BlockDuringBreaks: st.BlockDuringBreaks}
 	return policy.Resolve(in)
 }
@@ -642,14 +660,28 @@ func (s *Service) CanQuit(password string) error {
 	return nil
 }
 
-// ImportPython imports a No-Game-Python config file.
-func (s *Service) ImportPython(path string) (importer.Result, error) {
+// ImportPython imports a No-Game-Python config file. Its password replaces
+// the current one, so while blocking the import needs the current password,
+// as changing it in Settings does.
+func (s *Service) ImportPython(path, password string) (importer.Result, error) {
+	if err := s.guard(password); err != nil {
+		return importer.Result{}, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return importer.Result{}, err
 	}
 	defer f.Close()
 	res, err := importer.Import(f, s.st)
+	if err == nil && res.Password != "" {
+		// Allowed by the check above (a schedule just imported may be
+		// blocking now, so it isn't asked again); reload applies it.
+		st := s.Settings()
+		st.Password, st.RequirePassword = res.Password, res.RequirePassword
+		if err = s.st.SaveSettings(st); err == nil {
+			res.PasswordImported = true
+		}
+	}
 	if rerr := s.reload(); err == nil {
 		err = rerr
 	}

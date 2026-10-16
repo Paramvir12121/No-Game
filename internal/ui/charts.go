@@ -121,6 +121,14 @@ func (c *chart) MouseOut() {
 type chartRenderer struct{ c *chart }
 
 func (r *chartRenderer) Layout(size fyne.Size) {
+	// Fyne lays a widget out again whenever something in it refreshes, an
+	// image finishing loading for one. The marks depend only on the size and
+	// the data (Refresh), so they are redrawn only when the size changes:
+	// redrawing here would make new images, whose loading would lay the
+	// chart out again, endlessly (an idle Home used 3 cores this way).
+	if size == r.c.size && r.c.objs != nil {
+		return
+	}
 	r.c.size = size
 	r.rebuild()
 }

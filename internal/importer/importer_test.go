@@ -32,7 +32,7 @@ func TestImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Schedules != 2 || res.Lists != 1 || res.SkippedApps != 1 || !res.PasswordImported || len(res.Warnings) != 2 {
+	if res.Schedules != 2 || res.Lists != 1 || res.SkippedApps != 1 || len(res.Warnings) != 2 {
 		t.Fatalf("result %+v", res)
 	}
 	scheds, _ := s.Schedules()
@@ -48,9 +48,13 @@ func TestImport(t *testing.T) {
 	if test.Enabled || test.Action != model.ActionMinimize || test.BlockListID != fr.BlockListID {
 		t.Fatalf("same app set should share a list, disabled flag kept: %+v", test)
 	}
-	st, _ := s.Settings()
-	if st.Password != "1234" || !st.RequirePassword {
-		t.Fatalf("password %+v", st)
+	// The password is handed back, not saved: the service saves it with the
+	// same checks as Settings.
+	if res.Password != "1234" || !res.RequirePassword {
+		t.Fatalf("password %+v", res)
+	}
+	if st, _ := s.Settings(); st.Password != "" {
+		t.Fatalf("Import must not save the password itself: %+v", st)
 	}
 	if _, err := Import(strings.NewReader("not json"), s); err == nil {
 		t.Fatal("expected error")

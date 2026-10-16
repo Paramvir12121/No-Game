@@ -41,6 +41,7 @@ type dashPage struct {
 	countdown *canvas.Text
 	workingOn *canvas.Text
 	cycle     *chart
+	cycleView cycleKey // what the cycle shows, to redraw it only when that changes
 	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
@@ -375,7 +376,9 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.u.svc.FocusSkip)
+	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
+		withPassword(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
+	})
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
 	p.workingOn = canvas.NewText("", cInk()) // empty when no task, but keeps its line so the panel doesn't grow
@@ -521,6 +524,10 @@ func progressFill(progress, w, h float32) *canvas.Rectangle {
 	fill.CornerRadius = min(r, fw/2, (ih-2*dy)/2)
 	return place(fill, inset, inset+dy, fw, ih-2*dy).(*canvas.Rectangle)
 }
+
+// cycleKey is what the cycle shows: the steps, which are done and running,
+// and the running one's progress in tenths of a percent.
+type cycleKey struct{ steps, done, current, permille int }
 
 // focusView marks progress through the cycle's steps. Steps are indexed
 // session i → 2i, the break after it → 2i+1, and the long break → 2n-1.
@@ -832,7 +839,11 @@ func (p *dashPage) tick(now time.Time) {
 	task := svc.TaskTitle(fs.TaskID)
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
-	p.cycle.setDraw(cycleDraw(n, cycleProgress(fs, n, now)))
+	v := cycleProgress(fs, n, now)
+	if key := (cycleKey{n, v.doneSteps, v.currentStep, int(v.progress * 1000)}); key != p.cycleView || p.cycle.draw == nil {
+		p.cycleView = key
+		p.cycle.setDraw(cycleDraw(n, v))
+	}
 
 	if fs.Active() {
 		p.idleView.Hide()

@@ -345,6 +345,12 @@ func (u *UI) onEvent(e app.Event) {
 		u.applyTheme()
 		u.applyAppearance()
 		u.settings.refreshAppearance()
+		// Settings saved elsewhere (an import, the timer's steppers…): show
+		// them, unless the form has edits of its own, so a later Save can't
+		// put back what they replaced.
+		if !u.settings.saveBtn.dirty {
+			u.settings.refresh()
+		}
 	}
 	if !u.visible {
 		return

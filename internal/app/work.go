@@ -28,17 +28,40 @@ func (s *Service) FocusStart(taskID int64) { s.timer.Start(taskID) }
 // FocusStartNow starts a focus phase immediately.
 func (s *Service) FocusStartNow(taskID int64) { s.timer.StartFocus(taskID) }
 
-// FocusPause pauses.
+// FocusPause pauses the timer's clock. A focus phase keeps blocking while
+// paused, so pausing needs no password.
 func (s *Service) FocusPause() { s.timer.Pause() }
 
 // FocusResume resumes.
 func (s *Service) FocusResume() { s.timer.Resume() }
 
-// FocusSkip skips the current/next phase.
-func (s *Service) FocusSkip() { s.timer.Skip() }
+// FocusSkip skips the current/next phase. Ending a phase that is blocking
+// needs the password, as stopping "Focus now" does.
+func (s *Service) FocusSkip(password string) error {
+	if err := s.guardFocus(password); err != nil {
+		return err
+	}
+	s.timer.Skip()
+	return nil
+}
 
-// FocusStop stops with an interruption reason.
-func (s *Service) FocusStop(reason string) { s.timer.Stop(reason) }
+// FocusStop stops with an interruption reason. Stopping a phase that is
+// blocking needs the password, as stopping "Focus now" does.
+func (s *Service) FocusStop(reason, password string) error {
+	if err := s.guardFocus(password); err != nil {
+		return err
+	}
+	s.timer.Stop(reason)
+	return nil
+}
+
+// guardFocus asks for the password when the timer's phase is blocking.
+func (s *Service) guardFocus(password string) error {
+	if s.focusBlocking() {
+		return s.guard(password)
+	}
+	return nil
+}
 
 // FocusExtend adds minutes.
 func (s *Service) FocusExtend(min int) { s.timer.Extend(time.Duration(min) * time.Minute) }

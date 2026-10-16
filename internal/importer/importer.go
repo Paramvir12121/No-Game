@@ -50,8 +50,14 @@ type Store interface {
 // Result summarises an import.
 type Result struct {
 	Schedules, Lists, SkippedApps int
-	PasswordImported              bool
-	Warnings                      []string
+	// Password and RequirePassword are the config's override password, if
+	// it has one. Import doesn't save them: the caller does, with the same
+	// checks as changing the password in Settings. PasswordImported says it
+	// was saved.
+	Password         string
+	RequirePassword  bool
+	PasswordImported bool
+	Warnings         []string
 }
 
 // rawString turns "1234", 1234 or true into a string.
@@ -158,16 +164,8 @@ func Import(r io.Reader, st Store) (Result, error) {
 		res.Schedules++
 	}
 	if pw := rawString(cfg.Settings.Enforcement.Password); pw != "" {
-		s, err := st.Settings()
-		if err != nil {
-			return res, err
-		}
-		s.Password = pw
-		s.RequirePassword = rawBool(cfg.Settings.Enforcement.RequirePassword, true)
-		if err := st.SaveSettings(s); err != nil {
-			return res, err
-		}
-		res.PasswordImported = true
+		res.Password = pw
+		res.RequirePassword = rawBool(cfg.Settings.Enforcement.RequirePassword, true)
 	}
 	return res, nil
 }

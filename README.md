@@ -56,6 +56,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 - **Stats.** Focus time and, apart from it, **productive time** (apps and websites marked productive): totals, daily averages and best days side by side, and a chart of each per day. Focus per day against your goal, a 12-month heatmap, an hour × weekday heatmap, tasks done and missed per day, breakdowns by task and interruption, blocked launches, and productive vs. distracting computer time. Includes period-over-period change, a daily table and CSV export.
 - **Protection.**
   - An optional password is needed to pause blocking or quit while blocking. It is stored in plain text on purpose; it adds friction, it isn't security.
+  - The timer's buttons are no way around it: a paused focus session keeps blocking (Pause stops the clock, not the blocking), and stopping or skipping a session that blocks asks for the password.
   - Pauses are limited by a maximum length and a daily budget.
   - **Strict** blocks can't be paused, edited, quit or uninstalled until they end.
   - A watchdog restarts the app if it's killed from Task Manager.
@@ -130,4 +131,4 @@ Go to Settings → Data → **Import from No-Game-Python…** and pick its `data
 
 - schedules, including overnight ones;
 - blocked apps, as block lists (schedules with the same apps share one list);
-- the override password.
+- the override password. While blocking, the import asks for the current password first, as changing it in Settings does.

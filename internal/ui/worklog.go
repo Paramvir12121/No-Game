@@ -167,8 +167,11 @@ var interruptReasons = []string{"Phone", "Got distracted", "Someone interrupted"
 // short (shown in Stats).
 func (u *UI) stopFocusDialog() {
 	fs := u.svc.Focus()
+	stop := func(reason string) {
+		withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
+	}
 	if fs.Phase != model.PhaseFocus {
-		u.svc.FocusStop("")
+		stop("")
 		return
 	}
 	reason := widget.NewSelectEntry(interruptReasons)
@@ -181,7 +184,7 @@ func (u *UI) stopFocusDialog() {
 			if r == "" {
 				r = "stopped"
 			}
-			u.svc.FocusStop(r)
+			stop(r)
 		}
 	}, u.w)
 }

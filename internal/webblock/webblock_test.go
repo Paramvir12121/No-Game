@@ -181,3 +181,21 @@ func TestConflictIsReported(t *testing.T) {
 }
 
 func time7s() time.Duration { return 7 * time.Second }
+
+// After Stop (quitting), a late Update from a goroutine still finishing
+// doesn't put the system setting back.
+func TestNoUpdateAfterStop(t *testing.T) {
+	b, fp, _ := start(t)
+	b.Update(map[string]bool{"x.com": true})
+	if fp.url == "" {
+		t.Fatal("blocking installs the setting")
+	}
+	b.Stop()
+	if fp.url != "" {
+		t.Fatal("Stop restores the setting")
+	}
+	b.Update(map[string]bool{"x.com": true})
+	if fp.url != "" {
+		t.Fatal("an Update after Stop must not install the setting again")
+	}
+}

@@ -16,7 +16,7 @@ var (
 	procGetForegroundWindow = user32.NewProc("GetForegroundWindow")
 	procGetLastInputInfo    = user32.NewProc("GetLastInputInfo")
 	procEnumWindows         = user32.NewProc("EnumWindows")
-	procShowWindow          = user32.NewProc("ShowWindow")
+	procShowWindowAsync     = user32.NewProc("ShowWindowAsync")
 	procIsWindowVisible     = user32.NewProc("IsWindowVisible")
 	procIsIconic            = user32.NewProc("IsIconic")
 	procGetWindow           = user32.NewProc("GetWindow")
@@ -111,7 +111,10 @@ func enumWindowsProc(hwnd uintptr, _ uintptr) uintptr {
 	if iconic, _, _ := procIsIconic.Call(hwnd); iconic != 0 {
 		return 1
 	}
-	procShowWindow.Call(hwnd, swMinimize)
+	// Async: ShowWindow on another process's window waits for it to handle
+	// the request, forever if it is "Not responding" (a game loading), which
+	// would stall all blocking. ShowWindowAsync posts it and returns.
+	procShowWindowAsync.Call(hwnd, swMinimize)
 	enumCount++
 	return 1
 }

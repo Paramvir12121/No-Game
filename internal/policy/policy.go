@@ -154,6 +154,7 @@ func (p Policy) Match(exe, imagePath string) (Decision, bool) {
 type FocusInput struct {
 	Phase             model.Phase
 	Running           bool // false while paused or idle
+	Active            bool // a phase is in progress, running or paused
 	EndsAt            time.Time
 	ListID            int64
 	Action            model.Action
@@ -206,8 +207,14 @@ func Resolve(in Input) Policy {
 	}
 
 	f := in.Focus
-	if f.Running && f.ListID != 0 && (f.Phase == model.PhaseFocus || (f.Phase.IsBreak() && f.BlockDuringBreaks)) {
-		sources = append(sources, Source{Kind: model.SourceFocus, Title: "Focus session", Until: f.EndsAt, ListID: f.ListID, Action: f.Action})
+	// A paused phase keeps blocking: pausing the timer stops its clock, not
+	// the blocking (that is "Pause blocking", with its password and budget).
+	if (f.Running || f.Active) && f.ListID != 0 && (f.Phase == model.PhaseFocus || (f.Phase.IsBreak() && f.BlockDuringBreaks)) {
+		title := "Focus session"
+		if !f.Running {
+			title = "Focus session (paused)"
+		}
+		sources = append(sources, Source{Kind: model.SourceFocus, Title: title, Until: f.EndsAt, ListID: f.ListID, Action: f.Action})
 	}
 	if f.Running {
 		setNext(f.EndsAt)

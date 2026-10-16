@@ -102,9 +102,15 @@ func TestFocusAndManual(t *testing.T) {
 	if p := Resolve(Input{Now: now, Lists: lists(), Focus: f}); p.Empty() {
 		t.Fatal("breaks block when configured")
 	}
-	f.Running = false
+	// A paused phase keeps blocking (pausing the timer isn't pausing the
+	// blocking); an idle timer doesn't block.
+	f.Running, f.Active = false, true
+	if p := Resolve(Input{Now: now, Lists: lists(), Focus: f}); p.Empty() || p.Active[0].Title != "Focus session (paused)" {
+		t.Fatalf("paused focus keeps blocking: %+v", p.Active)
+	}
+	f.Active = false
 	if p := Resolve(Input{Now: now, Lists: lists(), Focus: f}); !p.Empty() {
-		t.Fatal("paused focus doesn't block")
+		t.Fatal("an idle timer doesn't block")
 	}
 	m := &ManualInput{ListID: 1, Action: model.ActionTerminate, Until: now.Add(time.Hour)}
 	if p := Resolve(Input{Now: now, Lists: lists(), Manual: m}); p.Empty() {

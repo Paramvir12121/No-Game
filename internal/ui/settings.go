@@ -349,19 +349,24 @@ func (p *settingsPage) importPython() {
 		}
 		path := localPath(r.URI())
 		r.Close()
-		res, err := p.u.svc.ImportPython(path)
-		if err != nil {
-			showErr(p.u.w, err)
-			return
-		}
-		msg := fmt.Sprintf("Imported %s and %s.", plural(res.Schedules, "schedule"), plural(res.Lists, "block list"))
-		if res.PasswordImported {
-			msg += " The override password was imported too."
-		}
-		if len(res.Warnings) > 0 {
-			msg += "\n\nSkipped:\n• " + strings.Join(res.Warnings, "\n• ")
-		}
-		showInfo("Import finished", msg, p.u.w)
+		// While blocking, importing (which can replace the password) asks
+		// for the current password.
+		withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
+			res, err := p.u.svc.ImportPython(path, pw)
+			if err != nil {
+				return err
+			}
+			p.refresh() // show the imported settings, so a later Save keeps them
+			msg := fmt.Sprintf("Imported %s and %s.", plural(res.Schedules, "schedule"), plural(res.Lists, "block list"))
+			if res.PasswordImported {
+				msg += " The override password was imported too."
+			}
+			if len(res.Warnings) > 0 {
+				msg += "\n\nSkipped:\n• " + strings.Join(res.Warnings, "\n• ")
+			}
+			showInfo("Import finished", msg, p.u.w)
+			return nil
+		})
 	}, p.u.w)
 	fd.SetFilter(storage.NewExtensionFileFilter([]string{".json"}))
 	fd.Show()

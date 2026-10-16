@@ -37,6 +37,7 @@ type Tracker struct {
 	names   map[uint32]string         // pid → exe cache
 	current string                    // exe in foreground at last sample ("" if idle/unknown)
 	site    string                    // website in foreground at last sample
+	carry   time.Duration             // the part of a second not yet credited
 
 	// Websites
 	trackSites   bool
@@ -128,18 +129,23 @@ func (t *Tracker) Sample(d time.Duration) {
 		return
 	}
 	t.current, t.site = exe, site
+	// Samples are about 2 s apart but never exactly: crediting whole seconds
+	// would drop 1.99 s to 1 s. Carry the fraction to the next sample.
+	d += t.carry
+	secs := int(d / time.Second)
+	t.carry = d - time.Duration(secs)*time.Second
 	day := t.now().Format("2006-01-02")
 	if t.enabled { // app tracking; websites can be tracked without it
 		if t.pending[day] == nil {
 			t.pending[day] = map[string]int{}
 		}
-		t.pending[day][exe] += int(d.Seconds())
+		t.pending[day][exe] += secs
 	}
 	if site != "" {
 		if t.sites[day] == nil {
 			t.sites[day] = map[string]int{}
 		}
-		t.sites[day][site] += int(d.Seconds())
+		t.sites[day][site] += secs
 	}
 }
 

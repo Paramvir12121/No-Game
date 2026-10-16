@@ -161,3 +161,30 @@ func TestWebsitesWithoutApps(t *testing.T) {
 		t.Fatalf("apps %v sites %v", s.got, s.sites)
 	}
 }
+
+// Samples arrive about 2 s apart but rarely exactly: time is credited in
+// full, not cut down to whole seconds per sample (1.99 s isn't 1 s).
+func TestUnevenSamplesLoseNoTime(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "code.exe"}, Path: `C:\Apps\Code.exe`})
+	f.Foreground = 5
+	s := &sink{}
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	var total time.Duration
+	for i := 0; i < 100; i++ {
+		d := 2*time.Second - 7*time.Millisecond // a ticker running a hair early…
+		if i%2 == 1 {
+			d = 2*time.Second + 7*time.Millisecond // …then a hair late
+		}
+		total += d
+		tr.Sample(d)
+	}
+	if err := tr.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.got["2026-10-06"]["code.exe"], int(total.Seconds()); got < want-1 || got > want {
+		t.Fatalf("credited %d s for %v of use", got, total)
+	}
+}

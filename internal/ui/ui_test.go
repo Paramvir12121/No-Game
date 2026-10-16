@@ -176,7 +176,7 @@ func TestDashboardTypedTasksAndChecklist(t *testing.T) {
 	}
 
 	// Steppers change the settings.
-	u.svc.FocusStop("")
+	u.svc.FocusStop("", "")
 	before := u.svc.Settings().FocusMin
 	d.refresh()
 	test.Tap(d.steppers[0].up)
@@ -882,5 +882,70 @@ func TestSettingsScrollBarHasAGutter(t *testing.T) {
 	}
 	if r := abs(cards).X + cards.Size().Width; r != right-pageMarginSide {
 		t.Errorf("cards end at %v, want %v (same as the header)", r, right-pageMarginSide)
+	}
+}
+
+// Settings imported (or saved anywhere else) show in the Settings form, so
+// the next Save keeps them instead of writing back the old values.
+func TestSettingsSaveAfterImportKeepsImportedPassword(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.showPage(pageSettings)
+	for _, sc := range u.svc.Schedules() { // nothing blocking: no password asked
+		if err := u.svc.DeleteSchedule(sc.ID, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := filepath.Join(t.TempDir(), "config.json")
+	cfg := `{"settings": {"enforcement": {"require_password_for_override": true, "override_password": 1234}}, "schedules": []}`
+	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := u.svc.ImportPython(path, ""); err != nil {
+		t.Fatal(err)
+	}
+	p := u.settings
+	if p.password.Text != "1234" || !p.requirePw.Checked {
+		t.Fatalf("the form should show the imported password: %q, %v", p.password.Text, p.requirePw.Checked)
+	}
+	p.goal.SetText("90")
+	p.save()
+	if st := u.svc.Settings(); st.Password != "1234" || !st.RequirePassword || st.DailyGoalMin != 90 {
+		t.Fatalf("after Save: %+v", st)
+	}
+}
+
+// A chart draws its marks again only when its size or data changes: Fyne
+// lays it out again whenever something in it refreshes (an image finishing
+// loading), and redrawing then made new images that did the same, endlessly.
+func TestChartsDontRedrawOnEveryLayout(t *testing.T) {
+	test.NewTempApp(t)
+	draws := 0
+	c := newChart(fyne.NewSize(100, 40), func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
+		draws++
+		return []fyne.CanvasObject{canvas.NewImageFromResource(iconTomato)}, nil
+	})
+	r := test.WidgetRenderer(c)
+	r.Layout(fyne.NewSize(200, 40))
+	r.Layout(fyne.NewSize(200, 40))
+	r.Layout(fyne.NewSize(200, 40))
+	if draws != 1 {
+		t.Fatalf("drawn %d times for one size", draws)
+	}
+	r.Layout(fyne.NewSize(250, 40))
+	c.Refresh()
+	if draws != 3 {
+		t.Fatalf("a new size and new data are drawn: %d", draws)
+	}
+
+	// Home's idle timer doesn't redraw its cycle every second.
+	u := newTestUI(t)
+	u.Show()
+	now := time.Now()
+	u.dash.tick(now)
+	before := test.WidgetRenderer(u.dash.cycle).Objects()
+	u.dash.tick(now.Add(time.Second))
+	if after := test.WidgetRenderer(u.dash.cycle).Objects(); len(before) == 0 || after[0] != before[0] {
+		t.Fatal("an idle timer's cycle shouldn't be redrawn each second")
 	}
 }
