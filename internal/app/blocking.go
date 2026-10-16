@@ -291,24 +291,59 @@ func (s *Service) SkipScheduleToday(id int64, password string) error {
 		if s.activeStrictSchedule(id) {
 			return ErrStrict
 		}
-		if s.activeSchedule(id) {
+		// Skipping a block that is on now is a pause until its end, so
+		// the pause rules apply: overrides allowed, the password, and one
+		// of the day's pauses.
+		active := s.activeSchedule(id)
+		if active {
+			if !s.Settings().AllowOverrides {
+				return ErrNoOverrides
+			}
 			if err := s.guard(password); err != nil {
 				return err
 			}
+			if err := s.checkBudget(); err != nil {
+				return err
+			}
 		}
-		w, ok := schedule.ActiveWindow(sc, s.now())
-		day := s.now()
+		now := s.now()
+		w, ok := schedule.ActiveWindow(sc, now)
+		day := now
 		if ok {
 			day = w.Start
 		}
 		sc.Exceptions = append(sc.Exceptions, day.Format(stats.DayLayout))
-		_, err := s.st.SaveSchedule(sc)
-		if err == nil {
-			s.afterChange(EvSchedules)
+		if _, err := s.st.SaveSchedule(sc); err != nil {
+			return err
 		}
-		return err
+		if active {
+			// Counted in the budget; it ends at once, as the skip does
+			// the rest.
+			if _, err := s.st.AddOverride(model.Override{Source: model.SourceSchedule, SourceID: id, CreatedAt: now,
+				Until: now, Reason: "skip today"}); err != nil {
+				s.log.Error("record skip", "err", err)
+			}
+		}
+		s.afterChange(EvSchedules)
+		return nil
 	}
 	return fmt.Errorf("schedule not found")
+}
+
+// checkBudget refuses a pause when today's pauses are used up.
+func (s *Service) checkBudget() error {
+	budget := s.Settings().DailyOverrideBudget
+	if budget <= 0 {
+		return nil
+	}
+	n, err := s.st.CountOverridesSince(stats.StartOfDay(s.now()))
+	if err != nil {
+		return err
+	}
+	if n >= budget {
+		return ErrBudget
+	}
+	return nil
 }
 
 // UpcomingBlock returns the next scheduled window (active or future) within a week.

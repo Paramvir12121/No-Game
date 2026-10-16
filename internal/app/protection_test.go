@@ -227,3 +227,43 @@ func TestPauseEndsWithItsSession(t *testing.T) {
 		t.Fatalf("the next session should block: active %+v, paused %+v", pol.Active, pol.Overridden)
 	}
 }
+
+// Skipping a schedule that is blocking right now is a pause: it needs
+// overrides to be allowed and uses one of the day's pauses.
+func TestSkippingAnActiveScheduleIsAPause(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	st := e.s.Settings()
+	st.DailyOverrideBudget = 1
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	mk := func(title string) model.Schedule {
+		sc, err := e.s.SaveSchedule(model.Schedule{Title: title, DaysMask: model.AllDays, StartMin: 600, EndMin: 720, BlockListID: g.ID, Enabled: true}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sc
+	}
+	a, b, c := mk("A"), mk("B"), mk("C")
+	e.now = e.now.Add(2 * time.Minute) // 10:01, all three blocking
+	if err := e.s.SkipScheduleToday(a.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SkipScheduleToday(b.ID, ""); !errors.Is(err, ErrBudget) {
+		t.Fatalf("second skip with a budget of 1: %v", err)
+	}
+	st = e.s.Settings()
+	st.AllowOverrides, st.DailyOverrideBudget = false, 0
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SkipScheduleToday(c.ID, ""); !errors.Is(err, ErrNoOverrides) {
+		t.Fatalf("skip with overrides off: %v", err)
+	}
+	// A schedule that isn't on yet can still be skipped for today.
+	e.now = e.now.Add(-time.Hour)
+	if err := e.s.SkipScheduleToday(c.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+}
