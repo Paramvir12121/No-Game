@@ -275,3 +275,71 @@ func TestDaysWhereMidnightIsSkipped(t *testing.T) {
 		t.Errorf("10 days: %v, focus %v", r.Days, r.FocusSec)
 	}
 }
+
+// Overlapping time counts once: a manual timer running during a Pomodoro,
+// "Add time" over recorded time, two schedules at once.
+func TestOverlappingTimeCountsOnce(t *testing.T) {
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	at := func(h, m int) time.Time { return day.Add(time.Duration(h)*time.Hour + time.Duration(m)*time.Minute) }
+	essay, _ := s.SaveTask(model.Task{Title: "Essay"})
+	vocab, _ := s.SaveTask(model.Task{Title: "Vocab"})
+	// 9:00–10:00 manual on Essay, a Pomodoro 9:30–9:55 on Vocab inside it.
+	s.StartTimeEntry(model.TimeEntry{TaskID: essay.ID, Source: model.EntryManual, Start: at(9, 0), End: at(10, 0), Seconds: 3600})
+	s.StartTimeEntry(model.TimeEntry{TaskID: vocab.ID, Source: model.EntryPomodoro, Start: at(9, 30), End: at(9, 55), Seconds: 1500})
+	// 14:00–14:40 Pomodoro paused 15 min (25 min worked), then "Add time"
+	// 14:30–15:00.
+	s.StartTimeEntry(model.TimeEntry{TaskID: vocab.ID, Source: model.EntryPomodoro, Start: at(14, 0), End: at(14, 40), Seconds: 1500})
+	s.StartTimeEntry(model.TimeEntry{TaskID: essay.ID, Source: model.EntryManual, Start: at(14, 30), End: at(15, 0), Seconds: 1800})
+	// Two schedules: 8:00–12:00 and 11:00–13:00.
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, SourceID: 1, Start: at(8, 0), End: at(12, 0), Seconds: 4 * 3600})
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, SourceID: 2, Start: at(11, 0), End: at(13, 0), Seconds: 2 * 3600})
+	r, err := Compute(s, day, AddDays(day, 1), at(20, 0), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 9–10: 3600. 14:00–14:30 at the Pomodoro's 25/40 rate (1125 s), then
+	// 14:30–15:00 the manual entry (1800 s; it worked all of it).
+	if want := 3600 + 1125 + 1800; r.TotalFocusSec != want {
+		t.Errorf("focus %d s, want %d", r.TotalFocusSec, want)
+	}
+	if h := r.HourWeekday[time.Tuesday][9]; h != 3600 {
+		t.Errorf("9:00 hour has %d s", h)
+	}
+	if r.ScheduledSec[0] != 5*3600 {
+		t.Errorf("scheduled %d s, want 5 h", r.ScheduledSec[0])
+	}
+	got := map[string]int{}
+	for _, ts := range r.ByTask {
+		got[ts.Title] = ts.Seconds
+	}
+	if got["Essay"]+got["Vocab"] != r.TotalFocusSec || got["Vocab"] != 1125 {
+		t.Errorf("by task %v, total %d", got, r.TotalFocusSec)
+	}
+}
+
+func TestFlatten(t *testing.T) {
+	t0 := time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)
+	m := func(n int) time.Time { return t0.Add(time.Duration(n) * time.Minute) }
+	// Apart: unchanged, seconds exact.
+	out := flatten([]span{{m(0), m(40), 1500, 1}, {m(50), m(60), 600, 2}})
+	if len(out) != 2 || out[0].secs != 1500 || out[1].secs != 600 {
+		t.Fatalf("%+v", out)
+	}
+	// Same rate: the earlier keeps the overlap; a span inside another
+	// splits nothing off.
+	out = flatten([]span{{m(10), m(20), 600, 2}, {m(0), m(60), 3600, 1}})
+	if len(out) != 1 || out[0].taskID != 1 || out[0].secs != 3600 {
+		t.Fatalf("%+v", out)
+	}
+	// A full-rate span inside a slower one splits it in three, the shares
+	// adding up to what each worked outside the overlap.
+	out = flatten([]span{{m(0), m(60), 1800, 1}, {m(20), m(30), 600, 2}})
+	sum := 0
+	for _, sp := range out {
+		sum += sp.secs
+	}
+	if len(out) != 3 || out[1].taskID != 2 || sum != 1500+600 {
+		t.Fatalf("%+v", out)
+	}
+}

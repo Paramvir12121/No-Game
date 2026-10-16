@@ -135,3 +135,32 @@ func TestCloseDaysWhereMidnightIsSkipped(t *testing.T) {
 		t.Fatalf("history for %s", got)
 	}
 }
+
+// "Add time" over time already recorded is refused with the time it
+// overlaps; next to it is fine.
+func TestAddTimeOverlapping(t *testing.T) {
+	e := newEnv(t) // 09:59
+	start := e.now.Add(-2 * time.Hour)
+	if err := e.s.AddManualEntry(0, start, 30*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	err := e.s.AddManualEntry(0, start.Add(20*time.Minute), 30*time.Minute)
+	if err == nil || !strings.Contains(err.Error(), "07:59–08:29") {
+		t.Fatalf("overlap: %v", err)
+	}
+	if err := e.s.AddManualEntry(0, start.Add(30*time.Minute), 30*time.Minute); err != nil {
+		t.Fatalf("right after it: %v", err)
+	}
+	// The running manual timer and Pomodoro count as recorded.
+	e.s.StartStopwatch(0)
+	e.now = e.now.Add(10 * time.Minute)
+	if err := e.s.AddManualEntry(0, e.now.Add(-5*time.Minute), 5*time.Minute); err == nil {
+		t.Fatal("overlapping the running timer should be refused")
+	}
+	e.s.StopStopwatch()
+	e.s.FocusStartNow(0)
+	e.now = e.now.Add(10 * time.Minute)
+	if err := e.s.AddManualEntry(0, e.now.Add(-5*time.Minute), 5*time.Minute); err == nil {
+		t.Fatal("overlapping the running Pomodoro should be refused")
+	}
+}

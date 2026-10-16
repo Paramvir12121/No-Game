@@ -165,7 +165,10 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		return nil, err
 	}
 	entries = append(entries, extra...)
-	byTask := map[int64]*TaskStat{}
+	// Overlapping time counts once: a manual timer left running during a
+	// Pomodoro, "Add time" over time already recorded, or two schedules at
+	// once. Focus (Pomodoro and manual) and schedules are merged apart.
+	var focus, sched []span
 	for _, e := range entries {
 		end, secs := e.End, e.Seconds
 		if end.IsZero() { // still running
@@ -175,27 +178,36 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		if secs <= 0 || !end.After(e.Start) {
 			continue
 		}
-		var counted int
-		Distribute(e.Start, end, secs, func(h time.Time, s int) {
-			if h.Before(from) || !h.Before(to) {
-				return
+		sp := span{start: e.Start, end: end, secs: secs, taskID: e.TaskID}
+		if e.Source == model.EntrySchedule {
+			sched = append(sched, sp)
+		} else {
+			focus = append(focus, sp)
+		}
+	}
+	for _, sp := range flatten(sched) {
+		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
+			if i, ok := idx[h.Format(DayLayout)]; ok && !h.Before(from) && h.Before(to) {
+				r.ScheduledSec[i] += s
 			}
+		})
+	}
+	byTask := map[int64]*TaskStat{}
+	for _, sp := range flatten(focus) {
+		var counted int
+		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
 			i, ok := idx[h.Format(DayLayout)]
-			if !ok {
+			if !ok || h.Before(from) || !h.Before(to) {
 				return
 			}
 			counted += s
-			if e.Source == model.EntrySchedule {
-				r.ScheduledSec[i] += s
-				return
-			}
 			r.FocusSec[i] += s
 			r.HourWeekday[h.Weekday()][h.Hour()] += s
 		})
-		if e.Source == model.EntrySchedule || counted == 0 {
+		if counted == 0 {
 			continue
 		}
-		if t, hasTask := taskByID[e.TaskID]; hasTask {
+		if t, hasTask := taskByID[sp.taskID]; hasTask {
 			ts := byTask[t.ID]
 			if ts == nil {
 				ts = &TaskStat{TaskID: t.ID, Title: t.Title, EstimatePomos: t.EstimatePomos}
@@ -387,6 +399,80 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		r.AvgProductivePerDay = r.TotalProductiveSec / n
 	}
 	return r, nil
+}
+
+// span is time worked: secs over the wall-clock time [start, end) (less
+// than its length for a Pomodoro with pauses).
+type span struct {
+	start, end time.Time
+	secs       int
+	taskID     int64
+}
+
+// flatten returns spans that don't overlap. Where spans overlap, the time
+// goes to the one that worked the larger share of its length (a paused
+// Pomodoro worked less than its wall time), the one that started first on
+// a tie; the others keep the time outside the overlap. Spans that overlap
+// nothing come back as they were.
+func flatten(in []span) []span {
+	sort.SliceStable(in, func(i, j int) bool { return in[i].start.Before(in[j].start) })
+	bounds := make([]time.Time, 0, 2*len(in))
+	for _, sp := range in {
+		bounds = append(bounds, sp.start, sp.end)
+	}
+	sort.Slice(bounds, func(i, j int) bool { return bounds[i].Before(bounds[j]) })
+	rate := func(sp span) float64 { return float64(sp.secs) / float64(sp.end.Sub(sp.start)) }
+	type piece struct {
+		of         int // index in in
+		start, end time.Time
+	}
+	var pieces []piece
+	var active []int
+	next := 0
+	for k := 0; k+1 < len(bounds); k++ {
+		a, b := bounds[k], bounds[k+1]
+		if !b.After(a) {
+			continue
+		}
+		for next < len(in) && !in[next].start.After(a) {
+			active = append(active, next)
+			next++
+		}
+		kept := active[:0]
+		for _, i := range active {
+			if in[i].end.After(a) {
+				kept = append(kept, i)
+			}
+		}
+		active = kept
+		best := -1
+		for _, i := range active {
+			if best < 0 || rate(in[i]) > rate(in[best]) {
+				best = i
+			}
+		}
+		if best < 0 {
+			continue
+		}
+		if n := len(pieces); n > 0 && pieces[n-1].of == best && pieces[n-1].end.Equal(a) {
+			pieces[n-1].end = b
+			continue
+		}
+		pieces = append(pieces, piece{best, a, b})
+	}
+	// Each piece gets its share of its span's seconds, rounded so that the
+	// shares of a span add up.
+	covered := map[int]time.Duration{}
+	out := make([]span, 0, len(pieces))
+	for _, p := range pieces {
+		sp := in[p.of]
+		total := float64(sp.end.Sub(sp.start))
+		before := covered[p.of]
+		covered[p.of] += p.end.Sub(p.start)
+		secs := int(float64(sp.secs)*float64(covered[p.of])/total+0.5) - int(float64(sp.secs)*float64(before)/total+0.5)
+		out = append(out, span{start: p.start, end: p.end, secs: secs, taskID: sp.taskID})
+	}
+	return out
 }
 
 // Distribute spreads secs over the local hours of [start, end) in

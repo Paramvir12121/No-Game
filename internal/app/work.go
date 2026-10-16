@@ -338,7 +338,27 @@ func (s *Service) AddManualEntry(taskID int64, start time.Time, d time.Duration)
 	if start.Add(d).After(s.now().Add(time.Minute)) {
 		return fmt.Errorf("that time is in the future")
 	}
-	_, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
+	// Time already recorded would count twice (Stats counts it once, but
+	// the entry would then show more than it adds).
+	end := start.Add(d)
+	recorded, err := s.st.TimeEntriesOverlapping(start, end)
+	if err != nil {
+		return err
+	}
+	for _, e := range append(recorded, s.liveEntries()...) {
+		if e.Source == model.EntrySchedule {
+			continue
+		}
+		eEnd := e.End
+		if eEnd.IsZero() { // the manual timer, running
+			eEnd = s.now()
+		}
+		if e.Start.Before(end) && eEnd.After(start) {
+			return fmt.Errorf("%s–%s is already recorded; add time that doesn't overlap it",
+				e.Start.Format("15:04"), eEnd.Format("15:04"))
+		}
+	}
+	_, err = s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
 		End: start.Add(d), Seconds: int(d.Seconds())})
 	if err == nil {
 		s.emit(Event{Kind: EvTime})
