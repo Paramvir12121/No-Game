@@ -75,6 +75,7 @@ type dashPage struct {
 const (
 	dashRightW = 370
 	dashGap    = boardGap
+	dashColGap = 14 // between columns
 )
 
 func newDashPage(u *UI) *dashPage {
@@ -83,7 +84,13 @@ func newDashPage(u *UI) *dashPage {
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize
 	right := func(float32, float32) float32 { return dashRightW }
-	left := func(w, _ float32) float32 { return min(480, w-dashRightW-14) }
+	left := func(w, _ float32) float32 {
+		room := w - dashRightW - dashColGap
+		if p.clockBeside(p.board.size.Height) { // leave the clock its column
+			room -= p.board.item("clock").content.MinSize().Width + dashColGap
+		}
+		return min(480, room)
+	}
 	tasks := p.board.add("tasks", p.buildChecklist(), right)
 	tasks.fill, tasks.fillMin = true, 300
 	tasks.resizable(p.board, true, true)
@@ -176,10 +183,40 @@ func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 	case "sounds":
 		return fyne.NewPos(0, below("today")+below("notes"))
 	case "clock":
+		if dashClockBeside(b, H) { // no room under the left column
+			var leftW float32
+			for _, k := range []string{"today", "notes", "sounds"} {
+				if o := b.item(k); o.obj.Visible() && (o.saved == nil || b.defaults) {
+					leftW = max(leftW, b.sizeOf(o, 0).Width)
+				}
+			}
+			return fyne.NewPos(leftW+dashColGap, H-h)
+		}
 		return fyne.NewPos(0, H-h)
 	}
 	return fyne.NewPos(0, 0)
 }
+
+// dashClockBeside reports whether the default arrangement puts the clock
+// beside the left column, at the bottom, rather than under it: when the
+// left column with the clock under it is taller than the board (notes and
+// sounds shown, a short window).
+func dashClockBeside(b *board, H float32) bool {
+	inDefault := func(o *boardItem) bool { return o != nil && o.obj.Visible() && (o.saved == nil || b.defaults) }
+	clock := b.item("clock")
+	if !inDefault(clock) {
+		return false
+	}
+	var stack float32
+	for _, k := range []string{"today", "notes", "sounds"} {
+		if o := b.item(k); inDefault(o) {
+			stack += o.content.MinSize().Height + dashGap
+		}
+	}
+	return stack > 0 && stack+clock.content.MinSize().Height > H
+}
+
+func (p *dashPage) clockBeside(H float32) bool { return dashClockBeside(p.board, H) }
 
 // toggleLock locks or unlocks the layout and remembers it.
 func (p *dashPage) toggleLock() {
@@ -232,9 +269,17 @@ func (p *dashPage) minBoardSize() fyne.Size {
 	}
 	lw, lh := column("today", "notes", "sounds", "clock")
 	rw, rh := column("timer", "tasks")
+	// With notes and sounds shown, the clock under the left column would
+	// make it the tallest, too tall for small screens (1080p at 150% leaves
+	// about 700 px): the clock then takes a column of its own between the
+	// other two (see dashPlace), trading height for width.
+	if sw, sh := column("today", "notes", "sounds"); sw > 0 && lh > rh && p.board.item("clock").obj.Visible() {
+		cw, ch := column("clock")
+		lw, lh = sw+dashColGap+cw, max(sh, ch)
+	}
 	w := lw + rw
 	if lw > 0 && rw > 0 {
-		w = lw + 14 + max(rw, dashRightW)
+		w = lw + dashColGap + max(rw, dashRightW)
 	}
 	return fyne.NewSize(w, max(lh, rh))
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/png"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 
 	"nogame/assets"
 	"nogame/internal/app"
@@ -1073,5 +1075,36 @@ func TestMoveInDefaultLayoutKeepsSavedOne(t *testing.T) {
 		if want, ok := big[it.key]; ok && it != clock && it.rect() != want {
 			t.Errorf("%s at %+v, was %+v before the move in the small window", it.key, it.rect(), want)
 		}
+	}
+}
+
+// With every panel shown, at every clock size, the window still fits a
+// 1280×720 screen (1080p at 150%) with room for the title bar: a minimum
+// taller than the screen draws the UI off from where clicks land.
+func TestHomeFitsSmallScreens(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	d := u.dash
+	for _, dp := range d.panels {
+		if !dp.on {
+			test.Tap(dp.btn)
+		}
+	}
+	for _, size := range []int{model.ClockSmall, model.ClockMedium, model.ClockLarge} {
+		st := u.svc.Settings()
+		st.ClockSize = size
+		if err := u.svc.SaveSettings(st, ""); err != nil {
+			t.Fatal(err)
+		}
+		d.refresh()
+		m := u.w.Content().MinSize()
+		t.Logf("clock %d%%: window minimum %v", size, m)
+		if m.Height > 680 || m.Width > 1280 {
+			t.Errorf("clock %d%%: window minimum %v, too big for a 1280×720 screen", size, m)
+		}
+		u.w.Resize(m.AddWidthHeight(2*theme.Padding(), 2*theme.Padding())) // the window's own padding
+		noOverlap(t, d, fmt.Sprintf("clock %d%% in the smallest window", size))
+		u.w.Resize(fyne.NewSize(1280, 680))
+		noOverlap(t, d, fmt.Sprintf("clock %d%% in 1280×680", size))
 	}
 }
