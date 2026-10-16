@@ -39,6 +39,7 @@ type schedPage struct {
 	scroll *container.Scroll
 	list   *fyne.Container // the schedule blocks, in the Schedule blocks dialog
 	body   *fyne.Container
+	legend *fyne.Container
 	placed bool // scrolled to the working hours once
 }
 
@@ -62,8 +63,8 @@ func newSchedPage(u *UI) *schedPage {
 	p.sum.Importance = widget.LowImportance
 	p.sum.Alignment = fyne.TextAlignTrailing
 	p.sum.Truncation = fyne.TextTruncateEllipsis
-	legend := legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})
-	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), legend, p.sum)
+	p.legend = container.NewStack() // filled in by refresh, in the theme's colours
+	top := container.NewBorder(nil, nil, container.NewHBox(prev, today, next, p.weekLb), p.legend, p.sum)
 
 	p.body = container.NewBorder(container.NewVBox(top, p.head, widget.NewSeparator()),
 		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)
@@ -121,6 +122,8 @@ func (p *schedPage) refresh() {
 		}
 	}
 	p.sum.SetText(fmt.Sprintf("%s focused · %d done · %d not done · %d to do", fmtDur(secs), done, missed, todo))
+	p.legend.Objects = []fyne.CanvasObject{legend([]string{"Focus time", "Done", "Not done"}, []color.Color{cFocus(), cProductive(), calOrange()})}
+	p.legend.Refresh()
 	p.head.setDraw(calHeadDraw(w, now))
 	rows := calStripRows(w)
 	p.strip.min.Height = float32(rows) * calRowH

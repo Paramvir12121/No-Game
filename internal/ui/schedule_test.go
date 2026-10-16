@@ -1,10 +1,12 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -156,5 +158,39 @@ func TestCalendarMovesOnToTheNewWeek(t *testing.T) {
 	u.everyMinute()
 	if p.week.Start.Equal(app.WeekStart(time.Now())) {
 		t.Fatal("a week picked by hand should stay")
+	}
+}
+
+// legendColors are the swatch colours of the legends under o.
+func legendColors(o fyne.CanvasObject) map[color.Color]bool {
+	out := map[color.Color]bool{}
+	for _, r := range deepFind[*canvas.Rectangle](o) {
+		if r.MinSize() == fyne.NewSize(10, 10) {
+			out[r.FillColor] = true
+		}
+	}
+	return out
+}
+
+// After a theme change the Calendar and Stats legends use the new theme's
+// colours, like the charts.
+func TestLegendsFollowTheTheme(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	for _, mode := range []string{model.ThemeLight, model.ThemeDark} {
+		st := u.svc.Settings()
+		st.Theme = mode
+		if err := u.svc.SaveSettings(st, ""); err != nil {
+			t.Fatal(err)
+		}
+		u.showPage(pageSched)
+		if c := legendColors(u.sched.root); !c[cFocus()] || !c[cProductive()] {
+			t.Errorf("%s theme: the calendar legend has %v, not %v and %v", mode, c, cFocus(), cProductive())
+		}
+		u.showPage(pageStats)
+		if c := legendColors(u.stats.taskLegend); !c[cDistracting()] || !c[cProductive()] {
+			t.Errorf("%s theme: the tasks legend on Stats has %v", mode, c)
+		}
 	}
 }
