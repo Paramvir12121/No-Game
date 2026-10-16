@@ -163,12 +163,18 @@ func New(o Options) (*Service, error) {
 		return nil, err
 	}
 	var lastBeat time.Time
+	stillOpen := false
 	for _, f := range open {
 		if hasState && f.ID == fs.SessionID && fs.Active() {
-			lastBeat = f.HeartbeatAt
+			lastBeat, stillOpen = f.HeartbeatAt, true
 			continue
 		}
 		s.closeOrphanSession(f)
+	}
+	if hasState && fs.Active() && fs.SessionID != 0 && !stillOpen {
+		// The phase was finished but saving the state after it failed:
+		// restoring it would finish it again (or run it again).
+		fs = focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus, Cycle: fs.Cycle, TaskID: fs.TaskID}
 	}
 
 	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st}, s.now, s.onFocus)

@@ -16,6 +16,7 @@ import (
 	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/policy"
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -463,5 +464,37 @@ func TestMostUsedApps(t *testing.T) {
 	want := []string{"code.exe", "discord.exe", "spotify.exe"}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v, want %v (busiest first, no system apps, no No-Game, last 30 days)", got, want)
+	}
+}
+
+// If saving the timer state fails after a phase was finished, the saved
+// state still shows that phase running. Starting the app again must not
+// finish it a second time (with 0 s, or as a second time entry).
+func TestStaleFocusStateIsNotFinishedTwice(t *testing.T) {
+	for _, later := range []time.Duration{time.Hour, 5 * time.Minute} {
+		e := newEnv(t)
+		e.s.FocusStart(0)
+		running := e.s.Focus()
+		e.now = e.now.Add(10 * time.Minute)
+		if err := e.s.FocusStop("phone", ""); err != nil {
+			t.Fatal(err)
+		}
+		e.st.SetJSON(kvFocusState, running) // the save after Stop failed
+		e.now = e.now.Add(later)
+		s2, err := New(Options{Store: e.st, Controller: e.fake, Now: func() time.Time { return e.now }})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st := s2.Focus(); st.Active() {
+			t.Fatalf("%v: a finished phase must not run again: %+v", later, st)
+		}
+		day := stats.StartOfDay(e.now)
+		fs, _ := e.st.FocusSessionsBetween(day, stats.AddDays(day, 1))
+		if len(fs) != 1 || fs[0].ActualSec != 600 || fs[0].InterruptReason != "phone" {
+			t.Fatalf("%v: sessions %+v", later, fs)
+		}
+		if es, _ := e.st.TimeEntriesOverlapping(day, stats.AddDays(day, 1)); len(es) != 1 || es[0].Seconds != 600 {
+			t.Fatalf("%v: entries %+v", later, es)
+		}
 	}
 }
