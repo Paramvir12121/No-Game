@@ -180,7 +180,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 		if on {
 			p.u.completeTask(t, p.toastSpot)
 		} else {
-			showErr(p.u.w, svc.ReopenTask(t.ID))
+			p.u.reopenTask(t.ID)
 		}
 	}
 	txt := newStrikeText()

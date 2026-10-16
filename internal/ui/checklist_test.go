@@ -612,3 +612,33 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 		t.Fatalf("added %+v", r)
 	}
 }
+
+// Unticking a task withdraws its "Completed" from the Undo bar, so ticking
+// it again is still one task, and an action on the same task again
+// replaces the one already offered.
+func TestUndoBarDropsReopenedTasks(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	alpha := d.items[0].Task
+	chk := func() *widget.Check { return findAll[*widget.Check](d.sort.rows.Objects[0])[0] }
+	chk().SetChecked(true)
+	chk().SetChecked(false)
+	if u.toast.bar.Visible() || len(u.toast.pending) != 0 {
+		t.Fatalf("after unticking, nothing is left to undo: %q", u.toast.msg.Text)
+	}
+	chk().SetChecked(true)
+	if got := u.toast.msg.Text; got != "Completed “Alpha”" {
+		t.Fatalf("message %q, want one completed task", got)
+	}
+	// Another task's completion stays when one is unticked.
+	u.completeTask(d.items[1].Task, d.toastSpot)
+	u.reopenTask(alpha.ID)
+	if got := u.toast.msg.Text; got != "Completed “Bravo”" || !u.toast.bar.Visible() {
+		t.Fatalf("message %q", got)
+	}
+	// The same task twice (ticked elsewhere) is counted once.
+	u.toast.show("Completed", d.items[1].Task.ID, "Bravo", nil, nil, nil)
+	if got := u.toast.msg.Text; got != "Completed “Bravo”" {
+		t.Fatalf("message %q", got)
+	}
+}

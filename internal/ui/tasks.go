@@ -303,7 +303,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		if on {
 			p.u.completeTask(t, p.toastSpot) // offers Undo
 		} else {
-			showErr(p.u.w, p.u.svc.ReopenTask(t.ID))
+			p.u.reopenTask(t.ID)
 		}
 	}
 	onToday := !t.Daily() || tasks.OnDay(t.Recurrence, now.Weekday())
