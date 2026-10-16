@@ -100,7 +100,7 @@ func (p *schedPage) refresh() {
 		return
 	}
 	p.week = w
-	scheds := p.u.svc.Schedules()
+	scheds := p.u.svc.CalendarSchedules()
 	end := stats.AddDays(w.Start, 6)
 	if w.Start.Month() == end.Month() {
 		p.weekLb.SetText(fmt.Sprintf("%d – %d %s", w.Start.Day(), end.Day(), end.Format("January 2006")))
@@ -140,7 +140,7 @@ func (p *schedPage) refresh() {
 		p.scroll.Refresh()
 		p.placed = true
 	}
-	p.refreshList(scheds, now)
+	p.refreshList(p.u.svc.Schedules(), now)
 }
 
 // tapped handles a click on the calendar.
@@ -357,6 +357,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		e.SetText(day)
 	})
 	skips.SetText(strings.Join(sc.Exceptions, ", "))
+	skippedAt := sc.SkippedAt
 
 	name := "New schedule block"
 	if sc.ID != 0 {
@@ -398,13 +399,20 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		sc.BlockListID, sc.Action, sc.TaskID = lists.selected(), actionFromLabel(action.Selected), 0
 		sc.AutoStartFocus, sc.Strict, sc.Enabled = auto.Checked, strict.Checked, enabled.Checked
 		sc.ValidFrom, sc.ValidUntil = strings.TrimSpace(from.Text), strings.TrimSpace(until.Text)
-		sc.Exceptions = nil
+		// A date that stays keeps when "Skip today" was used on it.
+		sc.Exceptions, sc.SkippedAt = nil, nil
 		for _, part := range strings.Split(skips.Text, ",") {
 			if part = strings.TrimSpace(part); part != "" {
 				if _, err := time.Parse(stats.DayLayout, part); err != nil {
 					return fmt.Errorf("skip dates must look like 2026-12-25")
 				}
 				sc.Exceptions = append(sc.Exceptions, part)
+				if at, ok := skippedAt[part]; ok {
+					if sc.SkippedAt == nil {
+						sc.SkippedAt = map[string]time.Time{}
+					}
+					sc.SkippedAt[part] = at
+				}
 			}
 		}
 		_, err := svc.SaveSchedule(sc, pw)

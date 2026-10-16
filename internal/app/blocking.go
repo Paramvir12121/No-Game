@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -262,7 +263,27 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 			return sc, err
 		}
 	}
-	sc, err := s.st.SaveSchedule(sc)
+	now := s.now()
+	var err error
+	if sc.ID == 0 {
+		// In use from now: the calendar's past days had no such block.
+		sc.ShownFrom, sc.EndedAt = now, time.Time{}
+		sc, err = s.st.SaveSchedule(sc)
+	} else {
+		old, ok := s.schedule(sc.ID)
+		if !ok {
+			return sc, fmt.Errorf("schedule not found")
+		}
+		sc.ShownFrom, sc.EndedAt = old.ShownFrom, time.Time{}
+		if timingChanged(old, sc) && shownBefore(old, now) {
+			// The calendar's past days keep the old times: the old
+			// version ends now, and the new one is drawn from now on.
+			old.EndedAt, sc.ShownFrom = now, now
+			sc, err = s.st.ReplaceSchedule(old, sc)
+		} else {
+			sc, err = s.st.SaveSchedule(sc)
+		}
+	}
 	if err != nil {
 		return sc, err
 	}
@@ -270,7 +291,46 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 	return sc, nil
 }
 
-// DeleteSchedule removes a schedule.
+// schedule returns the schedule in use with id.
+func (s *Service) schedule(id int64) (model.Schedule, bool) {
+	for _, sc := range s.Schedules() {
+		if sc.ID == id {
+			return sc, true
+		}
+	}
+	return model.Schedule{}, false
+}
+
+// CalendarSchedules returns the schedules in use and those that ended (were
+// deleted, or replaced by an edit), for the calendar: a past day shows what
+// was scheduled then.
+func (s *Service) CalendarSchedules() []model.Schedule {
+	out := s.Schedules()
+	ended, err := s.st.EndedSchedules()
+	if err != nil {
+		s.log.Error("ended schedules", "err", err)
+	}
+	return append(out, ended...)
+}
+
+// timingChanged reports whether an edit changes when a schedule is on.
+func timingChanged(a, b model.Schedule) bool {
+	return a.DaysMask != b.DaysMask || a.StartMin != b.StartMin || a.EndMin != b.EndMin ||
+		a.Enabled != b.Enabled || a.ValidFrom != b.ValidFrom || a.ValidUntil != b.ValidUntil
+}
+
+// shownBefore reports whether the calendar draws sc anywhere before now,
+// that is whether it was on at some point since it was made.
+func shownBefore(sc model.Schedule, now time.Time) bool {
+	from := sc.ShownFrom
+	if from.IsZero() {
+		from = now.AddDate(-1, 0, 0) // made before schedules had a history
+	}
+	return len(schedule.Drawn(sc, from, now)) > 0
+}
+
+// DeleteSchedule removes a schedule. One the calendar already drew in the
+// past ends now instead, so those days keep it.
 func (s *Service) DeleteSchedule(id int64, password string) error {
 	if s.activeStrictSchedule(id) {
 		return ErrStrict
@@ -280,14 +340,25 @@ func (s *Service) DeleteSchedule(id int64, password string) error {
 			return err
 		}
 	}
-	if err := s.st.DeleteSchedule(id); err != nil {
+	sc, ok := s.schedule(id)
+	if !ok {
+		return fmt.Errorf("schedule not found")
+	}
+	now := s.now()
+	var err error
+	if shownBefore(sc, now) {
+		err = s.st.EndSchedule(id, now)
+	} else {
+		err = s.st.DeleteSchedule(id)
+	}
+	if err != nil {
 		return err
 	}
 	s.afterChange(EvSchedules)
 	return nil
 }
 
-// SkipScheduleToday adds today's date as an exception.
+// SkipScheduleToday adds today's date as an exception, with when.
 func (s *Service) SkipScheduleToday(id int64, password string) error {
 	for _, sc := range s.Schedules() {
 		if sc.ID != id {
@@ -317,7 +388,20 @@ func (s *Service) SkipScheduleToday(id int64, password string) error {
 		if ok {
 			day = w.Start
 		}
-		sc.Exceptions = append(sc.Exceptions, day.Format(stats.DayLayout))
+		// When, too: the calendar ends a block skipped while it was on
+		// there, and leaves one skipped after it ended as it was.
+		date := day.Format(stats.DayLayout)
+		if slices.Contains(sc.Exceptions, date) {
+			return nil // already skipped (it can't be on then)
+		}
+		sc.Exceptions = append(sc.Exceptions, date)
+		skipped := map[string]time.Time{date: now}
+		for d, at := range sc.SkippedAt {
+			if d != date {
+				skipped[d] = at
+			}
+		}
+		sc.SkippedAt = skipped
 		if _, err := s.st.SaveSchedule(sc); err != nil {
 			return err
 		}

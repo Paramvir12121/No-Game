@@ -205,7 +205,8 @@ func TestCalendarTasksDoneDuringFocus(t *testing.T) {
 	if strings.Join(row, ",") != "Laundry,Gym" {
 		t.Fatalf("task row %v", row)
 	}
-	// The focus block shows the task done in it.
+	// The focus block shows only its minutes; the task done in it is in
+	// its tooltip.
 	objs, hits := calGridDraw(w, nil, now)(fyne.NewSize(1000, 24*calHourH))
 	var names []string
 	for _, o := range objs {
@@ -213,8 +214,17 @@ func TestCalendarTasksDoneDuringFocus(t *testing.T) {
 			names = append(names, x.Text)
 		}
 	}
-	if !strings.Contains(strings.Join(names, "|"), "Essay") {
+	if all := strings.Join(names, "|"); strings.Contains(all, "Essay") || !strings.Contains(all, "120m") {
 		t.Fatalf("focus block texts %v", names)
+	}
+	dots := 0
+	for _, o := range objs {
+		if _, ok := o.(*canvas.Circle); ok {
+			dots++
+		}
+	}
+	if dots != 1 { // the one on the line at now
+		t.Fatalf("%d dots: no tick dots in the focus block", dots)
 	}
 	tipOK := false
 	for _, h := range hits {
@@ -352,5 +362,44 @@ func TestCalendarFocusCountsOverlapsOnce(t *testing.T) {
 	}}
 	if got := focusPerDay(w)[0]; got != 90*60 {
 		t.Fatalf("Monday focused %d s, want 5400 (10:00–11:30)", got)
+	}
+}
+
+// A block skipped while it was on ends with a red line at the skip; a block
+// that was deleted since is drawn but can't be opened.
+func TestCalendarSkippedAndEndedBlocks(t *testing.T) {
+	test.NewTempApp(t)
+	now := time.Date(2026, 10, 15, 11, 0, 0, 0, time.Local) // Thursday
+	mon := app.WeekStart(now)
+	tue := mon.AddDate(0, 0, 1)
+	w := &app.CalWeek{Start: mon, TaskTitles: map[int64]string{}}
+	scheds := []model.Schedule{
+		{ID: 1, Title: "Study", DaysMask: 1 << 2, StartMin: 9 * 60, EndMin: 12 * 60, Color: "#6250d6", Enabled: true,
+			Exceptions: []string{"2026-10-13"}, SkippedAt: map[string]time.Time{"2026-10-13": tue.Add(10*time.Hour + 30*time.Minute)}},
+		{ID: 2, Title: "Gone", DaysMask: 1 << 1, StartMin: 13 * 60, EndMin: 14 * 60, Color: "#d65050", Enabled: true,
+			EndedAt: now.Add(-time.Hour)},
+	}
+	objs, hits := calGridDraw(w, scheds, now)(fyne.NewSize(1000, 24*calHourH))
+	tips := map[string]int{}
+	for _, h := range hits {
+		tips[h.tip] = h.id
+	}
+	if id, ok := tips["Study · Tue 09:00–10:30 · skipped at 10:30 · click to edit"]; !ok || id != 1 {
+		t.Fatalf("tips %v", tips)
+	}
+	if id, ok := tips["Gone · Mon 13:00–14:00"]; !ok || id != calIDNone {
+		t.Fatalf("tips %v", tips)
+	}
+	red := 0
+	for _, o := range objs {
+		if l, ok := o.(*canvas.Line); ok && l.StrokeColor == cSkipped() {
+			red++
+			if y := l.Position1.Y; y < 10.5*calHourH-2 || y > 10.5*calHourH {
+				t.Errorf("the red line is at %v, want the skip at 10:30", y)
+			}
+		}
+	}
+	if red != 1 {
+		t.Fatalf("%d red lines", red)
 	}
 }

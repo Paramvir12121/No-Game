@@ -127,6 +127,50 @@ func Windows(s model.Schedule, from, to time.Time) []Window {
 	return out
 }
 
+// Shown is an occurrence as the calendar draws it.
+type Shown struct {
+	Window
+	// Skipped is set when "Skip today" was used while it was on: it ends
+	// at End, the moment of the skip.
+	Skipped bool
+}
+
+// Drawn returns the occurrences of s the calendar draws in [from, to).
+// Unlike Windows, it keeps a day skipped with "Skip today" after its block
+// started: the block ends at the skip, and one skipped after its end stays
+// as it was. A day skipped before the start, or typed in as a skip, has
+// nothing. Each occurrence is cut to the time the schedule was in use,
+// [ShownFrom, EndedAt).
+func Drawn(s model.Schedule, from, to time.Time) []Shown {
+	whole := s
+	whole.Exceptions = nil
+	for _, d := range s.Exceptions {
+		if _, ok := s.SkippedAt[d]; !ok {
+			whole.Exceptions = append(whole.Exceptions, d)
+		}
+	}
+	var out []Shown
+	for _, w := range Windows(whole, from, to) {
+		sh := Shown{Window: w}
+		if at, ok := s.SkippedAt[w.Start.Format(dateLayout)]; ok && at.Before(w.End) {
+			if !at.After(w.Start) {
+				continue
+			}
+			sh.End, sh.Skipped = at, true
+		}
+		if !s.ShownFrom.IsZero() && sh.Start.Before(s.ShownFrom) {
+			sh.Start = s.ShownFrom
+		}
+		if !s.EndedAt.IsZero() && sh.End.After(s.EndedAt) {
+			sh.End, sh.Skipped = s.EndedAt, false
+		}
+		if sh.End.After(sh.Start) {
+			out = append(out, sh)
+		}
+	}
+	return out
+}
+
 // FormatMin renders minutes from midnight as HH:MM.
 func FormatMin(m int) string {
 	return time.Date(2000, 1, 1, m/60, m%60, 0, 0, time.UTC).Format("15:04")

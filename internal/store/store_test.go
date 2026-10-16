@@ -97,6 +97,53 @@ func TestBlockListsAndSchedules(t *testing.T) {
 	}
 }
 
+// A schedule's history (when it was in use, when "Skip today" was used)
+// is kept, and an edit can keep the old version as an ended one.
+func TestScheduleHistory(t *testing.T) {
+	s := open(t)
+	made, skip := time.Unix(1_700_000_000, 0), time.Unix(1_700_100_000, 0)
+	sc, err := s.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 600, EndMin: 720, Enabled: true,
+		ShownFrom: made, Exceptions: []string{"2026-10-13", "2026-12-25"}, SkippedAt: map[string]time.Time{"2026-10-13": skip}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, _ := s.Schedules()
+	if len(all) != 1 || !all[0].ShownFrom.Equal(made) || !all[0].EndedAt.IsZero() ||
+		len(all[0].SkippedAt) != 1 || !all[0].SkippedAt["2026-10-13"].Equal(skip) || len(all[0].Exceptions) != 2 {
+		t.Fatalf("round trip: %+v", all)
+	}
+
+	edited := time.Unix(1_700_200_000, 0)
+	old := all[0]
+	old.EndedAt = edited
+	sc.StartMin, sc.ShownFrom = 900, edited
+	sc, err = s.ReplaceSchedule(old, sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, _ := s.Schedules()
+	ended, _ := s.EndedSchedules()
+	if len(cur) != 1 || cur[0].ID != sc.ID || cur[0].StartMin != 900 || !cur[0].ShownFrom.Equal(edited) {
+		t.Fatalf("current %+v", cur)
+	}
+	if len(ended) != 1 || ended[0].ID == sc.ID || ended[0].StartMin != 600 || !ended[0].EndedAt.Equal(edited) ||
+		!ended[0].ShownFrom.Equal(made) || !ended[0].SkippedAt["2026-10-13"].Equal(skip) {
+		t.Fatalf("ended %+v", ended)
+	}
+
+	if err := s.EndSchedule(sc.ID, edited.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.EndSchedule(sc.ID, edited.Add(2*time.Hour)); err != ErrNotFound {
+		t.Fatalf("ending an ended schedule: %v", err)
+	}
+	cur, _ = s.Schedules()
+	ended, _ = s.EndedSchedules()
+	if len(cur) != 0 || len(ended) != 2 {
+		t.Fatalf("after ending: %d in use, %d ended", len(cur), len(ended))
+	}
+}
+
 func TestDanglingEntriesClosedAtHeartbeat(t *testing.T) {
 	s := open(t)
 	start := time.Unix(1_700_000_000, 0)
