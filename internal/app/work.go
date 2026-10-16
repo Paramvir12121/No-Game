@@ -365,7 +365,9 @@ func (s *Service) StartStopwatch(taskID int64) error {
 	return nil
 }
 
-// StopStopwatch stops the manual timer.
+// StopStopwatch stops the manual timer. If the computer slept since its
+// last heartbeat, it ends there: the sleep isn't work. (Heartbeats split a
+// timer that runs on after a sleep, see store.HeartbeatTimeEntries.)
 func (s *Service) StopStopwatch() error {
 	s.mu.Lock()
 	e := s.stopwatch
@@ -374,7 +376,7 @@ func (s *Service) StopStopwatch() error {
 	if e == nil {
 		return nil
 	}
-	err := s.st.FinishTimeEntry(e.ID, s.now(), -1)
+	err := s.st.StopTimeEntry(e.ID, s.now())
 	s.emit(Event{Kind: EvTime})
 	return err
 }
@@ -387,7 +389,27 @@ func (s *Service) AddManualEntry(taskID int64, start time.Time, d time.Duration)
 	if start.Add(d).After(s.now().Add(time.Minute)) {
 		return fmt.Errorf("that time is in the future")
 	}
-	_, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
+	// Time already recorded would count twice (Stats counts it once, but
+	// the entry would then show more than it adds).
+	end := start.Add(d)
+	recorded, err := s.st.TimeEntriesOverlapping(start, end)
+	if err != nil {
+		return err
+	}
+	for _, e := range append(recorded, s.liveEntries()...) {
+		if e.Source == model.EntrySchedule {
+			continue
+		}
+		eEnd := e.End
+		if eEnd.IsZero() { // the manual timer, running
+			eEnd = s.now()
+		}
+		if e.Start.Before(end) && eEnd.After(start) {
+			return fmt.Errorf("%s–%s is already recorded; add time that doesn't overlap it",
+				e.Start.Format("15:04"), eEnd.Format("15:04"))
+		}
+	}
+	_, err = s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: start,
 		End: start.Add(d), Seconds: int(d.Seconds())})
 	if err == nil {
 		s.emit(Event{Kind: EvTime})
@@ -476,5 +498,5 @@ func (s *Service) ExportCSV(w io.Writer, from, to time.Time, sessions bool) erro
 	if sessions {
 		return stats.ExportFocusSessionsCSV(w, s.st, from, to)
 	}
-	return stats.ExportTimeEntriesCSV(w, s.st, from, to)
+	return stats.ExportTimeEntriesCSV(w, s.st, from, to, s.now())
 }

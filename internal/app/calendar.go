@@ -72,7 +72,7 @@ func (s *Service) CalendarWeek(start time.Time) (*CalWeek, error) {
 	}
 	logged := map[key]bool{}
 	for _, e := range log {
-		day, err := time.ParseInLocation(stats.DayLayout, e.Day, now.Location())
+		day, err := stats.ParseDay(e.Day, now.Location())
 		if err != nil {
 			continue
 		}
@@ -131,8 +131,9 @@ func (s *Service) CalendarWeek(start time.Time) (*CalWeek, error) {
 		if e.Source == model.EntrySchedule {
 			continue
 		}
-		if e.End.IsZero() {
+		if e.End.IsZero() { // the manual timer, running: its time so far
 			e.End = now
+			e.Seconds = max(int(now.Sub(e.Start).Seconds()), 0)
 		}
 		if e.End.After(mon) && e.Start.Before(end) {
 			w.Focus = append(w.Focus, e)

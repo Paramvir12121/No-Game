@@ -338,6 +338,24 @@ func TestConcurrentUse(t *testing.T) {
 	}
 }
 
+// A task whose title has quick-add words is found by its title, not made
+// again as "prep" due Saturday; otherwise the text is read as quick add,
+// where quotes keep words as typed.
+func TestResolveTaskByExactTitle(t *testing.T) {
+	e := newEnv(t)
+	sat, _ := e.s.SaveTask(model.Task{Title: "SAT prep"})
+	if id, _ := e.s.ResolveTask("sat PREP"); id != sat.ID {
+		t.Fatalf("typing an existing task's title made task %q", e.s.TaskTitle(id))
+	}
+	id, _ := e.s.ResolveTask(`"Sun cream" tomorrow`)
+	if task, _ := e.s.Task(id); task.Title != "Sun cream" || task.DueAt.IsZero() {
+		t.Fatalf("quoted title: %+v", task)
+	}
+	if again, _ := e.s.ResolveTask("Sun cream"); again != id {
+		t.Fatal("the quoted task should be found by its title")
+	}
+}
+
 func TestResolveTaskAndChecklist(t *testing.T) {
 	e := newEnv(t)
 	id, err := e.s.ResolveTask("  ")

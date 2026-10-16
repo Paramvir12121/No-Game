@@ -212,6 +212,9 @@ func (s *Store) UsageTotals() (apps, sites map[string]int, err error) {
 			q.m[k] = n
 		}
 		rows.Close()
+		if err := rows.Err(); err != nil {
+			return nil, nil, err
+		}
 	}
 	return apps, sites, nil
 }
