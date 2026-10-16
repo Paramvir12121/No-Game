@@ -183,7 +183,9 @@ func (s *Service) UndoComplete(c Completion) error {
 	}
 	if c.WasCurrent && s.timer.State().TaskID == 0 {
 		s.timer.SetTask(c.TaskID)
-		s.emit(Event{Kind: EvFocus})
+		// The event carries the timer's state like every timer event: the UI
+		// plans the session's sound cues from it.
+		s.emit(Event{Kind: EvFocus, Focus: s.timer.State()})
 	}
 	return nil
 }

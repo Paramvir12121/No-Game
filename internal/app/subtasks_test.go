@@ -43,6 +43,12 @@ func TestSubtasks(t *testing.T) {
 
 func TestUndoComplete(t *testing.T) {
 	e := newEnv(t)
+	var last *Event // the last timer event
+	e.s.Subscribe(func(ev Event) {
+		if ev.Kind == EvFocus {
+			last = &ev
+		}
+	})
 	for _, text := range []string{"Anki *daily", "Essay tomorrow"} {
 		task, _ := e.s.QuickAdd(text)
 		e.s.FocusSetTask(task.ID)
@@ -53,6 +59,7 @@ func TestUndoComplete(t *testing.T) {
 		if h, _ := e.s.TaskHistory(1); len(h) != 1 || h[0].Status != model.LogDone {
 			t.Fatalf("%s: history %+v", text, h)
 		}
+		last = nil
 		if err := e.s.UndoComplete(c); err != nil {
 			t.Fatal(err)
 		}
@@ -66,6 +73,11 @@ func TestUndoComplete(t *testing.T) {
 		}
 		if e.s.Focus().TaskID != task.ID {
 			t.Fatalf("%s: the task should be current again", text)
+		}
+		// The event carries the timer's state, like every timer event (the
+		// UI plans the sound cues from it).
+		if last == nil || last.Focus.TaskID != task.ID || last.Focus.Phase == "" {
+			t.Fatalf("%s: undo's timer event should carry the timer state: %+v", text, last)
 		}
 		e.s.DeleteTask(task.ID)
 	}

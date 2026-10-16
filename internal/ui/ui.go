@@ -139,18 +139,25 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 
 	u.setupTray()
-	svc.Subscribe(func(e app.Event) {
-		// Cues are planned at once, whether or not the window is open.
-		switch e.Kind {
-		case app.EvFocus:
-			u.cues.update(e.Focus, e.Transition)
-		case app.EvSettings: // sound cues turned on or off
-			u.cues.update(u.svc.Focus(), nil)
-		}
-		fyne.Do(func() { u.onEvent(e) })
-	})
+	svc.Subscribe(u.serviceEvent)
 	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
+}
+
+// serviceEvent receives the service's events, on a service goroutine.
+func (u *UI) serviceEvent(e app.Event) {
+	// Cues are planned at once, whether or not the window is open.
+	switch e.Kind {
+	case app.EvFocus:
+		fs := e.Focus
+		if fs.Phase == "" { // an event without the timer's state: don't cancel the cues
+			fs = u.svc.Focus()
+		}
+		u.cues.update(fs, e.Transition)
+	case app.EvSettings: // sound cues turned on or off
+		u.cues.update(u.svc.Focus(), nil)
+	}
+	fyne.Do(func() { u.onEvent(e) })
 }
 
 // playCue plays a timer sound cue without holding anything up (the audio
