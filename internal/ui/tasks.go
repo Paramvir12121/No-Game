@@ -491,10 +491,10 @@ func (p *tasksPage) editDialog(t model.Task) {
 	if t.Daily() {
 		name = "Edit daily task"
 	}
-	d := newForm(name, "Save", "Cancel", items, func(ok bool) {
-		if !ok {
-			return
-		}
+	// Saving checks the fields: a mistake keeps the dialog open with what
+	// was typed, and says what is wrong.
+	d := newForm(name, "Save", "Cancel", items, nil, p.u.w)
+	d.check = func() error {
 		// Edit the task as it is now, not the copy the dialog was opened
 		// with: rows are reused, so that copy may be old, and saving it would
 		// undo a reorder or re-arm a reminder already shown. Only the fields
@@ -502,8 +502,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		if t.ID != 0 {
 			now, err := p.u.svc.Task(t.ID)
 			if err != nil {
-				showErr(p.u.w, err)
-				return
+				return err
 			}
 			t = now
 		}
@@ -515,8 +514,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 				days[wd] = dayChecks[i].Checked
 			}
 			if days == [7]bool{} {
-				showErr(p.u.w, fmt.Errorf("a daily task needs at least one day"))
-				return
+				return fmt.Errorf("a daily task needs at least one day")
 			}
 			t.Recurrence = tasks.RuleFor(days)
 		} else {
@@ -528,8 +526,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 				if s := strings.TrimSpace(tm.Text); s != "" {
 					pt, err := time.Parse("15:04", s)
 					if err != nil {
-						showErr(p.u.w, fmt.Errorf("due time must look like 14:30"))
-						return
+						return fmt.Errorf("due time must look like 14:30")
 					}
 					h, m = pt.Hour(), pt.Minute()
 				}
@@ -537,8 +534,8 @@ func (p *tasksPage) editDialog(t model.Task) {
 			}
 		}
 		_, err := p.u.svc.SaveTask(t)
-		showErr(p.u.w, err)
-	}, p.u.w)
+		return err
+	}
 	d.Resize(fyne.NewSize(560, 1)) // as tall as its content
 	d.Show()
 }

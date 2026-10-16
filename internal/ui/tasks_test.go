@@ -287,3 +287,43 @@ func TestEditDialogKeepsOrderAndReminder(t *testing.T) {
 		t.Fatalf("saving without changing the due date re-armed the reminder: %v, was %v", after.RemindedAt, reminded.RemindedAt)
 	}
 }
+
+// A mistake in the edit dialog (a due time that isn't a time) keeps it open
+// with what was typed and says what is wrong; fixing it saves.
+func TestEditDialogKeepsInputOnError(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.showPage(pageTasks)
+	task, err := u.svc.QuickAdd("Essay today 08:00")
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.tasks.editDialog(task)
+	top := u.w.Canvas().Overlays().Top()
+	var title, tm *widget.Entry
+	for _, e := range deepFind[*widget.Entry](top) {
+		switch e.Text {
+		case "Essay":
+			title = e
+		case "08:00":
+			tm = e
+		}
+	}
+	if title == nil || tm == nil {
+		t.Fatal("no title or due time field")
+	}
+	title.SetText("Essay draft")
+	tm.SetText("8 o'clock")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() == nil || !strings.Contains(dialogError(u), "14:30") || title.Text != "Essay draft" {
+		t.Fatalf("a bad time should keep the dialog open: error %q", dialogError(u))
+	}
+	if got, _ := u.svc.Task(task.ID); got.Title != "Essay" {
+		t.Fatalf("nothing is saved yet: %q", got.Title)
+	}
+	tm.SetText("09:30")
+	test.Tap(dialogButton(t, u, "Save"))
+	if got, _ := u.svc.Task(task.ID); got.Title != "Essay draft" || got.DueAt.Format("15:04") != "09:30" || u.w.Canvas().Overlays().Top() != nil {
+		t.Fatalf("after fixing it: %+v", got)
+	}
+}

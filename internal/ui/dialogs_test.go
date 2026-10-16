@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -235,5 +236,31 @@ func TestCheckedFormKeepsInputOnError(t *testing.T) {
 	pressKey(c, fyne.KeyReturn)
 	if !saved || c.Overlays().Top() != nil || title.Text != "Study" {
 		t.Fatalf("saved with the right password and closed: %v %q", saved, pws)
+	}
+}
+
+// A wrong password keeps the password dialog open to try again; the right
+// one does the action and closes it.
+func TestPasswordDialogStaysOpenOnAWrongPassword(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	done := 0
+	withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error {
+		if pw != "1234" {
+			return app.ErrPassword
+		}
+		done++
+		return nil
+	})
+	pw := deepFind[*widget.Entry](u.w.Canvas().Overlays().Top())[0]
+	test.Type(pw, "nope")
+	test.Tap(dialogButton(t, u, "OK"))
+	if u.w.Canvas().Overlays().Top() == nil || done != 0 || !strings.Contains(dialogError(u), "Wrong password") {
+		t.Fatalf("a wrong password: open=%v done=%d error=%q", u.w.Canvas().Overlays().Top() != nil, done, dialogError(u))
+	}
+	test.Type(pw, "1234")
+	test.Tap(dialogButton(t, u, "OK"))
+	if done != 1 || u.w.Canvas().Overlays().Top() != nil {
+		t.Fatalf("the right password: done=%d, still open=%v", done, u.w.Canvas().Overlays().Top() != nil)
 	}
 }
