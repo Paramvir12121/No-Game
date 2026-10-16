@@ -203,3 +203,55 @@ func TestProtectionByPath(t *testing.T) {
 		}
 	}
 }
+
+// A blocked game killed and started again before the next poll can get the
+// same PID back; it must be blocked again.
+func TestRelaunchUnderReusedPIDIsBlocked(t *testing.T) {
+	h := newHarness(model.ActionTerminate)
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 40, Exe: "steam.exe"}, Created: t0})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 41, PPID: 40, Exe: "game.exe"}, Created: t0.Add(time.Second)})
+	h.e.Tick()
+	if h.fake.Alive(40) || h.fake.Alive(41) {
+		t.Fatal("setup: should be killed")
+	}
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 40, Exe: "steam.exe"}, Created: t0.Add(5 * time.Second)})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 41, Exe: "game.exe"}, Created: t0.Add(6 * time.Second)})
+	h.in.Now = h.in.Now.Add(time.Second)
+	h.e.Tick()
+	if h.fake.Alive(40) || h.fake.Alive(41) {
+		t.Fatal("relaunched games under reused PIDs must be blocked again")
+	}
+}
+
+// flakyPaths fails ImagePath the first n times, as Windows can right when
+// a process starts.
+type flakyPaths struct {
+	*platform.Fake
+	n int
+}
+
+func (f *flakyPaths) ImagePath(pid uint32) (string, error) {
+	if f.n > 0 {
+		f.n--
+		return "", platform.ErrAccessDenied
+	}
+	return f.Fake.ImagePath(pid)
+}
+
+func TestFailedPathLookupIsRetried(t *testing.T) {
+	h := newHarness(model.ActionTerminate)
+	l := h.in.Lists[1]
+	l.Rules = append(l.Rules, model.BlockRule{Kind: model.RuleGlob, Value: `D:\Games\*`})
+	h.in.Lists[1] = l
+	ctl := &flakyPaths{Fake: h.fake, n: 1}
+	h.e.ctl = ctl
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 50, Exe: "witcher3.exe"}, Path: `D:\Games\witcher3.exe`})
+	h.e.Tick()
+	if !h.fake.Alive(50) || ctl.n != 0 {
+		t.Fatal("setup: the first lookup should fail")
+	}
+	h.e.Tick()
+	if h.fake.Alive(50) {
+		t.Fatal("the path should be read again on the next poll")
+	}
+}

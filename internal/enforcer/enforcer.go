@@ -45,6 +45,7 @@ type Enforcer struct {
 	known   map[uint32]string // pid → exe examined under lastFP
 	lastFP  string
 	tracked map[uint32]tracked // minimize targets that stay alive
+	killed  map[uint32]bool    // PIDs terminated during this poll
 }
 
 type tracked struct {
@@ -178,19 +179,29 @@ func (e *Enforcer) enforce(now time.Time, pol policy.Policy) {
 			children[p.PPID] = append(children[p.PPID], p)
 		}
 	}
+	e.killed = map[uint32]bool{}
+	retry := map[uint32]bool{}
 	for _, p := range procs {
-		if p.PID == 0 || p.PID == e.selfPID {
+		if p.PID == 0 || p.PID == e.selfPID || e.killed[p.PID] {
 			continue
 		}
 		if prev, ok := e.known[p.PID]; ok && prev == p.Exe {
 			continue // already examined under this policy
 		}
-		e.examine(now, pol, p, children)
+		if e.examine(now, pol, p, children) {
+			retry[p.PID] = true
+		}
 	}
-	// Remember what we saw; dead PIDs drop out so a reused PID is re-examined.
+	// Remember what we saw; dead PIDs drop out so a reused PID is
+	// re-examined. That includes the ones just killed: a game started again
+	// at once can get the same PID back before the next snapshot. (The
+	// snapshot has no start times to tell processes apart, and reading
+	// them for every process on every poll would cost far more.)
 	e.known = make(map[uint32]string, len(alive))
 	for pid, exe := range alive {
-		e.known[pid] = exe
+		if !e.killed[pid] && !retry[pid] {
+			e.known[pid] = exe
+		}
 	}
 	// Keep minimized apps minimized when the user restores them.
 	for pid, t := range e.tracked {
@@ -204,25 +215,31 @@ func (e *Enforcer) enforce(now time.Time, pol policy.Policy) {
 	}
 }
 
-func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, children map[uint32][]platform.Proc) {
+// examine matches one process and acts on it. It returns true when it
+// could not decide because the path could not be read, so the process is
+// looked at again on the next poll.
+func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, children map[uint32][]platform.Proc) (retry bool) {
 	// The path is read up front when a rule needs it, or when the name is
 	// a system process's: only the path tells the real one from a game
 	// renamed svchost.exe.
 	path, fetched := "", false
+	var pathErr error
 	if pol.NeedsPath() || platform.IsProtected(p.Exe) {
-		path, _ = e.ctl.ImagePath(p.PID)
+		path, pathErr = e.ctl.ImagePath(p.PID)
 		fetched = true
 	}
 	d, ok := pol.Match(p.Exe, path)
 	if !ok {
-		return
+		// Reading the path can fail right as a process starts; letting it
+		// off for good would let a folder rule miss it.
+		return pathErr != nil
 	}
 	if !fetched {
 		// Matched by name: never act on a program in the Windows folder
 		// (a pattern like "*host*.exe" also matches dllhost.exe). If the
 		// path can't be read, the name was checked already.
 		if path, _ = e.ctl.ImagePath(p.PID); path != "" && platform.ProtectedProcess(p.Exe, path) {
-			return
+			return false
 		}
 	}
 	created, err := e.ctl.CreateTime(p.PID)
@@ -243,7 +260,7 @@ func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, ch
 			e.onEvent(ev)
 			e.ctl.Minimize(p.PID)
 			e.tracked[p.PID] = tracked{exe: p.Exe, created: created}
-			return
+			return false
 		}
 		e.log.Info("terminated", "exe", p.Exe, "pid", p.PID, "source", d.Source.Title)
 	case model.ActionMinimize:
@@ -254,6 +271,7 @@ func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, ch
 		ev.OK = true
 	}
 	e.onEvent(ev)
+	return false
 }
 
 // killTree terminates p and its descendants, children first. A child only
@@ -286,7 +304,13 @@ func (e *Enforcer) killTree(root platform.Proc, rootCreated time.Time, children 
 	for _, n := range order {
 		if err := e.ctl.Terminate(n.p.PID); err != nil {
 			e.log.Debug("child terminate failed", "exe", n.p.Exe, "pid", n.p.PID, "err", err)
+			continue
 		}
+		e.killed[n.p.PID] = true
 	}
-	return e.ctl.Terminate(root.PID)
+	if err := e.ctl.Terminate(root.PID); err != nil {
+		return err
+	}
+	e.killed[root.PID] = true
+	return nil
 }
