@@ -56,6 +56,9 @@ func TestParseQuickAdd(t *testing.T) {
 		"Plan sprint next week":    day(12), // the next Monday
 		"Essay draft in 3 days":    day(9),
 		"Revise in 2 weeks 9am":    time.Date(2026, 10, 20, 9, 0, 0, 0, time.UTC),
+		"Dentist next mon":         day(12), // the days of next week
+		"Dentist next fri":         day(16),
+		"Dentist next sunday":      day(18),
 	} {
 		p, err := ParseQuickAdd(text, now)
 		if err != nil || !p.Due.Equal(want) {
@@ -71,6 +74,24 @@ func TestParseQuickAdd(t *testing.T) {
 	p, _ = ParseQuickAdd("Read chapter 5 yesterday", now)
 	if p.Title != "Read chapter 5" {
 		t.Errorf("title %q", p.Title)
+	}
+	if p, _ = ParseQuickAdd("Dentist next mon", now); p.Title != "Dentist" {
+		t.Errorf("title %q", p.Title)
+	}
+	// Quoted words are kept as typed.
+	for text, want := range map[string]Parsed{
+		`"SAT prep" tomorrow`: {Title: "SAT prep", Due: day(7)},
+		`Buy "sun" cream !2`:  {Title: "Buy sun cream", Priority: 2},
+		`"Read in 3 days"`:    {Title: "Read in 3 days"},
+		`next "fri" lunch`:    {Title: "next fri lunch"},
+		`Say "hi`:             {Title: `Say "hi`},
+		`"" Gym`:              {Title: "Gym"},
+		`Watch "The Sun" mon`: {Title: "Watch The Sun", Due: day(12)},
+	} {
+		p, err := ParseQuickAdd(text, now)
+		if err != nil || p != want {
+			t.Errorf("%s: %+v (%v), want %+v", text, p, err, want)
+		}
 	}
 
 	for _, bad := range []string{"", "!2", "x ~0", "x *hourly", "x *every3"} {
