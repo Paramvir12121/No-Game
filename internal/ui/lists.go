@@ -132,7 +132,7 @@ func newListsPage(u *UI) *listsPage {
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
 	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
 	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe or C:/Games/*. System programs can't be blocked.")
+	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs can't be blocked.")
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
 	p.mostBox = container.NewVBox()

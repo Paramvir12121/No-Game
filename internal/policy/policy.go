@@ -144,11 +144,64 @@ func (p Policy) Match(exe, imagePath string) (Decision, bool) {
 			}
 			target = lp
 		}
-		if ok, _ := path.Match(g.value, target); ok {
+		if globMatch(g.value, target) {
 			consider(g.decision)
 		}
 	}
 	return best, found
+}
+
+// globMatch matches a lower-case pattern with forward slashes. A pattern
+// ending in /* or /** names a folder and covers everything in it,
+// subfolders included ("C:\Games\*" covers C:\Games\Witcher 3\bin\witcher3.exe);
+// otherwise * and ? stop at a slash.
+func globMatch(pat, target string) bool {
+	dir, folder := strings.CutSuffix(pat, "/**")
+	if !folder {
+		dir, folder = strings.CutSuffix(pat, "/*")
+	}
+	if !folder || dir == "" {
+		ok, _ := path.Match(pat, target)
+		return ok
+	}
+	for i := 0; i < len(target); i++ {
+		if target[i] == '/' {
+			if ok, _ := path.Match(dir, target[:i]); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// commonPrograms are programs nobody means to block all at once: a pattern
+// matching several of them is a catch-all typed by mistake ("*e",
+// "[a-z]*", "C:\*").
+var commonPrograms = []string{
+	"c:/program files/google/chrome/application/chrome.exe",
+	"c:/users/me/appdata/local/programs/microsoft vs code/code.exe",
+	"c:/windows/explorer.exe",
+	"c:/program files/microsoft office/root/office16/winword.exe",
+	"c:/program files/microsoft office/root/office16/excel.exe",
+	"c:/program files (x86)/microsoft/edge/application/msedge.exe",
+	"c:/windows/system32/notepad.exe",
+	"c:/program files/mozilla firefox/firefox.exe",
+}
+
+// catchAll reports whether a pattern (lower case, forward slashes) matches
+// more than one of the common programs.
+func catchAll(pat string) bool {
+	n := 0
+	for _, p := range commonPrograms {
+		target := p
+		if !strings.Contains(pat, "/") {
+			target = path.Base(p)
+		}
+		if globMatch(pat, target) {
+			n++
+		}
+	}
+	return n > 1
 }
 
 // FocusInput describes the Pomodoro timer for the resolver.
@@ -313,11 +366,12 @@ func ValidateRule(r model.BlockRule) error {
 			return err
 		}
 	case model.RuleGlob:
-		if _, err := path.Match(strings.ToLower(v), ""); err != nil {
-			return fmt.Errorf("invalid glob: %v", err)
+		g := strings.ToLower(strings.ReplaceAll(v, `\`, "/")) // as Resolve stores it
+		if _, err := path.Match(g, ""); err != nil {
+			return fmt.Errorf("invalid pattern: %v", err)
 		}
-		if strings.Trim(v, "*?.") == "" || strings.EqualFold(strings.Trim(v, "*"), ".exe") {
-			return fmt.Errorf("glob %q would match every program", v)
+		if strings.Trim(v, "*?.") == "" || strings.EqualFold(strings.Trim(v, "*"), ".exe") || catchAll(g) {
+			return fmt.Errorf("pattern %q would match many programs (like chrome.exe and winword.exe); make it narrower", v)
 		}
 	default:
 		return fmt.Errorf("unknown rule kind %q", r.Kind)
