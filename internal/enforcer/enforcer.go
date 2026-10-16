@@ -205,13 +205,25 @@ func (e *Enforcer) enforce(now time.Time, pol policy.Policy) {
 }
 
 func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, children map[uint32][]platform.Proc) {
-	path := ""
-	if pol.NeedsPath() {
+	// The path is read up front when a rule needs it, or when the name is
+	// a system process's: only the path tells the real one from a game
+	// renamed svchost.exe.
+	path, fetched := "", false
+	if pol.NeedsPath() || platform.IsProtected(p.Exe) {
 		path, _ = e.ctl.ImagePath(p.PID)
+		fetched = true
 	}
 	d, ok := pol.Match(p.Exe, path)
 	if !ok {
 		return
+	}
+	if !fetched {
+		// Matched by name: never act on a program in the Windows folder
+		// (a pattern like "*host*.exe" also matches dllhost.exe). If the
+		// path can't be read, the name was checked already.
+		if path, _ = e.ctl.ImagePath(p.PID); path != "" && platform.ProtectedProcess(p.Exe, path) {
+			return
+		}
 	}
 	created, err := e.ctl.CreateTime(p.PID)
 	if err != nil {

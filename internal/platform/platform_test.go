@@ -114,3 +114,32 @@ func TestTitlePrivate(t *testing.T) {
 		}
 	}
 }
+
+func TestProtectedProcess(t *testing.T) {
+	for _, c := range []struct {
+		exe, path string
+		want      bool
+	}{
+		{"dllhost.exe", `C:\Windows\System32\dllhost.exe`, true},
+		{"explorer.exe", `C:\WINDOWS\explorer.exe`, true},
+		{"textinputhost.exe", `C:\Windows\SystemApps\X_cw5n1h2txyewy\TextInputHost.exe`, true},
+		{"svchost.exe", "", true}, // unknown path: by name
+		{"steam.exe", "", false},
+		{"svchost.exe", `D:\Games\svchost.exe`, false},
+		{"explorer.exe", `C:\Users\kid\Desktop\explorer.exe`, false},
+		{"nogame.exe", `C:\Games\nogame.exe`, false},
+		{"game.exe", `D:\Games\Windows\System32\game.exe`, false}, // not the real Windows folder
+		{"steam.exe", `C:\Program Files\Steam\steam.exe`, false},
+		{"msmpeng.exe", `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe`, true},
+		{"sshd", "/usr/sbin/sshd", true},
+	} {
+		if got := ProtectedProcess(c.exe, c.path); got != c.want {
+			t.Errorf("ProtectedProcess(%q, %q) = %v", c.exe, c.path, got)
+		}
+	}
+	// The app's own folder protects its own name.
+	exe, _ := os.Executable()
+	if !ProtectedProcess("nogame.exe", filepath.Join(filepath.Dir(exe), "nogame.exe")) {
+		t.Error("nogame.exe in the app's folder should be protected")
+	}
+}

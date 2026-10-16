@@ -161,3 +161,45 @@ func TestSetIntervalWhileRunning(t *testing.T) {
 	cancel()
 	<-done
 }
+
+// Programs in the Windows folder are never acted on, whatever rule matches
+// them; a protected name only protects the real program, not a game
+// renamed to it.
+func TestProtectionByPath(t *testing.T) {
+	// Name rules only: paths are not otherwise needed.
+	for _, folder := range []bool{false, true} {
+		h := newHarness(model.ActionTerminate)
+		l := h.in.Lists[1]
+		l.Rules = append(l.Rules, model.BlockRule{Kind: model.RuleGlob, Value: "*host*.exe"}) // meant for battlenethost.exe
+		if folder {
+			l.Rules = append(l.Rules, model.BlockRule{Kind: model.RuleGlob, Value: `D:\Games\*`})
+		}
+		h.in.Lists[1] = l
+		for _, p := range []platform.FakeProc{
+			{Proc: platform.Proc{PID: 60, Exe: "dllhost.exe"}, Path: `C:\Windows\System32\dllhost.exe`},
+			{Proc: platform.Proc{PID: 61, Exe: "textinputhost.exe"}, Path: `C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\TextInputHost.exe`},
+			{Proc: platform.Proc{PID: 62, Exe: "svchost.exe"}, Path: `C:\Windows\System32\svchost.exe`},
+			{Proc: platform.Proc{PID: 63, Exe: "csrss.exe"}}, // path unreadable: the name decides
+			{Proc: platform.Proc{PID: 70, Exe: "battlenethost.exe"}, Path: `C:\Program Files\Battle.net\battlenethost.exe`},
+			{Proc: platform.Proc{PID: 71, Exe: "svchost.exe"}, Path: `D:\Games\svchost.exe`}, // a renamed game
+			{Proc: platform.Proc{PID: 72, Exe: "nogame.exe"}, Path: `D:\Games\nogame.exe`},
+		} {
+			h.fake.Add(p)
+		}
+		h.e.Tick()
+		for _, pid := range []uint32{60, 61, 62, 63} {
+			if !h.fake.Alive(pid) {
+				t.Errorf("folder rule %v: system process %d must survive", folder, pid)
+			}
+		}
+		blocked := []uint32{70}
+		if folder {
+			blocked = append(blocked, 71, 72)
+		}
+		for _, pid := range blocked {
+			if h.fake.Alive(pid) {
+				t.Errorf("folder rule %v: pid %d should be blocked", folder, pid)
+			}
+		}
+	}
+}

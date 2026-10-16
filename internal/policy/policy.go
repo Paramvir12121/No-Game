@@ -112,10 +112,11 @@ func (p Policy) Strict() bool {
 }
 
 // Match returns the decision for a process. imagePath may be empty when
-// unknown; path rules then cannot match.
+// unknown; path rules then cannot match, and system processes are only
+// recognised by name (see platform.ProtectedProcess).
 func (p Policy) Match(exe, imagePath string) (Decision, bool) {
 	exe = strings.ToLower(exe)
-	if platform.IsProtected(exe) || (imagePath != "" && platform.IsProtectedPath(imagePath)) {
+	if platform.ProtectedProcess(exe, imagePath) {
 		return Decision{}, false
 	}
 	best, found := Decision{}, false
