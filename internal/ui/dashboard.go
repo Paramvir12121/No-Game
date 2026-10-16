@@ -732,12 +732,7 @@ func (p *dashPage) refresh() {
 	p.applyClock(st)
 	p.sounds.refreshTheme()
 	for _, s := range p.steppers {
-		v := s.get(st)
-		if s == p.steppers[3] {
-			s.value.Text = fmt.Sprintf("%02d", v)
-		} else {
-			s.value.Text = fmt.Sprint(v)
-		}
+		s.value.Text = fmt.Sprint(s.get(st))
 		s.value.Color = theme.Color(theme.ColorNameForeground)
 		s.value.Refresh()
 	}

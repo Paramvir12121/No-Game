@@ -949,3 +949,18 @@ func TestChartsDontRedrawOnEveryLayout(t *testing.T) {
 		t.Fatal("an idle timer's cycle shouldn't be redrawn each second")
 	}
 }
+
+// The steppers show plain numbers: "Repeat 4 times", not "04".
+func TestSteppersShowPlainNumbers(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	st := u.svc.Settings()
+	st.LongBreakEvery = 4
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.dash.refresh()
+	if got := u.dash.steppers[3].value.Text; got != "4" {
+		t.Fatalf("Repeat shows %q", got)
+	}
+}
