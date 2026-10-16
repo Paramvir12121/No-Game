@@ -157,9 +157,9 @@ func TestCOMCallOutParamSurvivesStackGrowth(t *testing.T) {
 		}
 		return deep(n-1) + pad[n%len(pad)]
 	}
-	method := windows.NewCallback(func(this, out uintptr) uintptr {
+	method := windows.NewCallback(func(this uintptr, out *uintptr) uintptr {
 		deep(256) // 256 KB of stack: the goroutine's stack is copied
-		*(*uintptr)(unsafe.Pointer(out)) = 0xC0FFEE
+		*out = 0xC0FFEE
 		return 0
 	})
 	vtbl := []uintptr{method}
