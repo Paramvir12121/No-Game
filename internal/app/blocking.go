@@ -574,4 +574,9 @@ func (s *Service) SetSiteCategory(site string, c model.Category) error {
 }
 
 // DeleteActivityHistory removes foreground-app history.
-func (s *Service) DeleteActivityHistory() error { return s.st.DeleteActivityHistory() }
+func (s *Service) DeleteActivityHistory() error {
+	// Time sampled but not yet written would come back at the next flush.
+	s.trk.ForgetApp("")
+	s.trk.ForgetSite("")
+	return s.st.DeleteActivityHistory()
+}

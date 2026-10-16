@@ -73,3 +73,19 @@ func TestDeleteHistoryDropsPendingTime(t *testing.T) {
 		t.Fatalf("deleted history came back: %v", apps)
 	}
 }
+
+// Deleting all activity history also drops time not yet written.
+func TestDeleteActivityHistoryDropsPendingTime(t *testing.T) {
+	e := newEnv(t)
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "code.exe"}, Path: `C:\Code\code.exe`})
+	e.fake.Foreground = 7
+	e.s.trk.Configure(true, 2*time.Minute)
+	e.s.trk.Sample(2 * time.Second)
+	if err := e.s.DeleteActivityHistory(); err != nil {
+		t.Fatal(err)
+	}
+	e.s.trk.Flush()
+	if apps, _, _ := e.s.RecordedUsage(); len(apps) != 0 {
+		t.Fatalf("deleted history came back: %v", apps)
+	}
+}
