@@ -205,3 +205,32 @@ func TestRestore(t *testing.T) {
 		t.Fatalf("state %+v", got)
 	}
 }
+
+// Ending a long break early, by Stop or by starting focus, still ends the
+// cycle: the next long break comes after LongEvery more sessions, not after
+// every one.
+func TestEndingLongBreakEarlyResetsCycle(t *testing.T) {
+	for _, end := range []string{"stop", "start focus"} {
+		tm, _, cl, _ := setup(cfg) // LongEvery 2, breaks auto-start
+		for i := 0; i < 2; i++ {
+			tm.StartFocus(0)
+			cl.add(25 * time.Minute)
+			tm.Tick()
+		}
+		if tm.State().Phase != model.PhaseLongBreak {
+			t.Fatalf("setup: %+v", tm.State())
+		}
+		cl.add(time.Minute)
+		if end == "stop" {
+			tm.Stop("")
+			tm.Start(0)
+		} else {
+			tm.StartFocus(0)
+		}
+		cl.add(25 * time.Minute)
+		tm.Tick()
+		if st := tm.State(); st.Phase != model.PhaseShortBreak || st.Cycle != 1 {
+			t.Fatalf("%s: after the long break, a session should be followed by a short break, got %s cycle %d", end, st.Phase, st.Cycle)
+		}
+	}
+}

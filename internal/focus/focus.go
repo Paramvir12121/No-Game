@@ -206,6 +206,12 @@ func (t *Timer) finish(end time.Time, completed bool, reason string) {
 			t.log.Error("time entry", "err", err)
 		}
 	}
+	// A long break ends the cycle however it ends (run out, skipped,
+	// stopped or replaced by focus); otherwise every later session would be
+	// followed by another long break.
+	if st.Phase == model.PhaseLongBreak {
+		t.st.Cycle = 0
+	}
 }
 
 // nextAfter returns the phase that follows p. Caller holds the lock.
@@ -232,9 +238,6 @@ func (t *Timer) advance(end, now time.Time, completed bool, reason string) *Tran
 	t.finish(end, completed, reason)
 	if from == model.PhaseFocus && completed {
 		t.st.Cycle++
-	}
-	if from == model.PhaseLongBreak {
-		t.st.Cycle = 0
 	}
 	next := t.nextAfter(from, completed)
 	auto := (next.IsBreak() && t.cfg.AutoStartBreaks) || (next == model.PhaseFocus && t.cfg.AutoStartFocus)
