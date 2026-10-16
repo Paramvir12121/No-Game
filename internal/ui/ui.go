@@ -51,6 +51,7 @@ type UI struct {
 	current int
 	visible bool
 	theme   string
+	variant fyne.ThemeVariant // light or dark, as last drawn
 	bg      *backdrop
 
 	dash     *dashPage
@@ -138,6 +139,15 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 
 	u.setupTray()
+	// Following Windows, light and dark change with no setting of ours
+	// changing: Fyne only tells its settings' listeners.
+	a.Settings().AddListener(func(fyne.Settings) {
+		fyne.Do(func() {
+			if u.restyle() && u.visible {
+				u.dash.refresh()
+			}
+		})
+	})
 	svc.Subscribe(u.serviceEvent)
 	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
@@ -330,12 +340,22 @@ func (u *UI) refreshAll() {
 }
 
 func (u *UI) applyTheme() {
-	mode := u.svc.Settings().Theme
-	if mode == u.theme {
-		return
+	if mode := u.svc.Settings().Theme; mode != u.theme {
+		u.theme = mode
+		u.a.Settings().SetTheme(appTheme{mode: mode})
 	}
-	u.theme = mode
-	u.a.Settings().SetTheme(appTheme{mode: mode})
+	u.restyle()
+}
+
+// restyle redraws what keeps its colours once built (glass panels, tiles,
+// reused task rows, the rail) if light or dark changed since it was last
+// drawn, and reports whether it did.
+func (u *UI) restyle() bool {
+	v := variant()
+	if v == u.variant {
+		return false
+	}
+	u.variant = v
 	if u.dash != nil { // reused task rows keep their colours: build them anew
 		u.dash.rowCache = newRowCache()
 		u.tasks.rows = newRowCache()
@@ -348,6 +368,7 @@ func (u *UI) applyTheme() {
 			n.Refresh()
 		}
 	}
+	return true
 }
 
 func (u *UI) onEvent(e app.Event) {

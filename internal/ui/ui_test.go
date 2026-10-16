@@ -1013,3 +1013,24 @@ func TestFullScreenKeysWhileTyping(t *testing.T) {
 		t.Fatal("Esc with a panel selected should leave full screen at once")
 	}
 }
+
+// With "Follow Windows", Windows switching between light and dark while
+// the app runs recolours the glass panels and rebuilds the task rows.
+func TestFollowWindowsThemeSwitch(t *testing.T) {
+	u, d := newChecklistUI(t)
+	if u.svc.Settings().Theme != model.ThemeSystem {
+		t.Fatal("setup: follows Windows")
+	}
+	fill := d.board.item("tasks").content.(*fyne.Container).Objects[1].(*canvas.Rectangle)
+	row := d.sort.rows.Objects[0]
+	light := fill.FillColor
+	// What Fyne does when Windows goes dark: the variant changes under the
+	// same (following) theme and the settings' listeners are told.
+	u.a.Settings().SetTheme(appTheme{mode: model.ThemeDark})
+	if fill.FillColor == light || fill.FillColor != panelFill() {
+		t.Fatalf("glass panel still %v after the switch to dark", fill.FillColor)
+	}
+	if d.sort.rows.Objects[0] == row {
+		t.Fatal("task rows keep their colours: they should be rebuilt")
+	}
+}
