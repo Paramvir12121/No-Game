@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/model"
+	"nogame/internal/stats"
 	"nogame/internal/tasks"
 )
 
@@ -259,7 +260,7 @@ func (p *tasksPage) lastWeek(all []model.Task, now time.Time) map[int64][2]int {
 		for i := 0; i < 7; i++ {
 			d := now.AddDate(0, 0, -i)
 			y, m, dd := d.Date()
-			end := time.Date(y, m, dd+1, 0, 0, 0, 0, d.Location())
+			end := stats.StartOfDay(time.Date(y, m, dd+1, 12, 0, 0, 0, d.Location())) // not 00:00: it may not exist
 			if !tasks.OnDay(t.Recurrence, d.Weekday()) || !t.CreatedAt.Before(end) {
 				continue
 			}

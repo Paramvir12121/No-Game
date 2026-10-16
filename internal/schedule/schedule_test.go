@@ -129,3 +129,22 @@ func TestWindowsAndParse(t *testing.T) {
 		t.Error("FormatMin")
 	}
 }
+
+// Where DST starts at midnight, that day has no 00:00: the schedule still
+// runs on its own day, not the one before.
+func TestOccurrenceWhereMidnightIsSkipped(t *testing.T) {
+	loc, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Skip("no time zone data")
+	}
+	day := time.Date(2026, 9, 6, 15, 0, 0, 0, loc) // a Sunday; clocks went 00:00 → 01:00
+	sc := model.Schedule{DaysMask: 1 << uint(time.Sunday), StartMin: 9 * 60, EndMin: 10 * 60, Enabled: true}
+	w, ok := Occurrence(sc, day)
+	if !ok || w.Start.Day() != 6 || w.Start.Hour() != 9 {
+		t.Fatalf("a Sunday block on the DST Sunday: %v %v", w, ok)
+	}
+	sc.Exceptions = []string{"2026-09-06"}
+	if _, ok := Occurrence(sc, day); ok {
+		t.Fatal("skipping that date must skip it")
+	}
+}

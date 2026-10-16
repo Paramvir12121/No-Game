@@ -29,7 +29,9 @@ func (w Window) Contains(t time.Time) bool { return !t.Before(w.Start) && t.Befo
 func Occurrence(s model.Schedule, day time.Time) (Window, bool) {
 	y, m, d := day.Date()
 	loc := day.Location()
-	date := time.Date(y, m, d, 0, 0, 0, 0, loc)
+	// Noon, not midnight: where DST starts at midnight (e.g. Chile) that
+	// day has no 00:00, and time.Date would give 23:00 the day before.
+	date := time.Date(y, m, d, 12, 0, 0, 0, loc)
 	if !s.HasDay(date.Weekday()) {
 		return Window{}, false
 	}
