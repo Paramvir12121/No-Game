@@ -494,6 +494,18 @@ func (p *tasksPage) editDialog(t model.Task) {
 		if !ok {
 			return
 		}
+		// Edit the task as it is now, not the copy the dialog was opened
+		// with: rows are reused, so that copy may be old, and saving it would
+		// undo a reorder or re-arm a reminder already shown. Only the fields
+		// of the dialog change.
+		if t.ID != 0 {
+			now, err := p.u.svc.Task(t.ID)
+			if err != nil {
+				showErr(p.u.w, err)
+				return
+			}
+			t = now
+		}
 		t.Title, t.Notes = title.Text, notes.Text
 		t.EstimatePomos = atoi(est.Text, 0)
 		if t.Daily() {
