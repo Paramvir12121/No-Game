@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"strings"
 
 	"fyne.io/fyne/v2"
@@ -48,6 +49,7 @@ type listsPage struct {
 	mostSite map[string]*fitButton // the same, by site
 	usedBy   *widget.Label
 	dirty    bool
+	loading  bool        // loadEditor is filling the editor in
 	saveBtn  *saveButton // orange while the list has unsaved changes
 }
 
@@ -69,25 +71,34 @@ func newListsPage(u *UI) *listsPage {
 			sw.Refresh()
 		})
 	p.sideList.OnSelected = func(i widget.ListItemID) {
-		if i < len(p.lists) {
-			p.selected = p.lists[i].ID
-			p.loadEditor(p.lists[i])
+		if i >= len(p.lists) || p.lists[i].ID == p.selected {
+			return
 		}
-	}
-
-	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
-		l, err := u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: nextColor(len(p.lists))}, "")
-		if err != nil {
-			showErr(u.w, err)
+		// Another list: the changes to this one are saved or dropped first.
+		l := p.lists[i]
+		if !p.canLeave(func() { p.selected = l.ID; p.refresh() }) {
+			p.selectShown() // Cancel (or while asking): the list being edited stays selected
 			return
 		}
 		p.selected = l.ID
+		p.loadEditor(l)
+	}
+
+	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
+		if !p.canLeave(p.newList) {
+			return
+		}
+		p.newList()
 	})
-	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), p.presetDialog)
+	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), func() {
+		if p.canLeave(p.presetDialog) {
+			p.presetDialog()
+		}
+	})
 
 	p.name = widget.NewEntry()
-	p.name.OnChanged = func(string) { p.setDirty(true) }
-	p.color = newColorPicker(func(string) { p.setDirty(true) })
+	p.name.OnChanged = func(string) { p.checkDirty() }
+	p.color = newColorPicker(func(string) { p.checkDirty() })
 	p.progBox = container.NewVBox()
 	p.siteBox = container.NewVBox()
 	p.usedBy = widget.NewLabel("")
@@ -217,6 +228,9 @@ func newListsPage(u *UI) *listsPage {
 
 func (p *listsPage) content() fyne.CanvasObject { return p.root }
 
+// refresh shows the lists and the selected one, unless it has changes not
+// saved yet: coming back to the page, reopening the window or a change
+// made elsewhere must not throw them away.
 func (p *listsPage) refresh() {
 	p.refreshMostUsed()
 	p.lists = p.u.svc.BlockLists()
@@ -227,23 +241,70 @@ func (p *listsPage) refresh() {
 			idx = i
 		}
 	}
+	keep := p.dirty && idx >= 0
 	if idx < 0 && len(p.lists) > 0 {
 		idx = 0
 	}
 	if idx >= 0 {
-		p.sideList.Select(idx)
 		p.selected = p.lists[idx].ID
-		p.loadEditor(p.lists[idx])
+		p.selectShown()
+		if keep {
+			p.renderRules() // the quick-add buttons were made anew
+			p.checkDirty()  // the list may have been saved elsewhere
+		} else {
+			p.loadEditor(p.lists[idx])
+		}
 		p.editor.Show()
 	} else {
+		p.setDirty(false)
 		p.editor.Hide()
 	}
 }
 
+// selectShown selects the list being edited in the side list.
+func (p *listsPage) selectShown() {
+	for i, l := range p.lists {
+		if l.ID == p.selected {
+			p.sideList.Select(i)
+		}
+	}
+}
+
+// newList adds a list and shows it.
+func (p *listsPage) newList() {
+	l, err := p.u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: nextColor(len(p.lists))}, "")
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	p.selected = l.ID
+	p.refresh()
+}
+
+// canLeave says whether the list being edited can be left now. With
+// changes not saved it asks first, and calls then once they are saved or
+// discarded.
+func (p *listsPage) canLeave(then func()) bool {
+	if !p.dirty {
+		return true
+	}
+	name := strings.TrimSpace(p.name.Text)
+	if l, ok := p.u.svc.BlockList(p.selected); ok && name == "" {
+		name = l.Name
+	}
+	askUnsaved("Your changes to “"+name+"” aren't saved yet.", p.saveThen, func() {
+		p.setDirty(false)
+		p.refresh()
+	}, then, p.u.w)
+	return false
+}
+
 func (p *listsPage) loadEditor(l model.BlockList) {
+	p.loading = true
 	p.name.SetText(l.Name)
 	p.color.SetSelected(l.Color)
 	p.rules = append([]model.BlockRule(nil), l.Rules...)
+	p.loading = false
 	p.renderRules()
 	var used []string
 	for _, sc := range p.u.svc.Schedules() {
@@ -260,6 +321,30 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 		p.usedBy.SetText("Used by " + strings.Join(used, ", ") + ".")
 	}
 	p.setDirty(false)
+}
+
+// checkDirty turns Save orange when the editor differs from the saved list
+// (name, colour or rules, in any order), and back when the change is
+// undone.
+func (p *listsPage) checkDirty() {
+	if p.loading {
+		return
+	}
+	l, ok := p.u.svc.BlockList(p.selected)
+	if !ok {
+		p.setDirty(false)
+		return
+	}
+	rules := func(rs []model.BlockRule) map[string]int {
+		m := map[string]int{}
+		for _, r := range rs {
+			m[string(r.Kind)+"|"+strings.ToLower(strings.TrimSpace(r.Value))]++
+		}
+		return m
+	}
+	same := strings.TrimSpace(p.name.Text) == l.Name && strings.EqualFold(p.color.Selected, l.Color) &&
+		reflect.DeepEqual(rules(p.rules), rules(l.Rules))
+	p.setDirty(!same)
 }
 
 // setDirty records whether the list has unsaved changes and shows it on
@@ -421,8 +506,8 @@ func (p *listsPage) renderRules() {
 	for i, r := range p.rules {
 		i := i
 		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
-			p.rules = append(p.rules[:i], p.rules[i+1:]...)
-			p.setDirty(true)
+			p.rules = append(p.rules[:i:i], p.rules[i+1:]...)
+			p.checkDirty()
 			p.renderRules()
 		})
 		rm.Importance = widget.LowImportance
@@ -499,12 +584,15 @@ func (p *listsPage) addRule(r model.BlockRule) error {
 		}
 	}
 	p.rules = append(p.rules, r)
-	p.setDirty(true)
+	p.checkDirty()
 	p.renderRules()
 	return nil
 }
 
-func (p *listsPage) save() {
+func (p *listsPage) save() { p.saveThen(func() {}) }
+
+// saveThen saves the list being edited and calls then once it is saved.
+func (p *listsPage) saveThen(then func()) {
 	l, ok := p.u.svc.BlockList(p.selected)
 	if !ok {
 		return
@@ -514,6 +602,7 @@ func (p *listsPage) save() {
 		_, err := p.u.svc.SaveBlockList(l, pw)
 		if err == nil {
 			p.setDirty(false)
+			then()
 		}
 		return err
 	})
@@ -589,6 +678,7 @@ func (p *listsPage) presetDialog() {
 					return
 				}
 				p.selected = l.ID
+				p.refresh()
 			}
 		}
 	}, p.u.w)

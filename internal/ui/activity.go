@@ -42,7 +42,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 		showConfirm("Delete app history", "Remove the recorded time of every app?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllAppHistory())
-				p.refresh()
+				p.renderUsage() // only the lists: the form may have changes not saved
 			}
 		}, u.w)
 	})
@@ -103,7 +103,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 		showConfirm("Delete website history", "Remove the recorded time of every website?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllSiteHistory())
-				p.refresh()
+				p.renderUsage() // only the lists: the form may have changes not saved
 			}
 		}, u.w)
 	})

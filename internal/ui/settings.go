@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,7 +92,7 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	p.saveBtn = newSaveButton("Save settings", p.save)
 	save := p.saveBtn.obj
-	revert := widget.NewButton("Revert", p.refresh)
+	revert := widget.NewButton("Revert", p.reload)
 
 	cueHelp := widget.NewLabel("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
 		"of a focus session, then a brighter chime as it ends. A soft wooden sound when a short break ends. On a long break, " +
@@ -215,7 +216,22 @@ func (p *settingsPage) refreshAppearance() {
 	p.clockSize.OnChanged = scb
 }
 
+// refresh shows the saved settings, unless the form has changes not saved
+// yet: coming back to the page, reopening the window or a change made
+// elsewhere must not throw them away. Appearance (saved as it changes)
+// and the recorded apps and websites are shown either way.
 func (p *settingsPage) refresh() {
+	if !p.saveBtn.dirty {
+		p.reload()
+		return
+	}
+	p.focusList.load(p.u.svc.BlockLists(), p.focusList.selected()) // lists may have been added or renamed
+	p.refreshAppearance()
+	p.renderUsage()
+}
+
+// reload fills the form in from the saved settings, dropping any changes.
+func (p *settingsPage) reload() {
 	p.loading = true
 	defer func() {
 		p.loading = false
@@ -248,7 +264,6 @@ func (p *settingsPage) refresh() {
 	set(p.poll, st.PollSeconds)
 	p.refreshAppearance()
 	p.refreshActivity()
-
 }
 
 // collect is the settings as the form shows them.
@@ -318,28 +333,76 @@ func (p *settingsPage) watchForChanges() {
 }
 
 // checkDirty turns the Save button orange when the form differs from the
-// saved settings, and back when it doesn't.
+// saved settings, and back when it doesn't. The form is compared as typed:
+// a value out of range (Focus 300) is a change too, not the default it
+// would be replaced with.
 func (p *settingsPage) checkDirty() {
 	if p.loading || p.saveBtn == nil {
 		return
 	}
 	form, saved := p.collect(), p.u.svc.Settings()
-	form.Sanitize()
 	form.NeverSites = append([]string(nil), form.NeverSites...)
 	sort.Strings(form.NeverSites)
-	p.saveBtn.setDirty(!reflect.DeepEqual(form, saved))
+	p.saveBtn.setDirty(!reflect.DeepEqual(form, saved) || p.validate() != nil)
 }
 
-func (p *settingsPage) save() {
+// numberField is a number on the form, with its name and the values
+// model.Settings.Sanitize keeps.
+type numberField struct {
+	e      *widget.Entry
+	name   string
+	lo, hi int
+}
+
+func (p *settingsPage) numberFields() []numberField {
+	return []numberField{
+		{p.focus, "Focus (minutes)", 1, 240}, {p.short, "Short break", 1, 60}, {p.long, "Long break", 1, 120},
+		{p.every, "Long break after", 1, 12}, {p.goal, "Daily focus goal (min)", 0, 24 * 60},
+		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
+		{p.budget, "Pauses per day", 0, 100}, {p.idle, "Idle after (min)", 1, 60}, {p.poll, "Check apps every (s)", 1, 10},
+	}
+}
+
+// validate says which number is missing or out of range, if one is.
+// Saving it anyway would quietly put the default back.
+func (p *settingsPage) validate() error {
+	for _, f := range p.numberFields() {
+		v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
+		if err != nil || v < f.lo || v > f.hi {
+			return fmt.Errorf("“%s” must be a whole number from %d to %d", f.name, f.lo, f.hi)
+		}
+	}
+	return nil
+}
+
+func (p *settingsPage) save() { p.saveThen(func() {}) }
+
+// saveThen saves the form and calls then once it is saved.
+func (p *settingsPage) saveThen(then func()) {
+	if err := p.validate(); err != nil {
+		showErr(p.u.w, err)
+		return
+	}
 	st := p.collect()
 	// Loosening protection while blocking asks for the current password.
 	withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
 		if err := p.u.svc.SaveSettings(st, pw); err != nil {
 			return err
 		}
-		p.refresh() // the Save button goes back to normal: no message needed
+		p.reload() // the Save button goes back to normal: no message needed
+		then()
 		return nil
 	})
+}
+
+// canLeave says whether the page can be left now. With changes not saved
+// it asks first, and calls then once they are saved or discarded.
+func (p *settingsPage) canLeave(then func()) bool {
+	if !p.saveBtn.dirty {
+		return true
+	}
+	askUnsaved("Your changes to the settings aren't saved yet.", p.saveThen, p.reload, then, p.u.w)
+	return false
 }
 
 func (p *settingsPage) importPython() {
@@ -356,7 +419,7 @@ func (p *settingsPage) importPython() {
 			if err != nil {
 				return err
 			}
-			p.refresh() // show the imported settings, so a later Save keeps them
+			p.reload() // show the imported settings, so a later Save keeps them
 			msg := fmt.Sprintf("Imported %s and %s.", plural(res.Schedules, "schedule"), plural(res.Lists, "block list"))
 			if res.PasswordImported {
 				msg += " The override password was imported too."

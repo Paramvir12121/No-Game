@@ -181,6 +181,11 @@ const (
 
 // showPage switches the visible page.
 func (u *UI) showPage(i int) {
+	// A page with changes not saved asks first: Save, Discard or Cancel.
+	if g, ok := u.pages[u.current].(interface{ canLeave(then func()) bool }); ok && i != u.current &&
+		!g.canLeave(func() { u.showPage(i) }) {
+		return
+	}
 	if i == u.current {
 		u.pages[i].refresh()
 		return

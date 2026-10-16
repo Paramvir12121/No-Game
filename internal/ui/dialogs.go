@@ -37,6 +37,7 @@ type modal struct {
 	check    func() error      // a checked form's confirm; an error keeps it open
 	errText  *widget.Label     // the error that kept it open
 	content  fyne.CanvasObject // walked for the fields to focus and submit
+	buttons  *fyne.Container
 }
 
 // dialogMaxH is the share of the window a dialog may take; taller content
@@ -55,6 +56,7 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 
 	no := widget.NewButtonWithIcon(dismiss, theme.CancelIcon(), func() { m.answer(false) })
 	buttons := container.NewHBox(layout.NewSpacer(), no)
+	m.buttons = buttons
 	if confirm != "" {
 		yes := widget.NewButtonWithIcon(confirm, theme.ConfirmIcon(), func() { m.answer(true) })
 		yes.Importance = widget.HighImportance
@@ -327,6 +329,27 @@ func newCheckedForm(title, confirm string, items []*widget.FormItem, save func(p
 
 func showForm(title, confirm, dismiss string, items []*widget.FormItem, callback func(bool), w fyne.Window) {
 	newForm(title, confirm, dismiss, items, callback, w).Show()
+}
+
+// askUnsaved asks what to do with changes not saved yet before going on:
+// Save them (going on once they are saved), Discard them, or Cancel and
+// stay. save calls its argument only when saving worked.
+func askUnsaved(message string, save func(then func()), discard func(), then func(), w fyne.Window) {
+	var m *modal
+	m = newModal("Unsaved changes", "Save", "Cancel", dialogText(message), func(ok bool) {
+		if ok {
+			save(then)
+		}
+	}, w)
+	drop := widget.NewButtonWithIcon("Discard", theme.DeleteIcon(), func() {
+		m.Hide()
+		discard()
+		then()
+	})
+	// Between Cancel and Save.
+	n := len(m.buttons.Objects)
+	m.buttons.Objects = append(m.buttons.Objects[:n-1:n-1], drop, m.buttons.Objects[n-1])
+	m.Show()
 }
 
 // showConfirm asks a yes-or-no question.
