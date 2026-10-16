@@ -359,7 +359,7 @@ func (s *Service) StartStopwatch(taskID int64) error {
 		return err
 	}
 	s.mu.Lock()
-	s.stopwatch = &e
+	s.stopwatch, s.swBeat = &e, e.Start
 	s.mu.Unlock()
 	s.emit(Event{Kind: EvTime})
 	return nil

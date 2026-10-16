@@ -100,7 +100,8 @@ func (l *workLog) tick(now time.Time) {
 	if sw, ok := l.u.svc.Stopwatch(); ok {
 		l.swBtn.SetText("Stop timer")
 		l.swBtn.SetIcon(theme.MediaStopIcon())
-		l.swLabel.SetText("Running for " + clock(now.Sub(sw.Start)))
+		// Seconds is what it worked before a sleep split it; sleep isn't counted.
+		l.swLabel.SetText("Running for " + clock(time.Duration(sw.Seconds)*time.Second+now.Sub(sw.Start)))
 	} else {
 		l.swBtn.SetText("Start timer")
 		l.swBtn.SetIcon(theme.MediaPlayIcon())

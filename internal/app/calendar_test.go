@@ -192,6 +192,32 @@ func TestStopwatchThroughSleep(t *testing.T) {
 	}
 }
 
+// The running manual timer shows the time worked, without the sleep it ran
+// through: 10 minutes, a 3-hour sleep, then 5 minutes shows 15.
+func TestStopwatchShowsTimeWithoutSleep(t *testing.T) {
+	e := newEnv(t)
+	e.s.StartStopwatch(0)
+	for i := 0; i < 10; i++ {
+		e.now = e.now.Add(time.Minute)
+		e.s.heartbeat(e.now)
+	}
+	e.now = e.now.Add(3 * time.Hour)
+	e.s.heartbeat(e.now)
+	for i := 0; i < 5; i++ {
+		e.now = e.now.Add(time.Minute)
+		e.s.heartbeat(e.now)
+	}
+	sw, ok := e.s.Stopwatch()
+	if shown := time.Duration(sw.Seconds)*time.Second + e.now.Sub(sw.Start); !ok || shown != 15*time.Minute {
+		t.Fatalf("the timer shows %v, want 15m", shown)
+	}
+	e.s.StopStopwatch()
+	r, _ := e.s.Report(e.now.AddDate(0, 0, -1), e.now.AddDate(0, 0, 1)) // days [yesterday, tomorrow)
+	if r.TotalFocusSec != 15*60 {
+		t.Fatalf("recorded %d s, want 900", r.TotalFocusSec)
+	}
+}
+
 // A running manual timer is on the Calendar with its time so far.
 func TestCalendarRunningTimer(t *testing.T) {
 	e := newEnv(t)

@@ -90,8 +90,9 @@ type Service struct {
 	manual     *policy.ManualInput
 	lastFP     string
 	lastActive string
-	schedEntry map[int64]*schedRun // active schedule ID → its running time entry
-	stopwatch  *model.TimeEntry
+	schedEntry map[int64]*schedRun  // active schedule ID → its running time entry
+	stopwatch  *model.TimeEntry     // its Seconds: worked before a sleep split it
+	swBeat     time.Time            // the manual timer's last heartbeat
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
 	hidden     map[int64]bool // tasks deleted while the UI still offers Undo
@@ -541,6 +542,20 @@ func (s *Service) heartbeat(now time.Time) {
 			s.log.Error("heartbeat", "err", err)
 		}
 	}
+	// The store split a manual timer that ran on through a sleep: the time
+	// before it was saved and the entry starts again now. Mirror that, so
+	// the timer shows the time worked, not the time asleep.
+	s.mu.Lock()
+	if sw := s.stopwatch; sw != nil {
+		if now.Sub(s.swBeat) > store.SleepGap {
+			if s.swBeat.After(sw.Start) {
+				sw.Seconds += int(s.swBeat.Sub(sw.Start).Seconds())
+			}
+			sw.Start = now
+		}
+		s.swBeat = now
+	}
+	s.mu.Unlock()
 }
 
 func (s *Service) remind(now time.Time) {
