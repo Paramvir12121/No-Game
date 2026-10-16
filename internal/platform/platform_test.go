@@ -78,21 +78,25 @@ func TestProtected(t *testing.T) {
 
 func TestPrivateWindowMarkers(t *testing.T) {
 	for _, c := range []struct {
-		name, class string
-		want        bool
+		exe, name, class string
+		want             bool
 	}{
-		{"Incognito", "AvatarToolbarButton", true},
-		{"Incognito (2)", "", true},
-		{"InPrivate", "", true},
-		{"Inkognito", "AvatarToolbarButton", true},
-		{"Navigation privée", "", true},
-		{"Paramvir", "AvatarToolbarButton", false}, // a normal profile
-		{"Privacy Badger", "ToolbarButton", false}, // an extension
-		{"Reload", "ReloadButton", false},
-		{"", "", false},
+		{"chrome.exe", "Incognito", "AvatarToolbarButton", true},
+		{"chrome.exe", "Incognito (2)", "", true},
+		{"msedge.exe", "InPrivate", "", true},
+		{"chrome.exe", "Inkognito", "AvatarToolbarButton", true},
+		{"chrome.exe", "Navigation privée", "", true},
+		{"brave.exe", "Private", "AvatarToolbarButton", true},    // Brave calls its window "Private"
+		{"chrome.exe", "Paramvir", "AvatarToolbarButton", false}, // a normal profile
+		{"chrome.exe", "Private", "AvatarToolbarButton", false},  // a profile named "Private"
+		{"brave.exe", "Jane (Privat)", "AvatarToolbarButton", false},
+		{"brave.exe", "Private", "ToolbarButton", false},         // an extension
+		{"chrome.exe", "Privacy Badger", "ToolbarButton", false}, // an extension
+		{"chrome.exe", "Reload", "ReloadButton", false},
+		{"chrome.exe", "", "", false},
 	} {
-		if got := IsPrivateBadge(c.name, c.class); got != c.want {
-			t.Errorf("IsPrivateBadge(%q, %q) = %v", c.name, c.class, got)
+		if got := IsPrivateBadge(c.exe, c.name, c.class); got != c.want {
+			t.Errorf("IsPrivateBadge(%q, %q, %q) = %v", c.exe, c.name, c.class, got)
 		}
 	}
 	if !IsBrowser("Chrome.exe") || !IsBrowser("firefox.exe") || IsBrowser("code.exe") {
@@ -102,12 +106,20 @@ func TestPrivateWindowMarkers(t *testing.T) {
 
 func TestTitlePrivate(t *testing.T) {
 	for title, want := range map[string]bool{
-		"Cats — Mozilla Firefox Private Browsing":            true,
-		"Cats — Navigation privée de Mozilla Firefox":        true,
-		"New InPrivate tab - [InPrivate] - Microsoft​ Edge":  true,
-		"Cats - Google Chrome":                               false,
-		"Private equity explained - YouTube - Google Chrome": false,
-		"Cats — Mozilla Firefox":                             false,
+		"Cats — Mozilla Firefox Private Browsing":                true,
+		"Cats — Navigation privée de Mozilla Firefox":            true,
+		"Mozilla Firefox Private Browsing":                       true, // a new private window
+		"Cats — LibreWolf (Private Browsing)":                    true,
+		"New InPrivate tab - [InPrivate] - Microsoft\u200b Edge": true,
+		"Cats - Google Chrome":                                   false,
+		"Private equity explained - YouTube - Google Chrome":     false,
+		"Cats — Mozilla Firefox":                                 false,
+		// Only the part the browser adds counts, not the page's title.
+		"Notes — Private messages - Google Chrome":                   false,
+		"Datenschutz — Privatsphäre - Google Chrome":                 false,
+		"Blog – privado - Brave":                                     false,
+		"Private Browsing tips — Mozilla Firefox":                    false,
+		"Using InPrivate - Microsoft Support - Microsoft\u200b Edge": false,
 	} {
 		if got := titlePrivate(title); got != want {
 			t.Errorf("titlePrivate(%q) = %v", title, got)

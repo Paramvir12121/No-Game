@@ -59,12 +59,14 @@ func NewMixer(load func(id string) ([]byte, error)) *Mixer {
 func (m *Mixer) SetVolume(id string, v float64) error {
 	v = min(max(v, 0), 1)
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	t := m.tracks[id]
+	m.mu.Unlock()
 	if t == nil {
 		if v == 0 {
 			return nil
 		}
+		// Read and start decoding the file without the lock: the audio
+		// device takes it for every buffer, and would skip meanwhile.
 		data, err := m.load(id)
 		if err != nil {
 			return err
@@ -73,8 +75,13 @@ func (m *Mixer) SetVolume(id string, v float64) error {
 		if err := t.rewind(); err != nil {
 			return fmt.Errorf("%s: %w", id, err)
 		}
-		m.tracks[id] = t
 	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if cur := m.tracks[id]; cur != nil {
+		t = cur // loaded meanwhile by another call
+	}
+	m.tracks[id] = t
 	t.target = float32(v * v) // sliders feel even when gain follows the square
 	return nil
 }

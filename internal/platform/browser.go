@@ -1,6 +1,9 @@
 package platform
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // BrowserTab is what the browser window in the foreground shows.
 type BrowserTab struct {
@@ -37,7 +40,8 @@ func IsFirefoxLike(exe string) bool {
 // privateWords are what browsers call a private window, in their own UI,
 // in common languages (lower case). A browser shows one of them on a
 // private window: Chrome's "Incognito" badge, Edge's "InPrivate", Firefox's
-// "Private Browsing".
+// "Private Browsing". They are only looked for in text the browser itself
+// writes (the end of Firefox's window title), never in a page's title.
 var privateWords = []string{
 	"incognito", "inprivate", "private browsing", "private window", "private",
 	"inkognito", "privat", "privé", "privée", "privado", "privada", "privato", "privata",
@@ -47,8 +51,8 @@ var privateWords = []string{
 	"खाजगी", "निजी", "خصوصی", "خاص", "פרטי", "ιδιωτικ", "privátní", "inkognitó", "yksityi",
 }
 
-// LooksPrivate reports whether a browser's own UI text (a toolbar button's
-// name, a window title suffix) says the window is private.
+// LooksPrivate reports whether a browser's own UI text (a window title
+// suffix) says the window is private.
 func LooksPrivate(s string) bool {
 	s = strings.ToLower(s)
 	for _, w := range privateWords {
@@ -65,47 +69,89 @@ type BrowserReporter interface {
 	BrowserReport() string
 }
 
-// badgeWords are the labels browsers put on a private window's toolbar,
-// in common languages: the whole label or its first word.
-var badgeWords = map[string]bool{
-	"incognito": true, "inprivate": true, "private": true, "private browsing": true, "privat": true,
-	"privé": true, "privée": true, "navigation privée": true, "privado": true, "privada": true,
-	"privato": true, "privata": true, "incógnito": true, "inkognito": true, "anónimo": true, "anônima": true,
-	"prywatne": true, "prywatny": true, "gizli": true, "инкогнито": true, "інкогніто": true,
-	"गुप्त": true, "シークレット": true, "プライベート": true, "无痕": true, "隐身": true, "隱身": true,
-	"無痕": true, "시크릿": true, "riêng": true, "ẩn": true,
+// incognitoLabels are the whole labels (or first words) browsers put on a
+// private window's toolbar that no one would name a profile or an
+// extension: Chrome's "Incognito" in its languages, Edge's "InPrivate".
+var incognitoLabels = map[string]bool{
+	"incognito": true, "inkognito": true, "incógnito": true, "inprivate": true, "private browsing": true,
+	"navigation privée": true, "navigazione in incognito": true, "navegación privada": true,
+	"navegação anônima": true, "modo incógnito": true, "gizli": true, "инкогнито": true, "інкогніто": true,
+	"गुप्त": true, "シークレット": true, "无痕": true, "隐身": true, "隱身": true, "無痕": true, "시크릿": true,
+	"ẩn danh": true,
 }
 
-// IsPrivateBadge reports whether a toolbar button marks a private window:
-// a profile button labelled as private, or a button whose label is a
-// private-window word ("Incognito", "Incognito (2)", "InPrivate"). An
-// extension's button such as "Privacy Badger" is not one.
-func IsPrivateBadge(name, class string) bool {
+// privateLabels are plain words ("Private") that other Chromium browsers
+// (Brave, Opera) put on their profile button in a private window. A
+// profile can be named that too, so they count only on a profile button,
+// and never in Chrome, whose private window always says "Incognito".
+var privateLabels = map[string]bool{
+	"private": true, "privat": true, "privé": true, "privée": true, "privado": true, "privada": true,
+	"privato": true, "privata": true, "prywatne": true, "prywatny": true, "anónimo": true, "anônima": true,
+	"プライベート": true, "riêng tư": true,
+}
+
+// IsPrivateBadge reports whether a toolbar button of exe's window marks a
+// private window: a button labelled "Incognito", "Incognito (2)" or
+// "InPrivate", or Brave's profile button labelled "Private". The label must
+// be the browser's own word, not merely contain it: a profile named "Jane
+// (Privat)" or an extension such as "Privacy Badger" is not one.
+func IsPrivateBadge(exe, name, class string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
+	if i := strings.LastIndexByte(n, '('); i > 0 && strings.HasSuffix(n, ")") {
+		if _, err := strconv.Atoi(n[i+1 : len(n)-1]); err == nil {
+			n = strings.TrimSpace(n[:i]) // "Incognito (2)": the number of windows
+		}
+	}
 	if n == "" {
 		return false
 	}
-	c := strings.ToLower(class)
-	if strings.Contains(c, "avatar") || strings.Contains(c, "profile") {
-		return LooksPrivate(n)
-	}
-	if badgeWords[n] {
+	if incognitoLabels[n] {
 		return true
 	}
-	words := strings.FieldsFunc(n, func(r rune) bool { return r == ' ' || r == '(' || r == ',' || r == ':' })
-	return len(words) > 0 && badgeWords[words[0]]
+	if words := strings.FieldsFunc(n, func(r rune) bool { return r == ' ' || r == ',' || r == ':' }); len(words) > 1 && incognitoLabels[words[0]] {
+		return true // "InPrivate browsing", "Incognito, 2 windows"
+	}
+	c := strings.ToLower(class)
+	profile := strings.Contains(c, "avatar") || strings.Contains(c, "profile")
+	switch strings.ToLower(exe) {
+	case "chrome.exe", "chromium.exe":
+		return false
+	}
+	return profile && privateLabels[n]
 }
 
-// titlePrivate reads the window title: Firefox ends it with "Private
-// Browsing" and Edge puts "[InPrivate]" in it. Only the parts the browser
-// adds are read, not the page's own title.
+// firefoxBrands are the names Firefox and its forks end their window title
+// with.
+var firefoxBrands = []string{"firefox", "librewolf", "waterfox", "zen", "floorp"}
+
+// titlePrivate reads the window title. Only the part the browser adds is
+// read, never the page's own title: Firefox ends the title with its name
+// and, in a private window, "Private Browsing" ("Cats — Mozilla Firefox
+// Private Browsing"); Edge puts "[InPrivate]" before its name ("Cats -
+// [InPrivate] - Microsoft Edge").
 func titlePrivate(title string) bool {
-	if strings.Contains(strings.ToLower(title), "inprivate") {
-		return true
+	title = strings.Map(func(r rune) rune {
+		if r == '\u200b' || r == '\u200e' || r == '\u200f' {
+			return -1 // Edge puts a zero-width space in "Microsoft Edge"
+		}
+		return r
+	}, title)
+	// Firefox: the part after the last " — " (the whole title on a new
+	// window), naming the browser.
+	suffix := title
+	for _, sep := range []string{" — ", " – ", " - "} {
+		if i := strings.LastIndex(title, sep); i >= 0 && len(title)-i-len(sep) < len(suffix) {
+			suffix = title[i+len(sep):]
+		}
 	}
-	parts := strings.FieldsFunc(title, func(r rune) bool { return r == '—' || r == '–' })
-	if len(parts) < 2 {
-		parts = strings.Split(title, " - ")
+	low := strings.ToLower(suffix)
+	for _, brand := range firefoxBrands {
+		if strings.Contains(low, brand) {
+			return LooksPrivate(strings.ReplaceAll(low, brand, ""))
+		}
 	}
-	return len(parts) >= 2 && LooksPrivate(parts[len(parts)-1])
+	// Edge: "… - [InPrivate] - Microsoft Edge".
+	parts := strings.Split(title, " - ")
+	return len(parts) >= 2 && strings.EqualFold(strings.TrimSpace(parts[len(parts)-2]), "[InPrivate]") &&
+		strings.Contains(strings.ToLower(parts[len(parts)-1]), "edge")
 }

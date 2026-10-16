@@ -45,26 +45,28 @@ func (winProxy) Current() (string, error) {
 	return v, err
 }
 
-func (p winProxy) Install(pacURL string) (string, error) {
+func (p winProxy) Install(pacURL string) (Upstream, error) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettings, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
-		return "", err
+		return Upstream{}, err
 	}
 	defer k.Close()
 	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) {
-		return "", ErrConflict
+		return Upstream{}, ErrConflict
 	}
-	upstream := ""
+	// A manual proxy stays on under the script: Windows only uses it for
+	// what the script says, so the script carries it on, with its bypass
+	// list (intranet sites, <local>).
+	var up Upstream
 	if on, _, err := k.GetIntegerValue("ProxyEnable"); err == nil && on == 1 {
-		if srv, _, err := k.GetStringValue("ProxyServer"); err == nil {
-			upstream = manualProxy(srv)
-		}
+		up.Server, _, _ = k.GetStringValue("ProxyServer")
+		up.Bypass, _, _ = k.GetStringValue("ProxyOverride")
 	}
 	if err := k.SetStringValue("AutoConfigURL", pacURL); err != nil {
-		return "", err
+		return Upstream{}, err
 	}
 	notify()
-	return upstream, nil
+	return up, nil
 }
 
 func (winProxy) Uninstall() error {
@@ -82,24 +84,6 @@ func (winProxy) Uninstall() error {
 	}
 	notify()
 	return nil
-}
-
-// manualProxy picks the proxy for web traffic from a ProxyServer value:
-// "host:port" or "http=host:port;https=host:port".
-func manualProxy(v string) string {
-	if !strings.Contains(v, "=") {
-		return strings.TrimSpace(v)
-	}
-	byScheme := map[string]string{}
-	for _, part := range strings.Split(v, ";") {
-		if k, val, ok := strings.Cut(part, "="); ok {
-			byScheme[strings.ToLower(strings.TrimSpace(k))] = strings.TrimSpace(val)
-		}
-	}
-	if s := byScheme["https"]; s != "" {
-		return s
-	}
-	return byScheme["http"]
 }
 
 // notify tells running programs that the proxy settings changed.

@@ -80,6 +80,7 @@ func Acquire() (inst *Instance, ok bool, err error) {
 // OnShowRequest calls fn whenever a second launch asks us to show the window.
 func (i *Instance) OnShowRequest(fn func()) {
 	go func() {
+		defer logPanic("show request listener")
 		handles := []windows.Handle{i.event, i.stop}
 		for {
 			r, err := windows.WaitForMultipleObjects(handles, false, windows.INFINITE)

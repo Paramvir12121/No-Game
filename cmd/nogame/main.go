@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strconv"
 	"time"
 
@@ -146,7 +147,7 @@ func uninstallCheck() int {
 		slog.Info("uninstall refused: strict block active")
 		return 1
 	}
-	system.MarkCleanExit()
+	system.MarkCleanExitAll() // the running instance, not this process, is about to be stopped
 	return 0
 }
 
@@ -166,6 +167,13 @@ func setupLogging(name string) {
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return
+	}
+	// The app is built as a GUI program: it has no console, so a panic's
+	// message and stack would go nowhere and a crash (which the watchdog
+	// then hides by relaunching) would leave no trace. The runtime writes
+	// them to the log as well.
+	if err := debug.SetCrashOutput(f, debug.CrashOptions{}); err != nil {
+		fmt.Fprintln(f, "crash output:", err)
 	}
 	var w io.Writer = f
 	if os.Getenv("NOGAME_DEBUG") != "" {
