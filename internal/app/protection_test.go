@@ -190,3 +190,40 @@ func TestReplacingFocusNowWithAWeakerOneNeedsThePassword(t *testing.T) {
 		t.Fatalf("a stronger block: %v", err)
 	}
 }
+
+// A pause of a "Focus now" or of a timer session ends with that session:
+// the next one blocks.
+func TestPauseEndsWithItsSession(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.PauseAll(30, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.StopManualFocus(""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(5 * time.Minute)
+	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
+		t.Fatal(err)
+	}
+	if pol := e.s.Policy(); len(pol.Active) != 1 || len(pol.Overridden) != 0 {
+		t.Fatalf("the new Focus now should block: active %+v, paused %+v", pol.Active, pol.Overridden)
+	}
+	e.s.StopManualFocus("")
+
+	// The same for the timer: a pause taken in one session doesn't carry
+	// over to the next.
+	e.s.FocusStart(0)
+	if err := e.s.PauseAll(30, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(25 * time.Minute)
+	e.s.timer.Tick() // the break starts on its own
+	e.s.FocusStartNow(-1)
+	if pol := e.s.Policy(); len(pol.Active) != 1 || len(pol.Overridden) != 0 {
+		t.Fatalf("the next session should block: active %+v, paused %+v", pol.Active, pol.Overridden)
+	}
+}

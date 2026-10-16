@@ -457,12 +457,25 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 	}
 	s.manual = &m
 	s.mu.Unlock()
+	s.endSessionOverrides(model.SourceManual)
 	if err := s.st.SetJSON(kvManual, m); err != nil {
 		return err
 	}
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil
+}
+
+// endSessionOverrides ends the pauses of the "Focus now" or timer session
+// that just started or ended. Those sources have no ID of their own
+// ("manual:0", "focus:0"), so a pause would otherwise carry over to the
+// next session and silence it.
+func (s *Service) endSessionOverrides(kind model.SourceKind) {
+	now := s.now()
+	if err := s.st.EndOverrides(kind, 0, now); err != nil {
+		s.log.Error("end overrides", "err", err)
+	}
+	s.refreshOverrides(now)
 }
 
 // ManualFocus returns the running "Focus now" block, if any.
@@ -498,6 +511,7 @@ func (s *Service) StopManualFocus(password string) error {
 	s.manual = nil
 	s.mu.Unlock()
 	s.st.DeleteKV(kvManual)
+	s.endSessionOverrides(model.SourceManual)
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})
 	return nil

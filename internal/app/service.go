@@ -527,6 +527,8 @@ func (s *Service) remind(now time.Time) {
 
 func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 	if tr != nil {
+		// A pause was for the phase that just ended, not the next one.
+		s.endSessionOverrides(model.SourceFocus)
 		// The UI plays the sound cues (see Beep).
 		if tr.Completed {
 			switch {
