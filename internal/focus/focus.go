@@ -44,7 +44,10 @@ type State struct {
 	Planned     time.Duration `json:"planned"`
 	Cycle       int           `json:"cycle"` // focus phases completed since the last long break
 	TaskID      int64         `json:"task_id"`
-	SessionID   int64         `json:"session_id"`
+	// DetachTask: TaskID was ticked off during this phase. It stays
+	// attached until the phase ends, so the phase's time goes to it.
+	DetachTask bool  `json:"detach_task,omitempty"`
+	SessionID  int64 `json:"session_id"`
 }
 
 // Running reports whether a phase is counting down.
@@ -214,6 +217,9 @@ func (t *Timer) finish(end time.Time, completed bool, reason string) {
 			t.log.Error("time entry", "err", err)
 		}
 	}
+	if st.DetachTask {
+		t.st.TaskID, t.st.DetachTask = 0, false
+	}
 	// A long break ends the cycle however it ends (run out, skipped,
 	// stopped or replaced by focus); otherwise every later session would be
 	// followed by another long break.
@@ -263,7 +269,7 @@ func (t *Timer) advance(end, now time.Time, completed bool, reason string, autoS
 func (t *Timer) Start(taskID int64) {
 	t.do(func(now time.Time) *Transition {
 		if taskID >= 0 {
-			t.st.TaskID = taskID
+			t.st.TaskID, t.st.DetachTask = taskID, false
 		}
 		if t.st.Active() {
 			if t.st.Paused {
@@ -371,9 +377,29 @@ func (t *Timer) Extend(d time.Duration) {
 // SetTask attaches a task (0 detaches) to the current and future phases.
 func (t *Timer) SetTask(id int64) {
 	t.do(func(time.Time) *Transition {
-		t.st.TaskID = id
+		t.st.TaskID, t.st.DetachTask = id, false
 		return nil
 	})
+}
+
+// ReleaseTask detaches task id, which is done, and reports whether it was
+// the current task. During a phase it stays attached until the phase ends:
+// the time worked on it in this phase is its time.
+func (t *Timer) ReleaseTask(id int64) bool {
+	was := false
+	t.do(func(time.Time) *Transition {
+		if id == 0 || t.st.TaskID != id {
+			return nil
+		}
+		was = true
+		if t.st.Active() {
+			t.st.DetachTask = true
+		} else {
+			t.st.TaskID = 0
+		}
+		return nil
+	})
+	return was
 }
 
 // Tick must be called about once a second. It ends phases whose time is up
