@@ -681,3 +681,34 @@ func TestPendingDeleteHiddenEverywhere(t *testing.T) {
 		t.Fatalf("Undo brings it back everywhere: %v", got)
 	}
 }
+
+// Changing page drops the keyboard focus, so a selected Home panel (or
+// Home's task field) doesn't keep taking keys on another page, and ends
+// the Undo offer, whose bar belongs to the page it came from.
+func TestChangingPageDropsFocusAndUndo(t *testing.T) {
+	u, d := newChecklistUI(t)
+	u.toast.after = func(time.Duration, func()) {}
+	c := u.w.Canvas()
+	clock := d.board.item("clock")
+	test.Tap(clock.surface)
+	if c.Focused() != fyne.Focusable(clock.surface) {
+		t.Fatal("setup: tapping a panel selects it")
+	}
+	p0 := clock.obj.Position()
+	alpha := d.items[0].Task
+	u.deleteTask(alpha, d.toastSpot)
+	u.showPage(pageTasks)
+	if f := c.Focused(); f != nil {
+		f.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
+		t.Errorf("%T still has the focus on the Tasks page", f)
+	}
+	if clock.obj.Position() != p0 {
+		t.Error("arrow keys on the Tasks page moved the hidden clock panel")
+	}
+	if u.toast.bar.Visible() || len(u.toast.pending) != 0 {
+		t.Error("the Undo bar should go when the page changes")
+	}
+	if _, err := u.svc.Task(alpha.ID); err == nil {
+		t.Error("the delete becomes final when the Undo offer ends")
+	}
+}

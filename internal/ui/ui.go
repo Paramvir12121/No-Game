@@ -191,6 +191,11 @@ func (u *UI) showPage(i int) {
 		u.pages[i].refresh()
 		return
 	}
+	// What had the keyboard is on the page being left: a selected Home
+	// panel would go on taking the arrow keys, a field the typing. The
+	// Undo offer ends too, as its bar belongs to that page.
+	u.w.Canvas().Unfocus()
+	u.toast.flush()
 	u.pages[u.current].content().Hide()
 	u.navs[u.current].setSelected(false)
 	u.current = i

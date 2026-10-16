@@ -13,8 +13,9 @@ import (
 	"nogame/internal/model"
 )
 
-// toastFor is how long Undo is offered.
-const toastFor = 5 * time.Second
+// toastFor is how long Undo is offered: long enough to notice the bar
+// and reach it.
+const toastFor = 8 * time.Second
 
 // toast is the bar that offers Undo for a few seconds after tasks are
 // completed or deleted, instead of asking first. Actions taken while it
