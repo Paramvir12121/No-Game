@@ -334,7 +334,9 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	if sc.ID != 0 {
 		name = "Edit schedule block"
 	}
-	d := newForm(name, "Save", "Cancel", []*widget.FormItem{
+	// Anything wrong (a bad time, no title, the password) is said in the
+	// dialog, which stays open with everything typed.
+	d := newCheckedForm(name, "Save", []*widget.FormItem{
 		widget.NewFormItem("Title", title),
 		widget.NewFormItem("Color", colorSel.obj),
 		widget.NewFormItem("Days", days),
@@ -348,15 +350,11 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		widget.NewFormItem("Starts on", from),
 		widget.NewFormItem("Ends on", until),
 		widget.NewFormItem("Skip dates", skips),
-	}, func(ok bool) {
-		if !ok {
-			return
-		}
+	}, func(pw string) error {
 		s, ok1 := schedule.ParseHHMM(strings.TrimSpace(start.Text))
 		e, ok2 := schedule.ParseHHMM(strings.TrimSpace(end.Text))
 		if !ok1 || !ok2 {
-			showErr(p.u.w, fmt.Errorf("times must look like 09:00 or 21:30"))
-			return
+			return fmt.Errorf("times must look like 09:00 or 21:30")
 		}
 		var mask uint8
 		for i, n := range dayNames {
@@ -376,16 +374,13 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		for _, part := range strings.Split(skips.Text, ",") {
 			if part = strings.TrimSpace(part); part != "" {
 				if _, err := time.Parse(stats.DayLayout, part); err != nil {
-					showErr(p.u.w, fmt.Errorf("skip dates must look like 2026-12-25"))
-					return
+					return fmt.Errorf("skip dates must look like 2026-12-25")
 				}
 				sc.Exceptions = append(sc.Exceptions, part)
 			}
 		}
-		withPassword(p.u.w, svc, "Change an active schedule block", func(pw string) error {
-			_, err := svc.SaveSchedule(sc, pw)
-			return err
-		})
+		_, err := svc.SaveSchedule(sc, pw)
+		return err
 	}, p.u.w)
 	d.Resize(fyne.NewSize(620, 1)) // as tall as its content
 	d.Show()

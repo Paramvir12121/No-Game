@@ -1,0 +1,138 @@
+package ui
+
+import (
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/model"
+)
+
+// dialogError is the error a checked form shows, or "".
+func dialogError(u *UI) string {
+	for _, l := range deepFind[*widget.Label](u.w.Canvas().Overlays().Top()) {
+		if l.Visible() && l.Importance == widget.DangerImportance {
+			return l.Text
+		}
+	}
+	return ""
+}
+
+// entryWith is the dialog's text field that shows text.
+func entryWith(t *testing.T, u *UI, text string) *widget.Entry {
+	t.Helper()
+	for _, e := range deepFind[*widget.Entry](u.w.Canvas().Overlays().Top()) {
+		if e.Text == text {
+			return e
+		}
+	}
+	t.Fatalf("no field shows %q", text)
+	return nil
+}
+
+// A mistake in the block editor is shown in it; nothing typed is lost.
+func TestBlockEditorKeepsInputOnError(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSched)
+	u.sched.tapped(calIDSlot + 2*24 + 14) // Wednesday 14:00
+	ed := u.w.Canvas().Overlays().Top()
+	entryWith(t, u, "15:00").SetText("25:00")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != ed || dialogError(u) != "Times must look like 09:00 or 21:30" {
+		t.Fatalf("a bad time keeps the editor open with the error; error %q", dialogError(u))
+	}
+	entryWith(t, u, "25:00").SetText("15:00")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != ed || dialogError(u) != "A schedule needs a title" {
+		t.Fatalf("no title: error %q", dialogError(u))
+	}
+	entryWith(t, u, "").SetText("Deep work")
+	n := len(u.svc.Schedules())
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != nil || len(u.svc.Schedules()) != n+1 {
+		t.Fatalf("saved and closed; error %q", dialogError(u))
+	}
+}
+
+// Changing a block that is blocking right now asks for the password in the
+// editor, and a wrong one doesn't throw the changes away.
+func TestBlockEditorAsksForThePassword(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	now := time.Now()
+	m := now.Hour()*60 + now.Minute()
+	sc, err := u.svc.SaveSchedule(model.Schedule{Title: "Now", DaysMask: model.AllDays, StartMin: (m + 24*60 - 30) % (24 * 60),
+		EndMin: (m + 60) % (24 * 60), BlockListID: u.svc.Settings().FocusBlockListID, Enabled: true, Color: "#2a78d6"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := u.svc.Settings()
+	st.Password, st.RequirePassword = "1234", true
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if !u.svc.PasswordNeeded() {
+		t.Skip("the block isn't active")
+	}
+	u.sched.editDialog(sc)
+	entryWith(t, u, "Now").SetText("Later")
+	test.Tap(dialogButton(t, u, "Save"))
+	pw, _ := u.w.Canvas().Focused().(*widget.Entry)
+	if pw == nil || !pw.Password || dialogError(u) == "" {
+		t.Fatalf("asks for the password in the editor; error %q", dialogError(u))
+	}
+	test.Type(pw, "0000")
+	test.Tap(dialogButton(t, u, "Save"))
+	if dialogError(u) != "Wrong password" || entryWith(t, u, "Later") == nil {
+		t.Fatalf("wrong password: %q", dialogError(u))
+	}
+	test.Type(pw, "1234")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatalf("saved with the password; error %q", dialogError(u))
+	}
+	for _, s := range u.svc.Schedules() {
+		if s.ID == sc.ID && s.Title != "Later" {
+			t.Fatalf("title %q", s.Title)
+		}
+	}
+}
+
+// A mistake in Add time is shown in the dialog, which keeps what was typed.
+func TestAddTimeKeepsInputOnError(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageStats)
+	u.stats.log.addTimeDialog()
+	d := u.w.Canvas().Overlays().Top()
+	start := entryWith(t, u, time.Now().Add(-time.Hour).Format("15:04"))
+	start.SetText("9.30")
+	entryWith(t, u, "30").SetText("45")
+	test.Tap(dialogButton(t, u, "Add"))
+	if u.w.Canvas().Overlays().Top() != d || dialogError(u) != "Start time must look like 14:30" {
+		t.Fatalf("a bad start keeps the dialog open; error %q", dialogError(u))
+	}
+	entryWith(t, u, "45").SetText("0")
+	start.SetText(time.Now().Add(-time.Hour).Format("15:04"))
+	test.Tap(dialogButton(t, u, "Add"))
+	if u.w.Canvas().Overlays().Top() != d || dialogError(u) == "" {
+		t.Fatal("no minutes: the dialog stays open")
+	}
+}
+
+// Just after midnight, Add time suggests an hour ago yesterday, not a
+// time later today.
+func TestAddTimeDefaultsAfterMidnight(t *testing.T) {
+	now := time.Date(2026, 10, 16, 0, 30, 0, 0, time.Local)
+	day, start := addTimeDefaults(now)
+	if day.Day() != 15 || start != "23:30" {
+		t.Fatalf("suggests %s %s", day.Format("2 Jan"), start)
+	}
+}
