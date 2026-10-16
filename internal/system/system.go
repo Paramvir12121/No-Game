@@ -3,8 +3,10 @@
 package system
 
 import (
+	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 )
 
 // AppName is used for the registry value, mutex and data folder.
@@ -26,4 +28,12 @@ func LogDir() (string, error) {
 		return "", err
 	}
 	return filepath.Join(dir, AppName, "logs"), nil
+}
+
+// logPanic, deferred at the top of a helper goroutine, logs a panic there
+// instead of letting it end the app, which keeps blocking without it.
+func logPanic(what string) {
+	if r := recover(); r != nil {
+		slog.Error("panic in "+what, "panic", r, "stack", string(debug.Stack()))
+	}
 }

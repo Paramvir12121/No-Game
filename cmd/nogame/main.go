@@ -146,7 +146,7 @@ func uninstallCheck() int {
 		slog.Info("uninstall refused: strict block active")
 		return 1
 	}
-	system.MarkCleanExit()
+	system.MarkCleanExitAll() // the running instance, not this process, is about to be stopped
 	return 0
 }
 
