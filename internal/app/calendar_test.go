@@ -191,3 +191,16 @@ func TestStopwatchThroughSleep(t *testing.T) {
 		}
 	}
 }
+
+// A running manual timer is on the Calendar with its time so far.
+func TestCalendarRunningTimer(t *testing.T) {
+	e := newEnv(t)
+	e.s.StartStopwatch(0)
+	e.now = e.now.Add(time.Minute)
+	e.s.heartbeat(e.now)
+	e.now = e.now.Add(time.Minute)
+	w, _ := e.s.CalendarWeek(e.now)
+	if len(w.Focus) != 1 || w.Focus[0].Seconds != 120 || !w.Focus[0].End.Equal(e.now) {
+		t.Fatalf("focus %+v", w.Focus)
+	}
+}
