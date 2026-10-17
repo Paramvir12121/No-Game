@@ -222,6 +222,11 @@ func newMusicBar(c *musicCtl) *musicBar {
 			c.setVolume(v)
 		}
 	}
+	b.vol.OnChangeEnded = func(float64) {
+		if !b.setting {
+			c.saveVolume()
+		}
+	}
 
 	b.box = container.New(&musicBarLayout{b}, b.coverBg, b.note, b.cover, b.title, b.sub,
 		b.shuffle, b.prev, b.play, b.next, b.repeat, b.star, b.speaker, b.vol, b.list)
@@ -245,6 +250,7 @@ func (b *musicBar) speakerTapped() {
 		s.Value = 0
 	}
 	s.OnChanged = b.c.setVolume
+	s.OnChangeEnded = func(float64) { b.c.saveVolume() }
 	mute := newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute)
 	mute.lit = b.c.muted
 	content := container.NewBorder(nil, nil, mute, nil, s)
@@ -262,7 +268,9 @@ func (b *musicBar) update() {
 	switch {
 	case empty:
 		b.titleText, b.subText = "No music yet", "Drop songs on the window, or add them from the list"
-	case ok:
+	case !ok:
+		b.titleText, b.subText = "", ""
+	default:
 		b.titleText = t.Title
 		b.subText = t.Artist
 		if t.Album != "" {

@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/binary"
+	"fmt"
 	"image/jpeg"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,7 +57,7 @@ func TestImportMusic(t *testing.T) {
 	apple := filepath.Join(src, "song.m4a")
 	os.WriteFile(apple, []byte("...."), 0o644)
 
-	res := s.ImportMusic([]string{tagged, plain, junk, apple, filepath.Join(src, "gone.mp3")})
+	res := s.ImportMusic([]string{tagged, plain, junk, apple, filepath.Join(src, "gone.mp3")}, nil)
 	if len(res.Added) != 2 || len(res.Problems) != 3 {
 		t.Fatalf("added %d, problems %q", len(res.Added), res.Problems)
 	}
@@ -103,7 +106,7 @@ func TestImportMusic(t *testing.T) {
 
 	// The same song again, under another name, is skipped.
 	again := copyTestSong(t, "tone-22k-mono.ogg", src, "copy.ogg")
-	if res := s.ImportMusic([]string{again}); len(res.Added) != 0 || res.Already != 1 {
+	if res := s.ImportMusic([]string{again}, nil); len(res.Added) != 0 || res.Already != 1 {
 		t.Fatalf("again: %+v", res)
 	}
 
@@ -131,12 +134,81 @@ func TestImportMusicFolder(t *testing.T) {
 	copyTestSong(t, "with-cover.mp3", dir, filepath.Join("sub", "b.MP3"))
 	copyTestSong(t, "tone-22k-mono.ogg", dir, filepath.Join(".hidden", "c.ogg"))
 	os.WriteFile(filepath.Join(dir, "cover.jpg"), []byte("x"), 0o644)
-	res := s.ImportMusic([]string{dir})
+	res := s.ImportMusic([]string{dir}, nil)
 	if len(res.Added) != 2 || len(res.Problems) != 0 {
 		t.Fatalf("%+v", res)
 	}
 	empty := t.TempDir()
-	if res := s.ImportMusic([]string{empty}); len(res.Problems) != 1 {
+	if res := s.ImportMusic([]string{empty}, nil); len(res.Problems) != 1 {
 		t.Fatalf("an empty folder: %+v", res)
+	}
+}
+
+// writeTone writes a short WAV of a sine at freq, so each file is a
+// different song.
+func writeTone(t *testing.T, path string, freq float64) {
+	t.Helper()
+	const rate = 44100
+	n := rate // 1 s, mono 16-bit
+	b := make([]byte, 44+2*n)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(36+2*n))
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1)
+	binary.LittleEndian.PutUint16(b[22:], 1)
+	binary.LittleEndian.PutUint32(b[24:], rate)
+	binary.LittleEndian.PutUint32(b[28:], rate*2)
+	binary.LittleEndian.PutUint16(b[32:], 2)
+	binary.LittleEndian.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], uint32(2*n))
+	for i := 0; i < n; i++ {
+		v := int16(12000 * math.Sin(2*math.Pi*freq*float64(i)/rate))
+		binary.LittleEndian.PutUint16(b[44+2*i:], uint16(v))
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Songs are prepared several at once but added in the order given (an
+// album keeps its order), progress is reported, and a song given twice in
+// one go is added once.
+func TestImportMusicInOrderWithProgress(t *testing.T) {
+	s := musicService(t)
+	dir := t.TempDir()
+	var want []string
+	for i := 1; i <= 10; i++ {
+		name := fmt.Sprintf("%02d track", i)
+		writeTone(t, filepath.Join(dir, name+".wav"), 200+float64(i)*37)
+		want = append(want, name)
+	}
+	twin := filepath.Join(t.TempDir(), "same as 03.wav")
+	data, _ := os.ReadFile(filepath.Join(dir, "03 track.wav"))
+	os.WriteFile(twin, data, 0o644)
+
+	var seen [][2]int
+	res := s.ImportMusic([]string{dir, twin}, func(done, total int) { seen = append(seen, [2]int{done, total}) })
+	if len(res.Added) != 10 || res.Already != 1 || len(res.Problems) != 0 {
+		t.Fatalf("added %d, already %d, problems %v", len(res.Added), res.Already, res.Problems)
+	}
+	var got []string
+	for _, tr := range s.MusicTracks() {
+		got = append(got, tr.Title)
+	}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("library order %v", got)
+	}
+	if len(seen) != 12 || seen[0] != [2]int{0, 11} || seen[11] != [2]int{11, 11} {
+		t.Fatalf("progress %v", seen)
+	}
+	for i := 1; i < len(seen); i++ {
+		if seen[i][0] != seen[i-1][0]+1 {
+			t.Fatalf("progress %v", seen)
+		}
+	}
+	if entries, _ := os.ReadDir(s.MusicDir()); len(entries) != 10 {
+		t.Fatalf("music folder holds %d files, want the 10 songs and nothing left over", len(entries))
 	}
 }

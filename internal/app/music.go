@@ -11,7 +11,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dhowden/tag"
@@ -90,8 +92,9 @@ func (s *Service) MusicTracks() []model.MusicTrack {
 // (with their subfolders). Each is copied into the music folder, so it
 // keeps playing when the original moves. It can take a while (every song
 // is decoded once, to check it plays and to measure its loudness), so call
-// it off the UI thread.
-func (s *Service) ImportMusic(paths []string) MusicImport {
+// it off the UI thread. progress, if not nil, is told how many of the
+// songs found are done, as they are (from that goroutine).
+func (s *Service) ImportMusic(paths []string, progress func(done, total int)) MusicImport {
 	var res MusicImport
 	var files []string
 	for _, p := range paths {
@@ -122,15 +125,68 @@ func (s *Service) ImportMusic(paths []string) MusicImport {
 			res.Problems = append(res.Problems, filepath.Base(p)+": no music in this folder")
 		}
 	}
-	for _, f := range files {
-		t, err := s.importSong(f)
-		switch {
-		case errors.Is(err, store.ErrDuplicate):
-			res.Already++
-		case err != nil:
-			res.Problems = append(res.Problems, filepath.Base(f)+": "+err.Error())
-		default:
-			res.Added = append(res.Added, t)
+	if progress != nil {
+		progress(0, len(files))
+	}
+
+	// Songs are copied, checked and measured several at once, and added to
+	// the library in the order given (an album keeps its order).
+	type result struct {
+		i   int
+		t   model.MusicTrack
+		err error
+	}
+	results := make([]*result, len(files)) // filled in here only, as they come
+	ready := make(chan *result)
+	jobs := make(chan int)
+	b := &importBatch{seen: map[string]bool{}}
+	workers := min(max(runtime.NumCPU()-1, 1), musicImportWorkers, max(len(files), 1))
+	var wg sync.WaitGroup
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range jobs {
+				t, err := s.prepareSong(files[i], b)
+				ready <- &result{i, t, err}
+			}
+		}()
+	}
+	go func() {
+		for i := range files {
+			jobs <- i
+		}
+		close(jobs)
+		wg.Wait()
+		close(ready)
+	}()
+	next, done, lastEmit := 0, 0, time.Now()
+	for r := range ready {
+		done++
+		results[r.i] = r
+		// Everything up to the first song not ready yet goes in now.
+		for next < len(files) && results[next] != nil {
+			r := results[next]
+			if r.err == nil {
+				r.t, r.err = s.addSong(r.t)
+			}
+			switch {
+			case errors.Is(r.err, store.ErrDuplicate):
+				res.Already++
+			case r.err != nil:
+				res.Problems = append(res.Problems, filepath.Base(files[next])+": "+r.err.Error())
+			default:
+				res.Added = append(res.Added, r.t)
+			}
+			next++
+		}
+		if progress != nil {
+			progress(done, len(files))
+		}
+		// A long import shows its songs as they come.
+		if len(res.Added) > 0 && time.Since(lastEmit) > 2*time.Second {
+			s.emit(Event{Kind: EvMusic})
+			lastEmit = time.Now()
 		}
 	}
 	if len(res.Added) > 0 {
@@ -140,14 +196,38 @@ func (s *Service) ImportMusic(paths []string) MusicImport {
 	return res
 }
 
+// musicImportWorkers is how many songs are prepared at once, at most (and
+// one CPU is left for the app).
+const musicImportWorkers = 4
+
+// importBatch is what the songs of one import share: the hashes seen, so a
+// song given twice is added once.
+type importBatch struct {
+	mu   sync.Mutex
+	seen map[string]bool
+}
+
+// first reports whether hash is new to the batch, and marks it.
+func (b *importBatch) first(hash string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.seen[hash] {
+		return false
+	}
+	b.seen[hash] = true
+	return true
+}
+
 // song is a song being added, with its cover picture, if any.
 type song struct {
 	model.MusicTrack
 	cover []byte
 }
 
-// importSong copies one file into the library.
-func (s *Service) importSong(src string) (model.MusicTrack, error) {
+// prepareSong copies one file into the music folder, checks it and reads
+// its details, ready for addSong. It returns store.ErrDuplicate for a song
+// already in the library or in the batch.
+func (s *Service) prepareSong(src string, b *importBatch) (model.MusicTrack, error) {
 	var t song
 	ext := strings.ToLower(filepath.Ext(src))
 	if name, ok := otherAudio[ext]; ok {
@@ -188,6 +268,9 @@ func (s *Service) importSong(src string) (model.MusicTrack, error) {
 		return t.MusicTrack, fmt.Errorf("copying: %w", err)
 	}
 	t.Hash = hex.EncodeToString(h.Sum(nil))
+	if !b.first(t.Hash) {
+		return t.MusicTrack, store.ErrDuplicate
+	}
 	if have, err := s.st.HasMusicHash(t.Hash); err != nil {
 		return t.MusicTrack, err
 	} else if have {
@@ -195,20 +278,14 @@ func (s *Service) importSong(src string) (model.MusicTrack, error) {
 	}
 
 	// It must play to its end; measuring its loudness checks that.
-	st, err := sound.OpenFile(tmp.Name())
+	d, gain, err := sound.MeasureFile(tmp.Name())
 	if err != nil {
 		return t.MusicTrack, err
 	}
-	frames, gain, err := sound.Measure(st)
-	st.Close()
-	if err != nil {
-		return t.MusicTrack, fmt.Errorf("can't be played to its end: %w", err)
-	}
-	if frames < sound.SampleRate/2 {
+	if d < 500*time.Millisecond {
 		return t.MusicTrack, errors.New("shorter than half a second")
 	}
-	t.Duration = time.Duration(frames) * time.Second / sound.SampleRate
-	t.Gain = gain
+	t.Duration, t.Gain = d, gain
 
 	readTags(&t, tmp.Name())
 	if t.Title == "" {
@@ -225,13 +302,18 @@ func (s *Service) importSong(src string) (model.MusicTrack, error) {
 	if err := os.Rename(tmp.Name(), filepath.Join(dir, t.File)); err != nil {
 		return t.MusicTrack, err
 	}
+	return t.MusicTrack, nil
+}
+
+// addSong puts a prepared song in the library.
+func (s *Service) addSong(t model.MusicTrack) (model.MusicTrack, error) {
 	t.AddedAt = s.now()
-	added, err := s.st.AddMusicTrack(t.MusicTrack)
+	added, err := s.st.AddMusicTrack(t)
 	if errors.Is(err, store.ErrDuplicate) {
-		return added, err // added meanwhile: the files are the same as its
+		return added, err // added meanwhile by another import: the files are the same as its
 	}
 	if err != nil {
-		s.removeSongFiles(t.MusicTrack)
+		s.removeSongFiles(t)
 		return added, err
 	}
 	return added, nil

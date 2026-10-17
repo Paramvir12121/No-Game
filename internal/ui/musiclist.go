@@ -197,9 +197,13 @@ func (u *UI) chooseMusicFolder() {
 // importMusic adds songs off the UI thread (each is decoded once) and says
 // how it went.
 func (u *UI) importMusic(paths []string) {
-	u.toast.note("Adding music…")
+	u.toast.noteUntilReplaced("Adding music…")
 	u.background(func() {
-		res := u.svc.ImportMusic(paths)
+		res := u.svc.ImportMusic(paths, func(done, total int) {
+			if total > 1 && done < total {
+				fyne.Do(func() { u.toast.noteUntilReplaced(fmt.Sprintf("Adding songs… %d of %d", done, total)) })
+			}
+		})
 		fyne.Do(func() { u.musicAdded(res) })
 	})
 }
@@ -219,6 +223,8 @@ func (u *UI) musicAdded(res app.MusicImport) {
 	}
 	if len(parts) > 0 {
 		u.toast.note(strings.Join(parts, " · "))
+	} else {
+		u.toast.hideNote() // "Adding…"; the dialog below says what went wrong
 	}
 	if len(res.Problems) > 0 {
 		lines := res.Problems

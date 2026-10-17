@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -104,10 +107,10 @@ func middleRMS(x []float32) float64 {
 
 type closingReader struct {
 	*bytes.Reader
-	closed bool
+	closed atomic.Bool // set by the song's decoder goroutine, read by the test
 }
 
-func (c *closingReader) Close() error { c.closed = true; return nil }
+func (c *closingReader) Close() error { c.closed.Store(true); return nil }
 
 func TestDecodersGiveStereoAtTheMixRate(t *testing.T) {
 	cases := []struct {
@@ -149,7 +152,7 @@ func TestDecodersGiveStereoAtTheMixRate(t *testing.T) {
 				t.Fatal("both channels carry the sine")
 			}
 			s.Close()
-			if !r.closed {
+			if !r.closed.Load() {
 				t.Fatal("closing the stream closes the file")
 			}
 		})
@@ -375,12 +378,148 @@ func TestMusicClosesItsFileWhenStopped(t *testing.T) {
 	}
 	a := open()
 	b := open()
-	if !a.closed {
+	if !a.closed.Load() {
 		t.Fatal("loading another song closes the one before")
 	}
 	m.Stop()
-	if !b.closed {
+	if !b.closed.Load() {
 		t.Fatal("stopping closes the song")
 	}
 	m.Stop() // nothing loaded: returns at once
+}
+
+// Switching songs while one plays fades it out as the next fades in: no
+// jump in the output (a click), and the old song's file is closed once it
+// is silent.
+func TestMusicSwitchCrossfades(t *testing.T) {
+	m := NewMixer(load)
+	m.music.SetVolume(1)
+	open := func() (Stream, *closingReader) {
+		r := &closingReader{Reader: bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2))}
+		s, err := Open(r, ".wav")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, r
+	}
+	a, ra := open()
+	m.music.Load(a, 1, 0, true)
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	samples(t, m, 4410+25) // stop near a peak of the sine
+	last := samples(t, m, 1)[0]
+	b, _ := open()
+	m.music.Load(b, 1, 0, true)
+	if ra.closed.Load() {
+		t.Fatal("the song heard is faded out, not cut")
+	}
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	x := samples(t, m, 2*rampFrames)
+	maxStep := math.Abs(float64(x[0] - last))
+	for i := 2; i < len(x); i += 2 {
+		maxStep = max(maxStep, math.Abs(float64(x[i]-x[i-2])))
+	}
+	// A 440 Hz sine at 0.5 moves at most 0.031 from one sample to the next.
+	if maxStep > 0.04 {
+		t.Fatalf("a jump of %.3f at the switch", maxStep)
+	}
+	deadline := time.Now().Add(time.Second)
+	for !ra.closed.Load() {
+		if time.Now().After(deadline) {
+			t.Fatal("the faded song's file is closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if m.music.out != nil || !m.Active() {
+		t.Fatal("the new song plays on alone")
+	}
+}
+
+// Stop closes a song still fading out too.
+func TestMusicStopClosesAFadingSong(t *testing.T) {
+	m := NewMixer(load)
+	m.music.SetVolume(1)
+	r := &closingReader{Reader: bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2))}
+	a, _ := Open(r, ".wav")
+	m.music.Load(a, 1, 0, true)
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	samples(t, m, 4410)
+	b, _ := Open(bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2)), ".wav")
+	m.music.Load(b, 1, 0, true)
+	m.music.Stop()
+	if !r.closed.Load() || m.Active() {
+		t.Fatal("stopped and closed")
+	}
+}
+
+// MeasureFile, reading a long song in samples at its own rate, finds the
+// same length and about the same gain as reading it all.
+func TestMeasureFileMatchesAFullMeasure(t *testing.T) {
+	// Two minutes at 48 kHz whose loudness drifts slowly, like music.
+	const rate, secs = 48000, 120
+	var data bytes.Buffer
+	for i := 0; i < rate*secs; i++ {
+		tm := float64(i) / rate
+		v := (0.2 + 0.15*math.Sin(2*math.Pi*tm/17)) * math.Sin(2*math.Pi*330*tm)
+		binary.Write(&data, binary.LittleEndian, int16(v*32767))
+		binary.Write(&data, binary.LittleEndian, int16(v*0.8*32767))
+	}
+	raw := wav(rate, 2, 16, false, 0, 0, 0) // a header to copy
+	file := append(raw[:len(raw)-4:len(raw)-4], 0, 0, 0, 0)
+	binary.LittleEndian.PutUint32(file[len(file)-4:], uint32(data.Len()))
+	file = append(file, data.Bytes()...)
+	binary.LittleEndian.PutUint32(file[4:], uint32(len(file)-8))
+	// The format chunk says 48 kHz stereo 16-bit already (from wav above).
+	p := filepath.Join(t.TempDir(), "long.wav")
+	if err := os.WriteFile(p, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	d, g, err := MeasureFile(p)
+	fast := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := OpenFile(p)
+	start = time.Now()
+	frames, full, err := Measure(s)
+	slow := time.Since(start)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d != secs*time.Second || math.Abs(float64(frames)/SampleRate-secs) > 0.01 {
+		t.Fatalf("length %v, full read %d frames", d, frames)
+	}
+	if db := 20 * math.Log10(g/full); math.Abs(db) > 1 {
+		t.Fatalf("gain %.3f vs %.3f read whole (%.2f dB apart)", g, full, db)
+	}
+	t.Logf("sampled %v, whole %v", fast, slow)
+
+	// Short songs are read whole, MP3 and Ogg too.
+	for _, name := range []string{"testdata/tone-48k-mono.mp3", "testdata/tone-22k-mono.ogg", "testdata/with-cover.mp3"} {
+		d, g, err := MeasureFile(name)
+		s, _ := OpenFile(name)
+		frames, full, _ := Measure(s)
+		s.Close()
+		if err != nil || math.Abs(d.Seconds()-float64(frames)/SampleRate) > 0.01 || math.Abs(20*math.Log10(g/full)) > 0.1 {
+			t.Errorf("%s: %v %.3f vs %v %.3f (%v)", name, d, g, time.Duration(frames)*time.Second/SampleRate, full, err)
+		}
+	}
+}
+
+// A file cut short, or not audio, is refused.
+func TestMeasureFileRefusesBrokenFiles(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "x.mp3")
+	os.WriteFile(bad, []byte("not music"), 0o644)
+	if _, _, err := MeasureFile(bad); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("not music: %v", err)
+	}
+	data, _ := os.ReadFile("testdata/tone-22k-mono.ogg")
+	cut := filepath.Join(dir, "cut.ogg")
+	os.WriteFile(cut, data[:len(data)/2], 0o644)
+	if _, _, err := MeasureFile(cut); err == nil {
+		t.Fatal("an Ogg file cut in half is refused")
+	}
 }

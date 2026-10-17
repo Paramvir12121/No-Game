@@ -22,6 +22,8 @@ const duckGain = 0.45
 type Music struct {
 	mu      sync.Mutex
 	cur     *song
+	out     *song   // the song before, fading out after a switch
+	outGain float32 // where its fade is
 	playing bool
 	vol     float32 // the user's volume, squared
 	gain    float32 // where the ramp is: towards vol when playing, 0 when paused
@@ -54,11 +56,19 @@ func newMusic() *Music {
 }
 
 // Load makes s the song, at frame at, playing or paused, and returns its
-// id. gain evens out its loudness (see Measure). The song before it, if
-// any, is closed, and its file with it, before Load returns.
+// id. gain evens out its loudness (see Measure). A song heard before it
+// fades out over 50 ms as the new one fades in, so a switch never clicks,
+// and is closed once silent; one not heard (paused, ended) is closed, with
+// its file, before Load returns.
 func (m *Music) Load(s Stream, gain float64, at int64, play bool) uint64 {
 	m.mu.Lock()
-	old := m.closeLocked()
+	var old []<-chan struct{}
+	if cur := m.cur; cur != nil && m.gain > 0 && !cur.done {
+		old = append(old, m.closeOutLocked()) // a fade still going is cut short
+		m.out, m.outGain, m.cur = cur, m.gain, nil
+	} else {
+		old = append(old, m.closeLocked())
+	}
 	m.nextID++
 	sg := &song{id: m.nextID, s: s, gain: float32(gain), ring: make([]float32, 2*musicAhead),
 		length: s.Len(), seekTo: -1, wake: make(chan struct{}, 1), quit: make(chan struct{}), gone: make(chan struct{})}
@@ -68,18 +78,21 @@ func (m *Music) Load(s Stream, gain float64, at int64, play bool) uint64 {
 	m.cur, m.playing, m.gain = sg, play, 0 // the new song fades in
 	go m.decode(sg)
 	m.mu.Unlock()
-	<-old
+	for _, c := range old {
+		<-c
+	}
 	return sg.id
 }
 
-// Stop closes the song, and its file, before it returns: Windows can't
-// delete a file that is still open.
+// Stop closes the song (and one fading out), and their files, before it
+// returns: Windows can't delete a file that is still open.
 func (m *Music) Stop() {
 	m.mu.Lock()
-	old := m.closeLocked()
+	a, b := m.closeLocked(), m.closeOutLocked()
 	m.playing = false
 	m.mu.Unlock()
-	<-old
+	<-a
+	<-b
 }
 
 // closeLocked tells the song's decoder to stop and returns a channel
@@ -88,6 +101,17 @@ func (m *Music) Stop() {
 func (m *Music) closeLocked() <-chan struct{} {
 	sg := m.cur
 	m.cur = nil
+	return closeSong(sg)
+}
+
+// closeOutLocked is closeLocked for the song fading out.
+func (m *Music) closeOutLocked() <-chan struct{} {
+	sg := m.out
+	m.out, m.outGain = nil, 0
+	return closeSong(sg)
+}
+
+func closeSong(sg *song) <-chan struct{} {
 	if sg == nil {
 		done := make(chan struct{})
 		close(done)
@@ -168,7 +192,7 @@ func (m *Music) on() bool {
 func (m *Music) active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.onLocked() || (m.cur != nil && m.gain > 0)
+	return m.onLocked() || (m.cur != nil && m.gain > 0) || m.out != nil
 }
 
 func poke(c chan struct{}) {
@@ -237,10 +261,39 @@ func (m *Music) decode(sg *song) {
 	}
 }
 
-// mix adds the song to out (stereo), ducked while a cue plays.
+// mix adds the song to out (stereo), and the one fading out, ducked
+// while a cue plays.
 func (m *Music) mix(out []float32, cue bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	duck := float32(1)
+	if cue {
+		duck = duckGain
+	}
+	step := float32(1) / rampFrames
+	if o := m.out; o != nil {
+		took := false
+		for f := 0; f < len(out)/2 && m.outGain > 0; f++ {
+			m.outGain = max(m.outGain-step, 0)
+			if o.n == 0 {
+				continue // nothing more of it: the fade goes on in silence
+			}
+			g := m.outGain * m.duck * o.gain
+			out[2*f] += o.ring[o.r] * g
+			out[2*f+1] += o.ring[o.r+1] * g
+			o.r = (o.r + 2) % len(o.ring)
+			o.n -= 2
+			took = true
+		}
+		if took {
+			poke(o.wake)
+		}
+		if m.outGain == 0 {
+			closeSong(o) // silent now; its decoder closes the file
+			m.out = nil
+		}
+	}
+
 	sg := m.cur
 	if sg == nil || sg.done || (!m.playing && m.gain == 0) {
 		if sg == nil || sg.done {
@@ -252,11 +305,6 @@ func (m *Music) mix(out []float32, cue bool) {
 	if m.playing {
 		target = m.vol
 	}
-	duck := float32(1)
-	if cue {
-		duck = duckGain
-	}
-	step := float32(1) / rampFrames
 	duckStep := step / 4 // 200 ms
 	took := false
 	for f := 0; f < len(out)/2; f++ {
