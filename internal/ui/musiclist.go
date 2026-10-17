@@ -21,73 +21,23 @@ import (
 	"nogame/internal/music"
 )
 
-// showMusicList opens the list of songs: pick one to play it, star it,
-// remove it, add more, or play only the starred ones.
+// songList is the open list of songs (see showMusicList).
+type songList struct {
+	u    *UI
+	sort *sortable // the songs; drag to reorder, click to play
+	rows *rowCache
+}
+
+// showMusicList opens the list of songs: click one to play it, drag one
+// to put it elsewhere in the order, star or remove it, add more, or play
+// only the starred ones.
 func (u *UI) showMusicList() {
 	c := u.music
-	var tracks []model.MusicTrack
-	list := widget.NewList(
-		func() int { return len(tracks) },
-		func() fyne.CanvasObject {
-			now := widget.NewIcon(nil)
-			title := widget.NewLabel("")
-			title.Truncation = fyne.TextTruncateEllipsis
-			dur := widget.NewLabel("")
-			dur.Importance = widget.LowImportance
-			star := newMusicButton(iconFavourite, 28, nil)
-			del := newMusicButton(theme.DeleteIcon(), 28, nil)
-			return container.NewBorder(nil, nil, now, container.NewHBox(dur, star, del), title)
-		},
-		func(i widget.ListItemID, o fyne.CanvasObject) {
-			if i >= len(tracks) {
-				return
-			}
-			t := tracks[i]
-			row := o.(*fyne.Container)
-			title := row.Objects[0].(*widget.Label)
-			now := row.Objects[1].(*widget.Icon)
-			right := row.Objects[2].(*fyne.Container)
-			dur := right.Objects[0].(*widget.Label)
-			star := right.Objects[1].(*musicButton)
-			del := right.Objects[2].(*musicButton)
-			name := t.Title
-			if t.Artist != "" {
-				name += " — " + t.Artist
-			}
-			title.SetText(name)
-			title.TextStyle.Bold = t.ID == c.cur
-			title.Refresh()
-			switch {
-			case t.ID != c.cur:
-				now.SetResource(nil)
-			case c.playing:
-				now.SetResource(theme.NewColoredResource(theme.MediaPlayIcon(), theme.ColorNamePrimary))
-			default:
-				now.SetResource(theme.MediaPauseIcon())
-			}
-			dur.SetText(songTime(t.Duration))
-			icon := iconFavourite
-			if t.Favourite {
-				icon = iconFavouriteOn
-			}
-			star.set(icon, t.Favourite, "", false)
-			id := t.ID
-			star.onTap = func() { c.toggleFavourite(id) }
-			del.onTap = func() {
-				showConfirm("Remove song", fmt.Sprintf("Remove “%s” from your music? No-Game deletes the copy it keeps; "+
-					"your own file isn't touched.", t.Title), func(ok bool) {
-					if ok {
-						c.remove(id)
-					}
-				}, u.w)
-			}
-		})
-	list.OnSelected = func(i widget.ListItemID) {
-		if i < len(tracks) {
-			c.pick(tracks[i].ID)
-		}
-		list.UnselectAll()
-	}
+	l := &songList{u: u, rows: newRowCache()}
+	l.sort = newSortable(func() bool { return true }, func(keys []int64, id int64, to int) {
+		showErr(u.w, u.svc.MoveMusicTrack(id, to)) // the library event redraws
+	})
+	l.sort.tap = c.pick
 
 	summary := widget.NewLabel("")
 	summary.Wrapping = fyne.TextWrapWord
@@ -107,9 +57,13 @@ func (u *UI) showMusicList() {
 		}
 	})
 	repeat.SetSelected(repeatNames[c.q.Repeat])
-	refresh := func() {
-		tracks = c.tracks()
-		list.Refresh()
+	var refresh func()
+	refresh = func() {
+		if l.sort.deferRefresh(refresh) { // not under a song being dragged
+			return
+		}
+		tracks := c.tracks()
+		l.show(tracks)
 		shuffle.SetChecked(c.q.Shuffle()) // changed on the bar meanwhile
 		repeat.SetSelected(repeatNames[c.q.Repeat])
 		if len(tracks) == 0 {
@@ -121,11 +75,13 @@ func (u *UI) showMusicList() {
 		for _, t := range tracks {
 			total += t.Duration
 		}
-		summary.SetText(fmt.Sprintf("%s · %s. Songs are copied into No-Game's data folder, so they play on if you move the originals.",
+		summary.SetText(fmt.Sprintf("%s · %s. Click a song to play it; drag it to change the order. "+
+			"Songs are copied into No-Game's data folder, so they play on if you move the originals.",
 			plural(len(tracks), "song"), fmtDur(int(total.Seconds()))))
 	}
 	refresh()
 	c.listChanged = refresh
+	u.songList = l
 
 	add := widget.NewButtonWithIcon("Add songs…", theme.ContentAddIcon(), u.chooseMusicFile)
 	folder := widget.NewButtonWithIcon("Add a folder…", theme.FolderOpenIcon(), u.chooseMusicFolder)
@@ -134,9 +90,76 @@ func (u *UI) showMusicList() {
 	content := container.NewBorder(
 		container.NewVBox(container.NewHBox(add, folder), container.NewHBox(favOnly, shuffle, repeat)),
 		summary, nil, nil,
-		container.NewStack(size, list))
-	m := newModal("Music", "", "Close", content, func(bool) { c.listChanged = nil }, u.w)
+		container.NewStack(size, l.sort.scroll))
+	m := newModal("Music", "", "Close", content, func(bool) {
+		c.listChanged = nil
+		u.songList = nil
+	}, u.w)
 	m.Show()
+}
+
+// show lists the songs, keeping the rows that haven't changed.
+func (l *songList) show(tracks []model.MusicTrack) {
+	c := l.u.music
+	keys := make([]int64, 0, len(tracks))
+	objs := make([]fyne.CanvasObject, 0, len(tracks))
+	l.rows.begin()
+	for _, t := range tracks {
+		t := t
+		current := t.ID == c.cur
+		sig := fmt.Sprint(t.Title, "\x00", t.Artist, "\x00", t.Duration, t.Favourite, current, current && c.playing)
+		keys = append(keys, t.ID)
+		objs = append(objs, l.rows.get(t.ID, sig, func() fyne.CanvasObject { return l.row(t, current) }))
+	}
+	l.rows.end()
+	l.sort.set(keys, objs)
+}
+
+// row is one song: a grip, a mark on the one playing or paused, its title
+// and artist, its length, a star and Remove.
+func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
+	u, c := l.u, l.u.music
+	now := widget.NewIcon(nil)
+	switch {
+	case !current:
+	case c.playing:
+		now.SetResource(theme.NewColoredResource(theme.MediaPlayIcon(), theme.ColorNamePrimary))
+	default:
+		now.SetResource(theme.MediaPauseIcon())
+	}
+	name := t.Title
+	if t.Artist != "" {
+		name += " — " + t.Artist
+	}
+	title := widget.NewLabelWithStyle(name, fyne.TextAlignLeading, fyne.TextStyle{Bold: current})
+	title.Truncation = fyne.TextTruncateEllipsis
+	dur := widget.NewLabel(songTime(t.Duration))
+	dur.Importance = widget.LowImportance
+	icon := iconFavourite
+	if t.Favourite {
+		icon = iconFavouriteOn
+	}
+	id := t.ID
+	star := newMusicButton(icon, 28, func() { c.toggleFavourite(id) })
+	star.lit = t.Favourite
+	del := newMusicButton(theme.DeleteIcon(), 28, func() {
+		showConfirm("Remove song", fmt.Sprintf("Remove “%s” from your music? No-Game deletes the copy it keeps; "+
+			"your own file isn't touched.", t.Title), func(ok bool) {
+			if ok {
+				c.remove(id)
+			}
+		}, u.w)
+	})
+	grip := newRowGrip()
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 6
+	styleRow(bg, current, false)
+	held := func(on bool) {
+		styleRow(bg, current, on)
+		grip.setHeld(on)
+	}
+	return l.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, now),
+		container.NewHBox(dur, star, del), title))
 }
 
 // musicDir is the folder the add dialogs open in: Music, if there is one.

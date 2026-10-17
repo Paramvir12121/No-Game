@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/binary"
 	"image"
 	"image/png"
 	"math"
@@ -15,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/music"
 	"nogame/internal/sound"
@@ -515,5 +517,83 @@ func TestMusicImportWithOnlyProblems(t *testing.T) {
 	}
 	if u.w.Canvas().Overlays().Top() == nil {
 		t.Fatal("a dialog lists the problem")
+	}
+}
+
+// Songs are put in another order by dragging them in the song list, and
+// the player follows that order; clicking a song plays it.
+func TestMusicListReorderByDragging(t *testing.T) {
+	u, _ := musicUI(t)
+	dir := t.TempDir()
+	for i, name := range []string{"one", "two", "three"} {
+		writeTestTone(t, filepath.Join(dir, name+".wav"), 300+float64(i)*60)
+	}
+	if res := u.svc.ImportMusic([]string{dir}, nil); len(res.Added) != 3 {
+		t.Fatal(res)
+	}
+	c := u.music
+	u.showMusicList()
+	l := u.songList
+	titles := func() string {
+		var out []string
+		for _, tr := range c.tracks() {
+			out = append(out, tr.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	if titles() != "one,three,two" && titles() != "one,two,three" {
+		t.Fatalf("start %s", titles())
+	}
+	start := titles()
+	surface := func(i int) *sortSurface { return findAll[*sortSurface](l.sort.rows.Objects[i])[0] }
+	first := surface(0)
+	rowH := l.sort.rows.Objects[0].Size().Height
+	first.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
+	first.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, 2*(rowH+8))})
+	first.DragEnd()
+	parts := strings.Split(start, ",")
+	want := parts[1] + "," + parts[2] + "," + parts[0]
+	if titles() != want {
+		t.Fatalf("after dragging the first song to the end: %s, want %s", titles(), want)
+	}
+	if got := findAll[*widget.Label](l.sort.rows.Objects[2])[0].Text; got != parts[0] {
+		t.Fatalf("the list shows %q last", got)
+	}
+	// The player plays in the new order.
+	c.q.Select(0)
+	c.cur = c.q.Start()
+	if tr, _ := c.track(); tr.Title != parts[1] {
+		t.Fatalf("first in the queue: %q", tr.Title)
+	}
+	// Clicking a song plays it.
+	surface(1).Tapped(&fyne.PointEvent{})
+	if tr, _ := c.track(); tr.Title != parts[2] || !c.playing {
+		t.Fatalf("clicked: %q, playing %v", tr.Title, c.playing)
+	}
+}
+
+// writeTestTone writes a 1 s WAV of a sine at freq.
+func writeTestTone(t *testing.T, path string, freq float64) {
+	t.Helper()
+	const rate = 44100
+	n := rate
+	b := make([]byte, 44+2*n)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(36+2*n))
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1)
+	binary.LittleEndian.PutUint16(b[22:], 1)
+	binary.LittleEndian.PutUint32(b[24:], rate)
+	binary.LittleEndian.PutUint32(b[28:], rate*2)
+	binary.LittleEndian.PutUint16(b[32:], 2)
+	binary.LittleEndian.PutUint16(b[34:], 16)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], uint32(2*n))
+	for i := 0; i < n; i++ {
+		binary.LittleEndian.PutUint16(b[44+2*i:], uint16(int16(12000*math.Sin(2*math.Pi*freq*float64(i)/rate))))
+	}
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
 	}
 }

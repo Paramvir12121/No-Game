@@ -46,6 +46,8 @@ type UI struct {
 	sound soundPlayer
 	cues  *cuePlayer
 	music *musicCtl
+	// songList is the song list while it is open.
+	songList *songList
 
 	pages   []page
 	navs    []*navButton

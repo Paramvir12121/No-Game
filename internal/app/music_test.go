@@ -212,3 +212,40 @@ func TestImportMusicInOrderWithProgress(t *testing.T) {
 		t.Fatalf("music folder holds %d files, want the 10 songs and nothing left over", len(entries))
 	}
 }
+
+// Songs can be put in any order, which is kept; a new song goes at the end.
+func TestMoveMusicTrack(t *testing.T) {
+	s := musicService(t)
+	dir := t.TempDir()
+	for i, name := range []string{"a", "b", "c"} {
+		writeTone(t, filepath.Join(dir, name+".wav"), 300+float64(i)*50)
+	}
+	if res := s.ImportMusic([]string{dir}, nil); len(res.Added) != 3 {
+		t.Fatal(res)
+	}
+	titles := func() string {
+		var out []string
+		for _, tr := range s.MusicTracks() {
+			out = append(out, tr.Title)
+		}
+		return strings.Join(out, ",")
+	}
+	c := s.MusicTracks()[2]
+	if err := s.MoveMusicTrack(c.ID, 0); err != nil || titles() != "c,a,b" {
+		t.Fatalf("to the top: %s (%v)", titles(), err)
+	}
+	if err := s.MoveMusicTrack(c.ID, 99); err != nil || titles() != "a,b,c" {
+		t.Fatalf("past the end: %s (%v)", titles(), err)
+	}
+	if err := s.MoveMusicTrack(c.ID, 1); err != nil || titles() != "a,c,b" {
+		t.Fatalf("to the middle: %s (%v)", titles(), err)
+	}
+	writeTone(t, filepath.Join(dir, "d.wav"), 777)
+	s.ImportMusic([]string{filepath.Join(dir, "d.wav")}, nil)
+	if titles() != "a,c,b,d" {
+		t.Fatalf("a new song: %s", titles())
+	}
+	if err := s.MoveMusicTrack(12345, 0); err == nil {
+		t.Fatal("an unknown song")
+	}
+}
