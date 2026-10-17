@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -445,5 +447,78 @@ func TestMusicStopClosesAFadingSong(t *testing.T) {
 	m.music.Stop()
 	if !r.closed || m.Active() {
 		t.Fatal("stopped and closed")
+	}
+}
+
+// MeasureFile, reading a long song in samples at its own rate, finds the
+// same length and about the same gain as reading it all.
+func TestMeasureFileMatchesAFullMeasure(t *testing.T) {
+	// Two minutes at 48 kHz whose loudness drifts slowly, like music.
+	const rate, secs = 48000, 120
+	var data bytes.Buffer
+	for i := 0; i < rate*secs; i++ {
+		tm := float64(i) / rate
+		v := (0.2 + 0.15*math.Sin(2*math.Pi*tm/17)) * math.Sin(2*math.Pi*330*tm)
+		binary.Write(&data, binary.LittleEndian, int16(v*32767))
+		binary.Write(&data, binary.LittleEndian, int16(v*0.8*32767))
+	}
+	raw := wav(rate, 2, 16, false, 0, 0, 0) // a header to copy
+	file := append(raw[:len(raw)-4:len(raw)-4], 0, 0, 0, 0)
+	binary.LittleEndian.PutUint32(file[len(file)-4:], uint32(data.Len()))
+	file = append(file, data.Bytes()...)
+	binary.LittleEndian.PutUint32(file[4:], uint32(len(file)-8))
+	// The format chunk says 48 kHz stereo 16-bit already (from wav above).
+	p := filepath.Join(t.TempDir(), "long.wav")
+	if err := os.WriteFile(p, file, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	d, g, err := MeasureFile(p)
+	fast := time.Since(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, _ := OpenFile(p)
+	start = time.Now()
+	frames, full, err := Measure(s)
+	slow := time.Since(start)
+	s.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d != secs*time.Second || math.Abs(float64(frames)/SampleRate-secs) > 0.01 {
+		t.Fatalf("length %v, full read %d frames", d, frames)
+	}
+	if db := 20 * math.Log10(g/full); math.Abs(db) > 1 {
+		t.Fatalf("gain %.3f vs %.3f read whole (%.2f dB apart)", g, full, db)
+	}
+	t.Logf("sampled %v, whole %v", fast, slow)
+
+	// Short songs are read whole, MP3 and Ogg too.
+	for _, name := range []string{"testdata/tone-48k-mono.mp3", "testdata/tone-22k-mono.ogg", "testdata/with-cover.mp3"} {
+		d, g, err := MeasureFile(name)
+		s, _ := OpenFile(name)
+		frames, full, _ := Measure(s)
+		s.Close()
+		if err != nil || math.Abs(d.Seconds()-float64(frames)/SampleRate) > 0.01 || math.Abs(20*math.Log10(g/full)) > 0.1 {
+			t.Errorf("%s: %v %.3f vs %v %.3f (%v)", name, d, g, time.Duration(frames)*time.Second/SampleRate, full, err)
+		}
+	}
+}
+
+// A file cut short, or not audio, is refused.
+func TestMeasureFileRefusesBrokenFiles(t *testing.T) {
+	dir := t.TempDir()
+	bad := filepath.Join(dir, "x.mp3")
+	os.WriteFile(bad, []byte("not music"), 0o644)
+	if _, _, err := MeasureFile(bad); !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("not music: %v", err)
+	}
+	data, _ := os.ReadFile("testdata/tone-22k-mono.ogg")
+	cut := filepath.Join(dir, "cut.ogg")
+	os.WriteFile(cut, data[:len(data)/2], 0o644)
+	if _, _, err := MeasureFile(cut); err == nil {
+		t.Fatal("an Ogg file cut in half is refused")
 	}
 }

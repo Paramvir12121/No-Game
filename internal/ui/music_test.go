@@ -64,7 +64,7 @@ func testSong(t *testing.T, name, as string) string {
 // addSongs adds two songs: "Lazy Sunday" (1 s) and "rain" (2 s).
 func addSongs(t *testing.T, u *UI) {
 	t.Helper()
-	res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3"), testSong(t, "tone-22k-mono.ogg", "rain.ogg")})
+	res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3"), testSong(t, "tone-22k-mono.ogg", "rain.ogg")}, nil)
 	if len(res.Added) != 2 {
 		t.Fatalf("%+v", res)
 	}
@@ -462,7 +462,7 @@ func TestMusicTheSongBeforeDoesntCountWhileTheNextOpens(t *testing.T) {
 func TestMusicAfterRemovingTheLastSong(t *testing.T) {
 	u, _ := musicUI(t)
 	c, b := u.music, u.dash.music
-	if res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3")}); len(res.Added) != 1 {
+	if res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3")}, nil); len(res.Added) != 1 {
 		t.Fatal(res)
 	}
 	c.play()
@@ -500,5 +500,20 @@ func TestMusicVolumeSavedWhenLetGo(t *testing.T) {
 	b.vol.DragEnd()
 	if math.Abs(saved()-u.music.vol) > 1e-9 {
 		t.Fatalf("saved %v, volume %v", saved(), u.music.vol)
+	}
+}
+
+// An import that adds nothing takes its "Adding…" notice away and says
+// what went wrong.
+func TestMusicImportWithOnlyProblems(t *testing.T) {
+	u, _ := musicUI(t)
+	junk := filepath.Join(t.TempDir(), "notes.mp3")
+	os.WriteFile(junk, []byte("not music"), 0o644)
+	u.importMusic([]string{junk})
+	if u.toast.noteBar.Visible() {
+		t.Fatalf("notice %q left showing", u.toast.noteMsg.Text)
+	}
+	if u.w.Canvas().Overlays().Top() == nil {
+		t.Fatal("a dialog lists the problem")
 	}
 }

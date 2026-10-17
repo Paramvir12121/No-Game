@@ -70,16 +70,30 @@ func newToast() *toast {
 
 // note shows a message for a few seconds.
 func (t *toast) note(msg string) {
-	t.noteMsg.SetText(msg)
-	t.noteBar.Show()
-	t.noteGen++
-	gen := t.noteGen
-	t.obj.Refresh()
+	gen := t.showNote(msg)
 	t.after(noteFor, func() {
 		if t.noteGen == gen {
 			t.noteBar.Hide()
 		}
 	})
+}
+
+// noteUntilReplaced shows a message until the next one (work in
+// progress: "Adding songs… 4 of 12").
+func (t *toast) noteUntilReplaced(msg string) { t.showNote(msg) }
+
+// hideNote takes the notice away now.
+func (t *toast) hideNote() {
+	t.noteGen++
+	t.noteBar.Hide()
+}
+
+func (t *toast) showNote(msg string) int {
+	t.noteMsg.SetText(msg)
+	t.noteBar.Show()
+	t.noteGen++
+	t.obj.Refresh()
+	return t.noteGen
 }
 
 // show adds an action on task id to the Undo offer and restarts its

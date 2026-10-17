@@ -49,6 +49,17 @@ func OpenFile(path string) (Stream, error) {
 // Open decodes r, which is closed with the stream if it is an io.Closer.
 // ext (".mp3") is a hint for files whose first bytes don't tell.
 func Open(r io.ReadSeeker, ext string) (Stream, error) {
+	src, err := openSource(r, ext)
+	if err != nil {
+		return nil, err
+	}
+	c, _ := r.(io.Closer)
+	return newConverter(src, c), nil
+}
+
+// openSource opens the decoder for r's format, in the file's own rate and
+// channels.
+func openSource(r io.ReadSeeker, ext string) (source, error) {
 	head := make([]byte, 12)
 	n, _ := io.ReadFull(r, head)
 	head = head[:n]
@@ -73,8 +84,7 @@ func Open(r io.ReadSeeker, ext string) (Stream, error) {
 	if src.channels() < 1 || src.rate() < 1000 || src.rate() > 384000 {
 		return nil, fmt.Errorf("%w (%d Hz, %d channels)", ErrUnsupported, src.rate(), src.channels())
 	}
-	c, _ := r.(io.Closer)
-	return newConverter(src, c), nil
+	return src, nil
 }
 
 // source is a decoder in the file's own format: interleaved float32

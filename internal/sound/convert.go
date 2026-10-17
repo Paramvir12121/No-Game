@@ -1,8 +1,13 @@
 package sound
 
 import (
+	"fmt"
 	"io"
 	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
 )
 
 // The resampler is a windowed sinc: each output sample is a weighted sum
@@ -184,29 +189,55 @@ func (c *converter) Close() error {
 // a little above the ambient sounds (-24 to -27 dB).
 const MusicRMS = 0.1
 
-// Measure reads s from its start and returns its length in frames and the
-// gain that brings it to MusicRMS, between 0.25 and 2. Silent stretches
-// (below -50 dB) don't count, so a quiet intro doesn't make the rest loud.
-func Measure(s Stream) (frames int64, gain float64, err error) {
-	const block = SampleRate * 4 / 10 // 0.4 s
-	buf := make([]float32, 2*4096)
-	var blockSum, total float64
-	var blockN, blocks int
-	flush := func() {
-		if ms := blockSum / float64(2*blockN); ms > 1e-5 {
-			total += ms
-			blocks++
-		}
-		blockSum, blockN = 0, 0
+// level measures loudness: the mean square of blocks of 0.4 s, leaving out
+// silent stretches (below -50 dB), so a quiet intro doesn't make the rest
+// loud.
+type level struct {
+	block      int // frames per block
+	sum, total float64
+	n, blocks  int
+}
+
+func newLevel(rate int) *level { return &level{block: max(rate*4/10, 1)} }
+
+// add counts one frame, given its mean square over its channels.
+func (l *level) add(ms float64) {
+	l.sum += ms
+	if l.n++; l.n == l.block {
+		l.flush()
 	}
+}
+
+// flush ends a block; one less than a quarter full is dropped.
+func (l *level) flush() {
+	if l.n > l.block/4 {
+		if ms := l.sum / float64(l.n); ms > 1e-5 {
+			l.total += ms
+			l.blocks++
+		}
+	}
+	l.sum, l.n = 0, 0
+}
+
+// gain brings the level to MusicRMS, between 0.25 and 2 (1 for silence).
+func (l *level) gain() float64 {
+	l.flush()
+	if l.blocks == 0 {
+		return 1
+	}
+	return min(max(MusicRMS/math.Sqrt(l.total/float64(l.blocks)), 0.25), 2)
+}
+
+// Measure reads s from its start and returns its length in frames and the
+// gain that brings it to MusicRMS (see level).
+func Measure(s Stream) (frames int64, gain float64, err error) {
+	lv := newLevel(SampleRate)
+	buf := make([]float32, 2*4096)
 	for {
 		n, err := s.Read(buf)
 		for i := 0; i+1 < n; i += 2 {
 			l, r := float64(buf[i]), float64(buf[i+1])
-			blockSum += l*l + r*r
-			if blockN++; blockN == block {
-				flush()
-			}
+			lv.add((l*l + r*r) / 2)
 		}
 		frames += int64(n / 2)
 		if err == io.EOF {
@@ -216,11 +247,92 @@ func Measure(s Stream) (frames int64, gain float64, err error) {
 			return frames, 1, err
 		}
 	}
-	if blockN > block/4 {
-		flush()
+	return frames, lv.gain(), nil
+}
+
+// Songs longer than this are measured from samples (see MeasureFile).
+const (
+	measureWholeUpTo = 90 * time.Second
+	measureWindows   = 12
+	measureWindow    = 2500 * time.Millisecond
+)
+
+// MeasureFile returns a song's length and the gain that brings it to
+// MusicRMS, reading it at its own rate (resampling doesn't change the
+// level). A song up to 90 s long is read whole; a longer one is read in
+// twelve windows of 2.5 s spread across it, the last at its very end, which
+// gives the same level within a fraction of a dB in a tenth of the time. An
+// MP3's frames are all checked on opening, and the end must decode, so a
+// song that can't be played to its end is still refused.
+func MeasureFile(path string) (time.Duration, float64, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return 0, 1, err
 	}
-	if blocks == 0 {
-		return frames, 1, nil
+	defer f.Close()
+	src, err := openSource(f, strings.ToLower(filepath.Ext(path)))
+	if err != nil {
+		return 0, 1, err
 	}
-	return frames, min(max(MusicRMS/math.Sqrt(total/float64(blocks)), 0.25), 2), nil
+	rate, ch := src.rate(), src.channels()
+	use := min(ch, 2) // the channels that play (see converter.readStereo)
+	lv := newLevel(rate)
+	buf := make([]float32, 4096*ch)
+	// read reads up to frames frames (all, if negative) into the level.
+	read := func(frames int64) (int64, error) {
+		var got int64
+		empty := 0
+		for frames < 0 || got < frames {
+			want := len(buf) / ch
+			if frames >= 0 {
+				want = int(min(int64(want), frames-got))
+			}
+			n, err := src.read(buf[:want*ch])
+			for i := 0; i+ch <= n; i += ch {
+				var ms float64
+				for c := 0; c < use; c++ {
+					ms += float64(buf[i+c]) * float64(buf[i+c])
+				}
+				lv.add(ms / float64(use))
+			}
+			got += int64(n / ch)
+			if err == io.EOF {
+				return got, nil
+			}
+			if err != nil {
+				return got, err
+			}
+			if n == 0 {
+				if empty++; empty > 2 {
+					return got, io.ErrNoProgress
+				}
+			}
+		}
+		return got, nil
+	}
+
+	length := src.length()
+	win := int64(measureWindow.Seconds() * float64(rate))
+	if length <= 0 || length <= int64(measureWholeUpTo.Seconds()*float64(rate)) {
+		frames, err := read(-1)
+		if err != nil {
+			return 0, 1, fmt.Errorf("can't be played to its end: %w", err)
+		}
+		return time.Duration(frames) * time.Second / time.Duration(rate), lv.gain(), nil
+	}
+	for i := int64(0); i < measureWindows; i++ {
+		start := (length - win) * i / (measureWindows - 1)
+		if err := src.seek(start); err != nil {
+			return 0, 1, fmt.Errorf("can't be played to its end: %w", err)
+		}
+		got, err := read(win)
+		lv.flush()
+		if err != nil || (i == measureWindows-1 && got < win/2) {
+			if err == nil {
+				err = io.ErrUnexpectedEOF
+			}
+			return 0, 1, fmt.Errorf("can't be played to its end: %w", err)
+		}
+	}
+	return time.Duration(length) * time.Second / time.Duration(rate), lv.gain(), nil
 }
