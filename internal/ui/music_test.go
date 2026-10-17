@@ -309,3 +309,28 @@ func TestMusicList(t *testing.T) {
 		t.Fatalf("the remaining song is current: %q", u.dash.music.titleText)
 	}
 }
+
+// The tray menu plays and pauses the music, naming the song.
+func TestMusicInTheTrayMenu(t *testing.T) {
+	u, _ := musicUI(t)
+	u.buildTrayMenu()
+	if !u.trayMusic.Disabled || !u.trayNext.Disabled {
+		t.Fatal("no music: the items are off")
+	}
+	addSongs(t, u)
+	if u.trayMusic.Disabled || u.trayMusic.Label != "Play “Lazy Sunday”" {
+		t.Fatalf("tray %q", u.trayMusic.Label)
+	}
+	u.trayMusic.Action()
+	if !u.music.playing || u.trayMusic.Label != "Pause “Lazy Sunday”" {
+		t.Fatalf("playing %v, tray %q", u.music.playing, u.trayMusic.Label)
+	}
+	u.trayNext.Action()
+	if u.trayMusic.Label != "Pause “rain”" {
+		t.Fatalf("tray %q", u.trayMusic.Label)
+	}
+	u.trayMusic.Action()
+	if u.music.playing {
+		t.Fatal("paused from the tray")
+	}
+}
