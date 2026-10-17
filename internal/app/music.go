@@ -410,6 +410,30 @@ func (s *Service) removeSongFiles(t model.MusicTrack) {
 	}
 }
 
+// MoveMusicTrack moves a song to place to (from 0) in the library's order,
+// as when it is dragged in the song list.
+func (s *Service) MoveMusicTrack(id int64, to int) error {
+	var ids []int64
+	found := false
+	for _, t := range s.MusicTracks() {
+		if t.ID == id {
+			found = true
+			continue
+		}
+		ids = append(ids, t.ID)
+	}
+	if !found {
+		return store.ErrNotFound
+	}
+	to = min(max(to, 0), len(ids))
+	ids = append(ids[:to], append([]int64{id}, ids[to:]...)...)
+	if err := s.st.SetMusicOrder(ids); err != nil {
+		return err
+	}
+	s.emit(Event{Kind: EvMusic})
+	return nil
+}
+
 // SetMusicFavourite marks or unmarks a song as a favourite.
 func (s *Service) SetMusicFavourite(id int64, on bool) error {
 	if err := s.st.SetMusicFavourite(id, on); err != nil {

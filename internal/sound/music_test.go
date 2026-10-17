@@ -323,16 +323,56 @@ func TestMusicPlaysPausesSeeksAndEnds(t *testing.T) {
 }
 
 // A cue lowers the music while it plays.
+// A cue lowers the music quickly and clearly, holds it down through a
+// countdown, and lets it back up smoothly afterwards.
 func TestMusicDucksUnderCues(t *testing.T) {
-	m, _ := musicMixer(t)
-	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
-	samples(t, m, rampFrames)
-	before := rms(samples(t, m, 2205))
-	m.PlayCue(make([]float32, 2*SampleRate)) // a silent cue, so only the music is heard
-	samples(t, m, rampFrames*4)
-	during := rms(samples(t, m, 2205))
-	if math.Abs(during/before-duckGain) > 0.02 {
-		t.Fatalf("music under a cue at %.2f of its level", during/before)
+	m := NewMixer(load)
+	s, err := Open(bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 8)), ".wav")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.music.SetVolume(1)
+	m.music.Load(s, 1, 0, true)
+	// level reads d of output in 10 ms buffers, as the device would, and
+	// returns the music's level (rms) over the last 10 ms.
+	const chunk = SampleRate / 100
+	level := func(d time.Duration) float64 {
+		var last []float32
+		for n := int(d.Seconds() * SampleRate); n > 0; n -= chunk {
+			waitDecoded(t, m.music, 2*chunk)
+			last = samples(t, m, chunk)
+		}
+		return rms(last)
+	}
+	full := level(100 * time.Millisecond)
+	silentCue := func(d time.Duration) { m.PlayCue(make([]float32, 2*int(d.Seconds()*SampleRate))) }
+
+	silentCue(300 * time.Millisecond) // silent, so only the music is measured
+	if r := level(40*time.Millisecond) / full; math.Abs(r-duckGain) > 0.02 {
+		t.Fatalf("40 ms into a cue the music is at %.2f of its level, want %.2f", r, duckGain)
+	}
+	if r := level(260*time.Millisecond+700*time.Millisecond) / full; math.Abs(r-duckGain) > 0.02 {
+		t.Fatalf("held 0.7 s after the cue: %.2f", r)
+	}
+	if r := level(300*time.Millisecond) / full; r <= duckGain+0.05 || r >= 0.98 {
+		t.Fatalf("on its way back up: %.2f", r)
+	}
+	if r := level(700*time.Millisecond) / full; math.Abs(r-1) > 0.02 {
+		t.Fatalf("back up: %.2f", r)
+	}
+
+	// A countdown: a tick a second, then the end chime. The music stays
+	// down from the first tick to past the chime.
+	maxBetween := 0.0
+	for i := 0; i < 4; i++ {
+		silentCue(250 * time.Millisecond)
+		level(40 * time.Millisecond) // the dip
+		for j := 0; j < 96; j++ {    // the rest of the second, 10 ms at a time
+			maxBetween = max(maxBetween, level(10*time.Millisecond)/full)
+		}
+	}
+	if maxBetween > duckGain+0.02 {
+		t.Fatalf("between the ticks of a countdown the music rose to %.2f", maxBetween)
 	}
 }
 

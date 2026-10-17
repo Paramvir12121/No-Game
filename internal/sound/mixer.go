@@ -33,6 +33,7 @@ type Mixer struct {
 	load   func(id string) ([]byte, error)
 	tracks map[string]*track
 	cues   []*playing // cues playing once, over the tracks
+	hold   int        // frames the music stays lowered after the last cue (see duckHold)
 	music  *Music
 	buf    []float32
 	mix    []float32
@@ -172,7 +173,12 @@ func (m *Mixer) Read(p []byte) (int, error) {
 			mix[2*f+1] += buf[2*f+1] * t.gain
 		}
 	}
-	m.music.mix(mix, len(m.cues) > 0)
+	if len(m.cues) > 0 {
+		m.hold = duckHold
+	} else {
+		m.hold = max(m.hold-frames, 0)
+	}
+	m.music.mix(mix, len(m.cues) > 0 || m.hold > 0)
 	live := m.cues[:0]
 	for _, c := range m.cues {
 		k := min(n, len(c.s)-c.pos)

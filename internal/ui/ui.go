@@ -46,6 +46,8 @@ type UI struct {
 	sound soundPlayer
 	cues  *cuePlayer
 	music *musicCtl
+	// songList is the song list while it is open.
+	songList *songList
 
 	pages   []page
 	navs    []*navButton
@@ -398,8 +400,17 @@ func (u *UI) restyle() bool {
 }
 
 func (u *UI) onEvent(e app.Event) {
-	if e.Kind == app.EvMusic {
+	switch e.Kind {
+	case app.EvMusic:
 		u.music.libraryChanged()
+	case app.EvFocus: // the music follows the timer, window open or not
+		fs := e.Focus
+		if fs.Phase == "" { // an event without the timer's state
+			fs = u.svc.Focus()
+		}
+		u.music.followTimer(fs)
+	case app.EvSettings:
+		u.music.timerSettingChanged()
 	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {

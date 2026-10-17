@@ -30,6 +30,9 @@ type sortable struct {
 	// limit, if set, is the first and last place the row key may be put,
 	// for a list shown in groups whatever the saved order.
 	limit func(key int64) (first, last int)
+	// tap, if set, is called when a row's background is clicked (the
+	// song list plays the song).
+	tap func(key int64)
 }
 
 // sortDrag is the row being held.
@@ -86,6 +89,13 @@ type sortSurface struct {
 
 func (s *sortSurface) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+// Tapped passes a click on the row's background to the list's tap.
+func (s *sortSurface) Tapped(*fyne.PointEvent) {
+	if s.l.tap != nil && s.l.drag == nil {
+		s.l.tap(s.key)
+	}
 }
 
 func (s *sortSurface) Cursor() desktop.Cursor {

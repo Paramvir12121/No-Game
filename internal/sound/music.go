@@ -12,8 +12,17 @@ const (
 	musicChunk = 4096
 )
 
-// duckGain is how loud music plays while a timer cue sounds over it.
-const duckGain = 0.45
+// While a timer cue sounds, the music is lowered so the start or end of a
+// session or break is heard clearly: to duckGain (-14 dB) within 30 ms of
+// the cue, held until duckHold after the last cue of a run (so a countdown
+// and its closing chime are one dip, not a pumping), then back up over
+// 0.6 s.
+const (
+	duckGain    = 0.2
+	duckAttack  = SampleRate * 3 / 100 // frames
+	duckRelease = SampleRate * 6 / 10
+	duckHold    = SampleRate * 8 / 10
+)
 
 // Music plays one piece of music at a time, over the ambient sounds. A
 // goroutine per song decodes ahead into a buffer, and the audio device only
@@ -261,8 +270,8 @@ func (m *Music) decode(sg *song) {
 	}
 }
 
-// mix adds the song to out (stereo), and the one fading out, ducked
-// while a cue plays.
+// mix adds the song to out (stereo), and the one fading out, lowered
+// while cue says a timer cue sounds (see duckGain).
 func (m *Music) mix(out []float32, cue bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -299,13 +308,17 @@ func (m *Music) mix(out []float32, cue bool) {
 		if sg == nil || sg.done {
 			m.gain = 0
 		}
+		if !cue {
+			m.duck = 1 // nothing heard: no dip to come back from later
+		}
 		return
 	}
 	target := float32(0)
 	if m.playing {
 		target = m.vol
 	}
-	duckStep := step / 4 // 200 ms
+	duckDown := float32(1-duckGain) / duckAttack
+	duckUp := float32(1-duckGain) / duckRelease
 	took := false
 	for f := 0; f < len(out)/2; f++ {
 		switch {
@@ -316,9 +329,9 @@ func (m *Music) mix(out []float32, cue bool) {
 		}
 		switch {
 		case m.duck < duck:
-			m.duck = min(m.duck+duckStep, duck)
+			m.duck = min(m.duck+duckUp, duck)
 		case m.duck > duck:
-			m.duck = max(m.duck-duckStep, duck)
+			m.duck = max(m.duck-duckDown, duck)
 		}
 		if sg.n == 0 {
 			if sg.eof || sg.err != nil {
