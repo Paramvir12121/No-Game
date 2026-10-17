@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nogame/internal/focus"
+	"nogame/internal/stats"
 )
 
 func TestCalendarWeek(t *testing.T) {
@@ -228,5 +231,67 @@ func TestCalendarRunningTimer(t *testing.T) {
 	w, _ := e.s.CalendarWeek(e.now)
 	if len(w.Focus) != 1 || w.Focus[0].Seconds != 120 || !w.Focus[0].End.Equal(e.now) {
 		t.Fatalf("focus %+v", w.Focus)
+	}
+}
+
+// A paused Pomodoro isn't focus time: the Calendar shows the stretches it
+// ran, with a gap for the pause, and nothing more while it is paused.
+func TestCalendarPausedPomodoro(t *testing.T) {
+	e := newEnv(t)
+	start := e.now
+	e.s.FocusStart(0)
+	e.now = e.now.Add(10 * time.Minute)
+	e.s.FocusPause()
+	e.now = e.now.Add(20 * time.Minute)
+	w, _ := e.s.CalendarWeek(e.now)
+	if len(w.Focus) != 1 || !w.Focus[0].Start.Equal(start) || !w.Focus[0].End.Equal(start.Add(10*time.Minute)) || w.Focus[0].Seconds != 600 {
+		t.Fatalf("while paused: %+v", w.Focus)
+	}
+	e.s.FocusResume()
+	resumed := e.now
+	e.now = e.now.Add(5 * time.Minute)
+	w, _ = e.s.CalendarWeek(e.now)
+	if len(w.Focus) != 2 || !w.Focus[1].Start.Equal(resumed) || !w.Focus[1].End.Equal(e.now) || w.Focus[1].Seconds != 300 {
+		t.Fatalf("running again: %+v", w.Focus)
+	}
+	r, _ := e.s.Report(stats.StartOfDay(e.now), stats.AddDays(stats.StartOfDay(e.now), 1))
+	if r.TotalFocusSec != 900 {
+		t.Fatalf("recorded %d s, want 900", r.TotalFocusSec)
+	}
+	if err := e.s.FocusStop("", ""); err != nil {
+		t.Fatal(err)
+	}
+	w, _ = e.s.CalendarWeek(e.now)
+	if len(w.Focus) != 2 || w.Focus[1].Seconds != 300 || !w.Focus[1].End.Equal(e.now) {
+		t.Fatalf("stopped: %+v", w.Focus)
+	}
+}
+
+// A phase whose state was lost after a pause keeps the stretch recorded at
+// the pause and adds only the rest, from the end of that stretch.
+func TestOrphanAfterPauseIsNotCountedTwice(t *testing.T) {
+	e := newEnv(t)
+	e.s.FocusStart(0)
+	e.now = e.now.Add(10 * time.Minute)
+	e.s.FocusPause()
+	e.now = e.now.Add(time.Minute)
+	e.s.FocusResume()
+	e.now = e.now.Add(4 * time.Minute)
+	e.s.timer.Tick()
+	sid := e.s.Focus().SessionID
+	e.st.HeartbeatFocusSession(sid, e.now, 0)
+	e.st.SetJSON(kvFocusState, focus.State{}) // the state is lost
+	s2, err := New(Options{Store: e.st, Controller: e.fake, Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := stats.StartOfDay(e.now)
+	es, _ := s2.st.TimeEntriesOverlapping(day, stats.AddDays(day, 1))
+	total := 0
+	for _, x := range es {
+		total += x.Seconds
+	}
+	if len(es) != 2 || total != 15*60 || !es[1].Start.Equal(es[0].End) {
+		t.Fatalf("entries %+v", es)
 	}
 }

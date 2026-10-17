@@ -445,23 +445,24 @@ func (s *Service) EntriesOn(t time.Time) ([]model.TimeEntry, error) {
 
 // ------------------------------------------------------------------ stats
 
-// liveEntries returns the running Pomodoro focus phase as an entry, since
-// it is only written to the database when it ends.
+// liveEntries returns the stretch of the Pomodoro focus phase running now
+// as an entry, since it is only written to the database when the phase is
+// paused or ends. While paused there is none: the stretches before the
+// pause are recorded, and the pause isn't focus time.
 func (s *Service) liveEntries() []model.TimeEntry {
 	fs := s.timer.State()
-	if fs.Phase != model.PhaseFocus {
+	if fs.Phase != model.PhaseFocus || fs.Paused {
 		return nil
 	}
 	now := s.now()
-	end := now
-	if fs.Paused {
-		end = fs.PausedAt
+	start, worked := fs.RunStart, now.Sub(fs.RunStart)
+	if start.IsZero() { // a phase from before stretches: one
+		start, worked = fs.StartedAt, now.Sub(fs.StartedAt)-fs.PausedTotal
 	}
-	worked := end.Sub(fs.StartedAt) - fs.PausedTotal
 	if worked <= 0 {
 		return nil
 	}
-	return []model.TimeEntry{{TaskID: fs.TaskID, Source: model.EntryPomodoro, Start: fs.StartedAt, End: now, Seconds: int(worked.Seconds())}}
+	return []model.TimeEntry{{TaskID: fs.TaskID, Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
 }
 
 // Report computes stats for local days [from, to).

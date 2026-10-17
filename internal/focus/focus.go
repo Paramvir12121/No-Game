@@ -41,9 +41,16 @@ type State struct {
 	EndsAt      time.Time     `json:"ends_at"` // shifted forward by pauses
 	PausedAt    time.Time     `json:"paused_at"`
 	PausedTotal time.Duration `json:"paused_total"`
-	Planned     time.Duration `json:"planned"`
-	Cycle       int           `json:"cycle"` // focus phases completed since the last long break
-	TaskID      int64         `json:"task_id"`
+	// A focus phase is recorded as the stretches it ran, so a pause shows
+	// as a gap (on the calendar) rather than as time worked: RunStart is
+	// when the current stretch began, and Recorded is the time of the
+	// stretches recorded so far (each when the phase was paused). A zero
+	// RunStart (a state saved before this) means the whole phase is one.
+	RunStart time.Time     `json:"run_start"`
+	Recorded time.Duration `json:"recorded"`
+	Planned  time.Duration `json:"planned"`
+	Cycle    int           `json:"cycle"` // focus phases completed since the last long break
+	TaskID   int64         `json:"task_id"`
 	// DetachTask: TaskID was ticked off during this phase. It stays
 	// attached until the phase ends, so the phase's time goes to it.
 	DetachTask bool  `json:"detach_task,omitempty"`
@@ -178,6 +185,7 @@ func (t *Timer) begin(p model.Phase, now time.Time) {
 	t.st.Phase, t.st.Paused = p, false
 	t.st.StartedAt, t.st.EndsAt, t.st.Planned = now, now.Add(d), d
 	t.st.PausedAt, t.st.PausedTotal = time.Time{}, 0
+	t.st.RunStart, t.st.Recorded = now, 0
 	f, err := t.store.StartFocusSession(model.FocusSession{TaskID: t.st.TaskID, Kind: p, PlannedSec: int(d.Seconds()), StartedAt: now})
 	if err != nil {
 		t.log.Error("start focus session", "err", err)
@@ -211,11 +219,11 @@ func (t *Timer) finish(end time.Time, completed bool, reason string) {
 			t.log.Error("finish focus session", "err", err)
 		}
 	}
-	if st.Phase == model.PhaseFocus && worked >= time.Second {
-		if _, err := t.store.StartTimeEntry(model.TimeEntry{TaskID: st.TaskID, Source: model.EntryPomodoro, SourceID: st.SessionID,
-			Start: st.StartedAt, End: end, Seconds: int(worked.Seconds())}); err != nil {
-			t.log.Error("time entry", "err", err)
-		}
+	if st.Phase == model.PhaseFocus {
+		// The last stretch: what was worked and isn't recorded yet (nothing
+		// when the phase ends paused, the stretch having been recorded at
+		// the pause).
+		t.recordStretch(st, workEnd, worked-st.Recorded)
 	}
 	if st.DetachTask {
 		t.st.TaskID, t.st.DetachTask = 0, false
@@ -306,13 +314,48 @@ func (t *Timer) resume(now time.Time) {
 	t.st.PausedTotal += gap
 	t.st.EndsAt = t.st.EndsAt.Add(gap)
 	t.st.Paused, t.st.PausedAt = false, time.Time{}
+	t.st.RunStart = now // a new stretch
 	t.lastTick = now
+}
+
+// recordStretch records a stretch of focus time that ran from the current
+// stretch's start until at, worked long, as a time entry. Caller holds the
+// lock.
+func (t *Timer) recordStretch(st State, at time.Time, worked time.Duration) time.Duration {
+	if worked < time.Second {
+		return 0
+	}
+	start := st.RunStart
+	if start.IsZero() { // saved before stretches: the phase is one
+		start = st.StartedAt
+	}
+	end := at
+	if e := start.Add(worked); e.Before(end) {
+		end = e // credited time was capped (e.g. slept past the end)
+	}
+	if _, err := t.store.StartTimeEntry(model.TimeEntry{TaskID: st.TaskID, Source: model.EntryPomodoro, SourceID: st.SessionID,
+		Start: start, End: end, Seconds: int(worked.Seconds())}); err != nil {
+		t.log.Error("time entry", "err", err)
+	}
+	return worked
 }
 
 // Pause pauses a running phase.
 func (t *Timer) Pause() {
 	t.do(func(now time.Time) *Transition {
 		if t.st.Running() {
+			// The stretch run so far is recorded now: the pause is not
+			// focus time, and shows as a gap.
+			if t.st.Phase == model.PhaseFocus {
+				ran := now.Sub(t.st.RunStart)
+				if t.st.RunStart.IsZero() { // saved before stretches: all of it so far
+					ran = now.Sub(t.st.StartedAt) - t.st.PausedTotal
+				}
+				if left := t.st.EndsAt.Sub(t.st.StartedAt) - t.st.PausedTotal - t.st.Recorded; ran > left {
+					ran = left
+				}
+				t.st.Recorded += t.recordStretch(t.st, now, ran)
+			}
 			t.st.Paused, t.st.PausedAt = true, now
 		}
 		return nil

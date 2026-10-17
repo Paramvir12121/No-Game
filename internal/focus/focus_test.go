@@ -307,3 +307,75 @@ func TestEndingLongBreakEarlyResetsCycle(t *testing.T) {
 		}
 	}
 }
+
+// Only the time a focus phase ran is recorded: each pause ends a stretch,
+// so the pause shows as a gap between two entries rather than as focus.
+func TestPauseSplitsTimeEntries(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	start := cl.t
+	tm.Start(3)
+	cl.add(10 * time.Minute)
+	tm.Pause()
+	if len(m.entries) != 1 {
+		t.Fatalf("the stretch before the pause is recorded at once: %+v", m.entries)
+	}
+	cl.add(7 * time.Minute)
+	tm.Pause() // already paused: nothing more
+	tm.Resume()
+	resumed := cl.t
+	cl.add(15 * time.Minute)
+	tm.Tick()
+	if len(m.entries) != 2 {
+		t.Fatalf("entries %+v", m.entries)
+	}
+	a, b := m.entries[0], m.entries[1]
+	if !a.Start.Equal(start) || !a.End.Equal(start.Add(10*time.Minute)) || a.Seconds != 600 {
+		t.Fatalf("first stretch %+v", a)
+	}
+	if !b.Start.Equal(resumed) || !b.End.Equal(resumed.Add(15*time.Minute)) || b.Seconds != 900 {
+		t.Fatalf("second stretch %+v", b)
+	}
+	for _, e := range m.entries {
+		if e.TaskID != 3 || e.SourceID != 1 || e.Source != model.EntryPomodoro {
+			t.Fatalf("entry %+v", e)
+		}
+	}
+	if s := m.sessions[1]; s.ActualSec != 1500 || s.PausedSec != 420 {
+		t.Fatalf("session %+v", s)
+	}
+}
+
+// Stopped while paused, a phase adds nothing: its stretches are recorded.
+func TestStopWhilePausedAddsNoEntry(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	tm.Start(0)
+	cl.add(4 * time.Minute)
+	tm.Pause()
+	cl.add(time.Hour)
+	tm.Stop("")
+	if len(m.entries) != 1 || m.entries[0].Seconds != 240 || !m.entries[0].End.Equal(m.entries[0].Start.Add(4*time.Minute)) {
+		t.Fatalf("entries %+v", m.entries)
+	}
+	if s := m.sessions[1]; s.ActualSec != 240 || s.PausedSec != 3600 {
+		t.Fatalf("session %+v", s)
+	}
+}
+
+// A state saved before stretches were recorded (no RunStart) is still
+// recorded in full, once.
+func TestPauseOfOlderState(t *testing.T) {
+	tm, m, cl, _ := setup(cfg)
+	m.sessions[1], m.nextID = model.FocusSession{ID: 1}, 1
+	start := cl.t.Add(-12 * time.Minute) // 12 minutes ago, 2 of them paused
+	tm.Restore(State{Phase: model.PhaseFocus, StartedAt: start, EndsAt: start.Add(27 * time.Minute), PausedTotal: 2 * time.Minute,
+		Planned: 25 * time.Minute, SessionID: 1}, cl.t)
+	tm.Pause()
+	cl.add(5 * time.Minute)
+	tm.Resume()
+	cl.add(15 * time.Minute)
+	tm.Tick()
+	if len(m.entries) != 2 || m.entries[0].Seconds != 600 || !m.entries[0].Start.Equal(start) ||
+		m.entries[1].Seconds != 900 || m.sessions[1].ActualSec != 1500 {
+		t.Fatalf("entries %+v, session %+v", m.entries, m.sessions[1])
+	}
+}
