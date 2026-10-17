@@ -6,6 +6,7 @@ import (
 
 	"fyne.io/fyne/v2"
 
+	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/music"
 	"nogame/internal/sound"
@@ -69,6 +70,12 @@ type musicCtl struct {
 	// every runs f on the UI thread every d until stopped (tests replace
 	// it).
 	every func(d time.Duration, f func()) (stop func())
+
+	// With "Play music with the timer" on, the timer plays and pauses the
+	// music when what it wants changes (timerWant); in between, Play and
+	// Pause are yours.
+	timerWant    bool
+	timerSetting string // the setting last applied, to act when it changes
 }
 
 func newMusicCtl(u *UI) *musicCtl {
@@ -81,6 +88,11 @@ func newMusicCtl(u *UI) *musicCtl {
 	c.q.SetFavouritesOnly(p.FavOnly)
 	c.q.Repeat = music.Repeat(min(max(p.Repeat, 0), 2))
 	c.reload()
+	// The timer acts from its next change: a session already running when
+	// the app starts doesn't start the music by itself.
+	st := u.svc.Settings()
+	c.timerWant = musicWanted(st.MusicWhen, u.svc.Focus())
+	c.timerSetting = fmt.Sprint(st.MusicWithTimer, st.MusicWhen)
 	if _, ok := c.lib[p.Track]; ok {
 		c.cur = p.Track
 		c.q.Select(p.Track)
@@ -108,6 +120,55 @@ func (c *musicCtl) setPlayer(pl musicPlayer) {
 			}
 		}
 	}()
+}
+
+// musicWanted reports whether the timer, in state fs, wants music, for the
+// setting when (model.MusicWhen…). With "always" only its start counts:
+// the music plays on when the timer stops.
+func musicWanted(when string, fs focus.State) bool {
+	if when == model.MusicWhenFocus {
+		return fs.Running() && fs.Phase == model.PhaseFocus
+	}
+	return fs.Running()
+}
+
+// followTimer plays or pauses the music as the timer setting says, when
+// what the timer wants changes: a session starting, a break, a pause, the
+// timer stopping.
+func (c *musicCtl) followTimer(fs focus.State) {
+	st := c.u.svc.Settings()
+	want := musicWanted(st.MusicWhen, fs)
+	if want == c.timerWant {
+		return
+	}
+	c.timerWant = want
+	if st.MusicWithTimer {
+		c.applyTimer(st.MusicWhen, want)
+	}
+}
+
+// timerSettingChanged applies the timer setting at once when it is
+// turned on or changed (its Settings were saved).
+func (c *musicCtl) timerSettingChanged() {
+	st := c.u.svc.Settings()
+	key := fmt.Sprint(st.MusicWithTimer, st.MusicWhen)
+	if key == c.timerSetting {
+		return
+	}
+	c.timerSetting = key
+	c.timerWant = musicWanted(st.MusicWhen, c.u.svc.Focus())
+	if st.MusicWithTimer {
+		c.applyTimer(st.MusicWhen, c.timerWant)
+	}
+}
+
+func (c *musicCtl) applyTimer(when string, want bool) {
+	switch {
+	case want && !c.playing:
+		c.play()
+	case !want && c.playing && when != model.MusicWhenAlways:
+		c.pause()
+	}
 }
 
 // stopListening stops following the player's songs ending (tests call

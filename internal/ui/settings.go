@@ -29,6 +29,8 @@ type settingsPage struct {
 
 	focus, short, long, every          *widget.Entry
 	autoBreaks, autoFocus, sound       *widget.Check
+	musicTimer                         *widget.Check
+	musicWhen                          *widget.Select
 	focusList                          *listPicker
 	focusAction                        *widget.Select
 	breaks                             *widget.Check
@@ -57,6 +59,26 @@ type settingsPage struct {
 	neverEntry                 *widget.Entry
 }
 
+// musicWhenLabels name the "Music plays" choices, in order.
+var musicWhenLabels = map[string]string{
+	model.MusicWhenFocus:       "Only while focusing",
+	model.MusicWhenFocusBreaks: "While focusing and on breaks",
+	model.MusicWhenAlways:      "All the time",
+}
+
+func musicWhenOptions() []string {
+	return []string{musicWhenLabels[model.MusicWhenFocus], musicWhenLabels[model.MusicWhenFocusBreaks], musicWhenLabels[model.MusicWhenAlways]}
+}
+
+// setEnabled enables or disables a select.
+func setEnabled(s *widget.Select, on bool) {
+	if on {
+		s.Enable()
+	} else {
+		s.Disable()
+	}
+}
+
 var themeLabels = map[string]string{model.ThemeSystem: "Follow Windows", model.ThemeLight: "Light", model.ThemeDark: "Dark"}
 var categoryLabels = map[model.Category]string{model.CategoryProductive: "Productive", model.CategoryNeutral: "Neutral", model.CategoryDistracting: "Distracting"}
 
@@ -66,6 +88,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
+	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
+	p.musicTimer = widget.NewCheck("Play music with the timer", func(on bool) { setEnabled(p.musicWhen, on) })
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
@@ -99,13 +123,20 @@ func newSettingsPage(u *UI) *settingsPage {
 		"a soft chime a minute before the end, then a three-second countdown.")
 	cueHelp.Wrapping = fyne.TextWrapWord
 	cueHelp.Importance = widget.LowImportance
+	musicHelp := widget.NewLabel("The timer plays and pauses the music player on Home: as a session starts, " +
+		"at a break, when you pause or stop the timer. With All the time, starting the timer starts the music and it " +
+		"plays on, timer running or not. You can still play or pause the music yourself; the timer acts again at its " +
+		"next change. Music is lowered while a timer sound plays, so you hear each start and end.")
+	musicHelp.Wrapping = fyne.TextWrapWord
+	musicHelp.Importance = widget.LowImportance
 
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
 	pomodoro := card("Pomodoro", form(
 		fi("Focus (minutes)", p.focus), fi("Short break", p.short), fi("Long break", p.long),
 		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.every), widget.NewLabel("focus sessions"))),
-		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview())))
+		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview()),
+		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp)))
 	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
 	goals := card("Goals", form(fi("Daily focus goal (min)", p.goal), fi("Streak day needs (min)", p.streak)))
 	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security.")
@@ -246,6 +277,9 @@ func (p *settingsPage) reload() {
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
 	p.sound.SetChecked(st.Sound)
+	p.musicTimer.SetChecked(st.MusicWithTimer)
+	p.musicWhen.SetSelected(musicWhenLabels[st.MusicWhen])
+	setEnabled(p.musicWhen, st.MusicWithTimer)
 	p.focusList.load(p.u.svc.BlockLists(), st.FocusBlockListID)
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
@@ -274,6 +308,12 @@ func (p *settingsPage) collect() model.Settings {
 	st.LongBreakMin = atoi(p.long.Text, st.LongBreakMin)
 	st.LongBreakEvery = atoi(p.every.Text, st.LongBreakEvery)
 	st.AutoStartBreaks, st.AutoStartFocus, st.Sound = p.autoBreaks.Checked, p.autoFocus.Checked, p.sound.Checked
+	st.MusicWithTimer = p.musicTimer.Checked
+	for k, l := range musicWhenLabels {
+		if l == p.musicWhen.Selected {
+			st.MusicWhen = k
+		}
+	}
 	st.FocusBlockListID = p.focusList.selected()
 	st.FocusAction = actionFromLabel(p.focusAction.Selected)
 	st.BlockDuringBreaks = p.breaks.Checked
@@ -309,7 +349,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.breaks, p.requirePw, p.allowOv,
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.breaks, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv} {
 		c := c
 		prev := c.OnChanged
@@ -320,7 +360,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction} {
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen} {
 		sel := sel
 		prev := sel.OnChanged
 		sel.OnChanged = func(v string) {

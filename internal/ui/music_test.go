@@ -18,6 +18,8 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
+	"nogame/internal/model"
 	"nogame/internal/music"
 	"nogame/internal/sound"
 )
@@ -595,5 +597,160 @@ func writeTestTone(t *testing.T, path string, freq float64) {
 	}
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// setMusicTimer saves the "Play music with the timer" setting.
+func setMusicTimer(t *testing.T, u *UI, on bool, when string) {
+	t.Helper()
+	st := u.svc.Settings()
+	st.MusicWithTimer, st.MusicWhen = on, when
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The timer plays and pauses the music as the setting says: only while
+// focusing, while focusing and on breaks, or (started by the timer) all
+// the time. Off, it leaves the music alone.
+func TestMusicFollowsTheTimer(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	c := u.music
+	t.Cleanup(func() { u.svc.FocusStop("", "") })
+
+	u.svc.FocusStart(0)
+	if c.playing {
+		t.Fatal("off: the timer leaves the music alone")
+	}
+	u.svc.FocusStop("", "")
+
+	setMusicTimer(t, u, true, model.MusicWhenFocus)
+	if c.playing {
+		t.Fatal("turning it on with the timer stopped plays nothing")
+	}
+	u.svc.FocusStart(0)
+	if !c.playing || c.loaded == 0 {
+		t.Fatal("focus only: a focus session starts the music")
+	}
+	u.svc.FocusPause()
+	if c.playing {
+		t.Fatal("pausing the timer pauses the music")
+	}
+	u.svc.FocusResume()
+	if !c.playing {
+		t.Fatal("…and resuming plays it again")
+	}
+	u.svc.FocusSkip("") // on to the break
+	if c.playing {
+		t.Fatal("focus only: a break pauses the music")
+	}
+	u.svc.FocusSkip("") // the break ends (the next session doesn't start by itself)
+	if c.playing {
+		t.Fatal("not between sessions")
+	}
+	u.svc.FocusStart(0)
+	if !c.playing {
+		t.Fatal("the next focus session plays it again")
+	}
+	u.svc.FocusStop("", "")
+	if c.playing {
+		t.Fatal("stopping the timer pauses the music")
+	}
+
+	setMusicTimer(t, u, true, model.MusicWhenFocusBreaks)
+	u.svc.FocusStart(0)
+	u.svc.FocusSkip("")
+	if !c.playing {
+		t.Fatal("focus and breaks: the music plays on through the break")
+	}
+	u.svc.FocusStop("", "")
+	if c.playing {
+		t.Fatal("…and stops with the timer")
+	}
+
+	setMusicTimer(t, u, true, model.MusicWhenAlways)
+	u.svc.FocusStart(0)
+	u.svc.FocusSkip("")
+	u.svc.FocusStop("", "")
+	if !c.playing {
+		t.Fatal("all the time: the timer starts the music and it plays on")
+	}
+	c.pause()
+}
+
+// In between the timer's changes, Play and Pause are yours; the timer acts
+// again at its next change.
+func TestMusicWithTheTimerYouCanStillPause(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	c := u.music
+	t.Cleanup(func() { u.svc.FocusStop("", "") })
+	setMusicTimer(t, u, true, model.MusicWhenFocus)
+	u.svc.FocusStart(0)
+	c.pause()                                    // you pause it during focus
+	u.serviceEvent(app.Event{Kind: app.EvFocus}) // the timer ticks on
+	if c.playing {
+		t.Fatal("the timer doesn't undo your pause")
+	}
+	u.svc.FocusSkip("")
+	c.play() // you play it on the break
+	u.serviceEvent(app.Event{Kind: app.EvFocus})
+	if !c.playing {
+		t.Fatal("…nor your play")
+	}
+	u.svc.FocusSkip("") // the break ends: no music was wanted then either, so yours plays on
+	if !c.playing {
+		t.Fatal("the end of the break leaves your music alone")
+	}
+	u.svc.FocusStart(0) // focus again: it plays
+	if !c.playing {
+		t.Fatal("playing")
+	}
+	u.svc.FocusSkip("") // the next break pauses it
+	if c.playing {
+		t.Fatal("the next change acts again")
+	}
+}
+
+// Turning the setting on while a session runs starts the music; a session
+// already running when the app starts doesn't (music never starts by
+// itself on launch).
+func TestMusicTimerSettingAppliesAtOnce(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	t.Cleanup(func() { u.svc.FocusStop("", "") })
+	u.svc.FocusStart(0)
+	setMusicTimer(t, u, true, model.MusicWhenFocus)
+	if !u.music.playing {
+		t.Fatal("turned on during focus: the music starts")
+	}
+	c2 := newMusicCtl(u) // as when the app starts with the session running
+	if c2.playing {
+		t.Fatal("a new player doesn't start by itself")
+	}
+}
+
+// The Settings page saves "Play music with the timer" and when; the choice
+// is greyed out while the box is unticked.
+func TestMusicTimerInSettings(t *testing.T) {
+	u, _ := musicUI(t)
+	u.showPage(pageSettings)
+	p := u.settings
+	if p.musicTimer.Checked || !p.musicWhen.Disabled() || p.musicWhen.Selected != "Only while focusing" {
+		t.Fatalf("defaults: on %v, disabled %v, %q", p.musicTimer.Checked, p.musicWhen.Disabled(), p.musicWhen.Selected)
+	}
+	p.musicTimer.SetChecked(true)
+	if p.musicWhen.Disabled() || !p.saveBtn.dirty {
+		t.Fatal("ticking it enables the choice and is a change to save")
+	}
+	p.musicWhen.SetSelected("While focusing and on breaks")
+	p.save()
+	if st := u.svc.Settings(); !st.MusicWithTimer || st.MusicWhen != model.MusicWhenFocusBreaks || p.saveBtn.dirty {
+		t.Fatalf("saved %v %q", st.MusicWithTimer, st.MusicWhen)
+	}
+	p.reload()
+	if !p.musicTimer.Checked || p.musicWhen.Selected != "While focusing and on breaks" {
+		t.Fatal("shown again from the saved settings")
 	}
 }

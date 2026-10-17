@@ -21,6 +21,10 @@ type Settings struct {
 	FocusAction       Action `json:"focus_action"`
 	BlockDuringBreaks bool   `json:"block_during_breaks"`
 	Sound             bool   `json:"sound"`
+	// MusicWithTimer lets the timer play and pause the music player, as
+	// MusicWhen says.
+	MusicWithTimer bool   `json:"music_with_timer"`
+	MusicWhen      string `json:"music_when"`
 
 	// Goals
 	DailyGoalMin int `json:"daily_goal_min"`
@@ -58,6 +62,13 @@ type Settings struct {
 	ClockSize       int    `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
 
+// When the timer plays music (MusicWhen).
+const (
+	MusicWhenFocus       = "focus"        // while a focus session runs
+	MusicWhenFocusBreaks = "focus_breaks" // while the timer runs, breaks included
+	MusicWhenAlways      = "always"       // the timer starts it; it plays on when the timer stops
+)
+
 // Dashboard clock sizes (percent of the default).
 const (
 	ClockSmall  = 75
@@ -76,6 +87,7 @@ func DefaultSettings() Settings {
 		AutoStartFocus:      false,
 		FocusAction:         ActionTerminate,
 		Sound:               true,
+		MusicWhen:           MusicWhenFocus,
 		DailyGoalMin:        120,
 		StreakMinMin:        25,
 		AllowOverrides:      true,
@@ -121,6 +133,11 @@ func (s *Settings) Sanitize() {
 	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
+	}
+	switch s.MusicWhen {
+	case MusicWhenFocus, MusicWhenFocusBreaks, MusicWhenAlways:
+	default:
+		s.MusicWhen = MusicWhenFocus
 	}
 	switch s.Theme {
 	case ThemeSystem, ThemeLight, ThemeDark:
