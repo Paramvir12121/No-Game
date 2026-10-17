@@ -144,7 +144,10 @@ func (c *musicCtl) reload() {
 	}
 	c.q.SetLibrary(c.ids, fav)
 	if _, ok := c.lib[c.cur]; !ok && c.loadedTrack != c.cur {
-		c.cur, c.pending = 0, 0 // removed, and not playing
+		// Removed, and not playing: the queue forgets it too, or it
+		// would offer it again.
+		c.cur, c.pending = 0, 0
+		c.q.Select(0)
 	}
 	if c.cur == 0 {
 		c.cur = c.q.Start() // show the first song, paused
@@ -185,7 +188,7 @@ func (c *musicCtl) play() {
 	}
 	c.playing = true
 	if c.loaded == 0 || c.loadedTrack != c.cur {
-		c.load(c.cur, c.pending, true)
+		c.load(c.cur, c.pending)
 	} else if err := c.pl.SetMusicPlaying(true); err != nil {
 		c.failed(noAudio(err))
 		return
@@ -196,7 +199,9 @@ func (c *musicCtl) play() {
 
 func (c *musicCtl) pause() {
 	c.playing = false
-	if c.loaded != 0 {
+	if c.pl != nil {
+		// Also the song before, if the next one is still opening (and the
+		// opening one starts paused: load reads playing when it is ready).
 		c.pl.SetMusicPlaying(false)
 	}
 	c.stopTicker()
@@ -231,13 +236,21 @@ func (c *musicCtl) switchTo(id int64) {
 	case id == 0:
 		c.stop()
 	case c.playing:
-		c.load(id, 0, true)
-	case c.loaded != 0:
-		c.pl.StopMusic()
-		c.loaded, c.loadedTrack = 0, 0
+		c.load(id, 0)
+	default:
+		c.unload()
 	}
 	c.save()
 	c.changed()
+}
+
+// unload drops the song loaded, or being opened.
+func (c *musicCtl) unload() {
+	c.seq++
+	if c.pl != nil {
+		c.pl.StopMusic() // a song still open from before too
+	}
+	c.loaded, c.loadedTrack = 0, 0
 }
 
 // stop ends playing; the queue starts over from the top.
@@ -248,6 +261,7 @@ func (c *musicCtl) stop() {
 		c.pl.StopMusic()
 	}
 	c.loaded, c.loadedTrack, c.pending = 0, 0, 0
+	c.q.Select(0) // from the top
 	c.cur = c.q.Start()
 	c.stopTicker()
 }
@@ -265,13 +279,19 @@ func (c *musicCtl) ended(id uint64) {
 		return
 	}
 	c.cur, c.pending = next, 0
-	c.load(next, 0, true)
+	c.load(next, 0)
 	c.changed()
 }
 
 // load opens a song off the UI thread (an MP3 is read through once to
-// find its frames) and hands it to the player.
-func (c *musicCtl) load(id int64, at int64, play bool) {
+// find its frames) and hands it to the player, from at.
+//
+// Until it is open, no song counts as loaded: the song before plays on
+// (and fades out when this one starts), but its end, its position and a
+// save are not taken for this one's, and Pause pauses it. When the song is
+// ready it starts from where it is meant to by then (a seek meanwhile),
+// playing or paused as the player is by then.
+func (c *musicCtl) load(id int64, at int64) {
 	t, ok := c.lib[id]
 	if !ok {
 		c.stop()
@@ -279,6 +299,7 @@ func (c *musicCtl) load(id int64, at int64, play bool) {
 	}
 	c.seq++
 	seq := c.seq
+	c.loaded, c.loadedTrack, c.pending = 0, 0, at
 	path := c.u.svc.MusicPath(t)
 	c.u.background(func() {
 		s, err := sound.OpenFile(path)
@@ -293,7 +314,7 @@ func (c *musicCtl) load(id int64, at int64, play bool) {
 				c.failed(fmt.Errorf("can't play “%s”: %w", t.Title, err))
 				return
 			}
-			sid, err := c.pl.PlayMusic(s, t.Gain, at, play)
+			sid, err := c.pl.PlayMusic(s, t.Gain, c.pending, c.playing)
 			c.loaded, c.loadedTrack = sid, id
 			if err != nil {
 				c.failed(noAudio(err))
@@ -354,12 +375,15 @@ func (c *musicCtl) seek(share float64) {
 	c.changed()
 }
 
+// setVolume changes the volume as a slider moves; saveVolume remembers it
+// once it is let go (not at every step of a drag).
 func (c *musicCtl) setVolume(v float64) {
 	c.vol, c.muted = min(max(v, 0), 1), false
 	c.applyVolume()
-	c.save()
 	c.changed()
 }
+
+func (c *musicCtl) saveVolume() { c.save() }
 
 func (c *musicCtl) toggleMute() {
 	c.muted = !c.muted
@@ -426,9 +450,8 @@ func (c *musicCtl) remove(id int64) {
 func (c *musicCtl) libraryChanged() {
 	was := c.cur
 	c.reload()
-	if c.cur != was && c.loadedTrack != c.cur && c.loaded != 0 {
-		c.pl.StopMusic()
-		c.loaded, c.loadedTrack = 0, 0
+	if c.cur != was && c.loadedTrack != c.cur {
+		c.unload()
 	}
 	c.changed()
 }

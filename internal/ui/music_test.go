@@ -3,6 +3,7 @@ package ui
 import (
 	"image"
 	"image/png"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -359,4 +360,145 @@ func openSongFiles(dir string) []string {
 		}
 	}
 	return out
+}
+
+// fakeMusic records what the controller asks of the player, so tests can
+// hold a song "opening" as long as they like.
+type fakeMusic struct {
+	playing bool
+	loads   []bool // the play flag of each PlayMusic
+	id      uint64
+	pos     int64
+	stops   int
+}
+
+func (f *fakeMusic) PlayMusic(s sound.Stream, gain float64, at int64, play bool) (uint64, error) {
+	s.Close()
+	f.id++
+	f.loads = append(f.loads, play)
+	f.playing, f.pos = play, at
+	return f.id, nil
+}
+func (f *fakeMusic) SetMusicPlaying(on bool) error { f.playing = on; return nil }
+func (f *fakeMusic) StopMusic()                    { f.playing = false; f.stops++ }
+func (f *fakeMusic) SetMusicVolume(float64)        {}
+func (f *fakeMusic) SeekMusic(fr int64)            { f.pos = fr }
+func (f *fakeMusic) MusicPosition() (uint64, int64, int64) {
+	return f.id, f.pos, 10 * sound.SampleRate
+}
+func (f *fakeMusic) MusicEnded() <-chan uint64 { return nil }
+
+// slowOpenUI is a music UI whose songs open only when the test says so.
+func slowOpenUI(t *testing.T) (*UI, *fakeMusic, func()) {
+	t.Helper()
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	var pending []func()
+	u.background = func(f func()) { pending = append(pending, f) }
+	fm := &fakeMusic{}
+	u.music.setPlayer(fm)
+	u.music.stopListening()
+	open := func() {
+		for len(pending) > 0 {
+			f := pending[0]
+			pending = pending[1:]
+			f()
+		}
+	}
+	return u, fm, open
+}
+
+// Pressing Pause before the song has opened keeps it paused.
+func TestMusicPauseWhileASongOpens(t *testing.T) {
+	u, fm, open := slowOpenUI(t)
+	u.music.play()
+	u.music.pause()
+	open()
+	if u.music.playing || fm.playing || len(fm.loads) != 1 || fm.loads[0] {
+		t.Fatalf("UI playing %v, player playing %v, loads %v", u.music.playing, fm.playing, fm.loads)
+	}
+	u.music.play() // and it plays from there when asked
+	if !fm.playing {
+		t.Fatal("play after")
+	}
+}
+
+// The song before ending while the next one opens doesn't move the queue
+// on again, and the position and what is saved are the new song's.
+func TestMusicTheSongBeforeDoesntCountWhileTheNextOpens(t *testing.T) {
+	u, fm, open := slowOpenUI(t)
+	c := u.music
+	c.play()
+	open()
+	first, old := c.cur, c.loaded
+	fm.pos = 7 * sound.SampleRate // 7 s into the first song
+	c.next()
+	second := c.cur
+	if pos, _ := c.position(); pos != 0 {
+		t.Fatalf("the opening song is at %v", pos)
+	}
+	var saved musicPrefs
+	u.svc.LoadPref(musicPrefKey, &saved)
+	if saved.Track != second || saved.PosMs != 0 {
+		t.Fatalf("saved %+v", saved)
+	}
+	c.ended(old) // the first song reaches its end meanwhile
+	if c.cur != second || !c.playing {
+		t.Fatalf("current %d (first %d, second %d), playing %v", c.cur, first, second, c.playing)
+	}
+	// Previous, pressed while it opens, goes back a song (it doesn't
+	// restart the song before).
+	c.prev()
+	if c.cur != first {
+		t.Fatal("previous while opening")
+	}
+	open()
+	if c.loadedTrack != first || !fm.playing {
+		t.Fatal("the song picked last is the one that plays")
+	}
+}
+
+// Removing every song, then adding songs again, leaves a working player.
+func TestMusicAfterRemovingTheLastSong(t *testing.T) {
+	u, _ := musicUI(t)
+	c, b := u.music, u.dash.music
+	if res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3")}); len(res.Added) != 1 {
+		t.Fatal(res)
+	}
+	c.play()
+	c.remove(c.cur)
+	if !c.empty() || b.titleText != "No music yet" {
+		t.Fatalf("empty %v, title %q", c.empty(), b.titleText)
+	}
+	addSongs(t, u)
+	if tr, ok := c.track(); !ok || b.titleText != tr.Title || b.titleText == "" {
+		t.Fatalf("after adding songs: current %d, title %q", c.cur, b.titleText)
+	}
+	c.play()
+	if !c.playing || c.loaded == 0 {
+		t.Fatal("Play plays")
+	}
+}
+
+// The volume is saved once the slider is let go, not at every step.
+func TestMusicVolumeSavedWhenLetGo(t *testing.T) {
+	u, _ := musicUI(t)
+	b := u.dash.music
+	saved := func() float64 {
+		var p musicPrefs
+		u.svc.LoadPref(musicPrefKey, &p)
+		return p.Volume
+	}
+	before := saved()
+	w := b.vol.Size().Width
+	for x := float32(0.1); x <= 0.5; x += 0.1 { // dragging along the slider
+		b.vol.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(w*x, 5)}})
+	}
+	if saved() != before || u.music.vol == before {
+		t.Fatalf("while dragging: volume %v, saved %v (was %v)", u.music.vol, saved(), before)
+	}
+	b.vol.DragEnd()
+	if math.Abs(saved()-u.music.vol) > 1e-9 {
+		t.Fatalf("saved %v, volume %v", saved(), u.music.vol)
+	}
 }

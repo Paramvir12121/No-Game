@@ -384,3 +384,66 @@ func TestMusicClosesItsFileWhenStopped(t *testing.T) {
 	}
 	m.Stop() // nothing loaded: returns at once
 }
+
+// Switching songs while one plays fades it out as the next fades in: no
+// jump in the output (a click), and the old song's file is closed once it
+// is silent.
+func TestMusicSwitchCrossfades(t *testing.T) {
+	m := NewMixer(load)
+	m.music.SetVolume(1)
+	open := func() (Stream, *closingReader) {
+		r := &closingReader{Reader: bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2))}
+		s, err := Open(r, ".wav")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s, r
+	}
+	a, ra := open()
+	m.music.Load(a, 1, 0, true)
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	samples(t, m, 4410+25) // stop near a peak of the sine
+	last := samples(t, m, 1)[0]
+	b, _ := open()
+	m.music.Load(b, 1, 0, true)
+	if ra.closed {
+		t.Fatal("the song heard is faded out, not cut")
+	}
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	x := samples(t, m, 2*rampFrames)
+	maxStep := math.Abs(float64(x[0] - last))
+	for i := 2; i < len(x); i += 2 {
+		maxStep = max(maxStep, math.Abs(float64(x[i]-x[i-2])))
+	}
+	// A 440 Hz sine at 0.5 moves at most 0.031 from one sample to the next.
+	if maxStep > 0.04 {
+		t.Fatalf("a jump of %.3f at the switch", maxStep)
+	}
+	deadline := time.Now().Add(time.Second)
+	for !ra.closed {
+		if time.Now().After(deadline) {
+			t.Fatal("the faded song's file is closed")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if m.music.out != nil || !m.Active() {
+		t.Fatal("the new song plays on alone")
+	}
+}
+
+// Stop closes a song still fading out too.
+func TestMusicStopClosesAFadingSong(t *testing.T) {
+	m := NewMixer(load)
+	m.music.SetVolume(1)
+	r := &closingReader{Reader: bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2))}
+	a, _ := Open(r, ".wav")
+	m.music.Load(a, 1, 0, true)
+	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
+	samples(t, m, 4410)
+	b, _ := Open(bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2)), ".wav")
+	m.music.Load(b, 1, 0, true)
+	m.music.Stop()
+	if !r.closed || m.Active() {
+		t.Fatal("stopped and closed")
+	}
+}
