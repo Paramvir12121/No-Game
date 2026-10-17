@@ -1,0 +1,487 @@
+package ui
+
+import (
+	"fmt"
+	"time"
+
+	"fyne.io/fyne/v2"
+
+	"nogame/internal/model"
+	"nogame/internal/music"
+	"nogame/internal/sound"
+)
+
+// musicPlayer plays music (sound.Player; tests use one with a silent
+// device).
+type musicPlayer interface {
+	PlayMusic(s sound.Stream, gain float64, at int64, play bool) (uint64, error)
+	SetMusicPlaying(on bool) error
+	StopMusic()
+	SetMusicVolume(v float64)
+	SeekMusic(frame int64)
+	MusicPosition() (id uint64, pos, length int64)
+	MusicEnded() <-chan uint64
+}
+
+// musicPrefs is what the player remembers between runs. It never starts
+// playing by itself: the song and where it was are kept, paused.
+type musicPrefs struct {
+	Track   int64   `json:"track"`
+	PosMs   int64   `json:"pos_ms"`
+	Shuffle bool    `json:"shuffle"`
+	Repeat  int     `json:"repeat"`
+	FavOnly bool    `json:"fav_only"`
+	Volume  float64 `json:"volume"`
+	Muted   bool    `json:"muted"`
+}
+
+const (
+	musicPrefKey     = "music.state"
+	musicDefaultVol  = 0.6
+	musicRestartWait = 3 * time.Second // Previous after this restarts the song instead
+	musicSaveEvery   = 30 * time.Second
+)
+
+// musicCtl is the music player: what is current, playing or paused, and
+// the volume. The bar on Home and the tray menu show it and call it. It
+// lives on the UI thread.
+type musicCtl struct {
+	u   *UI
+	pl  musicPlayer
+	q   *music.Queue
+	lib map[int64]model.MusicTrack
+	ids []int64 // library order
+
+	cur         int64  // the current song (0 for none)
+	loaded      uint64 // the player's id for cur once it is loaded, else 0
+	loadedTrack int64
+	pending     int64 // where cur starts when it is loaded, in frames
+	playing     bool
+	vol         float64
+	muted       bool
+	seq         int // bumped by every load; a load that finishes late is dropped
+
+	listeners   []func()      // redraw what shows the player
+	listChanged func()        // the song list, while it is open
+	stopTick    func()        // stops the ticker while playing
+	stopEnds    chan struct{} // stops listening to the current player
+
+	// every runs f on the UI thread every d until stopped (tests replace
+	// it).
+	every func(d time.Duration, f func()) (stop func())
+}
+
+func newMusicCtl(u *UI) *musicCtl {
+	c := &musicCtl{u: u, q: music.NewQueue(), vol: musicDefaultVol, every: everyOnUI}
+	var p musicPrefs
+	p.Volume = musicDefaultVol
+	u.svc.LoadPref(musicPrefKey, &p)
+	c.vol, c.muted = min(max(p.Volume, 0), 1), p.Muted
+	c.q.SetShuffle(p.Shuffle)
+	c.q.SetFavouritesOnly(p.FavOnly)
+	c.q.Repeat = music.Repeat(min(max(p.Repeat, 0), 2))
+	c.reload()
+	if _, ok := c.lib[p.Track]; ok {
+		c.cur = p.Track
+		c.q.Select(p.Track)
+		c.pending = p.PosMs * sound.SampleRate / 1000
+	}
+	return c
+}
+
+// setPlayer plays through pl (the real player, or a test's).
+func (c *musicCtl) setPlayer(pl musicPlayer) {
+	c.stopListening()
+	c.pl = pl
+	c.loaded, c.loadedTrack = 0, 0
+	c.applyVolume()
+	stop := make(chan struct{})
+	c.stopEnds = stop
+	ends := pl.MusicEnded()
+	go func() {
+		for {
+			select {
+			case id := <-ends:
+				fyne.Do(func() { c.ended(id) })
+			case <-stop:
+				return
+			}
+		}
+	}()
+}
+
+// stopListening stops following the player's songs ending (tests call
+// ended themselves).
+func (c *musicCtl) stopListening() {
+	if c.stopEnds != nil {
+		close(c.stopEnds)
+		c.stopEnds = nil
+	}
+}
+
+// onChange registers a redraw for any change.
+func (c *musicCtl) onChange(f func()) { c.listeners = append(c.listeners, f) }
+
+func (c *musicCtl) changed() {
+	for _, f := range c.listeners {
+		f()
+	}
+	if c.listChanged != nil {
+		c.listChanged()
+	}
+}
+
+// reload reads the library again (songs added, removed or starred).
+func (c *musicCtl) reload() {
+	tracks := c.u.svc.MusicTracks()
+	c.lib = map[int64]model.MusicTrack{}
+	c.ids = c.ids[:0]
+	fav := map[int64]bool{}
+	for _, t := range tracks {
+		c.lib[t.ID] = t
+		c.ids = append(c.ids, t.ID)
+		fav[t.ID] = t.Favourite
+	}
+	c.q.SetLibrary(c.ids, fav)
+	if _, ok := c.lib[c.cur]; !ok && c.loadedTrack != c.cur {
+		c.cur, c.pending = 0, 0 // removed, and not playing
+	}
+	if c.cur == 0 {
+		c.cur = c.q.Start() // show the first song, paused
+	}
+}
+
+// tracks returns the library in its order.
+func (c *musicCtl) tracks() []model.MusicTrack {
+	out := make([]model.MusicTrack, 0, len(c.ids))
+	for _, id := range c.ids {
+		out = append(out, c.lib[id])
+	}
+	return out
+}
+
+// track is the current song.
+func (c *musicCtl) track() (model.MusicTrack, bool) {
+	t, ok := c.lib[c.cur]
+	return t, ok && c.cur != 0
+}
+
+func (c *musicCtl) empty() bool { return len(c.ids) == 0 }
+
+func (c *musicCtl) toggle() {
+	if c.playing {
+		c.pause()
+	} else {
+		c.play()
+	}
+}
+
+func (c *musicCtl) play() {
+	if c.empty() || c.pl == nil {
+		return
+	}
+	if c.cur == 0 {
+		c.cur = c.q.Start()
+	}
+	c.playing = true
+	if c.loaded == 0 || c.loadedTrack != c.cur {
+		c.load(c.cur, c.pending, true)
+	} else if err := c.pl.SetMusicPlaying(true); err != nil {
+		c.failed(noAudio(err))
+		return
+	}
+	c.startTicker()
+	c.changed()
+}
+
+func (c *musicCtl) pause() {
+	c.playing = false
+	if c.loaded != 0 {
+		c.pl.SetMusicPlaying(false)
+	}
+	c.stopTicker()
+	c.save()
+	c.changed()
+}
+
+func (c *musicCtl) next() { c.switchTo(c.q.Next(false)) }
+
+// prev restarts the song once it has played a few seconds, as players do,
+// and otherwise goes to the song before.
+func (c *musicCtl) prev() {
+	if pos, _ := c.position(); pos > musicRestartWait {
+		c.seek(0)
+		return
+	}
+	c.switchTo(c.q.Prev())
+}
+
+// pick plays a song chosen from the list.
+func (c *musicCtl) pick(id int64) {
+	c.q.Select(id)
+	c.playing = true
+	c.switchTo(id)
+	c.startTicker()
+}
+
+// switchTo makes id current, from its start, playing if music was playing.
+func (c *musicCtl) switchTo(id int64) {
+	c.cur, c.pending = id, 0
+	switch {
+	case id == 0:
+		c.stop()
+	case c.playing:
+		c.load(id, 0, true)
+	case c.loaded != 0:
+		c.pl.StopMusic()
+		c.loaded, c.loadedTrack = 0, 0
+	}
+	c.save()
+	c.changed()
+}
+
+// stop ends playing; the queue starts over from the top.
+func (c *musicCtl) stop() {
+	c.playing = false
+	c.seq++ // a load in progress is dropped
+	if c.pl != nil {
+		c.pl.StopMusic()
+	}
+	c.loaded, c.loadedTrack, c.pending = 0, 0, 0
+	c.cur = c.q.Start()
+	c.stopTicker()
+}
+
+// ended moves on when a song plays to its end.
+func (c *musicCtl) ended(id uint64) {
+	if id != c.loaded || !c.playing {
+		return
+	}
+	next := c.q.Next(true)
+	if next == 0 { // the end of the list, repeat off
+		c.stop()
+		c.save()
+		c.changed()
+		return
+	}
+	c.cur, c.pending = next, 0
+	c.load(next, 0, true)
+	c.changed()
+}
+
+// load opens a song off the UI thread (an MP3 is read through once to
+// find its frames) and hands it to the player.
+func (c *musicCtl) load(id int64, at int64, play bool) {
+	t, ok := c.lib[id]
+	if !ok {
+		c.stop()
+		return
+	}
+	c.seq++
+	seq := c.seq
+	path := c.u.svc.MusicPath(t)
+	c.u.background(func() {
+		s, err := sound.OpenFile(path)
+		fyne.Do(func() {
+			if seq != c.seq {
+				if s != nil {
+					s.Close()
+				}
+				return
+			}
+			if err != nil {
+				c.failed(fmt.Errorf("can't play “%s”: %w", t.Title, err))
+				return
+			}
+			sid, err := c.pl.PlayMusic(s, t.Gain, at, play)
+			c.loaded, c.loadedTrack = sid, id
+			if err != nil {
+				c.failed(noAudio(err))
+				return
+			}
+			c.changed()
+		})
+	})
+}
+
+// noAudio explains an audio device that can't be opened or stopped
+// working, keeping the system's own message for whoever needs it.
+func noAudio(err error) error {
+	return fmt.Errorf("Music can't play: no working sound output was found. Check that speakers or headphones "+
+		"are connected and turned on, then press Play again.\n\n(%v)", err)
+}
+
+// failed stops playing and says why (a missing file, no audio device).
+func (c *musicCtl) failed(err error) {
+	c.playing = false
+	if c.pl != nil {
+		c.pl.StopMusic()
+	}
+	c.loaded, c.loadedTrack = 0, 0
+	c.stopTicker()
+	c.changed()
+	showErr(c.u.w, err)
+}
+
+// position is how far the current song has played, and its length.
+func (c *musicCtl) position() (pos, length time.Duration) {
+	t, ok := c.track()
+	if !ok {
+		return 0, 0
+	}
+	frames := c.pending
+	length = t.Duration
+	if c.loaded != 0 && c.pl != nil {
+		if id, p, l := c.pl.MusicPosition(); id == c.loaded {
+			frames = p
+			if l > 0 {
+				length = time.Duration(l) * time.Second / sound.SampleRate
+			}
+		}
+	}
+	return min(time.Duration(frames)*time.Second/sound.SampleRate, length), length
+}
+
+// seek moves the current song to a share (0–1) of its length.
+func (c *musicCtl) seek(share float64) {
+	_, length := c.position()
+	frame := int64(min(max(share, 0), 1) * length.Seconds() * sound.SampleRate)
+	if c.loaded != 0 {
+		c.pl.SeekMusic(frame)
+	} else {
+		c.pending = frame
+	}
+	c.changed()
+}
+
+func (c *musicCtl) setVolume(v float64) {
+	c.vol, c.muted = min(max(v, 0), 1), false
+	c.applyVolume()
+	c.save()
+	c.changed()
+}
+
+func (c *musicCtl) toggleMute() {
+	c.muted = !c.muted
+	c.applyVolume()
+	c.save()
+	c.changed()
+}
+
+func (c *musicCtl) applyVolume() {
+	if c.pl == nil {
+		return
+	}
+	v := c.vol
+	if c.muted {
+		v = 0
+	}
+	c.pl.SetMusicVolume(v)
+}
+
+func (c *musicCtl) setShuffle(on bool) {
+	c.q.SetShuffle(on)
+	c.save()
+	c.changed()
+}
+
+func (c *musicCtl) cycleRepeat() {
+	c.q.Repeat = c.q.Repeat.Next()
+	c.save()
+	c.changed()
+}
+
+func (c *musicCtl) setFavouritesOnly(on bool) {
+	c.q.SetFavouritesOnly(on)
+	c.save()
+	c.changed()
+}
+
+// toggleFavourite stars or unstars a song (the library event redraws).
+func (c *musicCtl) toggleFavourite(id int64) {
+	t, ok := c.lib[id]
+	if !ok {
+		return
+	}
+	showErr(c.u.w, c.u.svc.SetMusicFavourite(id, !t.Favourite))
+}
+
+// remove takes a song out of the library. The current song stops first
+// (its file is deleted).
+func (c *musicCtl) remove(id int64) {
+	if id == c.cur {
+		next := c.q.Next(false)
+		if next == id {
+			next = 0
+		}
+		c.switchTo(next)
+	}
+	c.u.background(func() {
+		err := c.u.svc.RemoveMusicTrack(id)
+		fyne.Do(func() { showErr(c.u.w, err) })
+	})
+}
+
+// libraryChanged follows the library (an EvMusic event).
+func (c *musicCtl) libraryChanged() {
+	was := c.cur
+	c.reload()
+	if c.cur != was && c.loadedTrack != c.cur && c.loaded != 0 {
+		c.pl.StopMusic()
+		c.loaded, c.loadedTrack = 0, 0
+	}
+	c.changed()
+}
+
+// save remembers the player's state.
+func (c *musicCtl) save() {
+	pos, _ := c.position()
+	p := musicPrefs{Track: c.cur, PosMs: pos.Milliseconds(), Shuffle: c.q.Shuffle(), Repeat: int(c.q.Repeat),
+		FavOnly: c.q.FavouritesOnly(), Volume: c.vol, Muted: c.muted}
+	if err := c.u.svc.SavePref(musicPrefKey, p); err != nil {
+		fyne.LogError("saving the music player's state", err)
+	}
+}
+
+// startTicker saves where the song is now and then while it plays, so a
+// crash doesn't lose it.
+func (c *musicCtl) startTicker() {
+	if c.stopTick != nil {
+		return
+	}
+	c.stopTick = c.every(musicSaveEvery, c.save)
+}
+
+func (c *musicCtl) stopTicker() {
+	if c.stopTick != nil {
+		c.stopTick()
+		c.stopTick = nil
+	}
+}
+
+// everyOnUI runs f on the UI thread every d until stopped. A tick already
+// on its way when it is stopped does nothing.
+func everyOnUI(d time.Duration, f func()) (stop func()) {
+	done := make(chan struct{})
+	stopped := false // read and written on the UI thread only
+	go func() {
+		t := time.NewTicker(d)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				fyne.Do(func() {
+					if !stopped {
+						f()
+					}
+				})
+			case <-done:
+				return
+			}
+		}
+	}()
+	return func() {
+		stopped = true
+		close(done)
+	}
+}

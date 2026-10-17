@@ -1,5 +1,6 @@
 // Package sound plays ambient sound loops (rain, fire, …) mixed together,
-// each at its own volume, and the timer's short sound cues over them.
+// each at its own volume, music (see Music), and the timer's short sound
+// cues over them.
 package sound
 
 import (
@@ -32,6 +33,7 @@ type Mixer struct {
 	load   func(id string) ([]byte, error)
 	tracks map[string]*track
 	cues   []*playing // cues playing once, over the tracks
+	music  *Music
 	buf    []float32
 	mix    []float32
 }
@@ -52,7 +54,7 @@ type playing struct {
 // NewMixer returns a mixer that reads a track's Ogg data with load the
 // first time it is played.
 func NewMixer(load func(id string) ([]byte, error)) *Mixer {
-	return &Mixer{load: load, tracks: map[string]*track{}}
+	return &Mixer{load: load, tracks: map[string]*track{}, music: newMusic()}
 }
 
 // SetVolume sets a track's volume from 0 (off) to 1. The change is ramped.
@@ -100,11 +102,11 @@ func (m *Mixer) dropCues() {
 	m.cues = nil
 }
 
-// Active reports whether any track or cue is playing or fading out.
+// Active reports whether any track, cue or music is playing or fading out.
 func (m *Mixer) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.cues) > 0 {
+	if len(m.cues) > 0 || m.music.active() {
 		return true
 	}
 	for _, t := range m.tracks {
@@ -115,11 +117,11 @@ func (m *Mixer) Active() bool {
 	return false
 }
 
-// anyOn reports whether any track or cue is meant to be heard.
+// anyOn reports whether any track, cue or music is meant to be heard.
 func (m *Mixer) anyOn() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.cues) > 0 {
+	if len(m.cues) > 0 || m.music.on() {
 		return true
 	}
 	for _, t := range m.tracks {
@@ -130,7 +132,7 @@ func (m *Mixer) anyOn() bool {
 	return false
 }
 
-// StopAll fades every track out.
+// StopAll fades every ambient track out (music plays on).
 func (m *Mixer) StopAll() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -170,6 +172,7 @@ func (m *Mixer) Read(p []byte) (int, error) {
 			mix[2*f+1] += buf[2*f+1] * t.gain
 		}
 	}
+	m.music.mix(mix, len(m.cues) > 0)
 	live := m.cues[:0]
 	for _, c := range m.cues {
 		k := min(n, len(c.s)-c.pos)

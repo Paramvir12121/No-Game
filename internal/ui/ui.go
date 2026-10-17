@@ -45,6 +45,7 @@ type UI struct {
 	toast *toast
 	sound soundPlayer
 	cues  *cuePlayer
+	music *musicCtl
 
 	pages   []page
 	navs    []*navButton
@@ -65,6 +66,8 @@ type UI struct {
 	trayStatus *fyne.MenuItem
 	trayFocus  *fyne.MenuItem
 	trayPause  *fyne.MenuItem
+	trayMusic  *fyne.MenuItem
+	trayNext   *fyne.MenuItem
 }
 
 // Notifier shows Fyne desktop notifications from any goroutine.
@@ -80,8 +83,12 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
 	u.toast = newToast()
-	u.sound = sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
+	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
+	u.sound = player
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
+	u.background = func(f func()) { go f() }
+	u.music = newMusicCtl(u)
+	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
 	u.w.SetIcon(icon)
@@ -136,7 +143,6 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
 	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
-	u.background = func(f func()) { go f() }
 
 	u.setupTray()
 	// Following Windows, light and dark change with no setting of ours
@@ -258,14 +264,29 @@ func (u *UI) setBackground(path string) {
 	})
 }
 
-// onDropped sets the background when an image file is dropped on the
-// window.
+// onDropped handles files dropped on the window: an image becomes the
+// background, and songs and folders of songs are added to the music.
 func (u *UI) onDropped(_ fyne.Position, uris []fyne.URI) {
+	var songs []string
+	background := false
 	for _, uri := range uris {
-		if p := localPath(uri); app.IsBackgroundFile(p) {
-			u.setBackground(p)
-			return
+		p := localPath(uri)
+		switch {
+		case app.IsBackgroundFile(p):
+			if !background {
+				u.setBackground(p)
+				background = true
+			}
+		case app.IsAudioFile(p):
+			songs = append(songs, p)
+		default:
+			if st, err := os.Stat(p); err == nil && st.IsDir() {
+				songs = append(songs, p) // the music in it
+			}
 		}
+	}
+	if len(songs) > 0 {
+		u.importMusic(songs)
 	}
 }
 
@@ -377,6 +398,9 @@ func (u *UI) restyle() bool {
 }
 
 func (u *UI) onEvent(e app.Event) {
+	if e.Kind == app.EvMusic {
+		u.music.libraryChanged()
+	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
@@ -481,6 +505,12 @@ func (u *UI) setupTray() {
 	if !ok {
 		return
 	}
+	desk.SetSystemTrayMenu(u.buildTrayMenu())
+	desk.SetSystemTrayIcon(assets.TrayIcon)
+}
+
+// buildTrayMenu makes the tray's menu, kept current by updateTray.
+func (u *UI) buildTrayMenu() *fyne.Menu {
 	u.trayStatus = fyne.NewMenuItem("Nothing blocked", nil)
 	u.trayStatus.Disabled = true
 	u.trayFocus = fyne.NewMenuItem("Start focus", u.trayFocusAction)
@@ -488,6 +518,9 @@ func (u *UI) setupTray() {
 		u.Show()
 		u.dash.pauseDialog()
 	})
+	// Music plays on with the window closed; it can be paused from here.
+	u.trayMusic = fyne.NewMenuItem("Play music", func() { u.music.toggle() })
+	u.trayNext = fyne.NewMenuItem("Next song", func() { u.music.next() })
 	quit := fyne.NewMenuItem("Quit No-Game", u.requestQuit)
 	quit.IsQuit = true
 	u.trayMenu = fyne.NewMenu("No-Game",
@@ -497,10 +530,14 @@ func (u *UI) setupTray() {
 		u.trayFocus,
 		u.trayPause,
 		fyne.NewMenuItemSeparator(),
+		u.trayMusic,
+		u.trayNext,
+		fyne.NewMenuItemSeparator(),
 		quit,
 	)
-	desk.SetSystemTrayMenu(u.trayMenu)
-	desk.SetSystemTrayIcon(assets.TrayIcon)
+	u.music.onChange(u.updateTray)
+	u.updateTray()
+	return u.trayMenu
 }
 
 func (u *UI) trayFocusAction() {
@@ -541,10 +578,20 @@ func (u *UI) updateTray() {
 	case fs.Next.IsBreak():
 		focus = "Start " + fs.Next.Label()
 	}
-	if u.trayStatus.Label == status && u.trayFocus.Label == focus {
+	musicLabel := "Play music"
+	if t, ok := u.music.track(); ok {
+		verb := "Play"
+		if u.music.playing {
+			verb = "Pause"
+		}
+		musicLabel = verb + " “" + ellipsize(t.Title, 32) + "”"
+	}
+	noMusic := u.music.empty()
+	if u.trayStatus.Label == status && u.trayFocus.Label == focus && u.trayMusic.Label == musicLabel && u.trayMusic.Disabled == noMusic {
 		return
 	}
-	u.trayStatus.Label, u.trayFocus.Label = status, focus
+	u.trayStatus.Label, u.trayFocus.Label, u.trayMusic.Label = status, focus, musicLabel
+	u.trayMusic.Disabled, u.trayNext.Disabled = noMusic, noMusic
 	u.trayMenu.Refresh()
 }
 
@@ -577,6 +624,7 @@ func (u *UI) requestQuit() {
 
 func (u *UI) quit() {
 	u.toast.flush() // a delete waiting for Undo becomes final
+	u.music.save()  // where the song was
 	if u.onQuit != nil {
 		u.onQuit()
 	}

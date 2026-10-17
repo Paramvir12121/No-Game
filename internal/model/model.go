@@ -272,3 +272,20 @@ type App struct {
 
 // NormalizeExe lower-cases and trims an executable name for comparisons.
 func NormalizeExe(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
+
+// MusicTrack is a song in the music player's library. Its file is a copy
+// kept in the data folder's music folder, so it keeps playing when the
+// original is moved or deleted.
+type MusicTrack struct {
+	ID        int64
+	Title     string
+	Artist    string
+	Album     string
+	File      string // file name in the music folder
+	Hash      string // SHA-256 of the file, to skip one added twice
+	Duration  time.Duration
+	Gain      float64 // evens out loudness between songs
+	Cover     string  // file name of the cover thumbnail in the music folder, "" for none
+	Favourite bool
+	AddedAt   time.Time
+}
