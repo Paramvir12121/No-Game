@@ -216,9 +216,25 @@ func (s *Service) closeOrphanSession(f model.FocusSession) {
 	}
 	f.EndedAt, f.ActualSec, f.InterruptReason = end, worked, "app closed"
 	s.st.FinishFocusSession(f)
-	if f.Kind == model.PhaseFocus && worked > 0 {
+	if f.Kind != model.PhaseFocus {
+		return
+	}
+	// Stretches recorded when it was paused stay; the rest, from the last
+	// of them, is one more.
+	start, left := f.StartedAt, worked
+	if es, err := s.st.TimeEntriesOverlapping(f.StartedAt, end.Add(time.Second)); err == nil {
+		for _, e := range es {
+			if e.Source == model.EntryPomodoro && e.SourceID == f.ID {
+				left -= e.Seconds
+				if e.End.After(start) {
+					start = e.End
+				}
+			}
+		}
+	}
+	if left > 0 && end.After(start) {
 		s.st.StartTimeEntry(model.TimeEntry{TaskID: f.TaskID, Source: model.EntryPomodoro, SourceID: f.ID,
-			Start: f.StartedAt, End: end, Seconds: worked})
+			Start: start, End: end, Seconds: min(left, int(end.Sub(start).Seconds()))})
 	}
 }
 
