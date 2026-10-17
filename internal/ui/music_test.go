@@ -547,6 +547,9 @@ func TestMusicListReorderByDragging(t *testing.T) {
 		t.Fatalf("start %s", titles())
 	}
 	start := titles()
+	if n := len(findAll[*rowGrip](l.sort.rows.Objects[0])); n != 0 {
+		t.Fatal("song rows have no grip dots: the whole row is dragged")
+	}
 	surface := func(i int) *sortSurface { return findAll[*sortSurface](l.sort.rows.Objects[i])[0] }
 	first := surface(0)
 	rowH := l.sort.rows.Objects[0].Size().Height

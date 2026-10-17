@@ -115,7 +115,7 @@ func (l *songList) show(tracks []model.MusicTrack) {
 	l.sort.set(keys, objs)
 }
 
-// row is one song: a grip, a mark on the one playing or paused, its title
+// row is one song: a mark on the one playing or paused, its title
 // and artist, its length, a star and Remove.
 func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
 	u, c := l.u, l.u.music
@@ -150,15 +150,11 @@ func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	grip := newRowGrip()
 	bg := canvas.NewRectangle(color.Transparent)
 	bg.CornerRadius = 6
 	styleRow(bg, current, false)
-	held := func(on bool) {
-		styleRow(bg, current, on)
-		grip.setHeld(on)
-	}
-	return l.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, now),
+	held := func(on bool) { styleRow(bg, current, on) } // the row lifts while dragged
+	return l.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, now,
 		container.NewHBox(dur, star, del), title))
 }
 
