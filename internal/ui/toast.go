@@ -29,7 +29,16 @@ type toast struct {
 	pending []undoAction
 	place   toastPlace                  // where the bar goes; nil = bottom centre
 	after   func(time.Duration, func()) // a timer; tests replace it
+
+	// A notice ("Added 3 songs"): a message for a few seconds, without
+	// Undo, above the Undo bar when both show.
+	noteBar fyne.CanvasObject
+	noteMsg *widget.Label
+	noteGen int
 }
+
+// noteFor is how long a notice shows.
+const noteFor = 5 * time.Second
 
 // toastPlace positions a bar of the given size in the window (window
 // coordinates), so it can avoid covering panels.
@@ -51,8 +60,26 @@ func newToast() *toast {
 	btn.Importance = widget.HighImportance
 	t.bar = glass(container.NewBorder(nil, nil, nil, btn, t.msg))
 	t.bar.Hide()
-	t.obj = container.New(&toastLayout{t: t}, t.bar)
+	t.noteMsg = widget.NewLabel("")
+	t.noteMsg.Wrapping = fyne.TextWrapWord
+	t.noteBar = glass(t.noteMsg)
+	t.noteBar.Hide()
+	t.obj = container.New(&toastLayout{t: t}, t.bar, t.noteBar)
 	return t
+}
+
+// note shows a message for a few seconds.
+func (t *toast) note(msg string) {
+	t.noteMsg.SetText(msg)
+	t.noteBar.Show()
+	t.noteGen++
+	gen := t.noteGen
+	t.obj.Refresh()
+	t.after(noteFor, func() {
+		if t.noteGen == gen {
+			t.noteBar.Hide()
+		}
+	})
 }
 
 // show adds an action on task id to the Undo offer and restarts its
@@ -159,16 +186,27 @@ func (t *toast) doUndo() {
 type toastLayout struct{ t *toast }
 
 func (l *toastLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	for _, o := range objs {
-		w := min(max(o.MinSize().Width, 340), 420, size.Width-24)
-		bar := fyne.NewSize(w, o.MinSize().Height)
-		o.Resize(bar)
-		pos := fyne.NewPos((size.Width-w)/2, size.Height-bar.Height-78)
-		if l.t.place != nil {
-			pos = l.t.place(bar)
-		}
-		o.Move(pos)
+	t := l.t
+	w := min(max(t.bar.MinSize().Width, 340), 420, size.Width-24)
+	bar := fyne.NewSize(w, t.bar.MinSize().Height)
+	t.bar.Resize(bar)
+	pos := fyne.NewPos((size.Width-w)/2, size.Height-bar.Height-78)
+	if t.place != nil {
+		pos = t.place(bar)
 	}
+	t.bar.Move(pos)
+
+	// The notice is as wide as the Undo bar, and as tall as its text
+	// wraps to; above the Undo bar when that shows.
+	nw := min(420, size.Width-24)
+	t.noteBar.Resize(fyne.NewSize(nw, 1)) // lets the label wrap to the width
+	note := fyne.NewSize(nw, t.noteBar.MinSize().Height)
+	t.noteBar.Resize(note)
+	bottom := size.Height - 78
+	if t.bar.Visible() {
+		bottom = pos.Y - 8
+	}
+	t.noteBar.Move(fyne.NewPos((size.Width-nw)/2, bottom-note.Height))
 }
 
 func (*toastLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }

@@ -289,6 +289,8 @@ func writeCover(path string, data []byte) error {
 }
 
 // RemoveMusicTrack takes a song out of the library and deletes its copy.
+// It may wait up to a second for the file to be closed: call it off the
+// UI thread.
 func (s *Service) RemoveMusicTrack(id int64) error {
 	for _, t := range s.MusicTracks() {
 		if t.ID != id {
@@ -304,10 +306,24 @@ func (s *Service) RemoveMusicTrack(id int64) error {
 	return store.ErrNotFound
 }
 
+// removeSongFiles deletes a song's copy and cover. Windows can't delete a
+// file that is open, and a song that was just playing may take a moment
+// to be closed, so it tries a few times.
 func (s *Service) removeSongFiles(t model.MusicTrack) {
 	for _, name := range []string{t.File, t.Cover} {
-		if name != "" && filepath.Base(name) == name { // only ever inside the music folder
-			os.Remove(filepath.Join(s.MusicDir(), name))
+		if name == "" || filepath.Base(name) != name { // only ever inside the music folder
+			continue
+		}
+		p := filepath.Join(s.MusicDir(), name)
+		for try := 0; ; try++ {
+			err := os.Remove(p)
+			if err == nil || errors.Is(err, fs.ErrNotExist) || try == 10 {
+				if err != nil && !errors.Is(err, fs.ErrNotExist) {
+					s.log.Warn("removing a song's file", "file", p, "err", err)
+				}
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
 		}
 	}
 }

@@ -1,0 +1,311 @@
+package ui
+
+import (
+	"image"
+	"image/png"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/storage"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
+
+	"nogame/internal/music"
+	"nogame/internal/sound"
+)
+
+// musicUI is a test UI whose music player runs on the test's thread: work
+// "in the background" runs at once, the ticker doesn't run, and songs
+// ending are handed over by the test.
+func musicUI(t *testing.T) (*UI, *sound.Player) {
+	t.Helper()
+	u := newTestUI(t)
+	u.background = func(f func()) { f() }
+	u.toast.after = func(time.Duration, func()) {}
+	pl := newSilentPlayer()
+	u.music.setPlayer(pl)
+	u.music.stopListening()
+	u.music.every = func(time.Duration, func()) func() { return func() {} }
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 760))
+	return u, pl
+}
+
+// testSong copies one of the sound package's test songs to a temporary
+// folder.
+func testSong(t *testing.T, name, as string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join("..", "sound", "testdata", name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.Join(t.TempDir(), as)
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// addSongs adds two songs: "Lazy Sunday" (1 s) and "rain" (2 s).
+func addSongs(t *testing.T, u *UI) {
+	t.Helper()
+	res := u.svc.ImportMusic([]string{testSong(t, "with-cover.mp3", "a.mp3"), testSong(t, "tone-22k-mono.ogg", "rain.ogg")})
+	if len(res.Added) != 2 {
+		t.Fatalf("%+v", res)
+	}
+}
+
+func TestMusicBarFromEmptyToDroppedSongs(t *testing.T) {
+	u, _ := musicUI(t)
+	b := u.dash.music
+	if b.titleText != "No music yet" || !b.play.disabled {
+		t.Fatalf("empty: %q, play disabled %v", b.titleText, b.play.disabled)
+	}
+	test.Tap(b.play) // nothing to play
+	if u.music.playing {
+		t.Fatal("playing nothing")
+	}
+
+	// Songs dropped on the window are added; an image beside them still
+	// becomes the background, and other files are left alone.
+	img := filepath.Join(t.TempDir(), "room.png")
+	f, _ := os.Create(img)
+	png.Encode(f, image.NewNRGBA(image.Rect(0, 0, 32, 20)))
+	f.Close()
+	txt := filepath.Join(t.TempDir(), "notes.txt")
+	os.WriteFile(txt, []byte("x"), 0o644)
+	u.onDropped(fyne.Position{}, []fyne.URI{
+		storage.NewFileURI(testSong(t, "with-cover.mp3", "a.mp3")),
+		storage.NewFileURI(img),
+		storage.NewFileURI(txt),
+		storage.NewFileURI(testSong(t, "tone-22k-mono.ogg", "rain.ogg")),
+	})
+	if n := len(u.music.tracks()); n != 2 {
+		t.Fatalf("%d songs after the drop", n)
+	}
+	if !u.toast.noteBar.Visible() || u.toast.noteMsg.Text != "Added 2 songs" {
+		t.Fatalf("notice %q", u.toast.noteMsg.Text)
+	}
+	if u.svc.Settings().BackgroundImage == "" {
+		t.Fatal("the image became the background")
+	}
+	if b.titleText != "Lazy Sunday" || b.subText != "Test Artist · Test Album" || b.play.disabled || !b.cover.Visible() {
+		t.Fatalf("the first song shows, paused: %q / %q", b.titleText, b.subText)
+	}
+
+	// The same songs again: nothing new, and it says so.
+	u.onDropped(fyne.Position{}, []fyne.URI{storage.NewFileURI(testSong(t, "with-cover.mp3", "again.mp3"))})
+	if u.toast.noteMsg.Text != "1 song already in your music" {
+		t.Fatalf("notice %q", u.toast.noteMsg.Text)
+	}
+}
+
+func TestMusicPlayPauseNextPrev(t *testing.T) {
+	u, pl := musicUI(t)
+	addSongs(t, u)
+	c, b := u.music, u.dash.music
+	first := c.cur
+	test.Tap(b.play)
+	if !c.playing || c.loaded == 0 || c.loadedTrack != first {
+		t.Fatalf("playing %v, loaded %d (%d)", c.playing, c.loaded, c.loadedTrack)
+	}
+	if b.play.icon != theme.MediaPauseIcon() {
+		t.Fatal("the button turns into Pause")
+	}
+	test.Tap(b.next)
+	if c.cur == first || c.loadedTrack != c.cur || !c.playing {
+		t.Fatal("next plays the next song")
+	}
+	if b.titleText != "rain" {
+		t.Fatalf("title %q", b.titleText)
+	}
+	// Within the first seconds Previous goes back a song; later it
+	// restarts the song.
+	test.Tap(b.prev)
+	if c.cur != first {
+		t.Fatal("previous")
+	}
+	pl.SeekMusic(int64(1.5 * sound.SampleRate)) // pretend it played on
+	test.Tap(b.next)
+	pl.SeekMusic(int64(1.5 * sound.SampleRate))
+	if pos, _ := c.position(); pos < time.Second {
+		t.Fatalf("at %v", pos)
+	}
+	test.Tap(b.play)
+	if c.playing {
+		t.Fatal("paused")
+	}
+
+	// The state is remembered, paused where it was.
+	c2 := newMusicCtl(u)
+	if c2.cur != c.cur || c2.playing {
+		t.Fatalf("restored %d (playing %v), want %d paused", c2.cur, c2.playing, c.cur)
+	}
+	if pos, _ := c2.position(); pos < 1400*time.Millisecond || pos > 1600*time.Millisecond {
+		t.Fatalf("restored at %v", pos)
+	}
+}
+
+// At the end of a song the next one plays; at the end of the list (repeat
+// off) the music stops at the top of the list.
+func TestMusicPlaysThroughTheList(t *testing.T) {
+	u, pl := musicUI(t)
+	addSongs(t, u)
+	c := u.music
+	first := c.cur
+	c.play()
+	buf := make([]byte, 4096)
+	playOut := func() uint64 {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			pl.Read(buf)
+			select {
+			case id := <-pl.MusicEnded():
+				return id
+			default:
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the song never ended")
+			}
+		}
+	}
+	c.ended(playOut())
+	if c.cur == first || !c.playing {
+		t.Fatal("the second song plays")
+	}
+	c.ended(playOut())
+	if c.playing || c.cur != first || c.loaded != 0 {
+		t.Fatalf("stopped at the top: playing %v, current %d", c.playing, c.cur)
+	}
+
+	// Repeat one plays the song again.
+	c.cycleRepeat()
+	c.cycleRepeat()
+	if c.q.Repeat != music.RepeatOne || u.dash.music.repeat.badge != "1" {
+		t.Fatal("repeat one, marked 1")
+	}
+	c.play()
+	c.ended(playOut())
+	if c.cur != first || !c.playing {
+		t.Fatal("repeat one")
+	}
+}
+
+func TestMusicSeekVolumeAndFavourite(t *testing.T) {
+	u, pl := musicUI(t)
+	addSongs(t, u)
+	c, b := u.music, u.dash.music
+	// Seeking before playing starts the song there.
+	test.TapAt(b.seek, fyne.NewPos(b.seek.Size().Width/2, 6))
+	if pos, length := c.position(); pos < length*4/10 || pos > length*6/10 {
+		t.Fatalf("at %v of %v", pos, length)
+	}
+	c.play()
+	if _, at, _ := pl.MusicPosition(); at < sound.SampleRate*4/10 {
+		t.Fatalf("started at frame %d", at)
+	}
+
+	b.vol.SetValue(0.3)
+	if c.vol != 0.3 {
+		t.Fatal("volume")
+	}
+	if !b.sliderShown {
+		t.Fatal("a 1280 px window has room for the slider")
+	}
+	test.Tap(b.speaker)
+	if !c.muted || b.vol.Value != 0 {
+		t.Fatal("the speaker mutes")
+	}
+	test.Tap(b.speaker)
+	if c.muted || b.vol.Value != 0.3 {
+		t.Fatal("and unmutes, back to the volume")
+	}
+
+	test.Tap(b.star)
+	if tr, _ := c.track(); !tr.Favourite || !b.star.lit {
+		t.Fatal("the star marks the song a favourite")
+	}
+	c.setFavouritesOnly(true)
+	if c.q.Len() != 1 {
+		t.Fatal("favourites only")
+	}
+}
+
+// The bar fits the narrowest Home window: it gives up the slider, then
+// shuffle and repeat, and its parts never overlap.
+func TestMusicBarOnANarrowWindow(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	b := u.dash.music
+	narrowest := u.w.Content().MinSize().Width
+	if narrowest > 1200 {
+		t.Fatalf("Home needs %v px of width", narrowest)
+	}
+	for _, w := range []float32{1280, 1100, narrowest} {
+		u.w.Resize(fyne.NewSize(w, 760))
+		size := b.box.Size()
+		var parts []fyne.CanvasObject
+		for _, o := range b.box.Objects {
+			if o.Visible() && o != b.coverBg && o != b.note && o != b.cover {
+				parts = append(parts, o)
+			}
+		}
+		for i, a := range parts {
+			if a.Position().X < 0 || a.Position().X+a.Size().Width > size.Width+0.5 {
+				t.Errorf("width %v: a part sticks out of the bar (%v + %v of %v)", w, a.Position().X, a.Size().Width, size.Width)
+			}
+			for _, o := range parts[i+1:] {
+				ap, as, op, os := a.Position(), a.Size(), o.Position(), o.Size()
+				if ap.X < op.X+os.Width-0.5 && op.X < ap.X+as.Width-0.5 && ap.Y < op.Y+os.Height-0.5 && op.Y < ap.Y+as.Height-0.5 {
+					t.Errorf("width %v: parts overlap at %v and %v", w, ap, op)
+				}
+			}
+		}
+	}
+	// The narrowest Home keeps the controls; the name may go.
+	for _, o := range []*musicButton{b.prev, b.play, b.next, b.list} {
+		if !o.Visible() {
+			t.Fatal("the narrowest Home keeps the controls and the song list")
+		}
+	}
+	// The default window keeps the name, shuffle and repeat; the speaker
+	// opens a volume slider.
+	u.w.Resize(fyne.NewSize(1100, 760))
+	if !b.title.Visible() || !b.shuffle.Visible() || !b.repeat.Visible() || b.vol.Visible() {
+		t.Fatal("at 1100 px: name, shuffle and repeat, no slider")
+	}
+	u.w.Resize(fyne.NewSize(1280, 760))
+	if !b.vol.Visible() || !b.shuffle.Visible() {
+		t.Fatal("wide: everything shows")
+	}
+}
+
+func TestMusicList(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	c := u.music
+	u.showMusicList()
+	if c.listChanged == nil {
+		t.Fatal("the list follows changes while open")
+	}
+	second := c.tracks()[1]
+	c.pick(second.ID)
+	if c.cur != second.ID || !c.playing {
+		t.Fatal("picking a song plays it")
+	}
+	c.remove(second.ID)
+	if len(c.tracks()) != 1 || c.cur == second.ID {
+		t.Fatalf("removed: %d songs, current %d", len(c.tracks()), c.cur)
+	}
+	if _, err := os.Stat(u.svc.MusicPath(second)); !os.IsNotExist(err) {
+		t.Fatal("its copy is deleted")
+	}
+	if !strings.Contains(u.dash.music.titleText, "Lazy Sunday") {
+		t.Fatalf("the remaining song is current: %q", u.dash.music.titleText)
+	}
+}

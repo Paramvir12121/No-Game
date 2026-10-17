@@ -30,6 +30,7 @@ type dashPage struct {
 	panels []*dockPanel
 	notes  *keyEntry
 	sounds *soundsPanel
+	music  *musicBar
 	lock   *navButton
 	full   *navButton // full screen on and off
 
@@ -100,8 +101,11 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
 	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, p.clockWidth()) })
 
+	// The music player sits in the dock row, between the docks.
+	p.music = newMusicBar(u.music)
+
 	// Panels the bottom docks show and hide (like the reference app): the
-	// clock and sounds on the left, the rest on the right.
+	// clock, sounds and music on the left, the rest on the right.
 	p.panels = []*dockPanel{
 		{key: "tasks", icon: iconTasksDock, on: true},
 		{key: "timer", icon: iconTomato, on: true},
@@ -109,13 +113,16 @@ func newDashPage(u *UI) *dashPage {
 		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
 		{key: "clock", icon: iconBreak, on: true, left: true},
 		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
+		{key: "music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
 	leftDock, dock := container.NewHBox(), container.NewHBox()
 	for _, dp := range p.panels {
 		dp := dp
-		dp.obj = p.board.item(dp.key).obj
+		if it := p.board.item(dp.key); it != nil {
+			dp.obj = it.obj
+		}
 		if v, ok := saved[dp.key]; ok {
 			dp.on = v
 		}
@@ -156,8 +163,9 @@ func newDashPage(u *UI) *dashPage {
 
 	// A 10px margin to the window edge.
 	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
-		container.NewBorder(nil, nil, leftDock, container.NewHBox(container.NewCenter(p.lock),
-			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full))))
+		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(container.NewCenter(p.lock),
+			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full)),
+			container.New(&musicSlot{}, p.music.obj)))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
@@ -304,7 +312,8 @@ func (p *dashPage) resetLayout() {
 	}
 }
 
-// dockPanel is one dashboard panel and its dock button.
+// dockPanel is one dashboard panel and its dock button. obj is set for a
+// panel that isn't on the board (the music bar).
 type dockPanel struct {
 	key  string
 	icon fyne.Resource
@@ -330,8 +339,12 @@ func (p *dashPage) toggle(dp *dockPanel) {
 	if err := p.u.svc.SavePref("dash.panels", state); err != nil {
 		showErr(p.u.w, err)
 	}
+	it := p.board.item(dp.key)
+	if it == nil { // not a board panel (the music bar)
+		return
+	}
 	if dp.on {
-		p.board.yield(p.board.item(dp.key)) // take free space, don't push others
+		p.board.yield(it) // take free space, don't push others
 	}
 	p.board.relayout()
 	if dp.on {
@@ -1107,4 +1120,29 @@ func (l firstDrawnLast) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 
 func (l firstDrawnLast) MinSize(objs []fyne.CanvasObject) fyne.Size {
 	return layout.NewVBoxLayout().MinSize(l.rows(objs))
+}
+
+// musicSlot centres the music bar between the docks, at most musicBarMaxW
+// wide, and gives it its height. It asks for no more width than the bar's
+// narrowest arrangement, so the bar never makes the window wider.
+type musicSlot struct{}
+
+func (musicSlot) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for _, o := range objs {
+		w := min(size.Width-16, musicBarMaxW)
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos((size.Width-w)/2, (size.Height-h)/2))
+		o.Resize(fyne.NewSize(w, h))
+	}
+}
+
+func (musicSlot) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for _, o := range objs {
+		if o.Visible() {
+			m := o.MinSize()
+			s = fyne.NewSize(max(s.Width, m.Width+16), max(s.Height, m.Height))
+		}
+	}
+	return s
 }

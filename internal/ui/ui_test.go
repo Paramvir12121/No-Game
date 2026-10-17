@@ -1,9 +1,11 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"image"
 	"image/png"
+	"io"
 	"math"
 	"os"
 	"path/filepath"
@@ -22,6 +24,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/platform"
+	"nogame/internal/sound"
 	"nogame/internal/store"
 )
 
@@ -54,7 +57,20 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	}
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}} // never the real audio device
+	u.music.setPlayer(newSilentPlayer())
 	return u, st
+}
+
+// silentDevice is an audio device that plays nothing: the mixer is only
+// read when a test reads it.
+type silentDevice struct{}
+
+func (silentDevice) Play() error { return nil }
+func (silentDevice) Pause()      {}
+
+func newSilentPlayer() *sound.Player {
+	return sound.NewPlayerWith(func(string) ([]byte, error) { return nil, errors.New("no ambient sounds in tests") },
+		func(io.Reader) (sound.Device, error) { return silentDevice{}, nil })
 }
 
 // TestAllPagesBuildAndFitTheWindow checks that no page asks for more
@@ -261,7 +277,7 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
 	d2 := u2.dash
 	for _, p := range d2.panels {
-		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true}[p.key]
+		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true, "music": true}[p.key]
 		if p.obj.Visible() != want || p.btn.selected != want {
 			t.Errorf("%s visible=%v want %v", p.key, p.obj.Visible(), want)
 		}
@@ -733,11 +749,12 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	// Sounds and clock sit at the bottom left; the rest, the lock and the
-	// full-screen button at the bottom right, full screen in the corner.
+	// Sounds, clock and music sit at the bottom left; the rest, the lock
+	// and the full-screen button at the bottom right, full screen in the
+	// corner.
 	mid := u.w.Canvas().Size().Width / 2
 	for _, p := range d.panels {
-		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock") {
+		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock" || p.key == "music") {
 			t.Errorf("%s button at x=%v", p.key, abs(p.btn).X)
 		}
 	}

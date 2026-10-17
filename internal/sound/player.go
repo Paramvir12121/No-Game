@@ -71,10 +71,6 @@ func (p *Player) StopAll() {
 	p.update(0)
 }
 
-// Music is the music voice. After changing whether it plays, call
-// MusicChanged so the device starts or pauses with it.
-func (p *Player) Music() *Music { return p.Mixer.music }
-
 // PlayMusic makes s the song (see Music.Load) and starts the device if it
 // plays.
 func (p *Player) PlayMusic(s Stream, gain float64, at int64, play bool) (uint64, error) {
@@ -94,8 +90,17 @@ func (p *Player) StopMusic() {
 	p.update(0)
 }
 
-// MusicChanged starts or pauses the device to match the music.
-func (p *Player) MusicChanged() error { return p.update(p.setWait) }
+// SetMusicVolume sets the music's volume from 0 to 1.
+func (p *Player) SetMusicVolume(v float64) { p.Mixer.music.SetVolume(v) }
+
+// SeekMusic moves the song to frame.
+func (p *Player) SeekMusic(frame int64) { p.Mixer.music.SeekTo(frame) }
+
+// MusicPosition is the song's id, position and length (see Music.Position).
+func (p *Player) MusicPosition() (id uint64, pos, length int64) { return p.Mixer.music.Position() }
+
+// MusicEnded receives the id of each song that plays to its end.
+func (p *Player) MusicEnded() <-chan uint64 { return p.Mixer.music.Ended() }
 
 // update plays the device while any sound is on and pauses it once the
 // last one has faded out. If the device must be opened first, it waits at
