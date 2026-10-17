@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -30,6 +31,15 @@ func musicUI(t *testing.T) (*UI, *sound.Player) {
 	u.music.setPlayer(pl)
 	u.music.stopListening()
 	u.music.every = func(time.Duration, func()) func() { return func() {} }
+	// The song playing at the end is closed before the temporary folders
+	// are removed (Windows can't delete an open file). Linux can, so there
+	// the test checks that no song is left open.
+	t.Cleanup(func() {
+		pl.StopMusic()
+		if open := openSongFiles(u.svc.MusicDir()); len(open) > 0 {
+			t.Errorf("songs still open after stopping: %v", open)
+		}
+	})
 	u.Show()
 	u.w.Resize(fyne.NewSize(1280, 760))
 	return u, pl
@@ -333,4 +343,20 @@ func TestMusicInTheTrayMenu(t *testing.T) {
 	if u.music.playing {
 		t.Fatal("paused from the tray")
 	}
+}
+
+// openSongFiles lists the files in dir this process has open (Linux only;
+// elsewhere nil).
+func openSongFiles(dir string) []string {
+	if runtime.GOOS != "linux" {
+		return nil
+	}
+	fds, _ := os.ReadDir("/proc/self/fd")
+	var out []string
+	for _, fd := range fds {
+		if target, err := os.Readlink(filepath.Join("/proc/self/fd", fd.Name())); err == nil && strings.HasPrefix(target, dir+string(filepath.Separator)) {
+			out = append(out, target)
+		}
+	}
+	return out
 }

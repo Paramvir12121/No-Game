@@ -46,6 +46,7 @@ type song struct {
 	wake   chan struct{}
 	quit   chan struct{}
 	closed bool
+	gone   chan struct{} // closed once the decoder has closed the file
 }
 
 func newMusic() *Music {
@@ -54,36 +55,49 @@ func newMusic() *Music {
 
 // Load makes s the song, at frame at, playing or paused, and returns its
 // id. gain evens out its loudness (see Measure). The song before it, if
-// any, is closed.
+// any, is closed, and its file with it, before Load returns.
 func (m *Music) Load(s Stream, gain float64, at int64, play bool) uint64 {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.closeLocked()
+	old := m.closeLocked()
 	m.nextID++
 	sg := &song{id: m.nextID, s: s, gain: float32(gain), ring: make([]float32, 2*musicAhead),
-		length: s.Len(), seekTo: -1, wake: make(chan struct{}, 1), quit: make(chan struct{})}
+		length: s.Len(), seekTo: -1, wake: make(chan struct{}, 1), quit: make(chan struct{}), gone: make(chan struct{})}
 	if at > 0 {
 		sg.seekTo, sg.pos = at, at
 	}
 	m.cur, m.playing, m.gain = sg, play, 0 // the new song fades in
 	go m.decode(sg)
+	m.mu.Unlock()
+	<-old
 	return sg.id
 }
 
-// Stop closes the song.
+// Stop closes the song, and its file, before it returns: Windows can't
+// delete a file that is still open.
 func (m *Music) Stop() {
 	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.closeLocked()
+	old := m.closeLocked()
 	m.playing = false
+	m.mu.Unlock()
+	<-old
 }
 
-func (m *Music) closeLocked() {
-	if m.cur != nil && !m.cur.closed {
-		m.cur.closed = true
-		close(m.cur.quit)
-	}
+// closeLocked tells the song's decoder to stop and returns a channel
+// closed once it has closed the file (m.mu held; wait without it, as the
+// decoder takes it).
+func (m *Music) closeLocked() <-chan struct{} {
+	sg := m.cur
 	m.cur = nil
+	if sg == nil {
+		done := make(chan struct{})
+		close(done)
+		return done
+	}
+	if !sg.closed {
+		sg.closed = true
+		close(sg.quit)
+	}
+	return sg.gone
 }
 
 // SetPlaying plays or pauses the song (ramped, so it never clicks).
@@ -166,6 +180,7 @@ func poke(c chan struct{}) {
 
 // decode keeps sg's buffer full until the song is closed.
 func (m *Music) decode(sg *song) {
+	defer close(sg.gone)
 	defer sg.s.Close()
 	buf := make([]float32, 2*musicChunk)
 	empty := 0

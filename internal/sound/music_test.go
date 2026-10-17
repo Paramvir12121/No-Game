@@ -359,3 +359,28 @@ func TestPlayerStartsAndPausesTheDeviceForMusic(t *testing.T) {
 		t.Fatal("stopped")
 	}
 }
+
+// Stopping or replacing a song closes its file before returning, so it can
+// be deleted at once (Windows refuses to delete an open file).
+func TestMusicClosesItsFileWhenStopped(t *testing.T) {
+	m := newMusic()
+	open := func() *closingReader {
+		r := &closingReader{Reader: bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 1))}
+		s, err := Open(r, ".wav")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m.Load(s, 1, 0, true)
+		return r
+	}
+	a := open()
+	b := open()
+	if !a.closed {
+		t.Fatal("loading another song closes the one before")
+	}
+	m.Stop()
+	if !b.closed {
+		t.Fatal("stopping closes the song")
+	}
+	m.Stop() // nothing loaded: returns at once
+}
