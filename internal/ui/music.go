@@ -39,7 +39,6 @@ const (
 	musicPrefKey     = "music.state"
 	musicDefaultVol  = 0.6
 	musicRestartWait = 3 * time.Second // Previous after this restarts the song instead
-	musicTick        = 500 * time.Millisecond
 	musicSaveEvery   = 30 * time.Second
 )
 
@@ -64,10 +63,8 @@ type musicCtl struct {
 
 	listeners   []func()      // redraw what shows the player
 	listChanged func()        // the song list, while it is open
-	progress    []func()      // redraw only the position
 	stopTick    func()        // stops the ticker while playing
 	stopEnds    chan struct{} // stops listening to the current player
-	lastSave    time.Time
 
 	// every runs f on the UI thread every d until stopped (tests replace
 	// it).
@@ -122,10 +119,8 @@ func (c *musicCtl) stopListening() {
 	}
 }
 
-// onChange registers a redraw for any change; onProgress one for the
-// position moving while it plays.
-func (c *musicCtl) onChange(f func())   { c.listeners = append(c.listeners, f) }
-func (c *musicCtl) onProgress(f func()) { c.progress = append(c.progress, f) }
+// onChange registers a redraw for any change.
+func (c *musicCtl) onChange(f func()) { c.listeners = append(c.listeners, f) }
 
 func (c *musicCtl) changed() {
 	for _, f := range c.listeners {
@@ -446,26 +441,15 @@ func (c *musicCtl) save() {
 	if err := c.u.svc.SavePref(musicPrefKey, p); err != nil {
 		fyne.LogError("saving the music player's state", err)
 	}
-	c.lastSave = time.Now()
 }
 
-// startTicker moves the position on screen while music plays, and saves
-// where it is now and then (so a crash doesn't lose it).
+// startTicker saves where the song is now and then while it plays, so a
+// crash doesn't lose it.
 func (c *musicCtl) startTicker() {
 	if c.stopTick != nil {
 		return
 	}
-	c.stopTick = c.every(musicTick, func() {
-		if time.Since(c.lastSave) > musicSaveEvery {
-			c.save()
-		}
-		if !c.u.visible {
-			return
-		}
-		for _, f := range c.progress {
-			f()
-		}
-	})
+	c.stopTick = c.every(musicSaveEvery, c.save)
 }
 
 func (c *musicCtl) stopTicker() {

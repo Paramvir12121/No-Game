@@ -142,160 +142,6 @@ func (r *musicButtonRenderer) Objects() []fyne.CanvasObject {
 }
 func (r *musicButtonRenderer) Destroy() {}
 
-// ---------------------------------------------------------------- seek line
-
-// seekLine is the thin line along the bottom of the bar showing how far
-// the song has played. Clicking or dragging on it moves there; hovering
-// shows the time there.
-type seekLine struct {
-	widget.BaseWidget
-	c        *musicCtl
-	share    float32 // 0–1 played
-	hoverX   float32
-	hovered  bool
-	dragging bool
-	size     fyne.Size
-
-	track, fill *canvas.Rectangle
-	knob        *canvas.Circle
-	tipBg       *canvas.Rectangle
-	tipTxt      *canvas.Text
-}
-
-const seekLineH = 12 // its height; the line is at its bottom
-
-func newSeekLine(c *musicCtl) *seekLine {
-	s := &seekLine{c: c}
-	s.track = canvas.NewRectangle(color.Transparent)
-	s.track.CornerRadius = 1.5
-	s.fill = canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
-	s.fill.CornerRadius = 1.5
-	s.knob = canvas.NewCircle(theme.Color(theme.ColorNamePrimary))
-	s.tipBg = canvas.NewRectangle(color.Transparent)
-	s.tipBg.CornerRadius = 4
-	s.tipBg.StrokeWidth = 1
-	s.tipTxt = canvas.NewText("", theme.Color(theme.ColorNameForeground))
-	s.tipTxt.TextSize = theme.CaptionTextSize() + 1
-	for _, o := range []fyne.CanvasObject{s.knob, s.tipBg, s.tipTxt} {
-		o.Hide() // shown while hovered or dragged
-	}
-	s.ExtendBaseWidget(s)
-	return s
-}
-
-func (s *seekLine) shareAt(x float32) float32 {
-	if s.size.Width <= 0 {
-		return 0
-	}
-	return min(max(x/s.size.Width, 0), 1)
-}
-
-func (s *seekLine) Tapped(e *fyne.PointEvent) {
-	if s.c.empty() {
-		return
-	}
-	s.c.seek(float64(s.shareAt(e.Position.X)))
-}
-
-func (s *seekLine) Dragged(e *fyne.DragEvent) {
-	if s.c.empty() {
-		return
-	}
-	s.dragging, s.hovered, s.hoverX = true, true, e.Position.X
-	s.share = s.shareAt(e.Position.X) // follows the pointer; moves the song on release
-	s.Refresh()
-}
-
-func (s *seekLine) DragEnd() {
-	if s.dragging {
-		s.dragging = false
-		s.c.seek(float64(s.shareAt(s.hoverX)))
-	}
-}
-
-func (s *seekLine) MouseIn(e *desktop.MouseEvent) { s.MouseMoved(e) }
-func (s *seekLine) MouseMoved(e *desktop.MouseEvent) {
-	s.hovered, s.hoverX = !s.c.empty(), e.Position.X
-	s.Refresh()
-}
-func (s *seekLine) MouseOut() {
-	s.hovered = false
-	s.Refresh()
-}
-func (s *seekLine) Cursor() desktop.Cursor { return desktop.PointerCursor }
-
-// setShare moves the played part (not while it is being dragged).
-func (s *seekLine) setShare(v float32) {
-	if !s.dragging && v != s.share {
-		s.share = v
-		s.Refresh()
-	}
-}
-
-func (s *seekLine) CreateRenderer() fyne.WidgetRenderer { return &seekRenderer{s} }
-
-type seekRenderer struct{ s *seekLine }
-
-func (r *seekRenderer) Layout(size fyne.Size) {
-	s := r.s
-	s.size = size
-	thick := float32(2)
-	if s.hovered || s.dragging {
-		thick = 4
-	}
-	y := size.Height - thick - 1
-	s.track.Move(fyne.NewPos(0, y))
-	s.track.Resize(fyne.NewSize(size.Width, thick))
-	s.fill.Move(fyne.NewPos(0, y))
-	s.fill.Resize(fyne.NewSize(size.Width*s.share, thick))
-	k := float32(10)
-	s.knob.Move(fyne.NewPos(size.Width*s.share-k/2, y+thick/2-k/2))
-	s.knob.Resize(fyne.NewSize(k, k))
-
-	// The time under the pointer, above the line (over the bar).
-	_, length := s.c.position()
-	at := time.Duration(float64(s.shareAt(s.hoverX)) * float64(length))
-	s.tipTxt.Text = fmt.Sprintf("%s / %s", songTime(at), songTime(length))
-	ts := s.tipTxt.MinSize()
-	pad := float32(5)
-	w, h := ts.Width+2*pad, ts.Height+2*pad
-	x := min(max(s.hoverX-w/2, 0), size.Width-w)
-	ty := y - h - 6
-	s.tipBg.Move(fyne.NewPos(x, ty))
-	s.tipBg.Resize(fyne.NewSize(w, h))
-	s.tipTxt.Move(fyne.NewPos(x+pad, ty+pad))
-}
-
-func (r *seekRenderer) MinSize() fyne.Size { return fyne.NewSize(40, seekLineH) }
-
-func (r *seekRenderer) Refresh() {
-	s := r.s
-	s.track.FillColor = pick(variant(), color.NRGBA{A: 0x22}, color.NRGBA{R: 255, G: 255, B: 255, A: 0x26})
-	s.fill.FillColor = theme.Color(theme.ColorNamePrimary)
-	s.knob.FillColor = theme.Color(theme.ColorNamePrimary)
-	s.tipBg.FillColor = theme.Color(theme.ColorNameOverlayBackground)
-	s.tipBg.StrokeColor = cBaseline()
-	s.tipTxt.Color = theme.Color(theme.ColorNameForeground)
-	show := s.hovered || s.dragging
-	for _, o := range []fyne.CanvasObject{s.knob, s.tipBg, s.tipTxt} {
-		if show {
-			o.Show()
-		} else {
-			o.Hide()
-		}
-	}
-	r.Layout(s.size)
-	for _, o := range r.Objects() {
-		o.Refresh()
-	}
-}
-
-func (r *seekRenderer) Objects() []fyne.CanvasObject {
-	s := r.s
-	return []fyne.CanvasObject{s.track, s.fill, s.knob, s.tipBg, s.tipTxt}
-}
-func (r *seekRenderer) Destroy() {}
-
 // songTime is 3:07, or 1:02:03 past an hour.
 func songTime(d time.Duration) string {
 	s := int(d.Round(time.Second) / time.Second)
@@ -309,8 +155,8 @@ func songTime(d time.Duration) string {
 
 // musicBar is the music player on Home, in the row of dock buttons at the
 // bottom: the song (cover, title, artist and album), the controls in the
-// middle, and the star, volume and song list on the right, with the
-// position along its bottom edge. On a narrow window it gives up the
+// middle, and the star, volume and song list on the right. On a narrow
+// window it gives up the
 // volume slider (the speaker then opens one), then shuffle and repeat,
 // then the song's name.
 type musicBar struct {
@@ -327,7 +173,6 @@ type musicBar struct {
 	shuffle, prev, play, next, repeat *musicButton
 	star, speaker, list               *musicButton
 	vol                               *widget.Slider
-	seek                              *seekLine
 
 	titleText, subText string
 	coverPath          string
@@ -377,16 +222,11 @@ func newMusicBar(c *musicCtl) *musicBar {
 			c.setVolume(v)
 		}
 	}
-	b.seek = newSeekLine(c)
 
 	b.box = container.New(&musicBarLayout{b}, b.coverBg, b.note, b.cover, b.title, b.sub,
 		b.shuffle, b.prev, b.play, b.next, b.repeat, b.star, b.speaker, b.vol, b.list)
-	panel := glassPad(b.box, 6, 6, 10, 10)
-	// The seek line lies along the bottom edge, over the glass, and is
-	// drawn last so its time tip shows over the buttons.
-	b.obj = container.New(&musicBarFrame{b}, panel, b.seek)
+	b.obj = glassPad(b.box, 6, 6, 10, 10)
 	c.onChange(b.update)
-	c.onProgress(b.progress)
 	b.update()
 	return b
 }
@@ -479,31 +319,7 @@ func (b *musicBar) update() {
 		b.setting = false
 	}
 	b.box.Refresh() // texts are shortened to the room they get
-	b.progress()
 }
-
-// progress moves the seek line.
-func (b *musicBar) progress() {
-	pos, length := b.c.position()
-	share := float32(0)
-	if length > 0 {
-		share = float32(pos) / float32(length)
-	}
-	b.seek.setShare(share)
-}
-
-// musicBarFrame puts the glass panel at the top and the seek line along
-// its bottom edge, inside the rounded corners.
-type musicBarFrame struct{ b *musicBar }
-
-func (l *musicBarFrame) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	objs[0].Move(fyne.NewPos(0, 0))
-	objs[0].Resize(size)
-	objs[1].Move(fyne.NewPos(glassRadius, size.Height-seekLineH+1))
-	objs[1].Resize(fyne.NewSize(max(size.Width-2*glassRadius, 0), seekLineH))
-}
-
-func (l *musicBarFrame) MinSize(objs []fyne.CanvasObject) fyne.Size { return objs[0].MinSize() }
 
 // musicBarLayout places the bar's parts. The controls are centred when
 // there is room; on a narrow bar the slider goes first, then shuffle and

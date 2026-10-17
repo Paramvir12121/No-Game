@@ -206,12 +206,12 @@ func TestMusicPlaysThroughTheList(t *testing.T) {
 	}
 }
 
-func TestMusicSeekVolumeAndFavourite(t *testing.T) {
+func TestMusicResumeVolumeAndFavourite(t *testing.T) {
 	u, pl := musicUI(t)
 	addSongs(t, u)
 	c, b := u.music, u.dash.music
-	// Seeking before playing starts the song there.
-	test.TapAt(b.seek, fyne.NewPos(b.seek.Size().Width/2, 6))
+	// A song paused halfway (a remembered position) plays on from there.
+	c.seek(0.5)
 	if pos, length := c.position(); pos < length*4/10 || pos > length*6/10 {
 		t.Fatalf("at %v of %v", pos, length)
 	}
