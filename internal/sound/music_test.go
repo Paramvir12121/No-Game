@@ -8,6 +8,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -106,10 +107,10 @@ func middleRMS(x []float32) float64 {
 
 type closingReader struct {
 	*bytes.Reader
-	closed bool
+	closed atomic.Bool // set by the song's decoder goroutine, read by the test
 }
 
-func (c *closingReader) Close() error { c.closed = true; return nil }
+func (c *closingReader) Close() error { c.closed.Store(true); return nil }
 
 func TestDecodersGiveStereoAtTheMixRate(t *testing.T) {
 	cases := []struct {
@@ -151,7 +152,7 @@ func TestDecodersGiveStereoAtTheMixRate(t *testing.T) {
 				t.Fatal("both channels carry the sine")
 			}
 			s.Close()
-			if !r.closed {
+			if !r.closed.Load() {
 				t.Fatal("closing the stream closes the file")
 			}
 		})
@@ -377,11 +378,11 @@ func TestMusicClosesItsFileWhenStopped(t *testing.T) {
 	}
 	a := open()
 	b := open()
-	if !a.closed {
+	if !a.closed.Load() {
 		t.Fatal("loading another song closes the one before")
 	}
 	m.Stop()
-	if !b.closed {
+	if !b.closed.Load() {
 		t.Fatal("stopping closes the song")
 	}
 	m.Stop() // nothing loaded: returns at once
@@ -408,7 +409,7 @@ func TestMusicSwitchCrossfades(t *testing.T) {
 	last := samples(t, m, 1)[0]
 	b, _ := open()
 	m.music.Load(b, 1, 0, true)
-	if ra.closed {
+	if ra.closed.Load() {
 		t.Fatal("the song heard is faded out, not cut")
 	}
 	waitDecoded(t, m.music, 2*(musicAhead-musicChunk))
@@ -422,7 +423,7 @@ func TestMusicSwitchCrossfades(t *testing.T) {
 		t.Fatalf("a jump of %.3f at the switch", maxStep)
 	}
 	deadline := time.Now().Add(time.Second)
-	for !ra.closed {
+	for !ra.closed.Load() {
 		if time.Now().After(deadline) {
 			t.Fatal("the faded song's file is closed")
 		}
@@ -445,7 +446,7 @@ func TestMusicStopClosesAFadingSong(t *testing.T) {
 	b, _ := Open(bytes.NewReader(wav(44100, 2, 16, false, 440, 0.5, 2)), ".wav")
 	m.music.Load(b, 1, 0, true)
 	m.music.Stop()
-	if !r.closed || m.Active() {
+	if !r.closed.Load() || m.Active() {
 		t.Fatal("stopped and closed")
 	}
 }
