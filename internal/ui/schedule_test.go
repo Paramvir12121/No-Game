@@ -62,8 +62,9 @@ func TestBlockEditorKeepsInputOnError(t *testing.T) {
 	}
 }
 
-// Changing a block that is blocking right now asks for the password in the
-// editor, and a wrong one doesn't throw the changes away.
+// Weakening a block that is blocking right now asks for the password in the
+// editor, and a wrong one doesn't throw the changes away. Renaming it
+// doesn't ask.
 func TestBlockEditorAsksForThePassword(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -84,7 +85,19 @@ func TestBlockEditorAsksForThePassword(t *testing.T) {
 		t.Skip("the block isn't active")
 	}
 	u.sched.editDialog(sc)
-	entryWith(t, u, "Now").SetText("Later")
+	entryWith(t, u, "Now").SetText("Renamed")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatalf("renaming doesn't need the password; error %q", dialogError(u))
+	}
+	sc.Title = "Renamed"
+	u.sched.editDialog(sc)
+	entryWith(t, u, "Renamed").SetText("Later")
+	for _, c := range deepFind[*widget.Check](u.w.Canvas().Overlays().Top()) {
+		if c.Text == "Enabled" {
+			c.SetChecked(false)
+		}
+	}
 	test.Tap(dialogButton(t, u, "Save"))
 	pw, _ := u.w.Canvas().Focused().(*widget.Entry)
 	if pw == nil || !pw.Password || dialogError(u) == "" {
@@ -101,8 +114,8 @@ func TestBlockEditorAsksForThePassword(t *testing.T) {
 		t.Fatalf("saved with the password; error %q", dialogError(u))
 	}
 	for _, s := range u.svc.Schedules() {
-		if s.ID == sc.ID && s.Title != "Later" {
-			t.Fatalf("title %q", s.Title)
+		if s.ID == sc.ID && (s.Title != "Later" || s.Enabled) {
+			t.Fatalf("title %q, enabled %v", s.Title, s.Enabled)
 		}
 	}
 }
