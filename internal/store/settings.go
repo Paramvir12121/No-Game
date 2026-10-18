@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"nogame/internal/model"
 )
@@ -64,4 +65,36 @@ func (s *Store) Settings() (model.Settings, error) {
 func (s *Store) SaveSettings(st model.Settings) error {
 	st.Sanitize()
 	return s.SetJSON(settingsKey, st)
+}
+
+// EarliestRecord returns when the first thing in the database was
+// recorded: time worked, a Pomodoro, a block, a task created or ticked, or
+// app or website use (recorded by local day, which counts as its noon:
+// only the day matters). ok is false when nothing is recorded.
+func (s *Store) EarliestRecord() (t time.Time, ok bool, err error) {
+	var at sql.NullInt64
+	if err := s.db.QueryRow(`SELECT MIN(t) FROM (
+		SELECT MIN(start_at) AS t FROM time_entries WHERE start_at > 0
+		UNION ALL SELECT MIN(started_at) FROM focus_sessions WHERE started_at > 0
+		UNION ALL SELECT MIN(at) FROM block_events WHERE at > 0
+		UNION ALL SELECT MIN(created_at) FROM tasks WHERE created_at > 0
+		UNION ALL SELECT MIN(at) FROM task_log WHERE at > 0)`).Scan(&at); err != nil {
+		return time.Time{}, false, err
+	}
+	if at.Valid {
+		t, ok = time.Unix(at.Int64, 0), true
+	}
+	var day sql.NullString
+	if err := s.db.QueryRow(`SELECT MIN(d) FROM (SELECT MIN(day) AS d FROM app_usage UNION ALL SELECT MIN(day) FROM site_usage)`).Scan(&day); err != nil {
+		return time.Time{}, false, err
+	}
+	if day.Valid {
+		if d, err := time.Parse(DayLayout, day.String); err == nil {
+			d = time.Date(d.Year(), d.Month(), d.Day(), 12, 0, 0, 0, time.Local) // noon always exists
+			if !ok || d.Before(t) {
+				t, ok = d, true
+			}
+		}
+	}
+	return t, ok, nil
 }

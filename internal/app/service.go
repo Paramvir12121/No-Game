@@ -67,6 +67,7 @@ const (
 	kvFocusState = "focus.state"
 	kvManual     = "manual.focus"
 	kvSeeded     = "seeded"
+	kvFirstUse   = "first.use" // unix seconds: when the user started using the app
 )
 
 // Service is the application core.
@@ -145,6 +146,7 @@ func New(o Options) (*Service, error) {
 	if err := s.seed(); err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
 	}
+	s.FirstUse() // saved now on first run, worked out once for older databases
 	if err := s.reload(); err != nil {
 		return nil, err
 	}

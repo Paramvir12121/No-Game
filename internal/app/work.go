@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -465,9 +466,35 @@ func (s *Service) liveEntries() []model.TimeEntry {
 	return []model.TimeEntry{{TaskID: fs.TaskID, Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
 }
 
-// Report computes stats for local days [from, to).
+// Report computes stats for local days [from, to). Its daily averages
+// count the days since the user started using No-Game.
 func (s *Service) Report(from, to time.Time) (*stats.Report, error) {
-	return stats.Compute(shownStore{s.st, s}, from, to, s.now(), s.liveEntries())
+	r, err := stats.Compute(shownStore{s.st, s}, from, to, s.now(), s.liveEntries())
+	if err == nil {
+		r.AverageSince(s.FirstUse())
+	}
+	return r, err
+}
+
+// FirstUse returns when the user started using No-Game: saved when the
+// app is first set up or, in a database from before that was saved, the
+// earliest thing recorded (saved then, so it is worked out once).
+func (s *Service) FirstUse() time.Time {
+	if v, ok, err := s.st.GetKV(kvFirstUse); err == nil && ok {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return time.Unix(n, 0)
+		}
+	}
+	first := s.now()
+	if t, ok, err := s.st.EarliestRecord(); err != nil {
+		return time.Time{} // not known: averages over the whole range
+	} else if ok && t.Before(first) {
+		first = t
+	}
+	if err := s.st.SetKV(kvFirstUse, strconv.FormatInt(first.Unix(), 10)); err != nil {
+		s.log.Warn("save first use", "err", err)
+	}
+	return first
 }
 
 // Today summarises the current day for the dashboard.

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,5 +46,29 @@ func TestStatsRefreshWhileOpen(t *testing.T) {
 	}
 	if len(waiting) != 1 {
 		t.Fatal("no redraw while another page shows")
+	}
+}
+
+// The daily averages say when they count only the days since the user
+// started.
+func TestStatsAverageSinceStart(t *testing.T) {
+	u, st := newTestUIStore(t)
+	started := stats.AddDays(time.Now(), -11)
+	st.SetKV("first.use", strconv.FormatInt(started.Unix(), 10))
+	u.Show()
+	u.showPage(pageStats)
+	p := u.stats
+	p.rng.SetSelected("Year")
+	for _, tile := range []*statTile{p.avgT, p.prodAvgT} {
+		if got := tile.sub.full; !strings.HasPrefix(got, "over the 12 days since you started") {
+			t.Errorf("year: average says %q", got)
+		}
+	}
+	if p.report.AvgDays != 12 {
+		t.Errorf("year averages over %d days", p.report.AvgDays)
+	}
+	p.rng.SetSelected("7 days")
+	if got := p.avgT.sub.full; strings.Contains(got, "since you started") {
+		t.Errorf("7 days: average says %q", got)
 	}
 }

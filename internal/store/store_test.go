@@ -389,3 +389,20 @@ func TestTimerThroughSleep(t *testing.T) {
 		t.Fatalf("stopped awake: %+v", got)
 	}
 }
+
+func TestEarliestRecord(t *testing.T) {
+	s := open(t)
+	if _, ok, err := s.EarliestRecord(); ok || err != nil {
+		t.Fatalf("empty database: ok=%v err=%v", ok, err)
+	}
+	at := time.Date(2026, 10, 6, 9, 0, 0, 0, time.Local)
+	s.SaveTask(model.Task{Title: "Read", CreatedAt: at})
+	s.StartFocusSession(model.FocusSession{Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: at.Add(-time.Hour)})
+	if got, ok, _ := s.EarliestRecord(); !ok || !got.Equal(at.Add(-time.Hour)) {
+		t.Fatalf("earliest %v, want the Pomodoro at 8:00", got)
+	}
+	s.AddAppUsage("2026-10-05", map[string]int{"code.exe": 60})
+	if got, _, _ := s.EarliestRecord(); got.Format(DayLayout) != "2026-10-05" {
+		t.Fatalf("earliest %v, want the day of the app time", got)
+	}
+}
