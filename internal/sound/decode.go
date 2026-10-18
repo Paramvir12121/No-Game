@@ -18,6 +18,16 @@ import (
 // ErrUnsupported is returned for audio files that can't be played.
 var ErrUnsupported = errors.New("not an MP3, Ogg Vorbis or WAV file")
 
+// UnplayableError is returned for a file holding a known kind of audio
+// the player can't play, told from its first bytes whatever its name (an
+// .ogg file holding Opus, say). It counts as ErrUnsupported.
+type UnplayableError struct {
+	Kind string // "Opus", "FLAC", "Speex", "M4A", "WMA" or "AIFF"
+}
+
+func (e *UnplayableError) Error() string        { return e.Kind + " audio can't be played" }
+func (e *UnplayableError) Is(target error) bool { return target == ErrUnsupported }
+
 // Stream is a piece of music decoded to interleaved stereo float32 at
 // SampleRate, whatever the file's own rate and channels.
 type Stream interface {
@@ -60,11 +70,18 @@ func Open(r io.ReadSeeker, ext string) (Stream, error) {
 // openSource opens the decoder for r's format, in the file's own rate and
 // channels.
 func openSource(r io.ReadSeeker, ext string) (source, error) {
-	head := make([]byte, 12)
+	head := make([]byte, sniffLen)
 	n, _ := io.ReadFull(r, head)
 	head = head[:n]
+	kind := sniff(head)
+	if kind == "" && bytes.HasPrefix(head, []byte("ID3")) {
+		kind = sniffPastID3(r, head)
+	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return nil, err
+	}
+	if kind != "" {
+		return nil, &UnplayableError{kind}
 	}
 	var src source
 	var err error
@@ -85,6 +102,59 @@ func openSource(r io.ReadSeeker, ext string) (source, error) {
 		return nil, fmt.Errorf("%w (%d Hz, %d channels)", ErrUnsupported, src.rate(), src.channels())
 	}
 	return src, nil
+}
+
+// sniffLen is how much of a file sniff looks at: an Ogg page's header
+// with the longest segment table, and the start of its first packet.
+const sniffLen = 27 + 255 + 8
+
+// sniff tells kinds of audio that can't be played from a file's first
+// bytes: "" for anything else (which may play, or not).
+func sniff(head []byte) string {
+	switch {
+	case bytes.HasPrefix(head, []byte("fLaC")):
+		return "FLAC"
+	case len(head) >= 12 && string(head[4:8]) == "ftyp":
+		return "M4A"
+	case len(head) >= 12 && string(head[:4]) == "FORM" && (string(head[8:12]) == "AIFF" || string(head[8:12]) == "AIFC"):
+		return "AIFF"
+	case bytes.HasPrefix(head, []byte{0x30, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11}): // the ASF header's GUID
+		return "WMA"
+	case bytes.HasPrefix(head, []byte("OggS")) && len(head) >= 27:
+		// The first page holds the stream's first packet, which names
+		// its codec.
+		p := head[min(27+int(head[26]), len(head)):]
+		switch {
+		case bytes.HasPrefix(p, []byte("OpusHead")):
+			return "Opus"
+		case bytes.HasPrefix(p, []byte("\x7fFLAC")):
+			return "FLAC"
+		case bytes.HasPrefix(p, []byte("Speex   ")):
+			return "Speex"
+		}
+	}
+	return ""
+}
+
+// sniffPastID3 sniffs what follows an ID3v2 tag: FLAC files are sometimes
+// tagged that way too. r is left anywhere.
+func sniffPastID3(r io.ReadSeeker, head []byte) string {
+	if len(head) < 10 {
+		return ""
+	}
+	size := int64(head[6]&0x7f)<<21 | int64(head[7]&0x7f)<<14 | int64(head[8]&0x7f)<<7 | int64(head[9]&0x7f)
+	size += 10
+	if head[5]&0x10 != 0 { // a footer
+		size += 10
+	}
+	if _, err := r.Seek(size, io.SeekStart); err != nil {
+		return ""
+	}
+	var magic [4]byte
+	if _, err := io.ReadFull(r, magic[:]); err != nil || string(magic[:]) != "fLaC" {
+		return ""
+	}
+	return "FLAC"
 }
 
 // source is a decoder in the file's own format: interleaved float32
