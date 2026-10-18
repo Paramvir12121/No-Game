@@ -100,5 +100,11 @@ func (Linux) ForegroundPID() uint32 { return 0 }
 // IdleTime is not supported.
 func (Linux) IdleTime() time.Duration { return 0 }
 
+// GamepadInput is not supported.
+func (Linux) GamepadInput() bool { return false }
+
+// FullScreen is not supported.
+func (Linux) FullScreen() bool { return false }
+
 // Beep writes the terminal bell.
 func (Linux) Beep() { os.Stdout.WriteString("\a") }

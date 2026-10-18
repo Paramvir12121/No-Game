@@ -300,3 +300,65 @@ func TestForgetPending(t *testing.T) {
 		t.Fatalf("apps %v", got)
 	}
 }
+
+// Playing with a game controller or watching something full screen isn't
+// being away, though the keyboard and mouse are idle; with neither, idle
+// time is skipped as before.
+func TestGamepadAndFullScreenCountAsActive(t *testing.T) {
+	f := platform.NewFake()
+	f.Add(platform.FakeProc{Proc: platform.Proc{PID: 5, Exe: "game.exe"}, Path: `C:\Games\game.exe`})
+	f.Foreground = 5
+	s := &sink{}
+	now := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	tr := New(f, s, func() time.Time { return now })
+	tr.Configure(true, 2*time.Minute)
+	step := func(n int) {
+		for i := 0; i < n; i++ {
+			now = now.Add(2 * time.Second)
+			f.Idle += 2 * time.Second
+			tr.Sample(2 * time.Second)
+		}
+	}
+	credited := func() int {
+		t.Helper()
+		if err := tr.Flush(); err != nil {
+			t.Fatal(err)
+		}
+		return s.got["2026-10-06"]["game.exe"]
+	}
+
+	// Ten minutes on the controller alone: every sample counts.
+	f.SetActivity(true, false)
+	step(300)
+	if got := credited(); got != 600 || tr.Current() != "game.exe" {
+		t.Fatalf("controller in use: %d s, current %q", got, tr.Current())
+	}
+	if f.FullChecks != 0 {
+		t.Fatalf("full screen asked %d times while in use", f.FullChecks)
+	}
+	// The controller put down: idle once the idle time has passed since it
+	// was last used (59 more samples), not since the keyboard was.
+	f.SetActivity(false, false)
+	step(90) // 3 min
+	if got := credited(); got != 600+118 || tr.Current() != "" {
+		t.Fatalf("controller put down: %d s, current %q", got, tr.Current())
+	}
+	// Full screen counts however long the input has been idle.
+	f.SetActivity(false, true)
+	step(30)
+	if got := credited(); got != 718+60 || tr.Current() != "game.exe" {
+		t.Fatalf("full screen: %d s, current %q", got, tr.Current())
+	}
+	// Neither: idle.
+	f.SetActivity(false, false)
+	step(30)
+	if got := credited(); got != 778 || tr.Current() != "" {
+		t.Fatalf("idle: %d s, current %q", got, tr.Current())
+	}
+	// The keyboard alone still works as before.
+	f.Idle = 0
+	step(1)
+	if got := credited(); got != 780 {
+		t.Fatalf("keyboard: %d s", got)
+	}
+}

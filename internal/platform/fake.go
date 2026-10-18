@@ -24,6 +24,9 @@ type Fake struct {
 	Minimized  []uint32
 	Foreground uint32
 	Idle       time.Duration
+	Pad        bool       // what GamepadInput returns: a controller in use
+	Full       bool       // what FullScreen returns
+	FullChecks int        // FullScreen calls
 	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
 	// Hang, when set, makes Minimize wait for it to close, like a call into
@@ -161,6 +164,26 @@ func (f *Fake) IdleTime() time.Duration {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.Idle
+}
+
+func (f *Fake) GamepadInput() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Pad
+}
+
+func (f *Fake) FullScreen() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.FullChecks++
+	return f.Full
+}
+
+// SetActivity sets what GamepadInput and FullScreen return.
+func (f *Fake) SetActivity(pad, full bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Pad, f.Full = pad, full
 }
 
 func (f *Fake) Beep() {}
