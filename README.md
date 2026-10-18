@@ -78,9 +78,15 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 - It installs for your user only (no admin rights), into `%LOCALAPPDATA%\Programs\NoGame`.
-- Data lives in `%APPDATA%\NoGame\nogame.db`; logs are in `%LOCALAPPDATA%\NoGame\logs`.
+- Data lives in `%APPDATA%\NoGame\nogame.db` (with imported music in `music\` and the background in `backgrounds\` next to it); logs are in `%LOCALAPPDATA%\NoGame\logs`.
 
 > The executable isn't code-signed yet, so Windows SmartScreen may warn on first run ("More info → Run anyway").
+
+### If No-Game doesn't start
+
+When No-Game can't start (the database can't be opened or updated, the data folder can't be written to…), it shows a message box titled "No-Game couldn't start" that says what went wrong and where the log file is (`%LOCALAPPDATA%\NoGame\logs\nogame.log`). Starting it while it already runs just brings its window to the front.
+
+- **The database is damaged** or a new version can't update it: move `nogame.db` (and `nogame.db-wal` and `nogame.db-shm`, if there) out of `%APPDATA%\NoGame` to start with empty data.
 
 ## Build
 
@@ -110,7 +116,7 @@ CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows and builds t
 ## Layout
 
 ```
-cmd/nogame/          entry point, flags (--minimized, --watchdog, --uninstall-check), Windows resources
+cmd/nogame/          entry point, flags (--minimized, --watchdog, --uninstall-check), the "couldn't start" message, Windows resources
 internal/platform/   OS layer: process snapshot, terminate, minimize, foreground app, idle time, browser address bar via UI Automation (Win32 / Linux / fake)
 internal/schedule/   when a weekly schedule is active (overnight, DST, date ranges, skip dates)
 internal/policy/     merges schedules, focus, "focus now" and overrides into the set of blocked apps
