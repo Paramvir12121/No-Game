@@ -60,7 +60,8 @@ type musicCtl struct {
 	playing     bool
 	vol         float64
 	muted       bool
-	seq         int // bumped by every load; a load that finishes late is dropped
+	heard       float64 // the last volume let go of that could be heard, or 0
+	seq         int     // bumped by every load; a load that finishes late is dropped
 
 	listeners   []func()      // redraw what shows the player
 	listChanged func()        // the song list, while it is open
@@ -84,6 +85,7 @@ func newMusicCtl(u *UI) *musicCtl {
 	p.Volume = musicDefaultVol
 	u.svc.LoadPref(musicPrefKey, &p)
 	c.vol, c.muted = min(max(p.Volume, 0), 1), p.Muted
+	c.remember()
 	c.q.SetShuffle(p.Shuffle)
 	c.q.SetFavouritesOnly(p.FavOnly)
 	c.q.Repeat = music.Repeat(min(max(p.Repeat, 0), 2))
@@ -444,10 +446,40 @@ func (c *musicCtl) setVolume(v float64) {
 	c.changed()
 }
 
-func (c *musicCtl) saveVolume() { c.save() }
+func (c *musicCtl) saveVolume() {
+	c.remember()
+	c.save()
+}
 
+// musicHeardVol is the least volume unmuting goes back to; below it the
+// default is taken instead (as a sound turned all the way down).
+const musicHeardVol = 0.05
+
+// remember keeps the volume to go back to when the music is unmuted from 0.
+func (c *musicCtl) remember() {
+	if c.vol >= musicHeardVol {
+		c.heard = c.vol
+	}
+}
+
+// silent reports whether the music is muted, or turned down to 0: the
+// speaker shows either as muted.
+func (c *musicCtl) silent() bool { return c.muted || c.vol == 0 }
+
+// toggleMute mutes, or unmutes. Music turned down to 0 counts as muted,
+// and unmuting it goes back to the last volume heard (or the default).
 func (c *musicCtl) toggleMute() {
-	c.muted = !c.muted
+	if c.silent() {
+		c.muted = false
+		if c.vol == 0 {
+			c.vol = musicDefaultVol
+			if c.heard > 0 {
+				c.vol = c.heard
+			}
+		}
+	} else {
+		c.muted = true
+	}
 	c.applyVolume()
 	c.save()
 	c.changed()

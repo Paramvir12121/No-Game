@@ -174,6 +174,12 @@ type musicBar struct {
 	star, speaker, list               *musicButton
 	vol                               *widget.Slider
 
+	// The volume popup the speaker opens on a narrow bar, made the first
+	// time (each glass panel is kept for restyling, so it isn't made anew).
+	pop     *widget.PopUp
+	popVol  *widget.Slider
+	popMute *musicButton
+
 	titleText, subText string
 	coverPath          string
 	setting            bool // the slider is being set from the player, not by hand
@@ -215,18 +221,7 @@ func newMusicBar(c *musicCtl) *musicBar {
 	b.star = newMusicButton(iconFavourite, musicBtnD, func() { c.toggleFavourite(c.cur) })
 	b.speaker = newMusicButton(theme.VolumeUpIcon(), musicBtnD, b.speakerTapped)
 	b.list = newMusicButton(iconPlaylist, musicBtnD, func() { c.u.showMusicList() })
-	b.vol = widget.NewSlider(0, 1)
-	b.vol.Step = 0.01
-	b.vol.OnChanged = func(v float64) {
-		if !b.setting {
-			c.setVolume(v)
-		}
-	}
-	b.vol.OnChangeEnded = func(float64) {
-		if !b.setting {
-			c.saveVolume()
-		}
-	}
+	b.vol = b.newVolumeSlider()
 
 	b.box = container.New(&musicBarLayout{b}, b.coverBg, b.note, b.cover, b.title, b.sub,
 		b.shuffle, b.prev, b.play, b.next, b.repeat, b.star, b.speaker, b.vol, b.list)
@@ -236,6 +231,24 @@ func newMusicBar(c *musicCtl) *musicBar {
 	return b
 }
 
+// newVolumeSlider is a volume slider for the bar or its popup. Set from
+// the player (in update) it changes nothing.
+func (b *musicBar) newVolumeSlider() *widget.Slider {
+	s := widget.NewSlider(0, 1)
+	s.Step = 0.01
+	s.OnChanged = func(v float64) {
+		if !b.setting {
+			b.c.setVolume(v)
+		}
+	}
+	s.OnChangeEnded = func(float64) {
+		if !b.setting {
+			b.c.saveVolume()
+		}
+	}
+	return s
+}
+
 // speakerTapped mutes, or opens a volume slider when the bar has no room
 // for one.
 func (b *musicBar) speakerTapped() {
@@ -243,21 +256,16 @@ func (b *musicBar) speakerTapped() {
 		b.c.toggleMute()
 		return
 	}
-	s := widget.NewSlider(0, 1)
-	s.Step = 0.01
-	s.Value = b.c.vol
-	if b.c.muted {
-		s.Value = 0
+	if b.pop == nil {
+		b.popVol = b.newVolumeSlider()
+		b.popMute = newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute)
+		content := container.NewBorder(nil, nil, b.popMute, nil, b.popVol)
+		b.pop = widget.NewPopUp(glassPad(content, 4, 4, 6, 10), b.c.u.w.Canvas())
+		b.update()
 	}
-	s.OnChanged = b.c.setVolume
-	s.OnChangeEnded = func(float64) { b.c.saveVolume() }
-	mute := newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute)
-	mute.lit = b.c.muted
-	content := container.NewBorder(nil, nil, mute, nil, s)
-	pop := widget.NewPopUp(glassPad(content, 4, 4, 6, 10), b.c.u.w.Canvas())
 	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.speaker)
-	pop.Resize(fyne.NewSize(180, 44))
-	pop.ShowAtPosition(fyne.NewPos(at.X-70, at.Y-50))
+	b.pop.Resize(fyne.NewSize(180, 44))
+	b.pop.ShowAtPosition(fyne.NewPos(at.X-70, at.Y-50))
 }
 
 // update shows the player's state.
@@ -313,7 +321,7 @@ func (b *musicBar) update() {
 	}
 	b.star.set(star, ok && t.Favourite, "", !ok)
 	speaker := theme.VolumeUpIcon()
-	if c.muted || c.vol == 0 {
+	if c.silent() {
 		speaker = theme.VolumeMuteIcon()
 	}
 	b.speaker.set(speaker, false, "", false)
@@ -321,10 +329,17 @@ func (b *musicBar) update() {
 	if c.muted {
 		v = 0
 	}
-	if b.vol.Value != v {
-		b.setting = true
-		b.vol.SetValue(v)
-		b.setting = false
+	sliders := []*widget.Slider{b.vol}
+	if b.pop != nil {
+		b.popMute.set(speaker, c.silent(), "", false)
+		sliders = append(sliders, b.popVol)
+	}
+	for _, s := range sliders {
+		if s.Value != v {
+			b.setting = true
+			s.SetValue(v)
+			b.setting = false
+		}
 	}
 	b.box.Refresh() // texts are shortened to the room they get
 }
