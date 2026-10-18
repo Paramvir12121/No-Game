@@ -207,7 +207,13 @@ func newSettingsPage(u *UI) *settingsPage {
 	ver := widget.NewLabel("Version " + u.version + " · data in " + dir)
 	ver.Importance = widget.LowImportance
 	ver.Wrapping = fyne.TextWrapWord
-	data := card("Data", container.NewVBox(container.NewHBox(importBtn, updBtn), ver))
+	backupBtn := widget.NewButtonWithIcon("Back up…", theme.DocumentSaveIcon(), p.backup)
+	restoreBtn := widget.NewButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
+	backupHelp := widget.NewLabel("A backup is one .zip file with all your data: tasks, history, block lists, schedules, settings, music and the background. Restoring one replaces all current data and restarts No-Game.")
+	backupHelp.Wrapping = fyne.TextWrapWord
+	backupHelp.Importance = widget.LowImportance
+	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
+		container.NewHBox(importBtn, updBtn), ver))
 
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
 		appearance, pomodoro, focusBlock, goals, protection, sys, appTrack, webTrack, data,

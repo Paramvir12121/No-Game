@@ -42,6 +42,9 @@ type UI struct {
 
 	background func(func()) // runs slow work off the UI thread
 
+	relaunch func() error // starts No-Game again once this instance exits; nil: can't
+	restart  func()       // quits to finish a restore (tests replace it)
+
 	toast *toast
 	sound soundPlayer
 	cues  *cuePlayer
@@ -89,6 +92,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.sound = player
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
 	u.background = func(f func()) { go f() }
+	u.restart = u.restartApp
 	u.music = newMusicCtl(u)
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
