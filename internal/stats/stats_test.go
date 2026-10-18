@@ -463,3 +463,46 @@ func TestStreakCountsLikeStats(t *testing.T) {
 		t.Fatalf("with today's live Pomodoro cur=%d, want 3", cur)
 	}
 }
+
+// Averages divide by the days on or after the first use, or from an
+// earlier day with something recorded, and never by less than one.
+func TestAverageSince(t *testing.T) {
+	s := newStore(t)
+	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.Local)
+	at := func(d, h int) time.Time { return AddDays(from, d).Add(time.Duration(h) * time.Hour) }
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: at(8, 9), End: at(8, 10), Seconds: 3600})
+	s.AddAppUsage(AddDays(from, 9).Format(DayLayout), map[string]int{"code.exe": 600})
+	s.SetAppCategory("code.exe", model.CategoryProductive)
+	report := func(first time.Time) *Report {
+		r, err := Compute(s, from, AddDays(from, 10), at(9, 20), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.AvgDays != 10 || r.AvgFocusPerDay != 360 {
+			t.Fatalf("whole range: %d s over %d days", r.AvgFocusPerDay, r.AvgDays)
+		}
+		r.AverageSince(first)
+		return r
+	}
+	for _, c := range []struct {
+		name  string
+		first time.Time
+		days  int
+	}{
+		{"started in the range", at(7, 15), 3},
+		{"started at midnight", AddDays(from, 7), 3},
+		{"started before the range", at(-30, 12), 10},
+		{"started today", at(9, 12), 2}, // day 8 has time recorded before it
+		{"not known", time.Time{}, 10},
+	} {
+		r := report(c.first)
+		if r.AvgDays != c.days || r.AvgFocusPerDay != 3600/c.days || r.AvgProductivePerDay != 600/c.days {
+			t.Errorf("%s: focus %d, productive %d over %d days, want %d days", c.name, r.AvgFocusPerDay, r.AvgProductivePerDay, r.AvgDays, c.days)
+		}
+	}
+	// After the last day: one day, not none.
+	r, _ := Compute(newStore(t), from, AddDays(from, 10), at(9, 20), nil)
+	if r.AverageSince(AddDays(from, 20)); r.AvgDays != 1 {
+		t.Errorf("first use after the range: over %d days", r.AvgDays)
+	}
+}

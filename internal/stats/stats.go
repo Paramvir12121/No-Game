@@ -121,6 +121,9 @@ type Report struct {
 	AvgFocusPerDay      int
 	BestDay             time.Time
 	BestDaySec          int
+	// AvgDays is how many days the daily averages divide by: the range's,
+	// or fewer when it starts before the user started (see AverageSince).
+	AvgDays int
 }
 
 // Source is what Compute reads. *store.Store satisfies it.
@@ -368,11 +371,42 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		}
 		r.CompletionRate = float64(completed) / float64(r.FocusPhases)
 	}
-	if n > 0 {
-		r.AvgFocusPerDay = r.TotalFocusSec / n
-		r.AvgProductivePerDay = r.TotalProductiveSec / n
-	}
+	r.AvgDays = n
+	r.average()
 	return r, nil
+}
+
+func (r *Report) average() {
+	if r.AvgDays > 0 {
+		r.AvgFocusPerDay = r.TotalFocusSec / r.AvgDays
+		r.AvgProductivePerDay = r.TotalProductiveSec / r.AvgDays
+	}
+}
+
+// AverageSince makes the daily averages count only the days on or after
+// the day of first, when the user started using the app, so a new user's
+// year isn't divided by 365. A day before it with anything recorded
+// (imported, say) counts from there instead. It never divides by less than
+// one day.
+func (r *Report) AverageSince(first time.Time) {
+	n := len(r.Days)
+	if n == 0 || first.IsZero() {
+		return
+	}
+	start := StartOfDay(first.In(r.From.Location()))
+	skip := 0
+	for skip < n && r.Days[skip].Before(start) && !r.recorded(skip) {
+		skip++
+	}
+	r.AvgDays = max(n-skip, 1)
+	r.average()
+}
+
+// recorded reports whether day i has anything recorded.
+func (r *Report) recorded(i int) bool {
+	u := r.Usage[i]
+	return r.FocusSec[i] > 0 || r.ScheduledSec[i] > 0 || r.Pomodoros[i] > 0 || r.TasksDone[i] > 0 || r.TasksMissed[i] > 0 ||
+		r.Blocks[i] > 0 || u.Productive > 0 || u.Neutral > 0 || u.Distracting > 0
 }
 
 // span is time worked: secs over the wall-clock time [start, end) (less
