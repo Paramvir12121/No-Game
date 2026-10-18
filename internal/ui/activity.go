@@ -46,7 +46,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard or mouse input, for apps or websites.")
+	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
 	idleHelp.Wrapping = fyne.TextWrapWord
 	idleHelp.Importance = widget.LowImportance
 	fi := widget.NewFormItem

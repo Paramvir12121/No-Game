@@ -38,6 +38,13 @@ type Controller interface {
 	ForegroundPID() uint32
 	// IdleTime is the time since the last keyboard or mouse input.
 	IdleTime() time.Duration
+	// GamepadInput reports whether a game controller is in use: moved or
+	// pressed since the last call, or held now. IdleTime doesn't see it.
+	// It must be cheap: it runs every sample.
+	GamepadInput() bool
+	// FullScreen reports whether the focused window fills its monitor (a
+	// game, a video), the desktop and this app aside.
+	FullScreen() bool
 	// Beep plays a short system sound.
 	Beep()
 }

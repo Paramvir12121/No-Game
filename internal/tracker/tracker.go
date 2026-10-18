@@ -1,6 +1,7 @@
 // Package tracker records which app is in the foreground and, for a
 // browser, which website it shows (the site only, never the full link). It
-// samples every few seconds, skips time when the user is idle, aggregates in
+// samples every few seconds, skips time when the user is idle (no keyboard,
+// mouse or game controller input, and nothing full screen), aggregates in
 // memory and writes one upsert per minute. All data stays on this computer.
 package tracker
 
@@ -41,6 +42,7 @@ type Tracker struct {
 	current string                    // exe in foreground at last sample ("" if idle/unknown)
 	site    string                    // website in foreground at last sample
 	carry   time.Duration             // the part of a second not yet credited
+	lastPad time.Time                 // when a game controller was last in use
 
 	// Websites
 	trackSites   bool
@@ -103,12 +105,20 @@ func (t *Tracker) Current() string {
 // Sample takes one sample worth d of time.
 func (t *Tracker) Sample(d time.Duration) {
 	t.mu.Lock()
+	on, idleMax, lastPad := t.enabled || t.trackSites, t.idleMax, t.lastPad
+	t.mu.Unlock()
+	if !on {
+		return
+	}
+	away := t.away(idleMax, &lastPad)
+	t.mu.Lock()
 	defer t.mu.Unlock()
-	if !t.enabled && !t.trackSites {
+	t.lastPad = lastPad
+	if !t.enabled && !t.trackSites { // turned off meanwhile
 		return
 	}
 	t.current, t.site = "", ""
-	if t.ctl.IdleTime() >= t.idleMax {
+	if away {
 		return
 	}
 	pid := t.ctl.ForegroundPID()
@@ -146,6 +156,24 @@ func (t *Tracker) Sample(d time.Duration) {
 		}
 		t.sites[day][site] += secs
 	}
+}
+
+// away reports whether the user has been idle for idleMax. Keyboard and
+// mouse idle time misses a game controller, so using one restarts the idle
+// clock (*lastPad is when it was last used), and a full-screen window (a
+// game, a video) counts as in use. The calls are made without the lock:
+// they ask the OS. The controller is polled every sample so a change is
+// seen when it happens; full screen is only asked about when idle.
+func (t *Tracker) away(idleMax time.Duration, lastPad *time.Time) bool {
+	now := t.now()
+	if t.ctl.GamepadInput() {
+		*lastPad = now
+	}
+	idle := t.ctl.IdleTime()
+	if !lastPad.IsZero() {
+		idle = min(idle, now.Sub(*lastPad))
+	}
+	return idle >= idleMax && !t.ctl.FullScreen()
 }
 
 // siteOf is the website a browser in the foreground shows, if it is to be

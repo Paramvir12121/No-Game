@@ -24,6 +24,11 @@ var (
 	procGetWindow           = user32.NewProc("GetWindow")
 	procFindWindowExW       = user32.NewProc("FindWindowExW")
 	procMessageBeep         = user32.NewProc("MessageBeep")
+	procGetWindowRect       = user32.NewProc("GetWindowRect")
+	procMonitorFromWindow   = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
+	procIsZoomed            = user32.NewProc("IsZoomed")
+	procQueryNotifyState    = windows.NewLazySystemDLL("shell32.dll").NewProc("SHQueryUserNotificationState")
 	procGetTickCount64      = kernel32.NewProc("GetTickCount64")
 	enumWindowsCallback     = windows.NewCallback(enumWindowsProc)
 	enumTarget              uint32 // pid being minimized; guarded by enumMu
@@ -32,9 +37,12 @@ var (
 )
 
 const (
-	swMinimize     = 6
-	gwOwner        = 4
-	mbIconAsterisk = 0x40
+	swMinimize           = 6
+	gwOwner              = 4
+	mbIconAsterisk       = 0x40
+	monitorDefaultToNull = 0
+	qunsRunningD3DFull   = 3 // QUNS_RUNNING_D3D_FULL_SCREEN
+	qunsPresentationMode = 4 // QUNS_PRESENTATION_MODE
 )
 
 // Windows is the Win32 implementation of Controller.
@@ -223,6 +231,110 @@ func (Windows) IdleTime() time.Duration {
 	now, _, _ := procGetTickCount64.Call()
 	// dwTime is a 32-bit tick count; compare in 32 bits so wrap-around is harmless.
 	return time.Duration(uint32(now)-li.dwTime) * time.Millisecond
+}
+
+// xinputGetState is XInputGetState from the newest XInput there is, or nil
+// without one. XInput 1.4 comes with Windows 8 and later, 9.1.0 with
+// Windows 7, 1.3 with the DirectX runtime games install.
+var xinputGetState = sync.OnceValue(func() *windows.LazyProc {
+	for _, dll := range []string{"xinput1_4.dll", "xinput9_1_0.dll", "xinput1_3.dll"} {
+		if p := windows.NewLazySystemDLL(dll).NewProc("XInputGetState"); p.Find() == nil {
+			return p
+		}
+	}
+	return nil
+})
+
+var (
+	padMu    sync.Mutex
+	padSlots pads
+)
+
+// GamepadInput polls XInput's four controller slots.
+func (Windows) GamepadInput() bool {
+	get := xinputGetState()
+	if get == nil {
+		return false
+	}
+	padMu.Lock()
+	defer padMu.Unlock()
+	return padSlots.poll(time.Now(), func(i int, s *xinputState) bool {
+		r, _, _ := get.Call(uintptr(i), uintptr(unsafe.Pointer(s)))
+		return r == 0 // ERROR_DEVICE_NOT_CONNECTED for an empty slot
+	})
+}
+
+// monitorInfo is MONITORINFO.
+type monitorInfo struct {
+	cbSize  uint32
+	monitor windows.Rect
+	work    windows.Rect
+	flags   uint32
+}
+
+// FullScreen reports whether the foreground window covers its monitor, or
+// Windows says a Direct3D full-screen game or presentation mode is on. The
+// desktop, the taskbar, this app, the lock screen and screen savers don't
+// count: they fill the screen while nobody is there.
+func (Windows) FullScreen() bool {
+	hwnd, pid := foregroundWindow()
+	if hwnd == 0 || pid == windows.GetCurrentProcessId() {
+		return false
+	}
+	if !coversMonitor(hwnd) && !d3dFullScreen() {
+		return false
+	}
+	switch windowText(hwnd, procGetClassNameW) {
+	case "Progman", "WorkerW", "Shell_TrayWnd":
+		return false
+	}
+	if path, err := (Windows{}).ImagePath(pid); err == nil {
+		exe := ExeBase(path)
+		if exe == "lockapp.exe" || exe == "logonui.exe" || strings.HasSuffix(exe, ".scr") {
+			return false
+		}
+	}
+	return true
+}
+
+// coversMonitor reports whether hwnd covers the whole of its monitor.
+func coversMonitor(hwnd uintptr) bool {
+	var r windows.Rect
+	if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return false
+	}
+	mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNull)
+	if mon == 0 { // minimised (off every monitor)
+		return false
+	}
+	mi := monitorInfo{cbSize: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return false
+	}
+	m := mi.monitor
+	if r.Left > m.Left || r.Top > m.Top || r.Right < m.Right || r.Bottom < m.Bottom {
+		return false
+	}
+	// A maximised window overhangs its monitor by its borders when the
+	// taskbar hides itself: that is not full screen. A borderless one that
+	// is exactly the monitor is.
+	if zoomed, _, _ := procIsZoomed.Call(hwnd); zoomed != 0 && r != m {
+		return false
+	}
+	return true
+}
+
+// d3dFullScreen asks the shell whether an exclusive full-screen game or
+// presentation mode is on.
+func d3dFullScreen() bool {
+	if procQueryNotifyState.Find() != nil {
+		return false
+	}
+	var state uint32
+	if hr, _, _ := procQueryNotifyState.Call(uintptr(unsafe.Pointer(&state))); hr != 0 {
+		return false
+	}
+	return state == qunsRunningD3DFull || state == qunsPresentationMode
 }
 
 // Beep plays the default "asterisk" sound.
