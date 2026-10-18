@@ -65,8 +65,10 @@ func (s *Service) guard(password string) error {
 	return nil
 }
 
-// SaveBlockList validates and stores a list. Removing rules from a list that
-// is blocking right now needs the password, and is refused while strict.
+// SaveBlockList validates and stores a list (rules tidied by
+// policy.NormalizeRule). Removing rules from a list that is blocking right
+// now needs the password, and is refused while strict; renaming it,
+// recolouring it or adding rules doesn't.
 func (s *Service) SaveBlockList(l model.BlockList, password string) (model.BlockList, error) {
 	l.Name = strings.TrimSpace(l.Name)
 	if l.Name == "" {
@@ -75,14 +77,11 @@ func (s *Service) SaveBlockList(l model.BlockList, password string) (model.Block
 	seen := map[string]bool{}
 	rules := make([]model.BlockRule, 0, len(l.Rules))
 	for _, r := range l.Rules {
-		r.Value = strings.TrimSpace(r.Value)
-		if r.Kind == "" {
-			r.Kind = model.RuleExeName
-		}
+		r = policy.NormalizeRule(r)
 		if err := policy.ValidateRule(r); err != nil {
 			return l, err
 		}
-		key := string(r.Kind) + "|" + strings.ToLower(r.Value)
+		key := ruleKey(r)
 		if seen[key] {
 			continue
 		}
@@ -93,7 +92,9 @@ func (s *Service) SaveBlockList(l model.BlockList, password string) (model.Block
 	if l.ID != 0 && s.activeLists()[l.ID] {
 		old, _ := s.BlockList(l.ID)
 		for _, r := range old.Rules {
-			if !seen[string(r.Kind)+"|"+strings.ToLower(r.Value)] {
+			// Compared as saved now: a full path with * made into a
+			// pattern is the same rule.
+			if !seen[ruleKey(policy.NormalizeRule(r))] {
 				if s.strictLists()[l.ID] {
 					return l, ErrStrict
 				}
