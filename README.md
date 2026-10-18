@@ -66,8 +66,9 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
   - The timer's buttons are no way around it: a paused focus session keeps blocking (Pause stops the clock, not the blocking), and stopping or skipping a session that blocks asks for the password.
   - Pauses are limited by a maximum length and a daily budget, and a pause ends with the Focus now or timer session it paused. A running Focus now can't be swapped for a weaker one while the password is needed.
   - **Strict** blocks can't be paused, edited, quit or uninstalled until they end.
+  - Restoring a backup (which replaces block lists, schedules and the password) follows the same rules: it is refused during a strict block and asks for the password while blocking, as quitting does.
   - A watchdog restarts the app if it's killed from Task Manager.
-- **System.** Tray icon with focus and music controls, start at login, a single instance (launching again shows the window), light/dark theme (JetBrains Mono headings, Inter body text, both bundled), an update check, and an importer for No-Game-Python's `config.json`.
+- **System.** Tray icon with focus and music controls, start at login, a single instance (launching again shows the window), light/dark theme (JetBrains Mono headings, Inter body text, both bundled), an update check, backup and restore of all data (Settings → Data), and an importer for No-Game-Python's `config.json`.
 
 | Tasks | Schedule | Stats |
 |---|---|---|
@@ -78,15 +79,16 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 - It installs for your user only (no admin rights), into `%LOCALAPPDATA%\Programs\NoGame`.
-- Data lives in `%APPDATA%\NoGame\nogame.db` (with imported music in `music\` and the background in `backgrounds\` next to it); logs are in `%LOCALAPPDATA%\NoGame\logs`.
+- Data lives in `%APPDATA%\NoGame\nogame.db` (with imported music in `music\` and the background in `backgrounds\` next to it); logs are in `%LOCALAPPDATA%\NoGame\logs`. Settings → Data → **Back up…** saves all of it in one file.
 
 > The executable isn't code-signed yet, so Windows SmartScreen may warn on first run ("More info → Run anyway").
 
 ### If No-Game doesn't start
 
-When No-Game can't start (the database can't be opened or updated, the data folder can't be written to…), it shows a message box titled "No-Game couldn't start" that says what went wrong and where the log file is (`%LOCALAPPDATA%\NoGame\logs\nogame.log`). Starting it while it already runs just brings its window to the front.
+When No-Game can't start (the database can't be opened or updated, the data folder can't be written to, a restore couldn't be finished…), it shows a message box titled "No-Game couldn't start" that says what went wrong and where the log file is (`%LOCALAPPDATA%\NoGame\logs\nogame.log`). Starting it while it already runs just brings its window to the front.
 
-- **The database is damaged** or a new version can't update it: move `nogame.db` (and `nogame.db-wal` and `nogame.db-shm`, if there) out of `%APPDATA%\NoGame` to start with empty data.
+- **The database is damaged** or a new version can't update it: restore a backup (Settings → Data → **Restore…**, see below), or move `nogame.db` (and `nogame.db-wal` and `nogame.db-shm`, if there) out of `%APPDATA%\NoGame` to start with empty data.
+- **A restore went wrong:** No-Game keeps the data it replaced in `%APPDATA%\NoGame\before-restore`. Quit No-Game and move the files and folders in it (`nogame.db`, `music`, `backgrounds`) back into `%APPDATA%\NoGame`, replacing the ones there.
 
 ## Build
 
@@ -116,7 +118,7 @@ CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows and builds t
 ## Layout
 
 ```
-cmd/nogame/          entry point, flags (--minimized, --watchdog, --uninstall-check), the "couldn't start" message, Windows resources
+cmd/nogame/          entry point, flags (--minimized, --watchdog, --restart-after, --uninstall-check), the "couldn't start" message, Windows resources
 internal/platform/   OS layer: process snapshot, terminate, minimize, foreground app, idle time, browser address bar via UI Automation (Win32 / Linux / fake)
 internal/schedule/   when a weekly schedule is active (overnight, DST, date ranges, skip dates)
 internal/policy/     merges schedules, focus, "focus now" and overrides into the set of blocked apps
@@ -139,6 +141,15 @@ build/windows/       NSIS installer
 build/make_notices.sh writes THIRD_PARTY_NOTICES.txt (the licences of the libraries compiled in; shipped with the installer)
 docs/PLAN.md         design and roadmap
 ```
+
+## Backing up and restoring
+
+Settings → Data has **Back up…** and **Restore…**.
+
+- **Back up…** saves one `.zip` file (named like `No-Game backup 2026-10-18.zip`, in Documents unless you pick another folder) with all your data: a copy of the database as of that moment (tasks and their history, recorded time, block lists, schedules, settings, the password too) and the files it uses: your imported songs and their covers, and the background image. It runs while you keep working, and says how big the file is and where it went.
+- **Restore…** picks a backup and checks it before changing anything: it must hold a No-Game database that opens and isn't from a newer version of No-Game (a backup from an older version is fine; it is brought up to date). It then says what it replaces and asks to confirm. Restoring replaces **all** current data, so it follows the blocking rules: it is refused during a strict block, and while blocking with a password set it asks for the password.
+- **How:** the backup is unpacked into `%APPDATA%\NoGame\restore`, and No-Game restarts. As it starts again, before it opens the database, it moves the current data to `%APPDATA%\NoGame\before-restore` (replacing the copy kept by the restore before) and the backup's into its place. If that fails halfway, it puts everything back as it was and says so. A backup chosen but not restored within 10 minutes (if No-Game wasn't started again in time), or when a strict block began meanwhile, isn't restored, and No-Game says so when it starts.
+- A backup holds your password in plain text, as the database does: keep it where others can't read it.
 
 ## Importing from No-Game-Python
 

@@ -2,6 +2,7 @@ package system
 
 import (
 	"os"
+	"os/exec"
 	"sync"
 	"testing"
 	"time"
@@ -117,5 +118,18 @@ func TestGuardBacksOff(t *testing.T) {
 	// 20 + 40 + 80 + 160 ms: about 5 in 300 ms.
 	if spawns < 2 || spawns > 6 {
 		t.Fatalf("%d watchdogs started in 300 ms", spawns)
+	}
+}
+
+func TestWaitForExit(t *testing.T) {
+	if WaitForExit(os.Getpid(), 150*time.Millisecond) {
+		t.Fatal("this process hasn't exited")
+	}
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	if err := cmd.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if !WaitForExit(cmd.Process.Pid, time.Second) {
+		t.Fatal("the child has exited")
 	}
 }

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -32,6 +33,7 @@ var version = "dev"
 
 func main() {
 	minimized := false
+	restartAfter := 0
 	for i, a := range os.Args[1:] {
 		switch a {
 		case system.FlagWatchdog, system.FlagSpawnWatchdog:
@@ -51,6 +53,10 @@ func main() {
 			return
 		case system.FlagMinimized:
 			minimized = true
+		case system.FlagRestartAfter:
+			if i+2 < len(os.Args) {
+				restartAfter, _ = strconv.Atoi(os.Args[i+2])
+			}
 		case "--version":
 			fmt.Println(version)
 			return
@@ -59,7 +65,7 @@ func main() {
 		}
 	}
 	defer recoverStartup()
-	if err := run(minimized); err != nil {
+	if err := run(minimized, restartAfter); err != nil {
 		fatal(err)
 	}
 }
@@ -110,9 +116,16 @@ func startupMessage(err error, log string) string {
 	return msg + "\n\nThe log file may say more:\n" + log
 }
 
-func run(minimized bool) error {
+func run(minimized bool, restartAfter int) error {
 	setupLogging("nogame.log")
 	slog.Info("starting", "version", version, "os", runtime.GOOS)
+	if restartAfter > 0 {
+		// Restarted by the instance before (to finish restoring a
+		// backup): it holds the single-instance lock until it exits.
+		if !system.WaitForExit(restartAfter, time.Minute) {
+			slog.Warn("restart: the previous instance is still running", "pid", restartAfter)
+		}
+	}
 
 	inst, ok, err := system.Acquire()
 	if err != nil {
@@ -135,6 +148,18 @@ func run(minimized bool) error {
 	}
 	if err := checkWritable(filepath.Dir(dbPath)); err != nil {
 		return err
+	}
+	// A backup chosen in Settings → Data is swapped in before the
+	// database opens.
+	restored, err := app.FinishRestore(filepath.Dir(dbPath), time.Now())
+	var skipped *app.RestoreSkipped
+	switch {
+	case errors.As(err, &skipped):
+		showError("No-Game didn't restore the backup", startupMessage(err, logPath)) // and starts as it was
+	case err != nil:
+		return err
+	case restored:
+		slog.Info("backup restored")
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
@@ -167,6 +192,9 @@ func run(minimized bool) error {
 			guard.Stop()
 		}
 	})
+	if runtime.GOOS == "windows" {
+		u.SetRelaunch(system.Relaunch) // elsewhere restarting asks to start the app again
+	}
 	inst.OnShowRequest(func() { fyne.Do(u.Show) })
 	u.CheckUpdatesQuietly()
 	started.Store(true)

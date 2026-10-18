@@ -2,9 +2,11 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -105,5 +107,32 @@ func TestDataFolderMustBeWritable(t *testing.T) {
 	os.WriteFile(file, nil, 0o644)
 	if err := checkWritable(filepath.Join(file, "NoGame")); err == nil || !strings.Contains(err.Error(), "data folder") {
 		t.Fatalf("a data folder that can't be made: %v", err)
+	}
+}
+
+// A restore that can't be finished stops the start with its reason, before
+// the window would show. It runs in a child process: run's log file stays
+// open, and Windows can't delete the test's folder with it open.
+func TestRunReportsAFailedRestore(t *testing.T) {
+	if os.Getenv("NOGAME_RUN_TEST") != "" {
+		fmt.Println("RESULT:", run(false, 0))
+		os.Exit(0)
+	}
+	dir := t.TempDir()
+	homeIn(t, dir)
+	data, err := system.DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(data, 0o755)
+	os.WriteFile(filepath.Join(data, "restore-swap.json"), []byte("{broken"), 0o644)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRunReportsAFailedRestore$")
+	cmd.Env = append(os.Environ(), "NOGAME_RUN_TEST=1")
+	out, _ := cmd.Output()
+	if strings.Contains(string(out), "RESULT: <nil>") && runtime.GOOS == "windows" {
+		t.Skip("No-Game is running on this PC: the test instance only asked it to show its window")
+	}
+	if !strings.Contains(string(out), "RESULT: restoring a backup was interrupted") {
+		t.Fatalf("run: %s", out)
 	}
 }
