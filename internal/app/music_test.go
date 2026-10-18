@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +62,7 @@ func TestImportMusic(t *testing.T) {
 	if len(res.Added) != 2 || len(res.Problems) != 3 {
 		t.Fatalf("added %d, problems %q", len(res.Added), res.Problems)
 	}
-	for _, want := range []string{"notes.mp3: not an MP3", "song.m4a: M4A files can't be played", "gone.mp3: "} {
+	for _, want := range []string{"notes.mp3: not an MP3", "song.m4a: M4A files can't be played; convert it to MP3 or Ogg Vorbis first", "gone.mp3: "} {
 		found := false
 		for _, p := range res.Problems {
 			found = found || strings.HasPrefix(p, want)
@@ -247,5 +248,66 @@ func TestMoveMusicTrack(t *testing.T) {
 	}
 	if err := s.MoveMusicTrack(12345, 0); err == nil {
 		t.Fatal("an unknown song")
+	}
+}
+
+// oggOpus is the start of an Ogg Opus file: a page holding its OpusHead
+// packet.
+func oggOpus() []byte {
+	head := []byte("OpusHead\x01\x02\x38\x01\x80\xbb\x00\x00\x00\x00\x00")
+	p := append([]byte("OggS\x00\x02"), make([]byte, 20)...)
+	p = append(p, 1, byte(len(head)))
+	return append(p, head...)
+}
+
+// Opus and FLAC are named and the fix is said, whether the file's name or
+// only its contents tell; in a folder they are reported the same way, as
+// M4A is.
+func TestImportMusicNamesOpusAndFLAC(t *testing.T) {
+	s := musicService(t)
+	src := t.TempDir()
+	write := func(name string, data []byte) string {
+		p := filepath.Join(src, name)
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	flac := append([]byte("fLaC\x00\x00\x00\x22"), make([]byte, 64)...)
+	files := []string{
+		write("song.opus", oggOpus()),
+		write("voice.ogg", oggOpus()),
+		write("album.flac", flac),
+		write("track.mp3", flac),
+	}
+	res := s.ImportMusic(files, nil)
+	want := []string{
+		"song.opus: Opus files can't be played; convert it to MP3 or Ogg Vorbis first",
+		"voice.ogg: this is Opus audio, which can't be played; convert it to MP3 or Ogg Vorbis first",
+		"album.flac: FLAC files can't be played; convert it to MP3 or Ogg Vorbis first",
+		"track.mp3: this is FLAC audio, which can't be played; convert it to MP3 or Ogg Vorbis first",
+	}
+	if len(res.Added) != 0 || strings.Join(res.Problems, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("problems:\n%s", strings.Join(res.Problems, "\n"))
+	}
+	if entries, _ := os.ReadDir(s.MusicDir()); len(entries) != 0 {
+		t.Fatalf("music folder: %v", entries)
+	}
+
+	// In a folder, beside a song that plays.
+	copyTestSong(t, "tone-22k-mono.ogg", src, "rain.ogg")
+	res = s.ImportMusic([]string{src}, nil)
+	if len(res.Added) != 1 || len(res.Problems) != 4 {
+		t.Fatalf("folder: added %d, problems %q", len(res.Added), res.Problems)
+	}
+
+	// The Add songs dialog offers them, so choosing one says so too.
+	for _, e := range []string{".mp3", ".ogg", ".flac", ".opus", ".m4a"} {
+		if !slices.Contains(AudioExts, e) {
+			t.Errorf("the dialog doesn't offer %s", e)
+		}
+	}
+	if !IsAudioFile("a.FLAC") || !IsAudioFile("b.opus") || IsMusicFile("b.opus") {
+		t.Fatal("FLAC and Opus are audio that doesn't play")
 	}
 }

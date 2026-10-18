@@ -205,6 +205,68 @@ func TestUnsupportedFiles(t *testing.T) {
 	}
 }
 
+// oggPage is an Ogg page (CRC left 0: the codec is told before any
+// decoder checks it) holding one packet.
+func oggPage(packet []byte) []byte {
+	p := []byte("OggS\x00\x02")
+	p = append(p, make([]byte, 8+4+4+4)...) // granule, serial, sequence, CRC
+	var segs []byte
+	for n := len(packet); ; n -= 255 {
+		if n < 255 {
+			segs = append(segs, byte(n))
+			break
+		}
+		segs = append(segs, 255)
+	}
+	p = append(p, byte(len(segs)))
+	p = append(p, segs...)
+	return append(p, packet...)
+}
+
+// Audio of a kind that can't be played is named, whatever the file is
+// called: Opus or FLAC in Ogg, native FLAC (with an ID3 tag in front too),
+// M4A.
+func TestUnplayableKindsAreNamed(t *testing.T) {
+	opusHead := append([]byte("OpusHead\x01\x02\x38\x01\x80\xbb\x00\x00\x00\x00\x00"), make([]byte, 40)...)
+	oggFLAC := append([]byte("\x7fFLAC\x01\x00\x00\x01fLaC\x00\x00\x00\x22"), make([]byte, 34)...)
+	// A first packet split over two segments still starts after the
+	// segment table.
+	longOpus := append(append([]byte{}, opusHead...), make([]byte, 300)...)
+	id3 := append([]byte("ID3\x04\x00\x00\x00\x00\x02\x00"), make([]byte, 256)...) // a 256-byte tag
+	for _, c := range []struct {
+		name, ext, kind string
+		data            []byte
+	}{
+		{"Opus", ".opus", "Opus", oggPage(opusHead)},
+		{"Opus called .ogg", ".ogg", "Opus", oggPage(opusHead)},
+		{"long first packet", ".oga", "Opus", oggPage(longOpus)},
+		{"FLAC in Ogg", ".oga", "FLAC", oggPage(oggFLAC)},
+		{"FLAC", ".flac", "FLAC", append([]byte("fLaC\x00\x00\x00\x22"), make([]byte, 64)...)},
+		{"FLAC called .mp3", ".mp3", "FLAC", append([]byte("fLaC\x00\x00\x00\x22"), make([]byte, 64)...)},
+		{"FLAC behind an ID3 tag", ".mp3", "FLAC", append(id3, []byte("fLaC\x00\x00\x00\x22")...)},
+		{"M4A", ".m4a", "M4A", []byte("\x00\x00\x00\x20ftypM4A \x00\x00\x02\x00")},
+	} {
+		_, err := Open(bytes.NewReader(c.data), c.ext)
+		var u *UnplayableError
+		if !errors.As(err, &u) || u.Kind != c.kind || !errors.Is(err, ErrUnsupported) {
+			t.Errorf("%s: %v", c.name, err)
+		}
+		p := filepath.Join(t.TempDir(), "song"+c.ext)
+		os.WriteFile(p, c.data, 0o644)
+		if _, _, err := MeasureFile(p); !errors.As(err, &u) || u.Kind != c.kind {
+			t.Errorf("%s, measured: %v", c.name, err)
+		}
+	}
+	// Ogg Vorbis and tagged MP3s still play.
+	for _, name := range []string{"tone-22k-mono.ogg", "with-cover.mp3"} {
+		s, err := OpenFile(filepath.Join("testdata", name))
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		s.Close()
+	}
+}
+
 // Going from 48 kHz down to 44.1 kHz, a tone the output can't carry (23
 // kHz, above its 22.05 kHz limit) is removed rather than folded back as a
 // 21.1 kHz whistle, as linear interpolation would.

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -387,5 +389,91 @@ func TestTimerThroughSleep(t *testing.T) {
 	got, _ = s.TimeEntriesOverlapping(min(2000), min(3000))
 	if len(got) != 1 || got[0].Seconds != 120 {
 		t.Fatalf("stopped awake: %+v", got)
+	}
+}
+
+func TestEarliestRecord(t *testing.T) {
+	s := open(t)
+	if _, ok, err := s.EarliestRecord(); ok || err != nil {
+		t.Fatalf("empty database: ok=%v err=%v", ok, err)
+	}
+	at := time.Date(2026, 10, 6, 9, 0, 0, 0, time.Local)
+	s.SaveTask(model.Task{Title: "Read", CreatedAt: at})
+	s.StartFocusSession(model.FocusSession{Kind: model.PhaseFocus, PlannedSec: 1500, StartedAt: at.Add(-time.Hour)})
+	if got, ok, _ := s.EarliestRecord(); !ok || !got.Equal(at.Add(-time.Hour)) {
+		t.Fatalf("earliest %v, want the Pomodoro at 8:00", got)
+	}
+	s.AddAppUsage("2026-10-05", map[string]int{"code.exe": 60})
+	if got, _, _ := s.EarliestRecord(); got.Format(DayLayout) != "2026-10-05" {
+		t.Fatalf("earliest %v, want the day of the app time", got)
+	}
+}
+
+// A backup is a snapshot that opens on its own and holds the data.
+func TestBackupToSnapshot(t *testing.T) {
+	dir := t.TempDir()
+	s, err := Open(filepath.Join(dir, "nogame.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.SaveTask(model.Task{Title: "Read chapter 4", Status: model.TaskTodo}); err != nil {
+		t.Fatal(err)
+	}
+	st, _ := s.Settings()
+	st.Password = "1234"
+	if err := s.SaveSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	snap := filepath.Join(dir, "snap.db")
+	if err := s.BackupTo(snap); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.BackupTo(snap); err == nil {
+		t.Fatal("writing over an existing file should fail")
+	}
+	// Written after the snapshot: not in it.
+	if _, err := s.SaveTask(model.Task{Title: "Later", Status: model.TaskTodo}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := Inspect(snap)
+	if err != nil || v != SchemaVersion() {
+		t.Fatalf("inspect: v=%d (want %d) err=%v", v, SchemaVersion(), err)
+	}
+	b, err := Open(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer b.Close()
+	ts, err := b.Tasks()
+	if err != nil || len(ts) != 1 || ts[0].Title != "Read chapter 4" {
+		t.Fatalf("tasks in the snapshot: %+v, %v", ts, err)
+	}
+	if got, _ := b.Settings(); got.Password != "1234" {
+		t.Fatalf("settings in the snapshot: %+v", got)
+	}
+}
+
+func TestInspectRefusesOtherFiles(t *testing.T) {
+	dir := t.TempDir()
+	junk := filepath.Join(dir, "junk.db")
+	os.WriteFile(junk, []byte("not a database at all, just some text that is long enough"), 0o644)
+	if _, err := Inspect(junk); err == nil {
+		t.Fatal("a text file should be refused")
+	}
+	other := filepath.Join(dir, "other.db")
+	db, err := sql.Open("sqlite", "file:"+other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE notes (body TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Inspect(other); !errors.Is(err, ErrNotNoGame) {
+		t.Fatalf("another app's database: %v", err)
+	}
+	if _, err := Inspect(filepath.Join(dir, "missing.db")); err == nil {
+		t.Fatal("a missing file should be refused")
 	}
 }

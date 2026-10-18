@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
@@ -145,5 +146,45 @@ func TestStatsProductiveTime(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("the per-day chart shows today's productive time")
+	}
+}
+
+// A subdomain without its own category shows its parent's and says so;
+// changing the parent changes it.
+func TestSiteCategoryFromParent(t *testing.T) {
+	u, st := newTestUIStore(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	st.AddSiteUsage(time.Now().Format("2006-01-02"), map[string]int{"youtube.com": 1800, "music.youtube.com": 600})
+	u.svc.SetSiteCategory("youtube.com", "distracting")
+	u.showPage(pageSettings)
+	p := u.settings
+	row := func(i int) fyne.CanvasObject { return p.siteRows.Objects[0].(*fyne.Container).Objects[i] }
+	hint := func(o fyne.CanvasObject) string {
+		for _, t := range deepFind[*canvas.Text](o) {
+			if strings.HasPrefix(t.Text, "Category from") {
+				return t.Text
+			}
+		}
+		return ""
+	}
+	sel := func(i int) *widget.Select { return deepFind[*widget.Select](row(i))[0] }
+	if sel(1).Selected != "Distracting" || hint(row(1)) != "Category from youtube.com" {
+		t.Fatalf("music.youtube.com shows %q, %q", sel(1).Selected, hint(row(1)))
+	}
+	if hint(row(0)) != "" {
+		t.Fatal("youtube.com has its own category")
+	}
+	sel(0).SetSelected("Productive")
+	if sel(1).Selected != "Productive" {
+		t.Fatalf("after changing youtube.com, music.youtube.com shows %q", sel(1).Selected)
+	}
+	// Its own category wins.
+	sel(1).SetSelected("Neutral")
+	if sel(1).Selected != "Neutral" || hint(row(1)) != "" {
+		t.Fatalf("own category: %q, %q", sel(1).Selected, hint(row(1)))
+	}
+	if cats, _ := u.svc.SiteCategories(); cats["youtube.com"] != "productive" || cats["music.youtube.com"] != "neutral" {
+		t.Fatalf("categories %v", cats)
 	}
 }

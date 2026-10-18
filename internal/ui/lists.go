@@ -31,6 +31,7 @@ type listsPage struct {
 	root fyne.CanvasObject
 
 	lists    []model.BlockList
+	warned   map[int64]bool // lists with a rule that can't block anything
 	selected int64
 	sideList *widget.List
 
@@ -60,7 +61,7 @@ func newListsPage(u *UI) *listsPage {
 			sw := canvas.NewRectangle(mutedInk)
 			sw.CornerRadius = 3
 			sw.SetMinSize(fyne.NewSize(12, 12))
-			return container.NewBorder(nil, nil, container.NewCenter(sw), nil, widget.NewLabel(""))
+			return container.NewBorder(nil, nil, container.NewCenter(sw), widget.NewIcon(theme.WarningIcon()), widget.NewLabel(""))
 		},
 		func(i widget.ListItemID, o fyne.CanvasObject) {
 			c := o.(*fyne.Container)
@@ -69,6 +70,9 @@ func newListsPage(u *UI) *listsPage {
 			sw := c.Objects[1].(*fyne.Container).Objects[0].(*canvas.Rectangle)
 			sw.FillColor = parseHex(l.Color)
 			sw.Refresh()
+			// Marks a list with a rule that can't block anything.
+			c.Objects[2].(*widget.Icon).Hidden = !p.warned[l.ID]
+			c.Objects[2].Refresh()
 		})
 	p.sideList.OnSelected = func(i widget.ListItemID) {
 		if i >= len(p.lists) || p.lists[i].ID == p.selected {
@@ -143,7 +147,7 @@ func newListsPage(u *UI) *listsPage {
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
 	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
 	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs can't be blocked.")
+	help := widget.NewLabel("Program name matches the .exe file name exactly (not part of it). Full path matches one install exactly; one with * or ? is added as a pattern. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs (anything in the Windows folder) are never blocked.")
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
 	p.mostBox = container.NewVBox()
@@ -234,6 +238,15 @@ func (p *listsPage) content() fyne.CanvasObject { return p.root }
 func (p *listsPage) refresh() {
 	p.refreshMostUsed()
 	p.lists = p.u.svc.BlockLists()
+	p.warned = map[int64]bool{}
+	for _, l := range p.lists {
+		for _, r := range l.Rules {
+			if policy.RuleWarning(r.Kind, r.Value) != "" {
+				p.warned[l.ID] = true
+				break
+			}
+		}
+	}
 	p.sideList.Refresh()
 	idx := -1
 	for i, l := range p.lists {
@@ -523,7 +536,16 @@ func (p *listsPage) renderRules() {
 		}
 		k := widget.NewLabel(ruleKindLabels[r.Kind])
 		k.Importance = widget.LowImportance
-		p.progBox.Add(container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, truncLabel(r.Value)))
+		var row fyne.CanvasObject = container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, truncLabel(r.Value))
+		// A rule that can't block anything says why, under it; it is
+		// still saved.
+		if w := policy.RuleWarning(r.Kind, r.Value); w != "" {
+			warn := widget.NewLabel(w)
+			warn.Wrapping = fyne.TextWrapWord
+			warn.Importance = widget.WarningImportance
+			row = container.NewVBox(row, container.NewBorder(nil, nil, widget.NewIcon(theme.WarningIcon()), nil, warn))
+		}
+		p.progBox.Add(row)
 	}
 	empty := func(box *fyne.Container, msg string) {
 		l := widget.NewLabel(msg)
@@ -567,7 +589,7 @@ func (p *listsPage) renderRules() {
 }
 
 func (p *listsPage) addRule(r model.BlockRule) error {
-	r.Value = strings.TrimSpace(r.Value)
+	r = policy.NormalizeRule(r)
 	if r.Kind == model.RuleWebsite {
 		d, err := policy.NormalizeDomain(r.Value)
 		if err != nil {

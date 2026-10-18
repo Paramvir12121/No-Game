@@ -602,3 +602,46 @@ func TestDeleteFocusListClearsItAndIDsAreNotReused(t *testing.T) {
 		t.Fatalf("new schedule got a deleted schedule's ID %d", sc.ID)
 	}
 }
+
+// The daily averages count the days since the user started: saved on
+// first run, or for an older database worked out from what it recorded.
+func TestAverageSinceFirstUse(t *testing.T) {
+	e := newEnv(t)
+	if got := e.s.FirstUse(); !got.Equal(e.now.Truncate(time.Second)) {
+		t.Fatalf("first use %v, want the first run at %v", got, e.now)
+	}
+	day := stats.StartOfDay(e.now)
+	if err := e.s.AddManualEntry(0, day.Add(8*time.Hour), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	r, err := e.s.Report(stats.AddDays(day, -364), stats.AddDays(day, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.AvgDays != 1 || r.AvgFocusPerDay != 3600 {
+		t.Errorf("first day: average %d s over %d days, want 3600 over 1", r.AvgFocusPerDay, r.AvgDays)
+	}
+	e.now = stats.AddDays(e.now, 11)
+	r, _ = e.s.Report(stats.AddDays(day, -353), stats.AddDays(day, 12))
+	if r.AvgDays != 12 || r.AvgFocusPerDay != 300 {
+		t.Errorf("12 days in: average %d s over %d days, want 300 over 12", r.AvgFocusPerDay, r.AvgDays)
+	}
+	// A range within the time since: all of it.
+	r, _ = e.s.Report(stats.AddDays(day, 5), stats.AddDays(day, 12))
+	if r.AvgDays != 7 {
+		t.Errorf("7 days after starting: over %d days", r.AvgDays)
+	}
+
+	// A database from before first use was saved: the earliest record.
+	e.st.DeleteKV(kvFirstUse)
+	old := stats.AddDays(day, -30).Add(10 * time.Hour)
+	e.st.AddSiteUsage(stats.AddDays(day, -40).Format(stats.DayLayout), map[string]int{"example.com": 60})
+	e.st.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: old, End: old.Add(time.Hour), Seconds: 3600})
+	if got := e.s.FirstUse(); stats.StartOfDay(got) != stats.AddDays(day, -40) {
+		t.Fatalf("first use %v, want the day of the earliest website time", got)
+	}
+	e.st.AddSiteUsage(stats.AddDays(day, -50).Format(stats.DayLayout), map[string]int{"example.com": 60})
+	if got := e.s.FirstUse(); stats.StartOfDay(got) != stats.AddDays(day, -40) {
+		t.Fatalf("first use moved to %v; it is worked out once", got)
+	}
+}

@@ -251,6 +251,120 @@ func TestMusicResumeVolumeAndFavourite(t *testing.T) {
 	}
 }
 
+// Mute works the same in both layouts of the bar: the speaker (and, on a
+// narrow bar, the popup's mute button) shows muted for a volume of 0 too,
+// and tapping it then goes back to the last volume heard. The popup is
+// made once, however often it opens.
+func TestMusicMuteInBothLayouts(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	c, b := u.music, u.dash.music
+	shows := func(what string, b *musicButton, muted bool) {
+		t.Helper()
+		icon := theme.VolumeUpIcon()
+		if muted {
+			icon = theme.VolumeMuteIcon()
+		}
+		if b.icon != icon {
+			t.Errorf("%s: the icon shows muted %v, want %v", what, b.icon == theme.VolumeMuteIcon(), muted)
+		}
+	}
+
+	// Wide: the slider shows, the speaker mutes.
+	b.vol.SetValue(0.3)
+	b.vol.OnChangeEnded(0.3)
+	test.Tap(b.speaker)
+	shows("wide, muted", b.speaker, true)
+	if !c.muted || b.vol.Value != 0 {
+		t.Fatal("wide: muted")
+	}
+	// Turned down to 0, the speaker shows muted, and tapping it brings the
+	// last volume back.
+	test.Tap(b.speaker)
+	b.vol.SetValue(0)
+	b.vol.OnChangeEnded(0)
+	shows("wide, at 0", b.speaker, true)
+	test.Tap(b.speaker)
+	shows("wide, back", b.speaker, false)
+	if c.muted || c.vol != 0.3 || b.vol.Value != 0.3 {
+		t.Fatalf("wide, at 0, unmuted: muted %v, volume %v, slider %v", c.muted, c.vol, b.vol.Value)
+	}
+	test.Tap(b.speaker) // muted here, and seen in the narrow bar
+
+	// Narrow: the speaker opens a slider and a mute button.
+	u.w.Resize(fyne.NewSize(1100, 760))
+	if b.sliderShown {
+		t.Fatal("1100 px has no room for the slider")
+	}
+	test.Tap(b.speaker)
+	if b.pop == nil || !b.pop.Visible() || !c.muted {
+		t.Fatal("the speaker opens the volume popup, and doesn't unmute")
+	}
+	shows("popup, muted elsewhere", b.popMute, true)
+	if !b.popMute.lit || b.popVol.Value != 0 {
+		t.Fatal("the popup shows the mute set on the wide bar")
+	}
+	test.Tap(b.popMute)
+	shows("popup, unmuted", b.popMute, false)
+	shows("speaker, unmuted", b.speaker, false)
+	if c.muted || b.popMute.lit || b.popVol.Value != 0.3 {
+		t.Fatalf("popup, unmuted: muted %v, lit %v, slider %v", c.muted, b.popMute.lit, b.popVol.Value)
+	}
+	test.Tap(b.popMute)
+	if !c.muted || !b.popMute.lit || b.popVol.Value != 0 {
+		t.Fatal("popup: muted again")
+	}
+	test.Tap(b.popMute)
+
+	// Down to 0 with the popup's slider: muted to look at, and the button
+	// brings the volume back.
+	b.popVol.SetValue(0)
+	b.popVol.OnChangeEnded(0)
+	shows("popup, at 0", b.popMute, true)
+	shows("speaker, at 0", b.speaker, true)
+	if c.muted || !b.popMute.lit {
+		t.Fatal("at 0, the button is lit")
+	}
+	test.Tap(b.popMute)
+	if c.muted || c.vol != 0.3 || b.popVol.Value != 0.3 || b.popMute.lit {
+		t.Fatalf("popup, from 0: muted %v, volume %v", c.muted, c.vol)
+	}
+
+	// Opening it again and again doesn't make more glass.
+	panels := len(glassFills) + len(glassBlurs)
+	for range 5 {
+		b.pop.Hide()
+		test.Tap(b.speaker)
+	}
+	if n := len(glassFills) + len(glassBlurs); n != panels || !b.pop.Visible() {
+		t.Fatalf("glass panels went from %d to %d", panels, n)
+	}
+	b.pop.Hide()
+}
+
+// With no volume to go back to (it was 0 when the app started), unmuting
+// from 0 takes the default.
+func TestMusicUnmuteFromZeroWithNothingToGoBackTo(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	if err := u.svc.SavePref(musicPrefKey, musicPrefs{Volume: 0}); err != nil {
+		t.Fatal(err)
+	}
+	c := newMusicCtl(u)
+	if !c.silent() || c.muted {
+		t.Fatal("at 0, silent but not muted")
+	}
+	c.toggleMute()
+	if c.muted || c.vol != musicDefaultVol {
+		t.Fatalf("muted %v, volume %v", c.muted, c.vol)
+	}
+	var p musicPrefs
+	u.svc.LoadPref(musicPrefKey, &p)
+	if p.Volume != musicDefaultVol || p.Muted {
+		t.Fatalf("saved %+v", p)
+	}
+}
+
 // The bar fits the narrowest Home window: it gives up the slider, then
 // shuffle and repeat, and its parts never overlap.
 func TestMusicBarOnANarrowWindow(t *testing.T) {

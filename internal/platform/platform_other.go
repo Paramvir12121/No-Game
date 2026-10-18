@@ -16,4 +16,6 @@ func (other) Terminate(uint32) error               { return ErrUnsupported }
 func (other) Minimize(uint32) (int, error)         { return 0, ErrUnsupported }
 func (other) ForegroundPID() uint32                { return 0 }
 func (other) IdleTime() time.Duration              { return 0 }
+func (other) GamepadInput() bool                   { return false }
+func (other) FullScreen() bool                     { return false }
 func (other) Beep()                                {}

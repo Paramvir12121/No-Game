@@ -1,9 +1,12 @@
 package main
 
 import (
+	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -34,5 +37,102 @@ func TestCrashOutputGoesToLog(t *testing.T) {
 	}
 	if !strings.Contains(string(b), "panic: boom in a goroutine") || !strings.Contains(string(b), "goroutine ") {
 		t.Fatalf("log:\n%s", b)
+	}
+}
+
+// fakeBox records message boxes and exits instead of showing and exiting.
+type fakeBox struct {
+	titles, texts []string
+	code          int
+}
+
+func catchFatal(t *testing.T) *fakeBox {
+	t.Helper()
+	b := &fakeBox{code: -1}
+	oldShow, oldExit := showError, exit
+	showError = func(title, text string) { b.titles = append(b.titles, title); b.texts = append(b.texts, text) }
+	exit = func(code int) { b.code = code }
+	t.Cleanup(func() { showError, exit = oldShow, oldExit })
+	return b
+}
+
+// homeIn points the data and log folders at dir.
+func homeIn(t *testing.T, dir string) {
+	for _, v := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(v, dir)
+	}
+}
+
+func TestFatalShowsAMessageBox(t *testing.T) {
+	b := catchFatal(t)
+	logPath = filepath.Join("logs", "nogame.log")
+	fatal(errors.New("couldn't open the database x.db (disk I/O error)"))
+	if b.code != 1 || len(b.titles) != 1 || b.titles[0] != "No-Game couldn't start" {
+		t.Fatalf("box: %+v", b)
+	}
+	if want := "Couldn't open the database x.db (disk I/O error).\n\nThe log file may say more:\n" + logPath; b.texts[0] != want {
+		t.Fatalf("text:\n%s\nwant:\n%s", b.texts[0], want)
+	}
+	if !strings.Contains(startupMessage(errors.New("x"), ""), "No log file") {
+		t.Fatal("without a log file it should say so")
+	}
+}
+
+func TestPanicWhileStartingShowsAMessageBox(t *testing.T) {
+	b := catchFatal(t)
+	func() {
+		defer recoverStartup()
+		panic("boom")
+	}()
+	if b.code != 1 || len(b.texts) != 1 || !strings.Contains(b.texts[0], "boom") {
+		t.Fatalf("box: %+v", b)
+	}
+	started.Store(true)
+	defer started.Store(false)
+	defer func() {
+		if r := recover(); r != "later" {
+			t.Fatalf("a panic once running should go on: %v", r)
+		}
+	}()
+	defer recoverStartup()
+	panic("later")
+}
+
+func TestDataFolderMustBeWritable(t *testing.T) {
+	dir := t.TempDir()
+	if err := checkWritable(filepath.Join(dir, "NoGame")); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(dir, "file")
+	os.WriteFile(file, nil, 0o644)
+	if err := checkWritable(filepath.Join(file, "NoGame")); err == nil || !strings.Contains(err.Error(), "data folder") {
+		t.Fatalf("a data folder that can't be made: %v", err)
+	}
+}
+
+// A restore that can't be finished stops the start with its reason, before
+// the window would show. It runs in a child process: run's log file stays
+// open, and Windows can't delete the test's folder with it open.
+func TestRunReportsAFailedRestore(t *testing.T) {
+	if os.Getenv("NOGAME_RUN_TEST") != "" {
+		fmt.Println("RESULT:", run(false, 0))
+		os.Exit(0)
+	}
+	dir := t.TempDir()
+	homeIn(t, dir)
+	data, err := system.DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.MkdirAll(data, 0o755)
+	os.WriteFile(filepath.Join(data, "restore-swap.json"), []byte("{broken"), 0o644)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestRunReportsAFailedRestore$")
+	cmd.Env = append(os.Environ(), "NOGAME_RUN_TEST=1")
+	out, _ := cmd.Output()
+	if strings.Contains(string(out), "RESULT: <nil>") && runtime.GOOS == "windows" {
+		t.Skip("No-Game is running on this PC: the test instance only asked it to show its window")
+	}
+	if !strings.Contains(string(out), "RESULT: restoring a backup was interrupted") {
+		t.Fatalf("run: %s", out)
 	}
 }

@@ -2,6 +2,7 @@ package stats
 
 import (
 	"bytes"
+	"math/rand"
 	"strings"
 	"testing"
 	"time"
@@ -341,5 +342,213 @@ func TestFlatten(t *testing.T) {
 	}
 	if len(out) != 3 || out[1].taskID != 2 || sum != 1500+600 {
 		t.Fatalf("%+v", out)
+	}
+}
+
+// oldStreak is how Streak used to count: a full report over the year.
+func oldStreak(src Source, now time.Time, minSec int, extra []model.TimeEntry) (current, longest int, err error) {
+	to := AddDays(StartOfDay(now), 1)
+	r, err := Compute(src, AddDays(to, -366), to, now, extra)
+	if err != nil {
+		return 0, 0, err
+	}
+	run := 0
+	for _, s := range r.FocusSec {
+		if s >= minSec {
+			run++
+			longest = max(longest, run)
+		} else {
+			run = 0
+		}
+	}
+	i := len(r.FocusSec) - 1
+	if i >= 0 && r.FocusSec[i] < minSec {
+		i--
+	}
+	for ; i >= 0 && r.FocusSec[i] >= minSec; i-- {
+		current++
+	}
+	return current, longest, nil
+}
+
+// Streak reads only the focus time but counts it as the full report did:
+// overlaps once, entries across midnight split, running and live entries
+// up to now, schedules not at all, in zones with summer time too.
+func TestStreakMatchesReport(t *testing.T) {
+	for _, zone := range []string{"Local", "Europe/London", "America/Santiago"} {
+		loc := time.Local
+		if zone != "Local" {
+			l, err := time.LoadLocation(zone)
+			if err != nil {
+				t.Log(err)
+				continue
+			}
+			loc = l
+		}
+		old := time.Local
+		time.Local = loc // the store returns times in Local, as in the app
+		for seed := int64(1); seed <= 12; seed++ {
+			rng := rand.New(rand.NewSource(seed))
+			s := newStore(t)
+			// Around the clock changes: London on 25 October, Santiago on
+			// 6 September (midnight skipped).
+			now := time.Date(2026, 11, 2, 0, 0, 0, 0, loc)
+			if zone == "America/Santiago" {
+				now = time.Date(2026, 9, 20, 0, 0, 0, 0, loc)
+			}
+			now = now.Add(time.Duration(rng.Intn(24*60)) * time.Minute)
+			for i := 0; i < 80; i++ {
+				start := now.Add(-time.Duration(rng.Intn(40*24*60)) * time.Minute)
+				wall := time.Duration(5+rng.Intn(150)) * time.Minute
+				if rng.Intn(15) == 0 {
+					wall = time.Duration(10+rng.Intn(20)) * time.Hour // well past midnight
+				}
+				end := start.Add(wall)
+				if end.After(now) {
+					continue
+				}
+				secs := int(wall.Seconds())
+				if rng.Intn(3) == 0 { // paused
+					secs = secs * (30 + rng.Intn(70)) / 100
+				}
+				src := []model.EntrySource{model.EntryPomodoro, model.EntryManual, model.EntrySchedule}[rng.Intn(3)]
+				s.StartTimeEntry(model.TimeEntry{Source: src, Start: start, End: end, Seconds: secs})
+			}
+			// One that started a year ago and one running from before
+			// midnight (the manual timer).
+			s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: AddDays(now, -366).Add(-time.Hour), End: AddDays(now, -365), Seconds: 3600})
+			s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: StartOfDay(now).Add(-time.Duration(1+rng.Intn(90)) * time.Minute)})
+			var extra []model.TimeEntry
+			if seed%2 == 0 { // the running Pomodoro stretch
+				extra = []model.TimeEntry{{Source: model.EntryPomodoro, Start: now.Add(-20 * time.Minute), End: now, Seconds: 1200}}
+			}
+			for _, minMin := range []int{1, 25, 60, 120, 240} {
+				c1, l1, err1 := Streak(s, now, minMin*60, extra)
+				c2, l2, err2 := oldStreak(s, now, minMin*60, extra)
+				if err1 != nil || err2 != nil || c1 != c2 || l1 != l2 {
+					t.Errorf("%s seed %d min %d: streak %d/%d (%v), report %d/%d (%v)", zone, seed, minMin, c1, l1, err1, c2, l2, err2)
+				}
+			}
+		}
+		time.Local = old
+	}
+}
+
+// A day counts once its merged focus reaches the minimum: overlapping
+// entries don't add up, and time after midnight counts for the next day.
+func TestStreakCountsLikeStats(t *testing.T) {
+	s := newStore(t)
+	now := time.Date(2026, 10, 8, 15, 0, 0, 0, time.Local)
+	yday := StartOfDay(AddDays(now, -1))
+	// Yesterday: 20 min manual with a Pomodoro inside it: 20 min, not 40.
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: yday.Add(10 * time.Hour), End: yday.Add(10*time.Hour + 20*time.Minute), Seconds: 1200})
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryPomodoro, Start: yday.Add(10 * time.Hour), End: yday.Add(10*time.Hour + 20*time.Minute), Seconds: 1200})
+	// The day before: 23:40–00:20, 20 min on it and 20 min yesterday.
+	before := StartOfDay(AddDays(now, -2))
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: before.Add(23*time.Hour + 40*time.Minute), End: before.Add(24*time.Hour + 20*time.Minute), Seconds: 2400})
+	// A schedule is not focus.
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntrySchedule, Start: yday.Add(12 * time.Hour), End: yday.Add(14 * time.Hour), Seconds: 7200})
+	if cur, longest, _ := Streak(s, now, 41*60, nil); cur != 0 || longest != 0 {
+		t.Fatalf("41 min: cur=%d longest=%d, want none (yesterday has 40 min)", cur, longest)
+	}
+	if cur, longest, _ := Streak(s, now, 40*60, nil); cur != 1 || longest != 1 {
+		t.Fatalf("40 min: cur=%d longest=%d, want yesterday", cur, longest)
+	}
+	if cur, longest, _ := Streak(s, now, 20*60, nil); cur != 2 || longest != 2 {
+		t.Fatalf("20 min: cur=%d longest=%d, want yesterday and the day before", cur, longest)
+	}
+	// Today, 25 min live: counts once reached.
+	live := []model.TimeEntry{{Source: model.EntryPomodoro, Start: now.Add(-25 * time.Minute), End: now, Seconds: 1500}}
+	if cur, _, _ := Streak(s, now, 20*60, live); cur != 3 {
+		t.Fatalf("with today's live Pomodoro cur=%d, want 3", cur)
+	}
+}
+
+// Averages divide by the days on or after the first use, or from an
+// earlier day with something recorded, and never by less than one.
+func TestAverageSince(t *testing.T) {
+	s := newStore(t)
+	from := time.Date(2026, 10, 1, 0, 0, 0, 0, time.Local)
+	at := func(d, h int) time.Time { return AddDays(from, d).Add(time.Duration(h) * time.Hour) }
+	s.StartTimeEntry(model.TimeEntry{Source: model.EntryManual, Start: at(8, 9), End: at(8, 10), Seconds: 3600})
+	s.AddAppUsage(AddDays(from, 9).Format(DayLayout), map[string]int{"code.exe": 600})
+	s.SetAppCategory("code.exe", model.CategoryProductive)
+	report := func(first time.Time) *Report {
+		r, err := Compute(s, from, AddDays(from, 10), at(9, 20), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if r.AvgDays != 10 || r.AvgFocusPerDay != 360 {
+			t.Fatalf("whole range: %d s over %d days", r.AvgFocusPerDay, r.AvgDays)
+		}
+		r.AverageSince(first)
+		return r
+	}
+	for _, c := range []struct {
+		name  string
+		first time.Time
+		days  int
+	}{
+		{"started in the range", at(7, 15), 3},
+		{"started at midnight", AddDays(from, 7), 3},
+		{"started before the range", at(-30, 12), 10},
+		{"started today", at(9, 12), 2}, // day 8 has time recorded before it
+		{"not known", time.Time{}, 10},
+	} {
+		r := report(c.first)
+		if r.AvgDays != c.days || r.AvgFocusPerDay != 3600/c.days || r.AvgProductivePerDay != 600/c.days {
+			t.Errorf("%s: focus %d, productive %d over %d days, want %d days", c.name, r.AvgFocusPerDay, r.AvgProductivePerDay, r.AvgDays, c.days)
+		}
+	}
+	// After the last day: one day, not none.
+	r, _ := Compute(newStore(t), from, AddDays(from, 10), at(9, 20), nil)
+	if r.AverageSince(AddDays(from, 20)); r.AvgDays != 1 {
+		t.Errorf("first use after the range: over %d days", r.AvgDays)
+	}
+}
+
+// A site without its own category takes its nearest parent domain's, never
+// a public suffix's; its own wins.
+func TestSiteCategoryInheritance(t *testing.T) {
+	cats := map[string]model.Category{
+		"youtube.com":   model.CategoryDistracting,
+		"m.youtube.com": model.CategoryNeutral,
+		"bbc.co.uk":     model.CategoryProductive,
+		"co.uk":         model.CategoryDistracting,
+		"com":           model.CategoryDistracting,
+		"github.io":     model.CategoryDistracting,
+	}
+	for site, want := range map[string]string{
+		"youtube.com":         "distracting youtube.com",
+		"music.youtube.com":   "distracting youtube.com",
+		"a.b.youtube.com":     "distracting youtube.com",
+		"m.youtube.com":       "neutral m.youtube.com", // its own
+		"x.m.youtube.com":     "neutral m.youtube.com", // the nearest
+		"news.bbc.co.uk":      "productive bbc.co.uk",
+		"example.co.uk":       " ", // co.uk is a suffix
+		"example.com":         " ",
+		"someone.github.io":   " ",
+		"notyoutube.com":      " ",
+		"youtube.com.example": " ",
+	} {
+		c, from, ok := SiteCategory(cats, site)
+		if got := string(c) + " " + from; got != want || ok != (want != " ") {
+			t.Errorf("%s: %q (ok %v), want %q", site, got, ok, want)
+		}
+	}
+
+	// Stats count it so.
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	s.AddSiteUsage(day.Format(DayLayout), map[string]int{"music.youtube.com": 600, "m.youtube.com": 300, "docs.github.com": 900})
+	s.SetSiteCategory("youtube.com", model.CategoryDistracting)
+	s.SetSiteCategory("m.youtube.com", model.CategoryNeutral)
+	s.SetSiteCategory("github.com", model.CategoryProductive)
+	r, err := Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := r.Usage[0]; u.Distracting != 600 || u.Neutral != 300 || u.Productive != 900 {
+		t.Fatalf("usage %+v", u)
 	}
 }

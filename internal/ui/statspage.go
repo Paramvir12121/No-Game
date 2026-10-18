@@ -195,11 +195,30 @@ func (p *statsPage) refresh() {
 		return fmt.Sprintf("%+.0f%% vs previous %d days", d, n)
 	}
 	p.focusT.set(fmtDur(r.TotalFocusSec), delta(r.TotalFocusSec, prevVal(prev, func(x *stats.Report) int { return x.TotalFocusSec })))
+	// The averages count the days since the user started, if that is
+	// within the range: say so.
+	since := ""
+	switch {
+	case r.AvgDays >= len(r.Days):
+	case r.AvgDays == 1:
+		since = "you started today"
+	default:
+		since = fmt.Sprintf("over the %d days since you started", r.AvgDays)
+	}
+	withSince := func(sub string) string {
+		if since == "" {
+			return sub
+		}
+		if sub == "" {
+			return since
+		}
+		return since + " · " + sub
+	}
 	best := ""
 	if r.BestDaySec > 0 {
 		best = "best: " + r.BestDay.Format("Mon 2 Jan") + " (" + fmtDur(r.BestDaySec) + ")"
 	}
-	p.avgT.set(fmtDur(r.AvgFocusPerDay), best)
+	p.avgT.set(fmtDur(r.AvgFocusPerDay), withSince(best))
 	p.pomoT.set(fmt.Sprint(r.TotalPomodoros), delta(r.TotalPomodoros, prevVal(prev, func(x *stats.Report) int { return x.TotalPomodoros })))
 	rate := "–"
 	if r.FocusPhases > 0 {
@@ -231,7 +250,10 @@ func (p *statsPage) refresh() {
 	if r.BestProductiveSec > 0 {
 		bestProd = "best: " + r.BestProductiveDay.Format("Mon 2 Jan") + " (" + fmtDur(r.BestProductiveSec) + ")"
 	}
-	p.prodAvgT.set(fmtDur(r.AvgProductivePerDay), bestProd)
+	if since != "" && r.BestProductiveSec == 0 {
+		bestProd = ""
+	}
+	p.prodAvgT.set(fmtDur(r.AvgProductivePerDay), withSince(bestProd))
 	pvals := make([]float64, len(r.Days))
 	ptips := make([]string, len(r.Days))
 	for i, d := range r.Days {

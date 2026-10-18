@@ -7,6 +7,7 @@ package focus
 import (
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nogame/internal/model"
@@ -107,9 +108,19 @@ const sleepGap = 2 * time.Minute
 const aliveSlack = HeartbeatEvery + 30*time.Second
 
 // Timer is the Pomodoro state machine. All methods are safe for concurrent use.
+//
+// The database writes a change needs are queued under mu, in the order of
+// the changes, and made after mu is released, under wmu, by whichever caller
+// gets there first. State never waits on the database, and the writes (the
+// saved state last) land in the order the changes were made, so the saved
+// state is never older than the one in memory. A method returns once the
+// writes it queued are made.
 type Timer struct {
 	mu       sync.Mutex
 	st       State
+	sess     *session // the current phase's row
+	queue    []func() // writes not made yet, oldest first
+	wmu      sync.Mutex
 	cfg      Config
 	store    Store
 	now      func() time.Time
@@ -127,8 +138,61 @@ func New(cfg Config, store Store, now func() time.Time, onChange func(State, *Tr
 	if onChange == nil {
 		onChange = func(State, *Transition) {}
 	}
-	return &Timer{cfg: cfg, store: store, now: now, onChange: onChange,
+	return &Timer{cfg: cfg, store: store, now: now, onChange: onChange, sess: &session{},
 		st: State{Phase: model.PhaseIdle, Next: model.PhaseFocus}, log: slog.Default()}
+}
+
+// session is a phase's focus session row. Its ID is only known once the
+// row is written, after the change that began the phase, so the writes
+// queued for the phase read it when they are made.
+type session struct{ id atomic.Int64 }
+
+func sessionOf(id int64) *session {
+	s := &session{}
+	s.id.Store(id)
+	return s
+}
+
+// withID fills in st's session ID if st was taken before the row of its
+// phase, ref, was written.
+func withID(st State, ref *session) State {
+	if st.Active() && st.SessionID == 0 {
+		st.SessionID = ref.id.Load()
+	}
+	return st
+}
+
+// write queues a database write. Caller holds the lock.
+func (t *Timer) write(w func()) { t.queue = append(t.queue, w) }
+
+// saveState queues saving the state as it is now. Caller holds the lock.
+func (t *Timer) saveState() {
+	st, ref := t.st, t.sess
+	t.write(func() {
+		if err := t.store.SaveFocusState(withID(st, ref)); err != nil {
+			t.log.Error("save focus state", "err", err)
+		}
+	})
+}
+
+// flush makes the queued writes, in order. Caller doesn't hold the lock.
+// Whoever holds wmu makes every write queued so far, so once flush has had
+// wmu, the writes queued before it are made.
+func (t *Timer) flush() {
+	t.wmu.Lock()
+	defer t.wmu.Unlock()
+	for {
+		t.mu.Lock()
+		q := t.queue
+		t.queue = nil
+		t.mu.Unlock()
+		if len(q) == 0 {
+			return
+		}
+		for _, w := range q {
+			w()
+		}
+	}
 }
 
 // SetConfig changes lengths for future phases.
@@ -138,17 +202,19 @@ func (t *Timer) SetConfig(cfg Config) {
 	t.mu.Unlock()
 }
 
-// State returns a copy of the current state.
+// State returns a copy of the current state. It never waits on the
+// database; a phase's SessionID is 0 until its row is written.
 func (t *Timer) State() State {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	return t.st
 }
 
-// emit runs after the lock is released.
+// emit runs after the lock is released and the writes are made.
 type emit struct {
-	st State
-	tr *Transition
+	st  State
+	tr  *Transition
+	ref *session
 }
 
 func (t *Timer) do(fn func(now time.Time) *Transition) {
@@ -158,14 +224,16 @@ func (t *Timer) do(fn func(now time.Time) *Transition) {
 	tr := fn(now)
 	changed := tr != nil || t.st != before
 	if changed {
-		if err := t.store.SaveFocusState(t.st); err != nil {
-			t.log.Error("save focus state", "err", err)
-		}
+		t.saveState()
 	}
-	e := emit{t.st, tr}
+	e := emit{t.st, tr, t.sess}
+	queued := len(t.queue) > 0
 	t.mu.Unlock()
+	if queued {
+		t.flush()
+	}
 	if changed {
-		t.onChange(e.st, e.tr)
+		t.onChange(withID(e.st, e.ref), e.tr)
 	}
 }
 
@@ -186,11 +254,23 @@ func (t *Timer) begin(p model.Phase, now time.Time) {
 	t.st.StartedAt, t.st.EndsAt, t.st.Planned = now, now.Add(d), d
 	t.st.PausedAt, t.st.PausedTotal = time.Time{}, 0
 	t.st.RunStart, t.st.Recorded = now, 0
-	f, err := t.store.StartFocusSession(model.FocusSession{TaskID: t.st.TaskID, Kind: p, PlannedSec: int(d.Seconds()), StartedAt: now})
-	if err != nil {
-		t.log.Error("start focus session", "err", err)
-	}
-	t.st.SessionID = f.ID
+	// The ID comes when the row is written; the writes queued after this
+	// one read it from ref, and the state gets it if still in this phase.
+	ref := &session{}
+	t.sess, t.st.SessionID = ref, 0
+	f := model.FocusSession{TaskID: t.st.TaskID, Kind: p, PlannedSec: int(d.Seconds()), StartedAt: now}
+	t.write(func() {
+		row, err := t.store.StartFocusSession(f)
+		if err != nil {
+			t.log.Error("start focus session", "err", err)
+		}
+		ref.id.Store(row.ID)
+		t.mu.Lock()
+		if t.sess == ref && t.st.Active() {
+			t.st.SessionID = row.ID
+		}
+		t.mu.Unlock()
+	})
 	t.lastBeat, t.lastTick = now, now
 }
 
@@ -212,13 +292,17 @@ func (t *Timer) finish(end time.Time, completed bool, reason string) {
 	if worked < 0 {
 		worked = 0
 	}
-	f := model.FocusSession{ID: st.SessionID, TaskID: st.TaskID, Kind: st.Phase, EndedAt: end,
+	f := model.FocusSession{TaskID: st.TaskID, Kind: st.Phase, EndedAt: end,
 		ActualSec: int(worked.Seconds()), PausedSec: int(paused.Seconds()), Completed: completed, InterruptReason: reason}
-	if st.SessionID != 0 {
+	ref := t.sess
+	t.write(func() {
+		if f.ID = ref.id.Load(); f.ID == 0 {
+			return
+		}
 		if err := t.store.FinishFocusSession(f); err != nil {
 			t.log.Error("finish focus session", "err", err)
 		}
-	}
+	})
 	if st.Phase == model.PhaseFocus {
 		// The last stretch: what was worked and isn't recorded yet (nothing
 		// when the phase ends paused, the stretch having been recorded at
@@ -333,10 +417,13 @@ func (t *Timer) recordStretch(st State, at time.Time, worked time.Duration) time
 	if e := start.Add(worked); e.Before(end) {
 		end = e // credited time was capped (e.g. slept past the end)
 	}
-	if _, err := t.store.StartTimeEntry(model.TimeEntry{TaskID: st.TaskID, Source: model.EntryPomodoro, SourceID: st.SessionID,
-		Start: start, End: end, Seconds: int(worked.Seconds())}); err != nil {
-		t.log.Error("time entry", "err", err)
-	}
+	e, ref := model.TimeEntry{TaskID: st.TaskID, Source: model.EntryPomodoro, Start: start, End: end, Seconds: int(worked.Seconds())}, t.sess
+	t.write(func() {
+		e.SourceID = ref.id.Load()
+		if _, err := t.store.StartTimeEntry(e); err != nil {
+			t.log.Error("time entry", "err", err)
+		}
+	})
 	return worked
 }
 
@@ -456,9 +543,12 @@ func (t *Timer) Tick() {
 			t.lastTick = now
 			if now.Sub(t.lastBeat) >= HeartbeatEvery {
 				t.lastBeat = now
-				if err := t.store.HeartbeatFocusSession(t.st.SessionID, now, t.st.TaskID); err != nil {
-					t.log.Error("heartbeat", "err", err)
-				}
+				ref, task := t.sess, t.st.TaskID
+				t.write(func() {
+					if err := t.store.HeartbeatFocusSession(ref.id.Load(), now, task); err != nil {
+						t.log.Error("heartbeat", "err", err)
+					}
+				})
 			}
 			return nil
 		}
@@ -502,7 +592,7 @@ func (t *Timer) closeLate(lastSeen, now time.Time, reason string) *Transition {
 func (t *Timer) Restore(st State, lastBeat time.Time) {
 	t.mu.Lock()
 	now := t.now().Round(0)
-	t.st = st
+	t.st, t.sess = st, sessionOf(st.SessionID)
 	if t.st.Phase == "" {
 		t.st.Phase = model.PhaseIdle
 	}
@@ -520,11 +610,10 @@ func (t *Timer) Restore(st State, lastBeat time.Time) {
 		} else {
 			tr = t.closeLate(lastBeat, now, "app closed")
 		}
-		if err := t.store.SaveFocusState(t.st); err != nil {
-			t.log.Error("save focus state", "err", err)
-		}
+		t.saveState()
 	}
-	e := emit{t.st, tr}
+	e := emit{t.st, tr, t.sess}
 	t.mu.Unlock()
-	t.onChange(e.st, e.tr)
+	t.flush()
+	t.onChange(withID(e.st, e.ref), e.tr)
 }

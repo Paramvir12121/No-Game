@@ -337,7 +337,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	action.SetSelected(actionLabels[sc.Action])
 	auto := widget.NewCheck("Start a focus session when it begins", nil)
 	auto.SetChecked(sc.AutoStartFocus)
-	strict := widget.NewCheck("Strict: can't be paused, edited or quit while active", nil)
+	strict := widget.NewCheck("Strict: can't be paused, weakened or quit while active", nil)
 	strict.SetChecked(sc.Strict)
 	enabled := widget.NewCheck("Enabled", nil)
 	enabled.SetChecked(sc.Enabled)

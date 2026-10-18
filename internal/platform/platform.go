@@ -38,6 +38,13 @@ type Controller interface {
 	ForegroundPID() uint32
 	// IdleTime is the time since the last keyboard or mouse input.
 	IdleTime() time.Duration
+	// GamepadInput reports whether a game controller is in use: moved or
+	// pressed since the last call, or held now. IdleTime doesn't see it.
+	// It must be cheap: it runs every sample.
+	GamepadInput() bool
+	// FullScreen reports whether the focused window fills its monitor (a
+	// game, a video), the desktop and this app aside.
+	FullScreen() bool
 	// Beep plays a short system sound.
 	Beep()
 }
@@ -100,6 +107,27 @@ func IsProtectedPath(path string) bool {
 		}
 	}
 	return false
+}
+
+// InWindowsFolder returns where in the Windows folder (the folder itself,
+// System32 or SysWOW64) a program named exe is installed, if it is. That
+// copy is never acted on (see IsProtectedPath), so a name rule only catches
+// copies that run from somewhere else.
+func InWindowsFolder(exe string) (string, bool) {
+	if exe == "" || strings.ContainsAny(exe, `/\`) {
+		return "", false
+	}
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	for _, dir := range []string{filepath.Join(root, "System32"), filepath.Join(root, "SysWOW64"), root} {
+		// Windows ignores case; lower case finds them elsewhere too.
+		if fi, err := os.Stat(filepath.Join(dir, strings.ToLower(exe))); err == nil && fi.Mode().IsRegular() {
+			return dir, true
+		}
+	}
+	return "", false
 }
 
 // normPath lower-cases a path and uses backslashes, without a \\?\ prefix.
