@@ -143,11 +143,8 @@ type Source interface {
 func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Report, error) {
 	from, to = StartOfDay(from), StartOfDay(to)
 	r := &Report{From: from, To: to}
-	idx := map[string]int{}
-	for d := from; d.Before(to); d = AddDays(d, 1) {
-		idx[d.Format(DayLayout)] = len(r.Days)
-		r.Days = append(r.Days, d)
-	}
+	var idx map[string]int
+	r.Days, idx = dayIndex(from, to)
 	n := len(r.Days)
 	r.FocusSec, r.ScheduledSec, r.Pomodoros = make([]int, n), make([]int, n), make([]int, n)
 	r.TasksDone, r.TasksMissed, r.Blocks, r.Usage = make([]int, n), make([]int, n), make([]int, n), make([]UsageDay, n)
@@ -164,27 +161,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	if err != nil {
 		return nil, err
 	}
-	entries = append(entries, extra...)
-	// Overlapping time counts once: a manual timer left running during a
-	// Pomodoro, "Add time" over time already recorded, or two schedules at
-	// once. Focus (Pomodoro and manual) and schedules are merged apart.
-	var focus, sched []span
-	for _, e := range entries {
-		end, secs := e.End, e.Seconds
-		if end.IsZero() { // still running
-			end = now
-			secs = int(now.Sub(e.Start).Seconds())
-		}
-		if secs <= 0 || !end.After(e.Start) {
-			continue
-		}
-		sp := span{start: e.Start, end: end, secs: secs, taskID: e.TaskID}
-		if e.Source == model.EntrySchedule {
-			sched = append(sched, sp)
-		} else {
-			focus = append(focus, sp)
-		}
-	}
+	focus, sched := toSpans(append(entries, extra...), now)
 	for _, sp := range flatten(sched) {
 		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
 			if i, ok := idx[h.Format(DayLayout)]; ok && !h.Before(from) && h.Before(to) {
@@ -193,18 +170,15 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		})
 	}
 	byTask := map[int64]*TaskStat{}
-	for _, sp := range flatten(focus) {
-		var counted int
-		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
-			i, ok := idx[h.Format(DayLayout)]
-			if !ok || h.Before(from) || !h.Before(to) {
-				return
-			}
-			counted += s
-			r.FocusSec[i] += s
-			r.HourWeekday[h.Weekday()][h.Hour()] += s
-		})
-		if counted == 0 {
+	flat := flatten(focus)
+	counted := make([]int, len(flat))
+	focusHours(flat, from, to, idx, func(k, i int, h time.Time, s int) {
+		counted[k] += s
+		r.FocusSec[i] += s
+		r.HourWeekday[h.Weekday()][h.Hour()] += s
+	})
+	for k, sp := range flat {
+		if counted[k] == 0 {
 			continue
 		}
 		if t, hasTask := taskByID[sp.taskID]; hasTask {
@@ -213,7 +187,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 				ts = &TaskStat{TaskID: t.ID, Title: t.Title, EstimatePomos: t.EstimatePomos}
 				byTask[t.ID] = ts
 			}
-			ts.Seconds += counted
+			ts.Seconds += counted[k]
 		}
 	}
 
@@ -409,6 +383,57 @@ type span struct {
 	taskID     int64
 }
 
+// dayIndex lists the local days [from, to) (starts of days) and maps each
+// day's key to its place in the list.
+func dayIndex(from, to time.Time) ([]time.Time, map[string]int) {
+	var days []time.Time
+	idx := map[string]int{}
+	for d := from; d.Before(to); d = AddDays(d, 1) {
+		idx[d.Format(DayLayout)] = len(days)
+		days = append(days, d)
+	}
+	return days, idx
+}
+
+// toSpans turns entries into time worked, focus (Pomodoro and manual) and
+// schedules apart: overlapping time counts once (a manual timer left
+// running during a Pomodoro, "Add time" over time already recorded, or two
+// schedules at once), so the two are merged apart. A running entry (no
+// end) runs to now; entries with no time are left out.
+func toSpans(entries []model.TimeEntry, now time.Time) (focus, sched []span) {
+	for _, e := range entries {
+		end, secs := e.End, e.Seconds
+		if end.IsZero() { // still running
+			end = now
+			secs = int(now.Sub(e.Start).Seconds())
+		}
+		if secs <= 0 || !end.After(e.Start) {
+			continue
+		}
+		sp := span{start: e.Start, end: end, secs: secs, taskID: e.TaskID}
+		if e.Source == model.EntrySchedule {
+			sched = append(sched, sp)
+		} else {
+			focus = append(focus, sp)
+		}
+	}
+	return focus, sched
+}
+
+// focusHours spreads merged focus spans over the local hours of [from,
+// to), calling fn with the span's place in flat, the day's index, the
+// hour's start and its seconds. Compute and Streak both count focus time
+// this way, so they agree.
+func focusHours(flat []span, from, to time.Time, idx map[string]int, fn func(k, day int, hour time.Time, secs int)) {
+	for k, sp := range flat {
+		Distribute(sp.start, sp.end, sp.secs, func(h time.Time, s int) {
+			if i, ok := idx[h.Format(DayLayout)]; ok && !h.Before(from) && h.Before(to) {
+				fn(k, i, h, s)
+			}
+		})
+	}
+}
+
 // MergeOverlaps returns time entries that don't overlap, with overlapping
 // time counted once the way the report counts it (see flatten), so other
 // views (the Calendar) add up to the same as Stats. Entries with no time are
@@ -548,17 +573,31 @@ func sorted(m map[string]int, limit int) []Named {
 	return out
 }
 
+// FocusSource is what Streak reads. *store.Store satisfies it.
+type FocusSource interface {
+	// FocusTimeOverlapping returns the Pomodoro and manual time entries
+	// overlapping [from, to), running ones with End zero.
+	FocusTimeOverlapping(from, to time.Time) ([]model.TimeEntry, error)
+}
+
 // Streak returns the current and longest run of days with at least minSec
 // of focus, looking back up to a year from now. Today counts toward the
 // current streak only once it qualifies; an unfinished today does not break it.
-func Streak(src Source, now time.Time, minSec int, extra []model.TimeEntry) (current, longest int, err error) {
+// It reads only the focus time, as the dashboard asks for it on every
+// change, and counts it the way Compute does.
+func Streak(src FocusSource, now time.Time, minSec int, extra []model.TimeEntry) (current, longest int, err error) {
 	to := AddDays(StartOfDay(now), 1)
-	r, err := Compute(src, AddDays(to, -366), to, now, extra)
+	from := AddDays(to, -366)
+	entries, err := src.FocusTimeOverlapping(from, to)
 	if err != nil {
 		return 0, 0, err
 	}
+	days, idx := dayIndex(from, to)
+	focusSec := make([]int, len(days))
+	focus, _ := toSpans(append(entries, extra...), now)
+	focusHours(flatten(focus), from, to, idx, func(_, i int, _ time.Time, s int) { focusSec[i] += s })
 	run := 0
-	for _, s := range r.FocusSec {
+	for _, s := range focusSec {
 		if s >= minSec {
 			run++
 			if run > longest {
@@ -568,12 +607,11 @@ func Streak(src Source, now time.Time, minSec int, extra []model.TimeEntry) (cur
 			run = 0
 		}
 	}
-	last := len(r.FocusSec) - 1
-	i := last
-	if i >= 0 && r.FocusSec[i] < minSec {
+	i := len(focusSec) - 1
+	if i >= 0 && focusSec[i] < minSec {
 		i-- // today not reached yet
 	}
-	for ; i >= 0 && r.FocusSec[i] >= minSec; i-- {
+	for ; i >= 0 && focusSec[i] >= minSec; i-- {
 		current++
 	}
 	return current, longest, nil

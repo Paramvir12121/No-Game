@@ -174,7 +174,7 @@ func (s *Store) DeleteTimeEntry(id int64) error {
 // entries are returned with End zero.
 func (s *Store) TimeEntriesOverlapping(from, to time.Time) ([]model.TimeEntry, error) {
 	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), source, source_id, start_at, end_at, seconds, heartbeat_at
-		FROM time_entries WHERE start_at < ? AND (end_at IS NULL OR end_at > ?) ORDER BY start_at`, to.Unix(), from.Unix())
+		FROM time_entries WHERE start_at < ? AND (end_at IS NULL OR end_at > ?) ORDER BY start_at, id`, to.Unix(), from.Unix())
 	if err != nil {
 		return nil, err
 	}
@@ -188,6 +188,33 @@ func (s *Store) TimeEntriesOverlapping(from, to time.Time) ([]model.TimeEntry, e
 			return nil, err
 		}
 		e.Start, e.End, e.HeartbeatAt = time.Unix(start, 0), fromUnix(end), fromUnix(hb)
+		out = append(out, e)
+	}
+	return out, rows.Err()
+}
+
+// FocusTimeOverlapping returns the focus time (Pomodoro and manual
+// entries, not schedules) overlapping [from, to), in the order
+// TimeEntriesOverlapping returns it, with only the source, times and
+// seconds: what the streak needs. Running entries are returned with End
+// zero.
+func (s *Store) FocusTimeOverlapping(from, to time.Time) ([]model.TimeEntry, error) {
+	rows, err := s.db.Query(`SELECT source, start_at, end_at, seconds FROM time_entries
+		WHERE start_at < ? AND (end_at IS NULL OR end_at > ?) AND source <> ? ORDER BY start_at, id`,
+		to.Unix(), from.Unix(), model.EntrySchedule)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.TimeEntry
+	for rows.Next() {
+		var e model.TimeEntry
+		var start int64
+		var end sql.NullInt64
+		if err := rows.Scan(&e.Source, &start, &end, &e.Seconds); err != nil {
+			return nil, err
+		}
+		e.Start, e.End = time.Unix(start, 0), fromUnix(end)
 		out = append(out, e)
 	}
 	return out, rows.Err()
