@@ -287,17 +287,19 @@ func (s *Service) reload() error {
 	return nil
 }
 
-// Start runs the enforcer, the tracker and the service loop.
+// Start runs the enforcer, the tracker and the service loop, and cleans
+// up files earlier runs left behind (off the startup path).
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	if err := s.web.Start(); err != nil {
 		s.log.Error("website blocking", "err", err)
 	}
-	s.wg.Add(3)
+	s.wg.Add(4)
 	go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
+	go func() { defer s.wg.Done(); s.cleanLeftovers(ctx) }()
 }
 
 // webOff is the system proxy when website blocking isn't wired up.

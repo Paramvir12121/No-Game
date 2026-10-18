@@ -79,6 +79,7 @@ Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 - It installs for your user only (no admin rights), into `%LOCALAPPDATA%\Programs\NoGame`.
 - Data lives in `%APPDATA%\NoGame\nogame.db`; logs are in `%LOCALAPPDATA%\NoGame\logs`.
+- At start the app tidies its `music\` and `backgrounds\` folders in the background: a song half-copied when it stopped, and songs, covers and backgrounds no longer in use (a file Windows wouldn't delete while it was open), are removed and logged. It only removes files it named itself and that are at least 10 minutes old, never follows links, and leaves the songs alone while the library is empty.
 
 > The executable isn't code-signed yet, so Windows SmartScreen may warn on first run ("More info → Run anyway").
 
