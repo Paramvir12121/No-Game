@@ -506,3 +506,49 @@ func TestAverageSince(t *testing.T) {
 		t.Errorf("first use after the range: over %d days", r.AvgDays)
 	}
 }
+
+// A site without its own category takes its nearest parent domain's, never
+// a public suffix's; its own wins.
+func TestSiteCategoryInheritance(t *testing.T) {
+	cats := map[string]model.Category{
+		"youtube.com":   model.CategoryDistracting,
+		"m.youtube.com": model.CategoryNeutral,
+		"bbc.co.uk":     model.CategoryProductive,
+		"co.uk":         model.CategoryDistracting,
+		"com":           model.CategoryDistracting,
+		"github.io":     model.CategoryDistracting,
+	}
+	for site, want := range map[string]string{
+		"youtube.com":         "distracting youtube.com",
+		"music.youtube.com":   "distracting youtube.com",
+		"a.b.youtube.com":     "distracting youtube.com",
+		"m.youtube.com":       "neutral m.youtube.com", // its own
+		"x.m.youtube.com":     "neutral m.youtube.com", // the nearest
+		"news.bbc.co.uk":      "productive bbc.co.uk",
+		"example.co.uk":       " ", // co.uk is a suffix
+		"example.com":         " ",
+		"someone.github.io":   " ",
+		"notyoutube.com":      " ",
+		"youtube.com.example": " ",
+	} {
+		c, from, ok := SiteCategory(cats, site)
+		if got := string(c) + " " + from; got != want || ok != (want != " ") {
+			t.Errorf("%s: %q (ok %v), want %q", site, got, ok, want)
+		}
+	}
+
+	// Stats count it so.
+	s := newStore(t)
+	day := time.Date(2026, 10, 6, 0, 0, 0, 0, time.Local)
+	s.AddSiteUsage(day.Format(DayLayout), map[string]int{"music.youtube.com": 600, "m.youtube.com": 300, "docs.github.com": 900})
+	s.SetSiteCategory("youtube.com", model.CategoryDistracting)
+	s.SetSiteCategory("m.youtube.com", model.CategoryNeutral)
+	s.SetSiteCategory("github.com", model.CategoryProductive)
+	r, err := Compute(s, day, AddDays(day, 1), day.Add(20*time.Hour), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := r.Usage[0]; u.Distracting != 600 || u.Neutral != 300 || u.Productive != 900 {
+		t.Fatalf("usage %+v", u)
+	}
+}

@@ -7,10 +7,13 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 
 	"nogame/internal/model"
 	"nogame/internal/platform"
@@ -284,6 +287,15 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		if err != nil {
 			return nil, err
 		}
+		// A site without a category of its own takes its parent domain's
+		// (m.youtube.com as youtube.com); looked up once per site.
+		effective := map[string]model.Category{}
+		for _, u := range sites {
+			if _, seen := effective[u.Site]; !seen {
+				c, _, _ := SiteCategory(siteCat, u.Site)
+				effective[u.Site] = c
+			}
+		}
 		add := func(i int, c model.Category, secs float64) {
 			switch c {
 			case model.CategoryProductive:
@@ -302,7 +314,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 		for _, u := range sites {
 			if i, ok := idx[u.Day]; ok {
 				bySite[u.Site] += u.Seconds
-				if c, ok := siteCat[u.Site]; ok {
+				if c := effective[u.Site]; c != "" {
 					add(i, c, float64(u.Seconds))
 					siteSecs[i] += u.Seconds
 				} else {
@@ -649,6 +661,35 @@ func Streak(src FocusSource, now time.Time, minSec int, extra []model.TimeEntry)
 		current++
 	}
 	return current, longest, nil
+}
+
+// SiteCategory returns a website's category: its own or, without one, that
+// of its nearest parent domain with one, so marking youtube.com covers
+// m.youtube.com and music.youtube.com. A public suffix ("com", "co.uk",
+// "github.io") is never a parent: its sites belong to different people.
+// from is the site the category is set on; ok is false when there is none.
+func SiteCategory(cats map[string]model.Category, site string) (c model.Category, from string, ok bool) {
+	if c, ok := cats[site]; ok {
+		return c, site, true
+	}
+	if len(cats) == 0 || strings.ContainsRune(site, ':') || net.ParseIP(site) != nil {
+		return "", "", false
+	}
+	suffix, _ := publicsuffix.PublicSuffix(site)
+	for d := site; ; {
+		i := strings.IndexByte(d, '.')
+		if i < 0 {
+			break
+		}
+		d = d[i+1:]
+		if len(d) <= len(suffix) { // the suffix itself
+			break
+		}
+		if c, ok := cats[d]; ok {
+			return c, d, true
+		}
+	}
+	return "", "", false
 }
 
 // FormatDuration renders seconds as "1h 05m" / "25m" / "40s".

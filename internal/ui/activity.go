@@ -8,12 +8,14 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/model"
 	"nogame/internal/policy"
+	"nogame/internal/stats"
 	"nogame/internal/system"
 )
 
@@ -114,7 +116,8 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 			fi("Never record", container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.neverEntry), p.neverBox)),
 			fi("", siteHelp), fi("", container.NewHBox(check))),
 		subHeading(fmt.Sprintf("Most-visited websites (top %d)", topUsage)),
-		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. The bin deletes a website's recorded time, its subdomains included."),
+		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. "+
+			"A site without its own category has its parent site's (m.youtube.com has youtube.com's). The bin deletes a website's recorded time, its subdomains included."),
 		p.siteRows,
 		container.NewHBox(delAll),
 	)
@@ -237,9 +240,23 @@ func (p *settingsPage) renderUsage() {
 	siteGrid := container.NewGridWithColumns(2)
 	for _, w := range sites[:min(len(sites), topUsage)] {
 		site := w.Name
-		right := container.NewHBox(dur(w.Seconds), category(siteCats[site], func(c model.Category) error { return u.svc.SetSiteCategory(site, c) }),
-			del(site, u.svc.DeleteSiteHistory))
-		siteGrid.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), right, name(site)))
+		// A site without its own category shows the one it takes from its
+		// parent domain, and says so. Changing one can change the others.
+		c, from, _ := stats.SiteCategory(siteCats, site)
+		right := container.NewHBox(dur(w.Seconds), category(c, func(c model.Category) error {
+			err := u.svc.SetSiteCategory(site, c)
+			if err == nil {
+				p.renderUsage()
+			}
+			return err
+		}), del(site, u.svc.DeleteSiteHistory))
+		label := name(site)
+		if from != "" && from != site {
+			hint := canvas.NewText("Category from "+from, cMuted())
+			hint.TextSize = theme.CaptionTextSize()
+			label = container.NewBorder(nil, newFitLabel(false, hint).obj, nil, nil, label)
+		}
+		siteGrid.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), right, label))
 	}
 	p.siteRows.RemoveAll()
 	p.siteRows.Add(siteGrid)
