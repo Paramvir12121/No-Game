@@ -56,7 +56,7 @@ type Notifier interface {
 
 // Errors surfaced to the UI.
 var (
-	ErrStrict        = errors.New("a strict block is active; it cannot be changed or stopped until it ends")
+	ErrStrict        = errors.New("a strict block is active; it can't be weakened or stopped until it ends")
 	ErrPassword      = errors.New("wrong password")
 	ErrNoOverrides   = errors.New("overrides are turned off in Settings")
 	ErrBudget        = errors.New("you have used all of today's overrides")
@@ -660,20 +660,24 @@ func (s *Service) Settings() model.Settings {
 }
 
 // SaveSettings validates, stores and applies settings. While blocking is
-// active, loosening protection (password, overrides) or focus blocking needs
-// the current password.
+// active, loosening protection (password, overrides) or weakening focus
+// blocking needs the current password.
 func (s *Service) SaveSettings(st model.Settings, password string) error {
 	st.Sanitize()
 	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
-	focusChanged := old.FocusBlockListID != st.FocusBlockListID || old.FocusAction != st.FocusAction || old.BlockDuringBreaks != st.BlockDuringBreaks
-	if focusChanged && s.focusBlocking() && s.Policy().Strict() {
+	// Focus blocking is weakened by a list without all of the old one's
+	// rules (or none), a weaker action, or no more blocking in breaks; a
+	// stronger one is fine.
+	focusWeakened := !s.listCovers(st.FocusBlockListID, old.FocusBlockListID) ||
+		st.FocusAction.Strength() < old.FocusAction.Strength() || (old.BlockDuringBreaks && !st.BlockDuringBreaks)
+	if focusWeakened && s.focusBlocking() && s.Policy().Strict() {
 		return ErrStrict
 	}
 	loosened := st.Password != old.Password || (old.RequirePassword && !st.RequirePassword) ||
 		(!old.AllowOverrides && st.AllowOverrides) || st.MaxOverrideMin > old.MaxOverrideMin ||
 		(old.DailyOverrideBudget > 0 && (st.DailyOverrideBudget == 0 || st.DailyOverrideBudget > old.DailyOverrideBudget)) ||
-		(focusChanged && s.focusBlocking())
+		(focusWeakened && s.focusBlocking())
 	if loosened {
 		if err := s.guard(password); err != nil {
 			return err

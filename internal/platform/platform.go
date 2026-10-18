@@ -109,6 +109,27 @@ func IsProtectedPath(path string) bool {
 	return false
 }
 
+// InWindowsFolder returns where in the Windows folder (the folder itself,
+// System32 or SysWOW64) a program named exe is installed, if it is. That
+// copy is never acted on (see IsProtectedPath), so a name rule only catches
+// copies that run from somewhere else.
+func InWindowsFolder(exe string) (string, bool) {
+	if exe == "" || strings.ContainsAny(exe, `/\`) {
+		return "", false
+	}
+	root := os.Getenv("SystemRoot")
+	if root == "" {
+		root = `C:\Windows`
+	}
+	for _, dir := range []string{filepath.Join(root, "System32"), filepath.Join(root, "SysWOW64"), root} {
+		// Windows ignores case; lower case finds them elsewhere too.
+		if fi, err := os.Stat(filepath.Join(dir, strings.ToLower(exe))); err == nil && fi.Mode().IsRegular() {
+			return dir, true
+		}
+	}
+	return "", false
+}
+
 // normPath lower-cases a path and uses backslashes, without a \\?\ prefix.
 func normPath(path string) string {
 	p := strings.ToLower(strings.ReplaceAll(path, "/", `\`))

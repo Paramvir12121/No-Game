@@ -379,6 +379,81 @@ func ValidateRule(r model.BlockRule) error {
 	return nil
 }
 
+// NormalizeRule tidies a rule as typed or pasted: the quotes Explorer's
+// "Copy as path" puts round a path are dropped, and a full path with * or ?
+// becomes a pattern. No program's path has those, so as a full path (which
+// is compared exactly) it could never match.
+func NormalizeRule(r model.BlockRule) model.BlockRule {
+	r.Value = strings.TrimSpace(r.Value)
+	if r.Kind == "" {
+		r.Kind = model.RuleExeName
+	}
+	if r.Kind != model.RuleWebsite && len(r.Value) >= 2 && r.Value[0] == '"' && r.Value[len(r.Value)-1] == '"' {
+		r.Value = strings.TrimSpace(r.Value[1 : len(r.Value)-1])
+	}
+	if r.Kind == model.RuleExePath && strings.ContainsAny(r.Value, "*?") {
+		r.Kind = model.RuleGlob
+	}
+	return r
+}
+
+// RuleWarning says why a rule that ValidateRule accepts can't block
+// anything, or "" when it can. It matches what Match and the enforcer
+// skip: programs in the Windows folder are never acted on, whatever the
+// rule.
+func RuleWarning(kind model.RuleKind, value string) string {
+	v := strings.TrimSpace(value)
+	switch kind {
+	case model.RuleExeName, "":
+		if dir, ok := platform.InWindowsFolder(v); ok {
+			return fmt.Sprintf("%s is a Windows program (in %s). No-Game never blocks programs in the Windows folder, so this only catches a copy that runs from somewhere else.", v, dir)
+		}
+		if !strings.Contains(v, ".") {
+			return fmt.Sprintf("Program names end in .exe, so this matches nothing. Did you mean %s.exe?", v)
+		}
+	case model.RuleExePath:
+		p := strings.ReplaceAll(v, `\`, "/")
+		switch {
+		case strings.ContainsAny(v, "*?"):
+			return "A full path is matched exactly and can't use * or ?, so this matches nothing. Saving the list turns it into a pattern."
+		case strings.HasSuffix(p, "/"):
+			return `This is a folder, not a program, so it matches nothing. To block everything in it, use a pattern like C:\Games\*.`
+		case !absolute(p):
+			return `A full path starts with the drive, like C:\Games\Game.exe, so this matches nothing.`
+		}
+	case model.RuleGlob:
+		g := strings.ToLower(strings.ReplaceAll(v, `\`, "/"))
+		if !strings.Contains(g, "/") {
+			break // a name pattern
+		}
+		lit := g
+		if i := strings.IndexAny(g, "*?["); i >= 0 {
+			lit = g[:i]
+		}
+		if first, _, _ := strings.Cut(g, "/"); !strings.ContainsAny(first, "*?[") && !absolute(g) {
+			return `A path pattern starts with the drive, like C:\Games\*, so this matches nothing.`
+		}
+		// Whatever it matches is in the folder before its first wildcard.
+		if dir := lit[:strings.LastIndex(lit, "/")+1]; dir != "" && platform.IsProtectedPath(dir+"x.exe") {
+			return "Everything this pattern can match is in the Windows folder, and No-Game never blocks programs there, so it matches nothing."
+		}
+	}
+	return ""
+}
+
+// absolute reports whether a path with forward slashes starts with a drive
+// ("c:/") or a network share ("//server/share"), as every program's does.
+func absolute(p string) bool {
+	if strings.HasPrefix(p, "//") {
+		return true
+	}
+	if len(p) < 3 || p[1] != ':' || p[2] != '/' {
+		return false
+	}
+	c := p[0] | 0x20 // lower case
+	return c >= 'a' && c <= 'z'
+}
+
 // NormalizeDomain turns what someone types or pastes ("https://www.YouTube.com/watch?v=…",
 // "*.reddit.com", "twitch.tv:443") into the site name a rule stores
 // ("youtube.com"). Rules cover subdomains, so "www." is dropped.

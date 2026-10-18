@@ -1,6 +1,8 @@
 package policy
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -202,6 +204,103 @@ func TestCatchAllPatternsRejected(t *testing.T) {
 	for _, v := range []string{"*launcher*.exe", "chrome*.exe", `C:\Games\*`, `D:\Steam\steamapps\common\**`, "roblox*"} {
 		if err := ValidateRule(model.BlockRule{Kind: model.RuleGlob, Value: v}); err != nil {
 			t.Errorf("%q: %v", v, err)
+		}
+	}
+}
+
+// Rules that are accepted but can't block anything get a warning, which
+// agrees with what Match does with them.
+func TestRuleWarning(t *testing.T) {
+	// A Windows folder holding notepad.exe, as on any Windows PC.
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "System32"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	notepad := filepath.Join(root, "System32", "notepad.exe")
+	if err := os.WriteFile(notepad, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SystemRoot", root)
+	for _, c := range []struct {
+		kind  model.RuleKind
+		value string
+		want  string // part of the warning, "" for none
+	}{
+		{model.RuleExeName, "notepad.exe", "only catches a copy"},
+		{model.RuleExeName, "NOTEPAD.EXE", "Windows program"},
+		{model.RuleExeName, "steam.exe", ""},
+		{model.RuleExeName, "steam", "Did you mean steam.exe?"},
+		{model.RuleExePath, `C:\Games\*`, "can't use * or ?"},
+		{model.RuleExePath, `C:\Games\Game?.exe`, "can't use * or ?"},
+		{model.RuleExePath, `C:\Games\`, "is a folder"},
+		{model.RuleExePath, `Games\Game.exe`, "starts with the drive"},
+		{model.RuleExePath, `game.exe`, "starts with the drive"},
+		{model.RuleExePath, `C:\Games\Game.exe`, ""},
+		{model.RuleExePath, `c:/games/game.exe`, ""},
+		{model.RuleExePath, `\\nas\games\game.exe`, ""},
+		{model.RuleGlob, `Games\*`, "starts with the drive"},
+		{model.RuleGlob, `C:\Games\*`, ""},
+		{model.RuleGlob, `*\Games\*.exe`, ""},
+		{model.RuleGlob, `?:\Games\*`, ""},
+		{model.RuleGlob, "*launcher*.exe", ""},
+		{model.RuleWebsite, "youtube.com", ""},
+	} {
+		got := RuleWarning(c.kind, c.value)
+		if (c.want == "") != (got == "") || !strings.Contains(got, c.want) {
+			t.Errorf("RuleWarning(%s, %q) = %q, want %q", c.kind, c.value, got, c.want)
+		}
+	}
+
+	// As the enforcer sees them: notepad.exe from the Windows folder is
+	// left alone, a copy elsewhere (Windows 11's Store Notepad) is blocked;
+	// a full path with * matches nothing, the pattern it becomes does.
+	l := map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{
+		{Kind: model.RuleExeName, Value: "notepad.exe"},
+		{Kind: model.RuleExePath, Value: `C:\Games\*`},
+	}}}
+	p := Resolve(Input{Now: now, Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}, Lists: l})
+	if _, ok := p.Match("notepad.exe", notepad); ok {
+		t.Error("notepad.exe in the Windows folder must not match")
+	}
+	if _, ok := p.Match("notepad.exe", `C:\Program Files\WindowsApps\Microsoft.WindowsNotepad\Notepad\notepad.exe`); !ok {
+		t.Error("a copy elsewhere should match")
+	}
+	if _, ok := p.Match("game.exe", `C:\Games\game.exe`); ok {
+		t.Error("a full path with * matches nothing")
+	}
+	l[1].Rules[1] = NormalizeRule(l[1].Rules[1])
+	p = Resolve(Input{Now: now, Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}, Lists: l})
+	if _, ok := p.Match("game.exe", `C:\Games\game.exe`); !ok {
+		t.Error("as a pattern it matches")
+	}
+
+	// A pattern for the real Windows folder.
+	t.Setenv("SystemRoot", `C:\Windows`)
+	if w := RuleWarning(model.RuleGlob, `C:\Windows\System32\*.exe`); !strings.Contains(w, "Windows folder") {
+		t.Errorf("System32 pattern: %q", w)
+	}
+	if w := RuleWarning(model.RuleGlob, `C:\Windows*\*.exe`); w != "" {
+		t.Errorf("C:\\WindowsApps can match: %q", w)
+	}
+	p = Resolve(Input{Now: now, Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)},
+		Lists: map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{{Kind: model.RuleGlob, Value: `C:\Windows\System32\*.exe`}}}}})
+	if _, ok := p.Match("mspaint.exe", `C:\Windows\System32\mspaint.exe`); ok {
+		t.Error("a pattern in the Windows folder matches nothing")
+	}
+}
+
+func TestNormalizeRule(t *testing.T) {
+	for _, c := range []struct {
+		in, want model.BlockRule
+	}{
+		{model.BlockRule{Value: " steam.exe "}, model.BlockRule{Kind: model.RuleExeName, Value: "steam.exe"}},
+		{model.BlockRule{Kind: model.RuleExePath, Value: `"C:\Games\Game.exe"`}, model.BlockRule{Kind: model.RuleExePath, Value: `C:\Games\Game.exe`}},
+		{model.BlockRule{Kind: model.RuleExePath, Value: `C:\Games\*`}, model.BlockRule{Kind: model.RuleGlob, Value: `C:\Games\*`}},
+		{model.BlockRule{Kind: model.RuleExePath, Value: `"C:\Games\game?.exe"`}, model.BlockRule{Kind: model.RuleGlob, Value: `C:\Games\game?.exe`}},
+		{model.BlockRule{Kind: model.RuleGlob, Value: `"*launcher*.exe"`}, model.BlockRule{Kind: model.RuleGlob, Value: "*launcher*.exe"}},
+	} {
+		if got := NormalizeRule(c.in); got != c.want {
+			t.Errorf("NormalizeRule(%+v) = %+v, want %+v", c.in, got, c.want)
 		}
 	}
 }
