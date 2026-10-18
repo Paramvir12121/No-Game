@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,11 +28,32 @@ import (
 // MusicExts are the file types the music player plays.
 var MusicExts = []string{".mp3", ".ogg", ".oga", ".wav"}
 
-// otherAudio are audio types that can't be played, so dropping one says
-// so instead of ignoring it.
+// otherAudio are audio types that can't be played, so dropping one (or
+// choosing it, or finding it in a folder) says so instead of ignoring it.
 var otherAudio = map[string]string{
 	".m4a": "M4A", ".aac": "AAC", ".flac": "FLAC", ".wma": "WMA", ".opus": "Opus",
 	".aif": "AIFF", ".aiff": "AIFF", ".alac": "ALAC", ".ape": "APE",
+}
+
+// AudioExts are the file types the Add songs dialog offers: those that
+// play, and those that are then said to need converting.
+var AudioExts = func() []string {
+	exts := append([]string{}, MusicExts...)
+	for e := range otherAudio {
+		exts = append(exts, e)
+	}
+	slices.Sort(exts[len(MusicExts):])
+	return exts
+}()
+
+// cantPlay explains a song of a kind that can't be played. kind is what
+// the file holds; ext is its name's type, which may say otherwise (an .ogg
+// file holding Opus).
+func cantPlay(kind, ext string) error {
+	if otherAudio[ext] == kind {
+		return fmt.Errorf("%s files can't be played; convert it to MP3 or Ogg Vorbis first", kind)
+	}
+	return fmt.Errorf("this is %s audio, which can't be played; convert it to MP3 or Ogg Vorbis first", kind)
 }
 
 const (
@@ -230,8 +252,8 @@ type song struct {
 func (s *Service) prepareSong(src string, b *importBatch) (model.MusicTrack, error) {
 	var t song
 	ext := strings.ToLower(filepath.Ext(src))
-	if name, ok := otherAudio[ext]; ok {
-		return t.MusicTrack, fmt.Errorf("%s files can't be played; convert it to MP3, Ogg or WAV", name)
+	if kind, ok := otherAudio[ext]; ok {
+		return t.MusicTrack, cantPlay(kind, ext)
 	}
 	if !IsMusicFile(src) {
 		return t.MusicTrack, errors.New("not a music file (MP3, Ogg or WAV)")
@@ -279,6 +301,9 @@ func (s *Service) prepareSong(src string, b *importBatch) (model.MusicTrack, err
 
 	// It must play to its end; measuring its loudness checks that.
 	d, gain, err := sound.MeasureFile(tmp.Name())
+	if u := (*sound.UnplayableError)(nil); errors.As(err, &u) {
+		return t.MusicTrack, cantPlay(u.Kind, ext)
+	}
 	if err != nil {
 		return t.MusicTrack, err
 	}

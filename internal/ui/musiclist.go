@@ -186,7 +186,7 @@ func (u *UI) chooseMusicFile() {
 		r.Close()
 		u.importMusic([]string{path})
 	}, u.w)
-	fd.SetFilter(storage.NewExtensionFileFilter(app.MusicExts))
+	fd.SetFilter(storage.NewExtensionFileFilter(app.AudioExts)) // those that can't play too, to say so
 	if l := musicDir(); l != nil {
 		fd.SetLocation(l)
 	}
