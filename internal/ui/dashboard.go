@@ -47,7 +47,8 @@ type dashPage struct {
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
-	flow      flowParts // the Flow timer's side (flowpanel.go)
+	flow      flowParts         // the Flow timer's side (flowpanel.go)
+	lift      *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
 
 	// Task panel (checklist.go)
 	items    []app.ChecklistItem // shown, in order
@@ -448,7 +449,13 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.workingOn.TextSize = theme.TextSize()
 	p.workingOn.TextStyle.Bold = true
 	p.workingOn.Alignment = fyne.TextAlignCenter
-	p.runView = container.New(vstack{gap: 2}, p.phase, p.countdown, p.workingOn)
+	// lift: with no line under the time (Flow without a task, whose break
+	// line is lower down), the time drops to the middle of the room
+	// between the tabs and that line.
+	p.lift = canvas.NewRectangle(color.Transparent)
+	p.lift.SetMinSize(fyne.NewSize(1, 8))
+	p.lift.Hide()
+	p.runView = container.New(vstack{gap: 2}, p.lift, p.phase, p.countdown, p.workingOn)
 	p.runView.Hide()
 	p.controls = container.NewGridWithColumns(4, p.pauseBtn, p.skipBtn, stop, more)
 	p.controls.Hide()
@@ -958,6 +965,10 @@ func (p *dashPage) tick(now time.Time) {
 		if p.workingOn.Text != line {
 			p.workingOn.Text = line
 			p.workingOn.Refresh()
+		}
+		if bare := flow && line == ""; bare != p.lift.Visible() {
+			p.lift.Hidden, p.workingOn.Hidden = !bare, bare
+			p.runView.Refresh()
 		}
 		p.workingOn.Color = cInk()
 		if fs.Paused {
