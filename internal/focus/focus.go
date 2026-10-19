@@ -402,7 +402,7 @@ func (t *Timer) advance(end, now time.Time, completed bool, reason string, autoS
 	if t.st.Mode == ModeFlow && from == model.PhaseFocus && next == model.PhaseFocus {
 		auto = false // nothing to take a break with: wait rather than run straight into more focus
 	}
-	if auto && autoStart && t.st.Mode == t.cfg.Mode {
+	if auto && autoStart {
 		t.begin(next, now)
 	} else {
 		t.toIdle(next)
@@ -426,8 +426,8 @@ func (t *Timer) Start(taskID int64) {
 		if next == "" || next == model.PhaseIdle {
 			next = model.PhaseFocus
 		}
-		if t.st.Mode == ModeFlow && next.IsBreak() && t.flowLength(next, now) < time.Second {
-			next = model.PhaseFocus // the break time ran out meanwhile
+		if t.st.Mode == ModeFlow && next.IsBreak() {
+			next = t.flowNext(now) // what was earned may have expired meanwhile
 		}
 		t.begin(next, now)
 		return &Transition{From: model.PhaseIdle, To: next}

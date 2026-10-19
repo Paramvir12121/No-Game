@@ -237,13 +237,14 @@ func (t *Timer) flowLength(p model.Phase, now time.Time) time.Duration {
 // Caller holds the lock.
 func (t *Timer) flowFinish(st State, end time.Time, worked time.Duration) {
 	c, b := t.cfg.Flow, &t.st.Bank
-	b.expire(end, c.Keep)
 	switch st.Phase {
 	case model.PhaseFocus:
 		b.Focus.add(worked, end)
 		b.Breaks.add(c.earn(worked), end)
 		b.Breaks.cap(c.MaxBreak)
 	case model.PhaseShortBreak:
+		// Taken from the oldest first, before what expired during the
+		// break is dropped: that is the time the break used up.
 		b.Breaks.take(worked)
 	case model.PhaseLongBreak:
 		// What is left is added to the next long break, up to one more.
@@ -251,6 +252,7 @@ func (t *Timer) flowFinish(st State, end time.Time, worked time.Duration) {
 			b.Long = Lot{min(left, c.Long), end}
 		}
 	}
+	b.expire(end, c.Keep)
 }
 
 // flowNext is the phase that follows a Flow focus session once it is

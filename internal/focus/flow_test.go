@@ -347,3 +347,66 @@ func TestLots(t *testing.T) {
 		t.Fatalf("capped %+v", l)
 	}
 }
+
+// Break time that expires during a break is used up before newer break
+// time is: ending the break early keeps what the break didn't use.
+func TestFlowExpiryDuringABreak(t *testing.T) {
+	tm, _, cl, _ := setup(flowCfg)
+	tm.Start(0)
+	cl.add(50 * time.Minute) // 10 minutes, lost 12 h after this
+	tm.Stop("")
+	cl.jump(11*time.Hour + 25*time.Minute)
+	tm.Start(0)
+	cl.add(25 * time.Minute) // 5 more; the first 10 are lost in 10 minutes
+	if !tm.TakeBreak(false) || tm.State().Planned != 15*time.Minute {
+		t.Fatalf("break %+v", tm.State())
+	}
+	cl.add(12 * time.Minute) // past when the first 10 were lost
+	tm.EndBreak()
+	if v := tm.Flow(); v.Break != 3*time.Minute {
+		t.Fatalf("kept %v, want the 3 minutes of the newer break time the break didn't use", v.Break)
+	}
+}
+
+// A session of the other timer (started by a schedule block) runs on into
+// its break like any other.
+func TestFlowStartedByAScheduleRunsIntoItsBreak(t *testing.T) {
+	c := flowCfg
+	c.Mode = ModePomodoro
+	tm, _, cl, _ := setup(c)
+	tm.StartFocusIn(ModeFlow, 0)
+	cl.add(60 * time.Minute)
+	if !tm.TakeBreak(false) {
+		t.Fatal("no break")
+	}
+	cl.add(12 * time.Minute)
+	tm.Tick()
+	if st := tm.State(); st.Phase != model.PhaseIdle || st.Mode != ModePomodoro {
+		t.Fatalf("after its break, Home's timer again: %+v", st)
+	}
+	tm.StartFocusIn(ModeFlow, 0)
+	cl.add(120 * time.Minute)
+	tm.Tick()
+	if st := tm.State(); st.Phase != model.PhaseLongBreak || st.Mode != ModeFlow {
+		t.Fatalf("at the longest session: %+v", st)
+	}
+}
+
+// A break waiting to be started (breaks not started by themselves) is
+// what is earned when it is started: nothing, once that has expired.
+func TestFlowWaitingBreakExpires(t *testing.T) {
+	c := flowCfg
+	c.AutoStartBreaks = false
+	tm, _, cl, _ := setup(c)
+	tm.Start(0)
+	cl.add(120 * time.Minute)
+	tm.Tick()
+	if st := tm.State(); st.Next != model.PhaseLongBreak {
+		t.Fatalf("next %+v", st)
+	}
+	cl.jump(13 * time.Hour)
+	tm.Start(-1)
+	if st := tm.State(); st.Phase != model.PhaseFocus {
+		t.Fatalf("the focus that earned the long break is gone: %+v", st)
+	}
+}

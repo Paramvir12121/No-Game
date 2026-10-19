@@ -200,3 +200,32 @@ func TestFlowSettings(t *testing.T) {
 		t.Fatalf("saved %+v", st)
 	}
 }
+
+// With the window closed, coming back doesn't pop it up: the question
+// waits for the window to be opened.
+func TestWelcomeBackWaitsForTheWindow(t *testing.T) {
+	u, c := newFlowUI(t)
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	c.run(u, 20*time.Minute)
+	u.svc.FocusPause()
+	u.hide()
+	u.welcomeBack(15 * time.Minute)
+	if u.visible || u.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("the window was opened")
+	}
+	u.Show()
+	test.Tap(dialogButton(t, u, "Count it"))
+	if u.svc.Focus().Paused {
+		t.Fatal("not resumed")
+	}
+	// Resumed by hand meanwhile: nothing to ask.
+	u.svc.FocusPause()
+	u.hide()
+	u.welcomeBack(time.Minute)
+	u.svc.FocusResume()
+	u.Show()
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("asked about a session already running")
+	}
+}

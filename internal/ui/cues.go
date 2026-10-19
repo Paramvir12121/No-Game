@@ -99,7 +99,9 @@ func (c *cuePlayer) update(st focus.State, tr *focus.Transition) {
 	}
 	// The first focus session of a set, started by you (not run on into
 	// from a break, which has its own sound).
-	if tr != nil && !tr.Completed && tr.To == model.PhaseFocus && tr.From != model.PhaseFocus && st.Cycle == 0 && st.Running() {
+	// (Flow has no set: each session started by hand is one.)
+	if tr != nil && !tr.Completed && tr.To == model.PhaseFocus && tr.From != model.PhaseFocus &&
+		(st.Cycle == 0 || st.Mode == focus.ModeFlow) && st.Running() {
 		c.play(sound.CueStart)
 	}
 

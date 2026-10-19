@@ -75,7 +75,9 @@ type UI struct {
 	trayMusic  *fyne.MenuItem
 	trayNext   *fyne.MenuItem
 	trayBreak  *fyne.MenuItem // Flow: take a break (only in the menu during a Flow session)
-	trayItems  []*fyne.MenuItem
+
+	awayPending bool // welcomeBack waits for the window to be opened
+	trayItems   []*fyne.MenuItem
 }
 
 // Notifier shows Fyne desktop notifications from any goroutine.
@@ -348,6 +350,9 @@ func (u *UI) Show() {
 	u.w.Show()
 	u.w.RequestFocus()
 	u.refreshAll()
+	if u.awayPending {
+		u.askAway()
+	}
 }
 
 func (u *UI) hide() {
@@ -626,6 +631,9 @@ func (u *UI) updateTray() {
 		v := u.svc.FocusFlow()
 		breakOff = !v.CanBreak
 		breakLabel = fmt.Sprintf("Take a break (%d min)", int(v.Break/time.Minute)) // whole minutes: the menu changes rarely
+		if v.Break < time.Minute {
+			breakLabel = "Take a break (under a minute)"
+		}
 		if v.BreakIn > 0 {
 			breakLabel = "Take a break (after " + mins(v.BreakIn) + " more focus)"
 		}
@@ -643,10 +651,29 @@ func (u *UI) updateTray() {
 
 // welcomeBack asks, once input comes again after a Flow session paused
 // itself, whether the time away was focus after all (reading, thinking);
-// either way the session runs on.
-func (u *UI) welcomeBack(away time.Duration) {
-	u.Show()
-	paused := u.svc.Focus().PausedAt
+// either way the session runs on. With the window closed it doesn't pop
+// up over what you came back to (a game, say): a notification says so,
+// and the question waits for the window.
+func (u *UI) welcomeBack(time.Duration) {
+	u.awayPending = true
+	if !u.visible {
+		u.a.SendNotification(fyne.NewNotification("Flow session paused",
+			"It paused while you were away. Open No-Game to count that time or leave it out."))
+		return
+	}
+	u.askAway()
+}
+
+// askAway asks welcomeBack's question, if the session is still paused
+// from then.
+func (u *UI) askAway() {
+	u.awayPending = false
+	fs := u.svc.Focus()
+	if fs.Mode != focus.ModeFlow || fs.Phase != model.PhaseFocus || !fs.Paused {
+		return // resumed or stopped meanwhile
+	}
+	paused := fs.PausedAt
+	away := time.Since(paused).Round(time.Minute)
 	msg := fmt.Sprintf("The Flow session paused itself after %d minutes without keyboard, mouse or controller input, "+
 		"%s ago. Count that time as focus?", u.svc.Settings().FlowAwayMin, mins(away))
 	newModal("Welcome back", "Count it", "Leave it out", dialogText(msg), func(count bool) {
