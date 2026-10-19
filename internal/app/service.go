@@ -38,6 +38,7 @@ const (
 	EvSettings                   // settings changed
 	EvTime                       // time entries changed (stopwatch, manual entries)
 	EvMusic                      // the music library changed
+	EvAway                       // back after a Flow session was paused while away (Event.Away)
 )
 
 // Event is delivered to subscribers. Handlers run on a service goroutine:
@@ -47,6 +48,7 @@ type Event struct {
 	Focus      focus.State
 	Transition *focus.Transition
 	Block      *enforcer.Event
+	Away       time.Duration // EvAway: how long the session was paused
 }
 
 // Notifier shows desktop notifications.
@@ -98,6 +100,14 @@ type Service struct {
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
 	hidden     map[int64]bool // tasks deleted while the UI still offers Undo
+
+	// away: a running Flow session is paused once no input came for
+	// FlowAwayMin (see watchAway). Only the loop uses it.
+	away struct {
+		pad    time.Time // last game controller input seen
+		paused bool      // the timer is paused at at because of it
+		at     time.Time
+	}
 
 	subMu sync.Mutex
 	subs  []func(Event)
@@ -403,6 +413,7 @@ func (s *Service) loop(ctx context.Context) {
 			lastDay = d
 		}
 		s.timer.Tick()
+		s.watchAway(now)
 		s.syncSchedules(now)
 		s.syncWeb(now)
 		if now.Sub(lastBeat) >= time.Minute {
@@ -518,7 +529,7 @@ func (s *Service) syncSchedules(now time.Time) {
 			if id == 0 {
 				id = -1 // keep the task typed on the Focus page
 			}
-			s.timer.StartFocus(id)
+			s.timer.StartFocusIn(focus.ModeFrom(s.Settings().ScheduleTimer), id)
 		}
 	}
 	if len(ended) > 0 {
@@ -670,7 +681,8 @@ func (s *Service) SaveSettings(st model.Settings, password string) error {
 	// rules (or none), a weaker action, or no more blocking in breaks; a
 	// stronger one is fine.
 	focusWeakened := !s.listCovers(st.FocusBlockListID, old.FocusBlockListID) ||
-		st.FocusAction.Strength() < old.FocusAction.Strength() || (old.BlockDuringBreaks && !st.BlockDuringBreaks)
+		st.FocusAction.Strength() < old.FocusAction.Strength() || (old.BlockDuringBreaks && !st.BlockDuringBreaks) ||
+		(flowLooser(old, st) && !old.BlockDuringBreaks && s.timer.State().Mode == focus.ModeFlow)
 	if focusWeakened && s.focusBlocking() && s.Policy().Strict() {
 		return ErrStrict
 	}

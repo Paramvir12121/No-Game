@@ -25,6 +25,20 @@ type Settings struct {
 	// MusicWhen says.
 	MusicWithTimer bool   `json:"music_with_timer"`
 	MusicWhen      string `json:"music_when"`
+	// TimerMode is the timer on Home: Pomodoro, or Flow (focus counts up
+	// and earns break time). ScheduleTimer is the one schedule blocks start.
+	TimerMode     string `json:"timer_mode"`
+	ScheduleTimer string `json:"schedule_timer"`
+
+	// Flow
+	FlowMaxFocusMin  int `json:"flow_max_focus_min"`  // a focus session ends here
+	FlowMaxBreakMin  int `json:"flow_max_break_min"`  // the most short break time that can be saved up
+	FlowEarnEveryMin int `json:"flow_earn_every_min"` // 1 min of break per this much focus
+	FlowMinFocusMin  int `json:"flow_min_focus_min"`  // focus in a session before a break can be taken
+	FlowLongBreakMin int `json:"flow_long_break_min"`
+	FlowLongAfterMin int `json:"flow_long_after_min"` // focus that unlocks the long break
+	FlowKeepHours    int `json:"flow_keep_hours"`     // break time not taken is lost after this
+	FlowAwayMin      int `json:"flow_away_min"`       // pause a session when away this long; 0 = never
 
 	// Goals
 	DailyGoalMin int `json:"daily_goal_min"`
@@ -62,6 +76,12 @@ type Settings struct {
 	ClockSize       int    `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
 
+// The timers (TimerMode, ScheduleTimer).
+const (
+	TimerPomodoro = "pomodoro"
+	TimerFlow     = "flow"
+)
+
 // When the timer plays music (MusicWhen).
 const (
 	MusicWhenFocus       = "focus"        // while a focus session runs
@@ -88,6 +108,16 @@ func DefaultSettings() Settings {
 		FocusAction:         ActionTerminate,
 		Sound:               true,
 		MusicWhen:           MusicWhenFocus,
+		TimerMode:           TimerPomodoro,
+		ScheduleTimer:       TimerPomodoro,
+		FlowMaxFocusMin:     120,
+		FlowMaxBreakMin:     20,
+		FlowEarnEveryMin:    5,
+		FlowMinFocusMin:     10,
+		FlowLongBreakMin:    15,
+		FlowLongAfterMin:    90,
+		FlowKeepHours:       12,
+		FlowAwayMin:         15,
 		DailyGoalMin:        120,
 		StreakMinMin:        25,
 		AllowOverrides:      true,
@@ -121,6 +151,20 @@ func (s *Settings) Sanitize() {
 	clamp(&s.ShortBreakMin, 1, 60, d.ShortBreakMin)
 	clamp(&s.LongBreakMin, 1, 120, d.LongBreakMin)
 	clamp(&s.LongBreakEvery, 1, 12, d.LongBreakEvery)
+	clamp(&s.FlowMaxFocusMin, 5, 480, d.FlowMaxFocusMin)
+	clamp(&s.FlowMaxBreakMin, 1, 120, d.FlowMaxBreakMin)
+	clamp(&s.FlowEarnEveryMin, 1, 60, d.FlowEarnEveryMin)
+	clamp(&s.FlowMinFocusMin, 0, 120, d.FlowMinFocusMin)
+	clamp(&s.FlowLongBreakMin, 1, 120, d.FlowLongBreakMin)
+	clamp(&s.FlowLongAfterMin, 5, 24*60, d.FlowLongAfterMin)
+	clamp(&s.FlowKeepHours, 1, 48, d.FlowKeepHours)
+	clamp(&s.FlowAwayMin, 0, 120, d.FlowAwayMin)
+	if s.TimerMode != TimerFlow {
+		s.TimerMode = TimerPomodoro
+	}
+	if s.ScheduleTimer != TimerFlow {
+		s.ScheduleTimer = TimerPomodoro
+	}
 	clamp(&s.DailyGoalMin, 0, 24*60, d.DailyGoalMin)
 	clamp(&s.StreakMinMin, 1, 24*60, d.StreakMinMin)
 	clamp(&s.MaxOverrideMin, 1, 24*60, d.MaxOverrideMin)

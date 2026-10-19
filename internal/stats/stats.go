@@ -203,7 +203,9 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	}
 	reasons := map[string]int{}
 	for _, f := range sessions {
-		if f.Kind != model.PhaseFocus || f.EndedAt.IsZero() {
+		// Pomodoros are Pomodoro focus sessions; Flow's have no set
+		// length to complete (their time counts as focus all the same).
+		if f.Kind != model.PhaseFocus || f.EndedAt.IsZero() || f.Mode == model.TimerFlow {
 			continue
 		}
 		r.FocusPhases++
@@ -377,7 +379,7 @@ func Compute(src Source, from, to, now time.Time, extra []model.TimeEntry) (*Rep
 	if r.FocusPhases > 0 {
 		completed := 0
 		for _, f := range sessions {
-			if f.Kind == model.PhaseFocus && f.Completed {
+			if f.Kind == model.PhaseFocus && f.Completed && f.Mode != model.TimerFlow {
 				completed++
 			}
 		}

@@ -1,0 +1,349 @@
+package ui
+
+import (
+	"fmt"
+	"image/color"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/focus"
+	"nogame/internal/model"
+)
+
+// The Flow side of the timer panel: the same panel as Pomodoro (steppers
+// while idle, the time and buttons while running, a bar at the bottom),
+// with a tab to choose between them.
+
+var timerTabs = []string{"Pomodoro", "Flow"}
+
+// flowParts are the Flow side's widgets.
+type flowParts struct {
+	tabs        *segTabs
+	settingTabs bool // tick is setting the tab: not a choice
+	pomoIdle    *fyne.Container
+	idle        *fyne.Container
+	steppers    []*stepper
+	focusCtl    *fyne.Container // PAUSE · BREAK · LONG BREAK · STOP
+	breakCtl    *fyne.Container // PAUSE · FOCUS · STOP
+	pause       *widget.Button
+	brk, long   *widget.Button
+	breakPause  *widget.Button
+	barKey      string // what the bar shows, to redraw it only when that changes
+}
+
+// buildFlow makes the Flow side and the tabs. Called by buildPomodoro.
+func (p *dashPage) buildFlow() {
+	f := &p.flow
+	f.tabs = newSegTabs(timerTabs, func(sel string) {
+		if f.settingTabs {
+			return
+		}
+		mode := model.TimerPomodoro
+		if sel == timerTabs[1] {
+			mode = model.TimerFlow
+		}
+		if err := p.u.svc.SetTimerMode(mode); err != nil {
+			showErr(p.u.w, err)
+			p.tick(time.Now()) // back to the timer that is on
+		}
+	})
+	f.steppers = []*stepper{
+		p.newStepper("Max focus", "min", 10, 10, 480, func(s model.Settings) int { return s.FlowMaxFocusMin }, func(s *model.Settings, v int) { s.FlowMaxFocusMin = v }),
+		p.newStepper("Max break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowMaxBreakMin }, func(s *model.Settings, v int) { s.FlowMaxBreakMin = v }),
+		p.newStepper("1 min break per", "min focus", 1, 1, 60, func(s model.Settings) int { return s.FlowEarnEveryMin }, func(s *model.Settings, v int) { s.FlowEarnEveryMin = v }),
+		p.newStepper("Breaks after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
+	}
+	cols := make([]fyne.CanvasObject, len(f.steppers))
+	for i, s := range f.steppers {
+		cols[i] = s.obj
+	}
+	f.idle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
+	f.idle.Hide()
+
+	svc := p.u.svc
+	f.pause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	f.brk = widget.NewButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
+	f.long = widget.NewButtonWithIcon("LONG", iconStar, func() { svc.FocusTakeBreak(true) })
+	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	f.focusCtl = container.NewGridWithColumns(4, f.pause, f.brk, f.long, stop)
+	f.focusCtl.Hide()
+	f.breakPause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	back := widget.NewButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
+	stop2 := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	f.breakCtl = container.NewGridWithColumns(3, f.breakPause, back, stop2)
+	f.breakCtl.Hide()
+}
+
+// tickFlow shows the tabs, and the Flow side if flow (the timer on is
+// Flow): its steppers or buttons, and its bar.
+func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now time.Time) {
+	f := &p.flow
+	if sel := timerTabs[map[bool]int{false: 0, true: 1}[flow]]; f.tabs.Selected != sel {
+		f.settingTabs = true
+		f.tabs.SetSelected(sel)
+		f.settingTabs = false
+	}
+	switch on := !fs.Active(); { // the timer can't be switched mid-phase
+	case on && f.tabs.Disabled():
+		f.tabs.Enable()
+	case !on && !f.tabs.Disabled():
+		f.tabs.Disable()
+	}
+	if !flow {
+		f.idle.Hide()
+		f.pomoIdle.Show()
+		f.focusCtl.Hide()
+		f.breakCtl.Hide()
+		return
+	}
+	f.pomoIdle.Hide()
+	f.idle.Show()
+	v := p.u.svc.FocusFlow()
+	f.focusCtl.Hide()
+	f.breakCtl.Hide()
+	if fs.Active() {
+		p.controls.Hide()
+		pause := f.pause
+		if fs.Phase == model.PhaseFocus {
+			f.focusCtl.Show()
+			enable(f.brk, v.CanBreak)
+			enable(f.long, v.CanLong)
+		} else {
+			f.breakCtl.Show()
+			pause = f.breakPause
+		}
+		if fs.Paused {
+			pause.SetText("RESUME")
+			pause.SetIcon(theme.MediaPlayIcon())
+		} else {
+			pause.SetText("PAUSE")
+			pause.SetIcon(theme.MediaPauseIcon())
+		}
+	}
+
+	fill, text, tip := flowBar(fs, v, st, now)
+	if key := fmt.Sprintf("%d|%s|%s", int(fill*1000), text, tip); key != f.barKey || p.cycle.draw == nil {
+		f.barKey = key
+		p.cycleView = cycleKey{steps: -1} // so that Pomodoro's cycle is drawn again when it is back
+		p.cycle.setDraw(flowDraw(fill, text, tip))
+	}
+}
+
+// flowBar is what the bar under the Flow timer shows: how far focus has
+// got toward the long break (or a break toward its end), with the break
+// time saved up.
+func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time) (fill float64, text, tip string) {
+	toward := func() float64 {
+		after := time.Duration(st.FlowLongAfterMin) * time.Minute
+		if after <= 0 {
+			return 1
+		}
+		return min(max(1-float64(v.LongIn)/float64(after), 0), 1)
+	}
+	longTip := fmt.Sprintf("Long break (%s) after %d min of focus", mins(v.Long), st.FlowLongAfterMin)
+	longLine := func() string {
+		if v.LongIn == 0 {
+			return "long break ready"
+		}
+		return "long break in " + mins(v.LongIn)
+	}
+	switch {
+	case fs.Active() && fs.Phase == model.PhaseFocus:
+		fill = toward()
+		text = "Break " + mmss(v.Break) + " · " + longLine()
+		if v.BreakIn > 0 {
+			text = fmt.Sprintf("Break %s · yours after %s more focus", mmss(v.Break), mmss(v.BreakIn))
+		}
+		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min · %s", st.FlowEarnEveryMin, st.FlowMaxBreakMin, longTip)
+	case fs.Active():
+		if total := fs.Planned; total > 0 {
+			fill = min(max(float64(fs.Elapsed(now))/float64(total), 0), 1)
+		}
+		text = "Back to focus at " + now.Add(fs.Remaining(now)).Format("15:04")
+		if fs.Paused {
+			text = mmss(fs.Remaining(now)) + " of break left"
+		}
+		tip = "End it early with Focus: what is left is kept for the next " + fs.Phase.Label()
+	default:
+		fill = toward()
+		switch {
+		case v.Break >= time.Second && !v.ExpiresAt.IsZero():
+			text = fmt.Sprintf("%s of break saved · %s", mmss(v.Break), longLine())
+			tip = fmt.Sprintf("%s of it is lost at %s if it isn't taken", mins(v.Expiring), v.ExpiresAt.Format("15:04"))
+		case v.LongIn == 0:
+			text, tip = "Long break ready", longTip
+		default:
+			text = fmt.Sprintf("Focus earns 1 min of break per %d min", st.FlowEarnEveryMin)
+			tip = longTip
+		}
+	}
+	return fill, text, tip
+}
+
+// flowDraw draws the Flow bar: one tile filling up, with text on it.
+func flowDraw(fill float64, text, tip string) drawFunc {
+	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
+		w, h := size.Width, size.Height
+		bg := canvas.NewRectangle(tileFill())
+		bg.CornerRadius = 8
+		bg.StrokeColor, bg.StrokeWidth = accent, 2
+		objs := []fyne.CanvasObject{place(bg, 0, 0, w, h)}
+		if f := progressFill(float32(fill), w, h); f != nil {
+			objs = append(objs, f)
+		}
+		t := canvas.NewText(fitText(text, theme.CaptionTextSize()+1, true, w-16), cInk())
+		t.TextSize = theme.CaptionTextSize() + 1
+		t.Alignment = fyne.TextAlignCenter
+		ts := t.MinSize()
+		objs = append(objs, place(t, 8, (h-ts.Height)/2, w-16, ts.Height))
+		return objs, []hit{{pos: fyne.Position{}, size: size, tip: tip}}
+	}
+}
+
+// enable enables or disables a button, only touching it on a change.
+func enable(b *widget.Button, on bool) {
+	if on && b.Disabled() {
+		b.Enable()
+	} else if !on && !b.Disabled() {
+		b.Disable()
+	}
+}
+
+// mmss is a short duration as 6:24.
+func mmss(d time.Duration) string {
+	s := int(max(d, 0).Round(time.Second).Seconds())
+	if s >= 3600 {
+		return fmt.Sprintf("%d:%02d:%02d", s/3600, s%3600/60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// mins is a duration in whole minutes, rounded up: "53 min".
+func mins(d time.Duration) string {
+	return fmt.Sprintf("%d min", int((d+time.Minute-1)/time.Minute))
+}
+
+// segTabs is a slim row of choices, one always chosen (the timer's
+// tabs): as tall as its text, so the panel stays compact.
+type segTabs struct {
+	widget.BaseWidget
+	options   []string
+	Selected  string
+	OnChanged func(string)
+	disabled  bool
+}
+
+func newSegTabs(options []string, changed func(string)) *segTabs {
+	t := &segTabs{options: options, Selected: options[0], OnChanged: changed}
+	t.ExtendBaseWidget(t)
+	return t
+}
+
+// SetSelected chooses opt, telling OnChanged if it is a change.
+func (t *segTabs) SetSelected(opt string) {
+	if opt == t.Selected {
+		return
+	}
+	t.Selected = opt
+	t.Refresh()
+	if t.OnChanged != nil {
+		t.OnChanged(opt)
+	}
+}
+
+func (t *segTabs) Disable()       { t.disabled = true; t.Refresh() }
+func (t *segTabs) Enable()        { t.disabled = false; t.Refresh() }
+func (t *segTabs) Disabled() bool { return t.disabled }
+
+func (t *segTabs) Tapped(e *fyne.PointEvent) {
+	if t.disabled || len(t.options) == 0 {
+		return
+	}
+	i := int(e.Position.X / (t.Size().Width / float32(len(t.options))))
+	t.SetSelected(t.options[min(max(i, 0), len(t.options)-1)])
+}
+
+func (t *segTabs) Cursor() desktop.Cursor {
+	if t.disabled {
+		return desktop.DefaultCursor
+	}
+	return desktop.PointerCursor
+}
+
+func (t *segTabs) CreateRenderer() fyne.WidgetRenderer {
+	r := &segRenderer{t: t, bg: canvas.NewRectangle(color.Transparent), pill: canvas.NewRectangle(accent)}
+	for _, o := range t.options {
+		txt := canvas.NewText(o, cInk())
+		txt.TextSize = theme.CaptionTextSize() + 1
+		txt.TextStyle.Bold = true
+		txt.Alignment = fyne.TextAlignCenter
+		r.texts = append(r.texts, txt)
+	}
+	r.Refresh()
+	return r
+}
+
+type segRenderer struct {
+	t        *segTabs
+	bg, pill *canvas.Rectangle
+	texts    []*canvas.Text
+}
+
+const segPadY, segWidth = 2, 92 // a tab: its text and this much room around
+
+func (r *segRenderer) MinSize() fyne.Size {
+	h := float32(0)
+	for _, t := range r.texts {
+		h = max(h, t.MinSize().Height)
+	}
+	return fyne.NewSize(segWidth*float32(len(r.texts)), h+2*segPadY)
+}
+
+func (r *segRenderer) Layout(size fyne.Size) {
+	r.bg.Resize(size)
+	r.bg.CornerRadius = size.Height / 2
+	w := size.Width / float32(len(r.texts))
+	for i, t := range r.texts {
+		t.Move(fyne.NewPos(w*float32(i), (size.Height-t.MinSize().Height)/2))
+		t.Resize(fyne.NewSize(w, t.MinSize().Height))
+		if r.t.options[i] == r.t.Selected {
+			r.pill.Move(fyne.NewPos(w*float32(i), 0))
+			r.pill.Resize(fyne.NewSize(w, size.Height))
+		}
+	}
+	r.pill.CornerRadius = size.Height / 2
+}
+
+func (r *segRenderer) Refresh() {
+	r.bg.FillColor = tileFill()
+	r.pill.FillColor = accent
+	if r.t.disabled {
+		r.pill.FillColor = color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x66}
+	}
+	for i, t := range r.texts {
+		t.Color = cMuted()
+		if r.t.options[i] == r.t.Selected {
+			t.Color = color.White
+		}
+		t.Refresh()
+	}
+	r.Layout(r.t.Size())
+	r.bg.Refresh()
+	r.pill.Refresh()
+}
+
+func (r *segRenderer) Objects() []fyne.CanvasObject {
+	objs := []fyne.CanvasObject{r.bg, r.pill}
+	for _, t := range r.texts {
+		objs = append(objs, t)
+	}
+	return objs
+}
+
+func (r *segRenderer) Destroy() {}

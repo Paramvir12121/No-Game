@@ -47,6 +47,7 @@ type dashPage struct {
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
 	skipBtn   *widget.Button
+	flow      flowParts // the Flow timer's side (flowpanel.go)
 
 	// Task panel (checklist.go)
 	items    []app.ChecklistItem // shown, in order
@@ -389,12 +390,15 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
 		st := p.u.svc.Settings()
-		v := get(st) + d
+		// Into the range, but never against the arrow pressed (a value
+		// set lower in Settings stays put when Down is pressed).
+		cur := get(st)
+		v := cur + d
 		if v < lo {
-			v = lo
+			v = min(lo, cur)
 		}
 		if v > hi {
-			v = hi
+			v = max(hi, cur)
 		}
 		set(&st, v)
 		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
@@ -422,7 +426,9 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	for i, s := range p.steppers {
 		cols[i] = s.obj
 	}
-	p.idleView = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
+	p.flow.pomoIdle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
+	p.buildFlow()
+	p.idleView = container.New(maxStack{}, p.flow.pomoIdle, p.flow.idle)
 
 	p.phase = canvas.NewText("", cMuted())
 	p.phase.TextSize = theme.TextSize()
@@ -456,11 +462,28 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	// the size of its larger view, so the panel doesn't change height.
 	// When the panel is made taller, the top area takes the extra room and
 	// keeps its content centred.
-	top := container.New(maxStack{}, p.idleView, p.runView)
-	bottom := container.New(maxStack{}, p.startBtn, p.controls)
+	top := container.New(topFill{gap: 3}, container.NewCenter(p.flow.tabs), container.New(maxStack{}, p.idleView, p.runView))
+	bottom := container.New(maxStack{}, p.startBtn, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
 	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, bottom, p.cycle), nil, nil, top), boardPadTop)
+}
+
+// topFill puts its first object on top at its height and gives the second
+// the rest, gap below the first: a slimmer Border.
+type topFill struct{ gap float32 }
+
+func (l topFill) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	h := objs[0].MinSize().Height
+	objs[0].Move(fyne.Position{})
+	objs[0].Resize(fyne.NewSize(size.Width, h))
+	objs[1].Move(fyne.NewPos(0, h+l.gap))
+	objs[1].Resize(fyne.NewSize(size.Width, size.Height-h-l.gap))
+}
+
+func (l topFill) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	a, b := objs[0].MinSize(), objs[1].MinSize()
+	return fyne.NewSize(max(a.Width, b.Width), a.Height+l.gap+b.Height)
 }
 
 // maxStack stacks its objects and is as big as the largest one, hidden or
@@ -788,7 +811,7 @@ func (p *dashPage) refresh() {
 	st := svc.Settings()
 	p.applyClock(st)
 	p.sounds.refreshTheme()
-	for _, s := range p.steppers {
+	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.value.Text = fmt.Sprint(s.get(st))
 		s.value.Color = theme.Color(theme.ColorNameForeground)
 		s.value.Refresh()
@@ -891,17 +914,23 @@ func (p *dashPage) tick(now time.Time) {
 	task := svc.TaskTitle(fs.TaskID)
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
-	v := cycleProgress(fs, n, now)
-	if key := (cycleKey{n, v.doneSteps, v.currentStep, int(v.progress * 1000)}); key != p.cycleView || p.cycle.draw == nil {
-		p.cycleView = key
-		p.cycle.setDraw(cycleDraw(n, v))
+	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs
+	if v := cycleProgress(fs, n, now); !flow {
+		if key := (cycleKey{n, v.doneSteps, v.currentStep, int(v.progress * 1000)}); key != p.cycleView || p.cycle.draw == nil {
+			p.cycleView = key
+			p.flow.barKey = ""
+			p.cycle.setDraw(cycleDraw(n, v))
+		}
 	}
 
 	if fs.Active() {
 		p.idleView.Hide()
 		p.runView.Show()
 		label := strings.ToUpper(fs.Phase.Label())
-		if !fs.Phase.IsBreak() {
+		switch {
+		case flow && !fs.Phase.IsBreak():
+			label += " · FLOW"
+		case !fs.Phase.IsBreak():
 			label += fmt.Sprintf(" · %d OF %d", min(fs.Cycle+1, n), n)
 		}
 		if fs.Paused {
@@ -911,6 +940,9 @@ func (p *dashPage) tick(now time.Time) {
 		p.phase.Color = cMuted()
 		p.phase.Refresh()
 		p.countdown.Text = clock(fs.Remaining(now))
+		if flow && fs.Phase == model.PhaseFocus { // Flow focus counts up
+			p.countdown.Text = clock(fs.Elapsed(now))
+		}
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
 		line := ""
@@ -942,13 +974,16 @@ func (p *dashPage) tick(now time.Time) {
 		p.idleView.Show()
 		p.controls.Hide()
 		p.startBtn.Show()
-		switch fs.Next {
-		case model.PhaseShortBreak, model.PhaseLongBreak:
+		switch {
+		case fs.Next == model.PhaseShortBreak, fs.Next == model.PhaseLongBreak:
 			p.startBtn.SetText("START " + strings.ToUpper(fs.Next.Label()))
+		case flow:
+			p.startBtn.SetText("START FLOW")
 		default:
 			p.startBtn.SetText("START SESSION")
 		}
 	}
+	p.tickFlow(fs, st, flow, now)
 	p.board.refit() // a panel's content may have grown or shrunk
 }
 

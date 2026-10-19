@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -63,6 +64,87 @@ func (s *Service) guardFocus(password string) error {
 		return s.guard(password)
 	}
 	return nil
+}
+
+// FocusFlow reports what Flow offers now: the break time saved up, and
+// whether a break can be taken.
+func (s *Service) FocusFlow() focus.FlowView { return s.timer.Flow() }
+
+// FocusTakeBreak ends a Flow focus session and starts a break (the long
+// one if long) with the break time saved up. It needs no password: break
+// time is only what focus earned. It reports whether a break started.
+func (s *Service) FocusTakeBreak(long bool) bool { return s.timer.TakeBreak(long) }
+
+// FocusEndBreak ends a Flow break early and goes back to focus; the break
+// time left is kept.
+func (s *Service) FocusEndBreak() { s.timer.EndBreak() }
+
+// FocusResumeCounting resumes a session paused while you were away,
+// counting the time away as focus after all.
+func (s *Service) FocusResumeCounting() { s.timer.ResumeCounting() }
+
+// ErrTimerRunning: the timer can't be switched while a phase is on.
+var ErrTimerRunning = errors.New("stop the timer first")
+
+// SetTimerMode chooses the timer on Home: model.TimerPomodoro or
+// model.TimerFlow.
+func (s *Service) SetTimerMode(mode string) error {
+	if s.timer.State().Active() {
+		return ErrTimerRunning
+	}
+	st := s.Settings()
+	if st.TimerMode == mode {
+		return nil
+	}
+	st.TimerMode = mode
+	return s.SaveSettings(st, "")
+}
+
+// flowLooser reports whether st makes Flow's breaks easier to come by than
+// old does. While a Flow session blocks (and breaks don't), that weakens
+// blocking, as a shorter focus list would.
+func flowLooser(old, st model.Settings) bool {
+	return st.FlowMaxBreakMin > old.FlowMaxBreakMin || st.FlowEarnEveryMin < old.FlowEarnEveryMin ||
+		st.FlowMinFocusMin < old.FlowMinFocusMin || st.FlowLongBreakMin > old.FlowLongBreakMin ||
+		st.FlowLongAfterMin < old.FlowLongAfterMin || st.FlowKeepHours > old.FlowKeepHours
+}
+
+// watchAway pauses a running Flow session once no input (keyboard, mouse
+// or game controller) came for FlowAwayMin, as from when it stopped, unless
+// a full-screen window is up (a film, a game); and when input comes again
+// says so (EvAway), so the UI can offer to count the time after all.
+func (s *Service) watchAway(now time.Time) {
+	limit := time.Duration(s.Settings().FlowAwayMin) * time.Minute
+	fs := s.timer.State()
+	if limit <= 0 || fs.Mode != focus.ModeFlow || fs.Phase != model.PhaseFocus {
+		s.away.paused = false
+		return
+	}
+	if fs.Running() {
+		s.away.paused = false
+		if s.ctl.GamepadInput() {
+			s.away.pad = now
+		}
+		last := now.Add(-s.ctl.IdleTime())
+		if s.away.pad.After(last) {
+			last = s.away.pad
+		}
+		if now.Sub(last) >= limit && !s.ctl.FullScreen() {
+			s.timer.PauseAt(last)
+			if st := s.timer.State(); st.Paused {
+				s.away.paused, s.away.at = true, st.PausedAt
+			}
+		}
+		return
+	}
+	if !s.away.paused || !fs.PausedAt.Equal(s.away.at) {
+		s.away.paused = false // paused or resumed by hand meanwhile
+		return
+	}
+	if s.ctl.IdleTime() < 5*time.Second || s.ctl.GamepadInput() {
+		s.away.paused = false
+		s.emit(Event{Kind: EvAway, Away: now.Sub(s.away.at)})
+	}
 }
 
 // FocusExtend adds minutes.

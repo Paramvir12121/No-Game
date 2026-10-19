@@ -28,6 +28,11 @@ type settingsPage struct {
 	root fyne.CanvasObject
 
 	focus, short, long, every          *widget.Entry
+	flowMaxFocus, flowMaxBreak         *widget.Entry
+	flowEarn, flowMinFocus             *widget.Entry
+	flowLong, flowLongAfter            *widget.Entry
+	flowKeep, flowAway                 *widget.Entry
+	schedTimer                         *widget.Select
 	autoBreaks, autoFocus, sound       *widget.Check
 	musicTimer                         *widget.Check
 	musicWhen                          *widget.Select
@@ -85,6 +90,9 @@ var categoryLabels = map[model.Category]string{model.CategoryProductive: "Produc
 func newSettingsPage(u *UI) *settingsPage {
 	p := &settingsPage{u: u}
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
+	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
+	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
+	p.schedTimer = widget.NewSelect(timerTabs, nil)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
@@ -137,6 +145,27 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.every), widget.NewLabel("focus sessions"))),
 		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview()),
 		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp)))
+	unit := func(e *widget.Entry, text string) fyne.CanvasObject {
+		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), e), widget.NewLabel(text))
+	}
+	flowHelp := widget.NewLabel("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
+		"session has run long enough; it lasts as long as the break time saved up, and ending it early keeps the rest " +
+		"for the next one. Break time not taken is lost the set number of hours after the session that earned it. The " +
+		"long break opens once you have focused long enough since the last one, and what is left of one ended early is " +
+		"added to the next.")
+	flowHelp.Wrapping = fyne.TextWrapWord
+	flowHelp.Importance = widget.LowImportance
+	flow := card("Flow", form(
+		fi("Longest session", unit(p.flowMaxFocus, "minutes")),
+		fi("Longest break", unit(p.flowMaxBreak, "minutes (the most break time saved up)")),
+		fi("1 min of break per", unit(p.flowEarn, "minutes of focus")),
+		fi("Breaks after", unit(p.flowMinFocus, "minutes of focus in a session")),
+		fi("Long break", unit(p.flowLong, "minutes")),
+		fi("Long break after", unit(p.flowLongAfter, "minutes of focus")),
+		fi("Keep break time for", unit(p.flowKeep, "hours")),
+		fi("Pause when away for", unit(p.flowAway, "minutes (0 = never)")),
+		fi("Schedule blocks start", p.schedTimer),
+		fi("", flowHelp)))
 	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
 	goals := card("Goals", form(fi("Daily focus goal (min)", p.goal), fi("Streak day needs (min)", p.streak)))
 	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security.")
@@ -216,7 +245,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		container.NewHBox(importBtn, updBtn), ver))
 
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
-		appearance, pomodoro, focusBlock, goals, protection, sys, appTrack, webTrack, data,
+		appearance, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data,
 	)))
 	p.watchForChanges()
 	return p
@@ -280,6 +309,15 @@ func (p *settingsPage) reload() {
 	set(p.short, st.ShortBreakMin)
 	set(p.long, st.LongBreakMin)
 	set(p.every, st.LongBreakEvery)
+	set(p.flowMaxFocus, st.FlowMaxFocusMin)
+	set(p.flowMaxBreak, st.FlowMaxBreakMin)
+	set(p.flowEarn, st.FlowEarnEveryMin)
+	set(p.flowMinFocus, st.FlowMinFocusMin)
+	set(p.flowLong, st.FlowLongBreakMin)
+	set(p.flowLongAfter, st.FlowLongAfterMin)
+	set(p.flowKeep, st.FlowKeepHours)
+	set(p.flowAway, st.FlowAwayMin)
+	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
 	p.sound.SetChecked(st.Sound)
@@ -313,6 +351,18 @@ func (p *settingsPage) collect() model.Settings {
 	st.ShortBreakMin = atoi(p.short.Text, st.ShortBreakMin)
 	st.LongBreakMin = atoi(p.long.Text, st.LongBreakMin)
 	st.LongBreakEvery = atoi(p.every.Text, st.LongBreakEvery)
+	st.FlowMaxFocusMin = atoi(p.flowMaxFocus.Text, st.FlowMaxFocusMin)
+	st.FlowMaxBreakMin = atoi(p.flowMaxBreak.Text, st.FlowMaxBreakMin)
+	st.FlowEarnEveryMin = atoi(p.flowEarn.Text, st.FlowEarnEveryMin)
+	st.FlowMinFocusMin = atoi(p.flowMinFocus.Text, st.FlowMinFocusMin)
+	st.FlowLongBreakMin = atoi(p.flowLong.Text, st.FlowLongBreakMin)
+	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
+	st.FlowKeepHours = atoi(p.flowKeep.Text, st.FlowKeepHours)
+	st.FlowAwayMin = atoi(p.flowAway.Text, st.FlowAwayMin)
+	st.ScheduleTimer = model.TimerPomodoro
+	if p.schedTimer.Selected == timerTabs[1] {
+		st.ScheduleTimer = model.TimerFlow
+	}
 	st.AutoStartBreaks, st.AutoStartFocus, st.Sound = p.autoBreaks.Checked, p.autoFocus.Checked, p.sound.Checked
 	st.MusicWithTimer = p.musicTimer.Checked
 	for k, l := range musicWhenLabels {
@@ -345,7 +395,8 @@ func (p *settingsPage) collect() model.Settings {
 // watchForChanges makes every field that waits for Save settings check
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
-	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.goal, p.streak, p.password, p.maxOv, p.budget, p.idle, p.poll} {
+	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
+		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, p.password, p.maxOv, p.budget, p.idle, p.poll} {
 		e := e
 		prev := e.OnChanged
 		e.OnChanged = func(s string) {
@@ -366,7 +417,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen} {
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.schedTimer} {
 		sel := sel
 		prev := sel.OnChanged
 		sel.OnChanged = func(v string) {
@@ -403,7 +454,12 @@ type numberField struct {
 func (p *settingsPage) numberFields() []numberField {
 	return []numberField{
 		{p.focus, "Focus (minutes)", 1, 240}, {p.short, "Short break", 1, 60}, {p.long, "Long break", 1, 120},
-		{p.every, "Long break after", 1, 12}, {p.goal, "Daily focus goal (min)", 0, 24 * 60},
+		{p.every, "Long break after", 1, 12},
+		{p.flowMaxFocus, "Longest session", 5, 480}, {p.flowMaxBreak, "Longest break", 1, 120},
+		{p.flowEarn, "1 min of break per", 1, 60}, {p.flowMinFocus, "Breaks after", 0, 120},
+		{p.flowLong, "Long break (Flow)", 1, 120}, {p.flowLongAfter, "Long break after (Flow)", 5, 24 * 60},
+		{p.flowKeep, "Keep break time for", 1, 48}, {p.flowAway, "Pause when away for", 0, 120},
+		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
 		{p.budget, "Pauses per day", 0, 100}, {p.idle, "Idle after (min)", 1, 60}, {p.poll, "Check apps every (s)", 1, 10},
 	}

@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/focus"
 	"nogame/internal/model"
 )
 
@@ -174,7 +175,7 @@ func (u *UI) stopFocusDialog() {
 	stop := func(reason string) {
 		withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
 	}
-	if fs.Phase != model.PhaseFocus {
+	if fs.Phase != model.PhaseFocus || fs.Mode == focus.ModeFlow { // Flow focus has no set end to stop short of
 		stop("")
 		return
 	}
