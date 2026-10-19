@@ -54,8 +54,8 @@ func (p *dashPage) buildFlow() {
 		}
 	})
 	f.steppers = []*stepper{
-		p.newStepper("Max focus", "min", 10, 10, 480, func(s model.Settings) int { return s.FlowMaxFocusMin }, func(s *model.Settings, v int) { s.FlowMaxFocusMin = v }),
-		p.newStepper("Max break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowMaxBreakMin }, func(s *model.Settings, v int) { s.FlowMaxBreakMin = v }),
+		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowLongBreakMin }, func(s *model.Settings, v int) { s.FlowLongBreakMin = v }),
+		p.newStepper("Long break after", "min focus", 10, 10, 600, func(s model.Settings) int { return s.FlowLongAfterMin }, func(s *model.Settings, v int) { s.FlowLongAfterMin = v }),
 		p.newStepper("1 min break per", "min focus", 1, 1, 60, func(s model.Settings) int { return s.FlowEarnEveryMin }, func(s *model.Settings, v int) { s.FlowEarnEveryMin = v }),
 		p.newStepper("Breaks after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
 	}
@@ -135,9 +135,10 @@ func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now ti
 	}
 }
 
-// flowBar is what the bar under the Flow timer shows: how far focus has
-// got toward the long break (or a break toward its end), with the break
-// time saved up.
+// flowBar is what is under the Flow timer. Idle, a bar filling toward the
+// long break, with the break time saved up; while a phase runs, only a line
+// of text (fill < 0: no bar): the break time earned, or when the break
+// ends.
 func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time) (fill float64, text, tip string) {
 	toward := func() float64 {
 		after := time.Duration(st.FlowLongAfterMin) * time.Minute
@@ -155,17 +156,11 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 	}
 	switch {
 	case fs.Active() && fs.Phase == model.PhaseFocus:
-		fill = toward()
-		text = "Break " + mmss(v.Break) + " · " + longLine()
-		if v.BreakIn > 0 {
-			text = fmt.Sprintf("Break %s · yours after %s more focus", mmss(v.Break), mmss(v.BreakIn))
-		}
-		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min · %s", st.FlowEarnEveryMin, st.FlowMaxBreakMin, longTip)
+		fill, text = -1, "Break earned "+mmss(v.Break)
+		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min, once a session has run %d min · %s",
+			st.FlowEarnEveryMin, st.FlowMaxBreakMin, st.FlowMinFocusMin, longTip)
 	case fs.Active():
-		if total := fs.Planned; total > 0 {
-			fill = min(max(float64(fs.Elapsed(now))/float64(total), 0), 1)
-		}
-		text = "Back to focus at " + now.Add(fs.Remaining(now)).Format("15:04")
+		fill, text = -1, "Back to focus at "+now.Add(fs.Remaining(now)).Format("15:04")
 		if fs.Paused {
 			text = mmss(fs.Remaining(now)) + " of break left"
 		}
@@ -186,22 +181,30 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 	return fill, text, tip
 }
 
-// flowDraw draws the Flow bar: one tile filling up, with text on it.
+// flowDraw draws the Flow bar: one tile filling up, with text on it; with
+// fill < 0, the text alone.
 func flowDraw(fill float64, text, tip string) drawFunc {
 	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 		w, h := size.Width, size.Height
-		bg := canvas.NewRectangle(tileFill())
-		bg.CornerRadius = 8
-		bg.StrokeColor, bg.StrokeWidth = accent, 2
-		objs := []fyne.CanvasObject{place(bg, 0, 0, w, h)}
-		if f := progressFill(float32(fill), w, h); f != nil {
-			objs = append(objs, f)
+		var objs []fyne.CanvasObject
+		if fill >= 0 {
+			bg := canvas.NewRectangle(tileFill())
+			bg.CornerRadius = 8
+			bg.StrokeColor, bg.StrokeWidth = accent, 2
+			objs = append(objs, place(bg, 0, 0, w, h))
+			if f := progressFill(float32(fill), w, h); f != nil {
+				objs = append(objs, f)
+			}
 		}
-		t := canvas.NewText(fitText(text, theme.CaptionTextSize()+1, true, w-16), cInk())
-		t.TextSize = theme.CaptionTextSize() + 1
+		ts := theme.CaptionTextSize() + 1
+		if fill < 0 { // a line of its own: as the panel's other lines
+			ts = theme.TextSize()
+		}
+		t := canvas.NewText(fitText(text, ts, true, w-16), cInk())
+		t.TextSize, t.TextStyle.Bold = ts, fill < 0
 		t.Alignment = fyne.TextAlignCenter
-		ts := t.MinSize()
-		objs = append(objs, place(t, 8, (h-ts.Height)/2, w-16, ts.Height))
+		th := t.MinSize().Height
+		objs = append(objs, place(t, 8, (h-th)/2, w-16, th))
 		return objs, []hit{{pos: fyne.Position{}, size: size, tip: tip}}
 	}
 }

@@ -89,7 +89,7 @@ func TestFlowOnHome(t *testing.T) {
 	if d.countdown.Text != "04:00" || !strings.Contains(d.phase.Text, "FLOW") {
 		t.Fatalf("shows %q · %q", d.phase.Text, d.countdown.Text)
 	}
-	if !strings.Contains(f.barKey, "Break 0:48") || !strings.Contains(f.barKey, "more focus") {
+	if parts := strings.Split(f.barKey, "|"); parts[0] != "-1000" || parts[1] != "Break earned 0:48" { // no bar, only the break earned
 		t.Fatalf("bar %q", f.barKey)
 	}
 	f.tabs.SetSelected("Pomodoro")
