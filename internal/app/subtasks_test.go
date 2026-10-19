@@ -268,14 +268,12 @@ func TestCompletingCurrentTaskKeepsItsFocusTime(t *testing.T) {
 	e := newEnv(t)
 	task, _ := e.s.QuickAdd("Essay")
 	e.s.FocusStart(task.ID)
-	e.now = e.now.Add(20 * time.Minute)
-	e.s.timer.Tick()
+	e.run(20 * time.Minute)
 	c, err := e.s.CompleteTaskUndoable(task.ID)
 	if err != nil || !c.WasCurrent {
 		t.Fatalf("complete %+v %v", c, err)
 	}
-	e.now = e.now.Add(5 * time.Minute)
-	e.s.timer.Tick()
+	e.run(5 * time.Minute)
 	entries, _ := e.s.EntriesOn(e.now)
 	if len(entries) != 1 || entries[0].TaskID != task.ID || entries[0].Seconds != 1500 {
 		t.Fatalf("the session should be credited to the task: %+v", entries)

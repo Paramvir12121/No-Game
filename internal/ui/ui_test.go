@@ -696,7 +696,7 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	d := u.dash
 	timer := d.board.item("timer")
-	if m := timer.content.MinSize().Height; m > 225 {
+	if m := timer.content.MinSize().Height; m > 235 { // with the Pomodoro | Flow tabs on top
 		t.Fatalf("the Pomodoro panel needs %v px; it should be compact", m)
 	}
 	abs := func(o fyne.CanvasObject) fyne.Position {

@@ -57,6 +57,7 @@ type cuePlayer struct {
 	mu      sync.Mutex
 	play    func(sound.Cue)
 	enabled func() bool
+	flow    func() focus.FlowView // what Flow offers now (nil: no Flow cue)
 	now     func() time.Time
 	after   func(time.Duration, func()) (stop func())
 
@@ -98,13 +99,22 @@ func (c *cuePlayer) update(st focus.State, tr *focus.Transition) {
 	}
 	// The first focus session of a set, started by you (not run on into
 	// from a break, which has its own sound).
-	if tr != nil && !tr.Completed && tr.To == model.PhaseFocus && tr.From != model.PhaseFocus && st.Cycle == 0 && st.Running() {
+	// (Flow has no set: each session started by hand is one.)
+	if tr != nil && !tr.Completed && tr.To == model.PhaseFocus && tr.From != model.PhaseFocus &&
+		(st.Cycle == 0 || st.Mode == focus.ModeFlow) && st.Running() {
 		c.play(sound.CueStart)
 	}
 
 	c.end.phase = ""
 	if !st.Running() {
 		return
+	}
+	// Flow: a soft chime as the long break is earned.
+	if st.Mode == focus.ModeFlow && st.Phase == model.PhaseFocus && c.flow != nil {
+		if in := c.flow().LongIn; in > 0 {
+			at, q, gen := now.Add(in), cueAt{before: -1, cue: sound.CueLongBreakSoon}, c.gen
+			c.timers = append(c.timers, c.after(in, func() { c.fire(gen, at, q) }))
+		}
 	}
 	for _, q := range phaseCues(st.Phase, st.EndsAt.Sub(st.StartedAt)) {
 		at := st.EndsAt.Add(-q.before)

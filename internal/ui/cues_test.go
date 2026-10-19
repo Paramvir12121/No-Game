@@ -253,3 +253,30 @@ func TestCuesSurviveAnEventWithoutState(t *testing.T) {
 		t.Fatal("a timer event without a state cancelled the running session's cues")
 	}
 }
+
+// A Flow session chimes softly as the long break is earned; pausing it
+// cancels the chime (it is planned again on resuming).
+func TestFlowLongBreakChime(t *testing.T) {
+	c, p := newCueClock(t)
+	longIn := 30 * time.Minute
+	p.flow = func() focus.FlowView { return focus.FlowView{LongIn: longIn} }
+	st := focus.State{Phase: model.PhaseFocus, Mode: focus.ModeFlow, StartedAt: c.now, EndsAt: c.now.Add(2 * time.Hour), Cycle: 1}
+	p.update(st, &focus.Transition{From: model.PhaseIdle, To: model.PhaseFocus})
+	c.take() // the start chime
+	c.run(c.now.Add(29 * time.Minute))
+	if got := c.take(); len(got) != 0 {
+		t.Fatalf("early: %v", got)
+	}
+	c.run(c.now.Add(time.Minute))
+	if got := c.take(); !reflect.DeepEqual(got, []sound.Cue{sound.CueLongBreakSoon}) {
+		t.Fatalf("at 30 min: %v", got)
+	}
+	// Paused: nothing planned.
+	paused := st
+	paused.Paused, paused.PausedAt = true, c.now
+	p.update(paused, nil)
+	c.run(c.now.Add(3 * time.Hour))
+	if got := c.take(); len(got) != 0 {
+		t.Fatalf("paused: %v", got)
+	}
+}

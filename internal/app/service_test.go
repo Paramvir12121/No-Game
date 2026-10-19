@@ -54,6 +54,16 @@ func newEnv(t *testing.T) *env {
 	return e
 }
 
+// run moves the clock on by d as the service does, ticking the timer every
+// 30 s on the way (a jump with no ticks reads as sleep).
+func (e *env) run(d time.Duration) {
+	for d > 0 {
+		step := min(d, 30*time.Second)
+		e.now, d = e.now.Add(step), d-step
+		e.s.timer.Tick()
+	}
+}
+
 func (e *env) games(t *testing.T) model.BlockList {
 	for _, l := range e.s.BlockLists() {
 		if l.Name == "Games" {
@@ -176,8 +186,7 @@ func TestFocusBlocksAndTasks(t *testing.T) {
 	if e.fake.Alive(7) {
 		t.Fatal("focus should kill games")
 	}
-	e.now = e.now.Add(25 * time.Minute)
-	e.s.timer.Tick()
+	e.run(25 * time.Minute)
 	if e.s.Focus().Phase != model.PhaseShortBreak || !e.s.Policy().Empty() {
 		t.Fatal("break should not block")
 	}

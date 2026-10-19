@@ -9,8 +9,8 @@ import (
 
 // StartFocusSession inserts a new phase row.
 func (s *Store) StartFocusSession(f model.FocusSession) (model.FocusSession, error) {
-	res, err := s.db.Exec(`INSERT INTO focus_sessions (task_id, kind, planned_sec, started_at, heartbeat_at)
-		VALUES (?, ?, ?, ?, ?)`, nullID(f.TaskID), f.Kind, f.PlannedSec, f.StartedAt.Unix(), f.StartedAt.Unix())
+	res, err := s.db.Exec(`INSERT INTO focus_sessions (task_id, kind, mode, planned_sec, started_at, heartbeat_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, nullID(f.TaskID), f.Kind, f.Mode, f.PlannedSec, f.StartedAt.Unix(), f.StartedAt.Unix())
 	if err != nil {
 		return f, err
 	}
@@ -35,7 +35,7 @@ func (s *Store) HeartbeatFocusSession(id int64, at time.Time, taskID int64) erro
 
 // FocusSessionsBetween returns phases that started in [from, to).
 func (s *Store) FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, error) {
-	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), kind, planned_sec, started_at, ended_at, actual_sec, paused_sec,
+	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), kind, mode, planned_sec, started_at, ended_at, actual_sec, paused_sec,
 		completed, interrupt_reason, heartbeat_at FROM focus_sessions WHERE started_at >= ? AND started_at < ? ORDER BY started_at`,
 		from.Unix(), to.Unix())
 	if err != nil {
@@ -48,7 +48,7 @@ func (s *Store) FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, 
 		var started int64
 		var ended, hb sql.NullInt64
 		var completed int
-		if err := rows.Scan(&f.ID, &f.TaskID, &f.Kind, &f.PlannedSec, &started, &ended, &f.ActualSec, &f.PausedSec,
+		if err := rows.Scan(&f.ID, &f.TaskID, &f.Kind, &f.Mode, &f.PlannedSec, &started, &ended, &f.ActualSec, &f.PausedSec,
 			&completed, &f.InterruptReason, &hb); err != nil {
 			return nil, err
 		}
@@ -61,7 +61,7 @@ func (s *Store) FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, 
 
 // OpenFocusSessions returns phases that were never finished (crash, power loss).
 func (s *Store) OpenFocusSessions() ([]model.FocusSession, error) {
-	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), kind, planned_sec, started_at, heartbeat_at
+	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), kind, mode, planned_sec, started_at, heartbeat_at
 		FROM focus_sessions WHERE ended_at IS NULL`)
 	if err != nil {
 		return nil, err
@@ -72,7 +72,7 @@ func (s *Store) OpenFocusSessions() ([]model.FocusSession, error) {
 		var f model.FocusSession
 		var started int64
 		var hb sql.NullInt64
-		if err := rows.Scan(&f.ID, &f.TaskID, &f.Kind, &f.PlannedSec, &started, &hb); err != nil {
+		if err := rows.Scan(&f.ID, &f.TaskID, &f.Kind, &f.Mode, &f.PlannedSec, &started, &hb); err != nil {
 			return nil, err
 		}
 		f.StartedAt, f.HeartbeatAt = time.Unix(started, 0), fromUnix(hb)

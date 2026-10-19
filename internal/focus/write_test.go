@@ -227,7 +227,7 @@ func TestSessionIDReachesLaterWrites(t *testing.T) {
 			t.Fatalf("%s for session %d", o.kind, o.id)
 		}
 	}
-	want := []string{"start", "save", "beat", "entry", "save", "save", "finish", "entry", "save"}
+	want := []string{"start", "save", "beat", "entry", "save", "beat", "save", "finish", "entry", "save"} // Resume beats
 	if len(kinds) != len(want) {
 		t.Fatalf("writes %v, want %v", kinds, want)
 	}

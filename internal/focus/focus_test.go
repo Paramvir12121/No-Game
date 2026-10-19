@@ -36,22 +36,38 @@ func (m *memStore) StartTimeEntry(e model.TimeEntry) (model.TimeEntry, error) {
 }
 func (m *memStore) SaveFocusState(s State) error { m.saved = s; return nil }
 
-type clock struct{ t time.Time }
+// clock is the test's clock. add moves it on as the service does, ticking
+// the timer (if set) every 30 s on the way; jump moves it on at once, as
+// when the computer sleeps or the app isn't running.
+type clock struct {
+	t    time.Time
+	tick func()
+}
 
-func (c *clock) now() time.Time      { return c.t }
-func (c *clock) add(d time.Duration) { c.t = c.t.Add(d) }
+func (c *clock) now() time.Time       { return c.t }
+func (c *clock) jump(d time.Duration) { c.t = c.t.Add(d) }
+func (c *clock) add(d time.Duration) {
+	for d > 0 {
+		step := min(d, 30*time.Second)
+		c.t, d = c.t.Add(step), d-step
+		if c.tick != nil && d > 0 {
+			c.tick()
+		}
+	}
+}
 
 var cfg = Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, Long: 15 * time.Minute, LongEvery: 2, AutoStartBreaks: true}
 
 func setup(c Config) (*Timer, *memStore, *clock, *[]Transition) {
 	m := newMem()
-	cl := &clock{time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)}
+	cl := &clock{t: time.Date(2026, 10, 6, 9, 0, 0, 0, time.UTC)}
 	var trs []Transition
 	tm := New(c, m, cl.now, func(_ State, tr *Transition) {
 		if tr != nil {
 			trs = append(trs, *tr)
 		}
 	})
+	cl.tick = tm.Tick
 	return tm, m, cl, &trs
 }
 
@@ -141,7 +157,7 @@ func TestSleepThroughEnd(t *testing.T) {
 		cl.add(30 * time.Second)
 		tm.Tick()
 	}
-	cl.add(3 * time.Hour) // laptop lid closed
+	cl.jump(3 * time.Hour) // laptop lid closed
 	tm.Tick()
 	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
 		t.Fatalf("session %+v", s)
@@ -162,7 +178,7 @@ func TestSleepThroughEnd(t *testing.T) {
 	tm.Start(0)
 	cl.add(time.Minute)
 	tm.Tick()
-	cl.add(3 * time.Hour)
+	cl.jump(3 * time.Hour)
 	tm.Tick()
 	if s := m.sessions[1]; s.Completed || s.ActualSec != 60 || s.InterruptReason != "asleep" {
 		t.Fatalf("session %+v", s)
@@ -177,7 +193,9 @@ func TestSleepThroughEnd(t *testing.T) {
 	// A tick just a little late is not sleep: the next phase starts.
 	tm, m, cl, _ = setup(c)
 	tm.Start(0)
-	cl.add(26 * time.Minute)
+	cl.add(24*time.Minute + 30*time.Second)
+	tm.Tick()
+	cl.jump(90 * time.Second)
 	tm.Tick()
 	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {
 		t.Fatalf("session %+v", s)

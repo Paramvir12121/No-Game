@@ -20,6 +20,7 @@ import (
 
 	"nogame/assets"
 	"nogame/internal/app"
+	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/sound"
 	"nogame/internal/stats"
@@ -73,6 +74,10 @@ type UI struct {
 	trayPause  *fyne.MenuItem
 	trayMusic  *fyne.MenuItem
 	trayNext   *fyne.MenuItem
+	trayBreak  *fyne.MenuItem // Flow: take a break (only in the menu during a Flow session)
+
+	awayPending bool // welcomeBack waits for the window to be opened
+	trayItems   []*fyne.MenuItem
 }
 
 // Notifier shows Fyne desktop notifications from any goroutine.
@@ -91,6 +96,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.sound = player
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
+	u.cues.flow = svc.FocusFlow
 	u.background = func(f func()) { go f() }
 	u.restart = u.restartApp
 	u.music = newMusicCtl(u)
@@ -344,6 +350,9 @@ func (u *UI) Show() {
 	u.w.Show()
 	u.w.RequestFocus()
 	u.refreshAll()
+	if u.awayPending {
+		u.askAway()
+	}
 }
 
 func (u *UI) hide() {
@@ -415,6 +424,8 @@ func (u *UI) onEvent(e app.Event) {
 		u.music.followTimer(fs)
 	case app.EvSettings:
 		u.music.timerSettingChanged()
+	case app.EvAway:
+		u.welcomeBack(e.Away)
 	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {
@@ -536,20 +547,23 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 	// Music plays on with the window closed; it can be paused from here.
 	u.trayMusic = fyne.NewMenuItem("Play music", func() { u.music.toggle() })
 	u.trayNext = fyne.NewMenuItem("Next song", func() { u.music.next() })
+	u.trayBreak = fyne.NewMenuItem("Take a break", func() { u.svc.FocusTakeBreak(false) })
 	quit := fyne.NewMenuItem("Quit No-Game", u.requestQuit)
 	quit.IsQuit = true
-	u.trayMenu = fyne.NewMenu("No-Game",
+	u.trayItems = []*fyne.MenuItem{
 		fyne.NewMenuItem("Open No-Game", u.Show),
 		fyne.NewMenuItemSeparator(),
 		u.trayStatus,
 		u.trayFocus,
+		u.trayBreak,
 		u.trayPause,
 		fyne.NewMenuItemSeparator(),
 		u.trayMusic,
 		u.trayNext,
 		fyne.NewMenuItemSeparator(),
 		quit,
-	)
+	}
+	u.trayMenu = fyne.NewMenu("No-Game")
 	u.music.onChange(u.updateTray)
 	u.updateTray()
 	return u.trayMenu
@@ -584,14 +598,17 @@ func (u *UI) updateTray() {
 		status = "Blocking paused"
 	}
 	fs := u.svc.Focus()
-	focus := "Start focus"
+	focusLabel := "Start focus"
+	flowFocus := fs.Mode == focus.ModeFlow && fs.Phase == model.PhaseFocus
 	switch {
+	case fs.Running() && flowFocus:
+		focusLabel = fmt.Sprintf("Pause %s (%d min in)", fs.Phase.Label(), int(fs.Elapsed(now).Minutes()))
 	case fs.Running():
-		focus = fmt.Sprintf("Pause %s (%d min left)", fs.Phase.Label(), int(fs.Remaining(now).Minutes()+0.99))
+		focusLabel = fmt.Sprintf("Pause %s (%d min left)", fs.Phase.Label(), int(fs.Remaining(now).Minutes()+0.99))
 	case fs.Active():
-		focus = "Resume " + fs.Phase.Label()
+		focusLabel = "Resume " + fs.Phase.Label()
 	case fs.Next.IsBreak():
-		focus = "Start " + fs.Next.Label()
+		focusLabel = "Start " + fs.Next.Label()
 	}
 	musicLabel := "Play music"
 	if t, ok := u.music.track(); ok {
@@ -602,12 +619,73 @@ func (u *UI) updateTray() {
 		musicLabel = verb + " “" + ellipsize(t.Title, 32) + "”"
 	}
 	noMusic := u.music.empty()
-	if u.trayStatus.Label == status && u.trayFocus.Label == focus && u.trayMusic.Label == musicLabel && u.trayMusic.Disabled == noMusic {
+	// During a Flow session the menu can take a break too.
+	var items []*fyne.MenuItem
+	breakLabel, breakOff := "Take a break", true
+	for _, it := range u.trayItems {
+		if it != u.trayBreak || flowFocus {
+			items = append(items, it)
+		}
+	}
+	if flowFocus {
+		v := u.svc.FocusFlow()
+		breakOff = !v.CanBreak
+		breakLabel = fmt.Sprintf("Take a break (%d min)", int(v.Break/time.Minute)) // whole minutes: the menu changes rarely
+		if v.Break < time.Minute {
+			breakLabel = "Take a break (under a minute)"
+		}
+		if v.BreakIn > 0 {
+			breakLabel = "Take a break (after " + mins(v.BreakIn) + " more focus)"
+		}
+	}
+	if u.trayStatus.Label == status && u.trayFocus.Label == focusLabel && u.trayMusic.Label == musicLabel && u.trayMusic.Disabled == noMusic &&
+		len(items) == len(u.trayMenu.Items) && u.trayBreak.Label == breakLabel && u.trayBreak.Disabled == breakOff {
 		return
 	}
-	u.trayStatus.Label, u.trayFocus.Label, u.trayMusic.Label = status, focus, musicLabel
+	u.trayStatus.Label, u.trayFocus.Label, u.trayMusic.Label = status, focusLabel, musicLabel
 	u.trayMusic.Disabled, u.trayNext.Disabled = noMusic, noMusic
+	u.trayBreak.Label, u.trayBreak.Disabled = breakLabel, breakOff
+	u.trayMenu.Items = items
 	u.trayMenu.Refresh()
+}
+
+// welcomeBack asks, once input comes again after a Flow session paused
+// itself, whether the time away was focus after all (reading, thinking);
+// either way the session runs on. With the window closed it doesn't pop
+// up over what you came back to (a game, say): a notification says so,
+// and the question waits for the window.
+func (u *UI) welcomeBack(time.Duration) {
+	u.awayPending = true
+	if !u.visible {
+		u.a.SendNotification(fyne.NewNotification("Flow session paused",
+			"It paused while you were away. Open No-Game to count that time or leave it out."))
+		return
+	}
+	u.askAway()
+}
+
+// askAway asks welcomeBack's question, if the session is still paused
+// from then.
+func (u *UI) askAway() {
+	u.awayPending = false
+	fs := u.svc.Focus()
+	if fs.Mode != focus.ModeFlow || fs.Phase != model.PhaseFocus || !fs.Paused {
+		return // resumed or stopped meanwhile
+	}
+	paused := fs.PausedAt
+	away := time.Since(paused).Round(time.Minute)
+	msg := fmt.Sprintf("The Flow session paused itself after %d minutes without keyboard, mouse or controller input, "+
+		"%s ago. Count that time as focus?", u.svc.Settings().FlowAwayMin, mins(away))
+	newModal("Welcome back", "Count it", "Leave it out", dialogText(msg), func(count bool) {
+		if fs := u.svc.Focus(); !fs.Paused || !fs.PausedAt.Equal(paused) {
+			return // resumed or stopped meanwhile
+		}
+		if count {
+			u.svc.FocusResumeCounting()
+		} else {
+			u.svc.FocusResume()
+		}
+	}, u.w).Show()
 }
 
 // requestQuit enforces strict mode and the password before quitting.

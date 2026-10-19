@@ -208,6 +208,7 @@ type FocusSession struct {
 	ID              int64
 	TaskID          int64
 	Kind            Phase
+	Mode            string // "" for Pomodoro, TimerFlow for Flow
 	PlannedSec      int
 	StartedAt       time.Time
 	EndedAt         time.Time
