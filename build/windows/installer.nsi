@@ -43,8 +43,8 @@ VIAddVersionKey "LegalCopyright" "Paramvir Singh"
 !insertmacro MUI_LANGUAGE "English"
 
 ; Stop a running copy unless a strict block forbids it. --uninstall-check
-; exits 1 during a strict block and otherwise tells the watchdog not to
-; restart the app.
+; exits 1 during a strict block, 3 when it can't read its database (so it
+; can't tell), and otherwise tells the watchdog not to restart the app.
 ;
 ; taskkill /F gives the app no chance to undo its website blocking, so the
 ; Windows proxy setting would keep pointing at a script nobody serves.
@@ -57,8 +57,12 @@ VIAddVersionKey "LegalCopyright" "Paramvir Singh"
 Function ${UN}StopApp
   IfFileExists "$INSTDIR\NoGame.exe" 0 done
   ExecWait '"$INSTDIR\NoGame.exe" --uninstall-check' $0
-  StrCmp $0 "1" 0 kill
+  StrCmp $0 "1" 0 readable
     MessageBox MB_ICONSTOP "A strict block is active. No-Game can't be updated or removed until it ends."
+    Abort
+  readable:
+  StrCmp $0 "3" 0 kill
+    MessageBox MB_ICONSTOP "No-Game can't read its database to check for a strict block, so it can't be updated or removed now. The log in $LOCALAPPDATA\NoGame\logs says why."
     Abort
   kill:
   nsExec::Exec 'taskkill /F /T /IM NoGame.exe'
