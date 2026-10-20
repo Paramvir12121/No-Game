@@ -64,6 +64,9 @@ type UI struct {
 	accent      string            // the accent colour setting applied
 	variant     fyne.ThemeVariant // light or dark, as last drawn
 	drawnAccent color.NRGBA       // the accent, as last drawn
+	pageArea    *fyne.Container   // holds the page shown
+	accentSave  accentSaver       // saves the accent colour chosen
+	pageLook    []look            // each page's look when last drawn
 	bg          *backdrop
 
 	dash     *dashPage
@@ -129,8 +132,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Calendar", "Block", "Stats", "Settings"}
 	rail := container.NewVBox()
-	pageObjs := make([]fyne.CanvasObject, len(u.pages))
-	for i, p := range u.pages {
+	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
 		nb.onHover = func() {
@@ -140,15 +142,19 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		}
 		u.navs = append(u.navs, nb)
 		rail.Add(nb)
-		pageObjs[i] = p.content()
-		if i != 0 {
-			pageObjs[i].Hide()
-		}
+	}
+	// Only the page shown is in the window: a theme change (the accent
+	// colour, light or dark) redraws every widget in it, so a page left
+	// out costs nothing until it is shown (see showPage).
+	u.pageArea = container.NewStack(u.pages[0].content())
+	u.pageLook = make([]look, len(u.pages))
+	for i := range u.pageLook {
+		u.pageLook[i] = currentLook()
 	}
 	u.navs[0].setSelected(true)
 	u.bg = newBackdrop()
 	u.applyAppearance()
-	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(pageObjs...))
+	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
 	shield = newCursorShield()
 	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
@@ -237,13 +243,27 @@ func (u *UI) showPage(i int) {
 	// Undo offer ends too, as its bar belongs to that page.
 	u.w.Canvas().Unfocus()
 	u.toast.flush()
-	u.pages[u.current].content().Hide()
 	u.navs[u.current].setSelected(false)
 	u.current = i
 	u.navs[i].setSelected(true)
-	u.pages[i].content().Show()
+	u.pageArea.Objects = []fyne.CanvasObject{u.pages[i].content()}
+	u.pageArea.Refresh()
+	// The theme changed while the page was out of the window: draw it
+	// anew (only the window's widgets are redrawn, now with this page).
+	if u.pageLook[i] != currentLook() {
+		u.a.Settings().SetTheme(appTheme{mode: u.theme})
+		u.pageLook[i] = currentLook()
+	}
 	u.pages[i].refresh()
 }
+
+// look is what a theme change draws: light or dark, and the accent.
+type look struct {
+	variant fyne.ThemeVariant
+	accent  color.NRGBA
+}
+
+func currentLook() look { return look{variant(), chosenAccent} }
 
 // chooseBackground lets the user pick a background image. It opens in the
 // Pictures folder and lists every format the app can read.
@@ -401,9 +421,13 @@ func (u *UI) refreshAll() {
 
 func (u *UI) applyTheme() {
 	st := u.svc.Settings()
-	if st.Theme != u.theme || st.AccentColor != u.accent {
-		u.theme, u.accent = st.Theme, st.AccentColor
-		setAccent(st.AccentColor)
+	accent := st.AccentColor
+	if u.accentSave.busy() { // a newer choice, shown already, is being saved
+		accent = u.accent
+	}
+	if st.Theme != u.theme || accent != u.accent {
+		u.theme, u.accent = st.Theme, accent
+		setAccent(accent)
 		u.a.Settings().SetTheme(appTheme{mode: st.Theme}) // every widget redraws
 	}
 	u.restyle()
@@ -414,6 +438,9 @@ func (u *UI) applyTheme() {
 // or the accent colour, changed since it was last drawn, and reports
 // whether it did.
 func (u *UI) restyle() bool {
+	if u.pageLook != nil {
+		u.pageLook[u.current] = currentLook() // drawn with the window
+	}
 	v := variant()
 	if v == u.variant && chosenAccent == u.drawnAccent {
 		return false

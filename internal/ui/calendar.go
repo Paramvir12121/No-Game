@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"nogame/internal/app"
+	"nogame/internal/colors"
 	"nogame/internal/model"
 	"nogame/internal/schedule"
 	"nogame/internal/stats"
@@ -453,7 +454,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 
 		// Focus time, solid; hovering lists the tasks ticked off during it.
 		byFocus, _ := focusDone(w)
-		onInk := theme.Color(theme.ColorNameForegroundOnPrimary)
+		onInk := colors.On(cFocus()) // the blocks are the focus colour, not the accent
 		for _, f := range focus {
 			sg, e := f.calSeg, f.e
 			title := w.TaskTitles[e.TaskID]

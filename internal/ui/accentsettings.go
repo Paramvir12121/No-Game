@@ -2,12 +2,12 @@ package ui
 
 import (
 	"errors"
-	"image/color"
 	"strings"
+	"sync"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
-	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -39,8 +39,28 @@ type accentSettings struct {
 	swatches []*colorSwatch
 	code     *widget.Entry
 	name     *widget.Label
+	match    *widget.Button
 	showing  bool // refresh is filling in the code: not typing
+
+	// A choice is shown at once (ring, name, code); the UI is redrawn in
+	// it a moment later, once this frame (and a button's press) is
+	// drawn. Choices made before then are redrawn once, the last.
+	pending   string
+	scheduled bool
 }
+
+// Redrawing the whole UI in a new colour holds up the window for a moment
+// (Fyne lays out every widget again): it waits until what was touched has
+// answered. A button's press ripple takes 300 ms.
+const (
+	accentFrame  = 30 * time.Millisecond
+	accentPress  = 320 * time.Millisecond
+	matchingText = "Matching…"
+	matchText    = "Match background"
+)
+
+// uiLater runs f on the UI thread after d (tests: at once).
+var uiLater = func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }
 
 func newAccentSettings(u *UI) *accentSettings {
 	a := &accentSettings{u: u}
@@ -77,12 +97,12 @@ func newAccentSettings(u *UI) *accentSettings {
 		}
 	}
 	custom := widget.NewButtonWithIcon("Custom…", theme.ColorPaletteIcon(), a.pick)
-	match := widget.NewButtonWithIcon("Match background", theme.MediaPhotoIcon(), a.matchBackground)
+	a.match = widget.NewButtonWithIcon(matchText, theme.MediaPhotoIcon(), a.matchBackground)
 	a.name = widget.NewLabel("")
 	a.name.Importance = widget.LowImportance
 	a.obj = container.NewVBox(
 		container.NewHBox(row, a.name),
-		container.NewHBox(container.NewGridWrap(fyne.NewSize(110, 36), a.code), custom, match))
+		container.NewHBox(container.NewGridWrap(fyne.NewSize(110, 36), a.code), custom, a.match))
 	return a
 }
 
@@ -95,11 +115,41 @@ func (a *accentSettings) help() fyne.CanvasObject {
 	return l
 }
 
-func (a *accentSettings) apply(code string) { showErr(a.u.w, a.u.svc.SetAccent(code)) }
+// apply chooses the accent colour code: shown at once, the UI redrawn in
+// it after d (at least a frame), and saved off the UI thread.
+func (a *accentSettings) apply(code string) { a.applyAfter(code, accentFrame) }
 
-// refresh shows the saved colour (not over a code being typed).
+func (a *accentSettings) applyAfter(code string, d time.Duration) {
+	c, ok := colors.Normalize(code)
+	if !ok {
+		showErr(a.u.w, errors.New("that isn't a colour code: write it like #0e7c7b"))
+		return
+	}
+	a.show(c)
+	a.pending = c
+	if a.scheduled {
+		return
+	}
+	a.scheduled = true
+	uiLater(max(d, accentFrame), func() {
+		a.scheduled = false
+		c := a.pending
+		a.u.showAccent(c)
+		a.u.saveAccent(c)
+	})
+}
+
+// refresh shows the colour the UI is in (not over a code being typed).
 func (a *accentSettings) refresh() {
-	code := a.u.svc.Settings().AccentColor
+	if a.scheduled {
+		a.show(a.pending)
+		return
+	}
+	a.show(a.u.accent)
+}
+
+// show marks code as the choice: its swatch, its name and the code.
+func (a *accentSettings) show(code string) {
 	name := "Your colour"
 	for i, p := range accentPresets {
 		chosen := strings.EqualFold(p.code, code)
@@ -121,25 +171,27 @@ func (a *accentSettings) refresh() {
 	}
 }
 
-// pick opens Fyne's colour picker (wheel, sliders and its own code field)
-// on the colour now.
+// pick opens the colour picker on the colour now.
 func (a *accentSettings) pick() {
-	d := dialog.NewColorPicker("Accent colour", "Any colour: the app keeps buttons readable on it.", func(c color.Color) {
-		a.apply(colors.Hex(c))
-	}, a.u.w)
-	d.Advanced = true
-	if c, ok := colors.Parse(a.u.svc.Settings().AccentColor); ok {
-		d.SetColor(c)
+	c, ok := colors.Parse(a.u.accent)
+	if !ok {
+		c, _ = colors.Parse(model.DefaultAccent)
 	}
-	d.Show()
+	showAccentPicker(a.u.w, c, func(code string) { a.apply(code) })
 }
 
-// matchBackground takes the background's main colour (reading the
-// picture can take a moment: off the UI thread).
+// matchBackground takes the background's main colour. Reading the picture
+// takes a moment, off the UI thread; the button says so meanwhile, and the
+// UI is redrawn only once its press has played.
 func (a *accentSettings) matchBackground() {
+	pressed := time.Now()
+	a.match.Disable()
+	a.match.SetText(matchingText)
 	a.u.background(func() {
 		code, err := a.u.svc.BackgroundAccent()
 		fyne.Do(func() {
+			a.match.Enable()
+			a.match.SetText(matchText)
 			if errors.Is(err, app.ErrNoColour) {
 				a.u.toast.note("The background has no colour to match")
 				return
@@ -148,7 +200,66 @@ func (a *accentSettings) matchBackground() {
 				showErr(a.u.w, err)
 				return
 			}
-			a.apply(code)
+			a.applyAfter(code, accentPress-time.Since(pressed))
 		})
+	})
+}
+
+// showAccent redraws the UI in the accent colour code now.
+func (u *UI) showAccent(code string) {
+	if code == u.accent {
+		return
+	}
+	u.accent = code
+	setAccent(code)
+	u.a.Settings().SetTheme(appTheme{mode: u.theme}) // every widget in the window redraws
+	u.restyle()
+}
+
+// accentSaver saves the accent colour off the UI thread, one save at a
+// time, the latest choice last (ones made in between are skipped).
+type accentSaver struct {
+	mu      sync.Mutex
+	want    string
+	running bool
+}
+
+func (s *accentSaver) busy() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.running
+}
+
+func (u *UI) saveAccent(code string) {
+	s := &u.accentSave
+	s.mu.Lock()
+	s.want = code
+	if s.running {
+		s.mu.Unlock()
+		return
+	}
+	s.running = true
+	s.mu.Unlock()
+	u.background(func() {
+		for {
+			s.mu.Lock()
+			c := s.want
+			s.mu.Unlock()
+			err := u.svc.SetAccent(c)
+			s.mu.Lock()
+			if s.want != c {
+				s.mu.Unlock()
+				continue // chosen again meanwhile
+			}
+			s.running = false
+			s.mu.Unlock()
+			if err != nil {
+				fyne.Do(func() {
+					showErr(u.w, err)
+					u.applyTheme() // back to the colour saved
+				})
+			}
+			return
+		}
 	})
 }

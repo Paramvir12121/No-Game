@@ -332,7 +332,7 @@ func (r *segRenderer) Refresh() {
 	for i, t := range r.texts {
 		t.Color = cMuted()
 		if r.t.options[i] == r.t.Selected {
-			t.Color = color.White
+			t.Color = theme.Color(theme.ColorNameForegroundOnPrimary) // dark on a light accent
 		}
 		t.Refresh()
 	}
