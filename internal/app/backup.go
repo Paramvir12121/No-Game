@@ -306,14 +306,57 @@ func ReadBackup(p string) (BackupInfo, error) {
 }
 
 // CanRestore says whether restoring a backup is allowed now. It replaces
-// block lists, schedules and the password, as deleting them would: so it is
-// refused while a strict block is on, and needs the password while
-// blocking (when one is set), as quitting does.
-func (s *Service) CanRestore(password string) error {
-	if s.Policy().Strict() {
+// block lists and schedules, as deleting them would: so it is refused while
+// a strict block is protected (on, paused or about to start), and needs an
+// unlock, as quitting does. The password and the protection settings stay
+// as they are now (see keepProtection).
+func (s *Service) CanRestore(token string) error {
+	if s.strictProtected() {
 		return ErrStrict
 	}
-	return s.guard(password)
+	return s.proof(token, ActRestore)
+}
+
+// protectionKeys are the settings a restore keeps as they are now: an old
+// backup can't take the password away or loosen the protection.
+var protectionKeys = []string{"password", "require_password", "allow_overrides", "max_override_min",
+	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
+	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words"}
+
+// keepProtection reads the protection settings of the database at p, and
+// returns a function that writes them into the database there after the
+// swap (nothing to keep if it can't be read).
+func keepProtection(p string) func() error {
+	if _, err := os.Stat(p); err != nil {
+		return func() error { return nil }
+	}
+	st, err := store.Open(p)
+	if err != nil {
+		return func() error { return nil }
+	}
+	cur, err := st.Settings()
+	st.Close()
+	if err != nil {
+		return func() error { return nil }
+	}
+	keep := settingsMap(cur)
+	return func() error {
+		st, err := store.Open(p)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		got, err := st.Settings()
+		if err != nil {
+			return err
+		}
+		for _, k := range protectionKeys {
+			if got, err = withSetting(got, k, keep[k]); err != nil {
+				return err
+			}
+		}
+		return st.SaveSettings(got)
+	}
 }
 
 // StageRestore checks a backup and unpacks it into the data folder, to be
@@ -450,6 +493,7 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 	if strictNow(filepath.Join(dataDir, backupDB), now) {
 		return drop("a strict block started before No-Game restarted. Restore it again once the block ends.")
 	}
+	restoreProtection := keepProtection(filepath.Join(dataDir, backupDB))
 	if err := swapIn(dataDir); err != nil {
 		var hard *swapError
 		if errors.As(err, &hard) {
@@ -459,6 +503,9 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 		return false, fmt.Errorf("the backup couldn't be restored (%w). Your data was left as it was; start No-Game again to use it, or restore the backup again", err)
 	}
 	os.RemoveAll(stage)
+	if err := restoreProtection(); err != nil {
+		slog.Error("restore: keeping the protection settings", "err", err)
+	}
 	slog.Info("restore finished", "previous data", filepath.Join(dataDir, beforeRestore))
 	return true, nil
 }

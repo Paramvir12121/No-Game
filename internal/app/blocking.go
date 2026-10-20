@@ -57,19 +57,13 @@ func (s *Service) activeLists() map[int64]bool {
 	return out
 }
 
-// guard requires the password when blocking is active and one is set.
-func (s *Service) guard(password string) error {
-	if s.PasswordNeeded() && !s.CheckPassword(password) {
-		return ErrPassword
-	}
-	return nil
-}
-
 // SaveBlockList validates and stores a list (rules tidied by
-// policy.NormalizeRule). Removing rules from a list that is blocking right
-// now needs the password, and is refused while strict; renaming it,
-// recolouring it or adding rules doesn't.
-func (s *Service) SaveBlockList(l model.BlockList, password string) (model.BlockList, error) {
+// policy.NormalizeRule). Removing rules from a list a protected block uses
+// (on, paused or about to start) needs an unlock and waits (a *Queued
+// error), and is refused while that block is strict; from a list a strict
+// block uses at other times, it waits longer. Renaming it, recolouring it
+// or adding rules applies at once.
+func (s *Service) SaveBlockList(l model.BlockList, token string) (model.BlockList, error) {
 	l.Name = strings.TrimSpace(l.Name)
 	if l.Name == "" {
 		return l, fmt.Errorf("a block list needs a name")
@@ -89,21 +83,27 @@ func (s *Service) SaveBlockList(l model.BlockList, password string) (model.Block
 		rules = append(rules, r)
 	}
 	l.Rules = rules
-	if l.ID != 0 && s.activeLists()[l.ID] {
+	if l.ID != 0 {
 		old, _ := s.BlockList(l.ID)
+		weaker := false
 		for _, r := range old.Rules {
 			// Compared as saved now: a full path with * made into a
 			// pattern is the same rule.
 			if !seen[ruleKey(policy.NormalizeRule(r))] {
-				if s.strictLists()[l.ID] {
-					return l, ErrStrict
-				}
-				if err := s.guard(password); err != nil {
-					return l, err
-				}
+				weaker = true
 				break
 			}
 		}
+		if weaker {
+			if wait, ok, err := s.listWait(l.ID, token); err != nil || ok {
+				if err != nil {
+					return l, err
+				}
+				return l, s.later(model.PendingChange{Kind: model.PendingListSave, Target: l.ID,
+					Label: "Take rules off " + l.Name, Payload: jsonPayload(l)}, wait)
+			}
+		}
+		s.dropPending(model.PendingListSave, l.ID, "")
 	}
 	l, err := s.st.SaveBlockList(l)
 	if err != nil {
@@ -113,16 +113,43 @@ func (s *Service) SaveBlockList(l model.BlockList, password string) (model.Block
 	return l, nil
 }
 
-// DeleteBlockList removes a list.
-func (s *Service) DeleteBlockList(id int64, password string) error {
-	if s.strictLists()[id] {
-		return ErrStrict
+// listWait says whether weakening list id waits, and how long: a list a
+// protected block uses waits CoolOffMin, after an unlock (refused while
+// that block is strict); one a strict block uses, StrictCoolOffMin.
+func (s *Service) listWait(id int64, token string) (time.Duration, bool, error) {
+	prot, strict := s.listProtection(id)
+	if prot && strict {
+		return 0, false, ErrStrict
 	}
-	if s.activeLists()[id] {
-		if err := s.guard(password); err != nil {
-			return err
-		}
+	if !prot && !s.listOfStrictSchedule(id) {
+		return 0, false, nil
 	}
+	if err := s.proof(token, ActChange); err != nil {
+		return 0, false, err
+	}
+	return s.coolOff(!prot), true, nil
+}
+
+// DeleteBlockList removes a list: as taking all of its rules off, a list a
+// protected or strict block uses is deleted only after a wait.
+func (s *Service) DeleteBlockList(id int64, token string) error {
+	l, ok := s.BlockList(id)
+	if !ok {
+		return fmt.Errorf("list not found")
+	}
+	wait, later, err := s.listWait(id, token)
+	if err != nil {
+		return err
+	}
+	if later {
+		return s.later(model.PendingChange{Kind: model.PendingListDelete, Target: id, Label: "Delete " + l.Name}, wait)
+	}
+	return s.removeList(id)
+}
+
+// removeList deletes a list, with no checks.
+func (s *Service) removeList(id int64) error {
+	s.dropPending(model.PendingListDelete, id, "")
 	// Point focus blocking away from the list first, and straight in the
 	// store: deleting the list was allowed above, and SaveSettings' guards
 	// (e.g. under another strict block) would refuse and leave the setting
@@ -236,10 +263,11 @@ func (s *Service) activeStrictSchedule(id int64) bool {
 var ErrSkipByEdit = errors.New("this block is on now: to skip it today, use Skip today instead of adding today's date")
 
 // SaveSchedule validates and stores a schedule. An edit that weakens a
-// schedule blocking right now (see weakensSchedule) needs the password, and
-// is refused while it is strict; other edits (title, colour, a later end…)
-// don't.
-func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedule, error) {
+// protected block (on, paused or about to start; see weakensPlan and
+// weakensSchedule) needs an unlock and waits (a *Queued error), and is
+// refused while it is strict; weakening a strict block at other times waits
+// longer. Other edits (title, colour, a later end…) apply at once.
+func (s *Service) SaveSchedule(sc model.Schedule, token string) (model.Schedule, error) {
 	sc.Title = strings.TrimSpace(sc.Title)
 	if sc.Title == "" {
 		return sc, fmt.Errorf("a schedule needs a title")
@@ -264,16 +292,21 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 		sc.Action = model.ActionTerminate
 	}
 	now := s.now()
-	var err error
 	if sc.ID == 0 {
 		// In use from now: the calendar's past days had no such block.
 		sc.ShownFrom, sc.EndedAt = now, time.Time{}
-		sc, err = s.st.SaveSchedule(sc)
-	} else {
-		old, ok := s.schedule(sc.ID)
-		if !ok {
-			return sc, fmt.Errorf("schedule not found")
+		sc, err := s.st.SaveSchedule(sc)
+		if err != nil {
+			return sc, err
 		}
+		s.afterChange(EvSchedules)
+		return sc, nil
+	}
+	old, ok := s.schedule(sc.ID)
+	if !ok {
+		return sc, fmt.Errorf("schedule not found")
+	}
+	{
 		if w, on := schedule.ActiveWindow(old, now); on && skipsWindow(old, sc, w) {
 			if s.activeSchedule(sc.ID) {
 				// That is "Skip today", with its checks (strict, pauses
@@ -294,29 +327,103 @@ func (s *Service) SaveSchedule(sc model.Schedule, password string) (model.Schedu
 			}
 			sc.SkippedAt = skipped
 		}
-		if s.activeSchedule(sc.ID) && s.weakensSchedule(old, sc, now) {
-			if s.activeStrictSchedule(sc.ID) {
-				return sc, ErrStrict
-			}
-			if err := s.guard(password); err != nil {
-				return sc, err
-			}
-		}
-		sc.ShownFrom, sc.EndedAt = old.ShownFrom, time.Time{}
-		if timingChanged(old, sc) && shownBefore(old, now) {
-			// The calendar's past days keep the old times: the old
-			// version ends now, and the new one is drawn from now on.
-			old.EndedAt, sc.ShownFrom = now, now
-			sc, err = s.st.ReplaceSchedule(old, sc)
-		} else {
-			sc, err = s.st.SaveSchedule(sc)
-		}
+	}
+	weaker := s.weakensPlan(old, sc) || (s.activeSchedule(sc.ID) && s.weakensSchedule(old, sc, now))
+	if wait, later, err := s.scheduleWait(old, weaker, token); err != nil {
+		return sc, err
+	} else if later {
+		return sc, s.later(model.PendingChange{Kind: model.PendingScheduleSave, Target: sc.ID,
+			Label: "Weaken " + old.Title, Payload: jsonPayload(sc)}, wait)
+	}
+	s.dropPending(model.PendingScheduleSave, sc.ID, "")
+	return s.writeSchedule(old, sc)
+}
+
+// scheduleWait says whether a change to old that weakens it (weaker) waits,
+// and how long: a protected block (on, paused or about to start) waits
+// CoolOffMin after an unlock, and is refused while strict; a strict one at
+// other times waits StrictCoolOffMin. Other changes don't wait.
+func (s *Service) scheduleWait(old model.Schedule, weaker bool, token string) (time.Duration, bool, error) {
+	if !weaker {
+		return 0, false, nil
+	}
+	prot, strict := s.scheduleProtection(old.ID)
+	if prot && (strict || old.Strict) {
+		return 0, false, ErrStrict
+	}
+	if !prot && !old.Strict {
+		return 0, false, nil
+	}
+	if err := s.proof(token, ActChange); err != nil {
+		return 0, false, err
+	}
+	return s.coolOff(!prot), true, nil
+}
+
+// writeSchedule stores an edit of old, with no checks.
+func (s *Service) writeSchedule(old, sc model.Schedule) (model.Schedule, error) {
+	now := s.now()
+	var err error
+	sc.ShownFrom, sc.EndedAt = old.ShownFrom, time.Time{}
+	if timingChanged(old, sc) && shownBefore(old, now) {
+		// The calendar's past days keep the old times: the old
+		// version ends now, and the new one is drawn from now on.
+		old.EndedAt, sc.ShownFrom = now, now
+		sc, err = s.st.ReplaceSchedule(old, sc)
+	} else {
+		sc, err = s.st.SaveSchedule(sc)
 	}
 	if err != nil {
 		return sc, err
 	}
 	s.afterChange(EvSchedules)
 	return sc, nil
+}
+
+// weakensPlan reports whether changing schedule old into sc makes it block
+// less at some time, whether or not it is on now: it is turned off, runs on
+// fewer days or for less of the day, its dates are cut short, it gets new
+// skip dates, blocks a list that doesn't hold all of the old one's rules,
+// with a weaker action, isn't strict any more, or no longer starts a focus
+// session (when those block).
+func (s *Service) weakensPlan(old, sc model.Schedule) bool {
+	if old.Enabled && !sc.Enabled {
+		return true
+	}
+	if old.DaysMask&^sc.DaysMask != 0 || !spanCovers(sc, old) {
+		return true
+	}
+	if sc.ValidUntil != "" && (old.ValidUntil == "" || sc.ValidUntil < old.ValidUntil) {
+		return true
+	}
+	now := s.now()
+	if sc.ValidFrom > old.ValidFrom && sc.ValidFrom > now.Format(stats.DayLayout) {
+		return true // days to come are dropped (a later start of days gone by changes nothing)
+	}
+	// A skip date is weakening for a strict block, or on a day the block is
+	// protected (on, or starting within the lead); other days aren't
+	// protected yet.
+	protected := map[string]bool{}
+	lead := time.Duration(s.Settings().ProtectLeadMin) * time.Minute
+	for _, w := range schedule.Windows(old, now, now.Add(lead+time.Second)) {
+		protected[w.Start.Format(stats.DayLayout)] = true
+	}
+	for _, d := range sc.Exceptions {
+		if !slices.Contains(old.Exceptions, d) && (old.Strict || protected[d]) {
+			return true
+		}
+	}
+	if old.Strict && !sc.Strict {
+		return true
+	}
+	oldAction := old.Action
+	if !oldAction.Valid() {
+		oldAction = model.ActionTerminate // as the policy reads it
+	}
+	if sc.Action.Strength() < oldAction.Strength() || !s.listCovers(sc.BlockListID, old.BlockListID) {
+		return true
+	}
+	return old.AutoStartFocus && !sc.AutoStartFocus && s.Settings().FocusBlockListID != 0
 }
 
 // weakensSchedule reports whether changing old, which is blocking now, into
@@ -454,20 +561,29 @@ func shownBefore(sc model.Schedule, now time.Time) bool {
 	return len(schedule.Drawn(sc, from, now)) > 0
 }
 
-// DeleteSchedule removes a schedule. One the calendar already drew in the
-// past ends now instead, so those days keep it.
-func (s *Service) DeleteSchedule(id int64, password string) error {
-	if s.activeStrictSchedule(id) {
-		return ErrStrict
-	}
-	if s.activeSchedule(id) {
-		if err := s.guard(password); err != nil {
-			return err
-		}
-	}
+// DeleteSchedule removes a schedule, as turning it off for good: a
+// protected or strict block waits first (see scheduleWait). One the
+// calendar already drew in the past ends now instead, so those days keep
+// it.
+func (s *Service) DeleteSchedule(id int64, token string) error {
 	sc, ok := s.schedule(id)
 	if !ok {
 		return fmt.Errorf("schedule not found")
+	}
+	if wait, later, err := s.scheduleWait(sc, true, token); err != nil {
+		return err
+	} else if later {
+		return s.later(model.PendingChange{Kind: model.PendingScheduleDelete, Target: id, Label: "Delete " + sc.Title}, wait)
+	}
+	return s.removeSchedule(id)
+}
+
+// removeSchedule deletes a schedule, with no checks.
+func (s *Service) removeSchedule(id int64) error {
+	s.dropPending(model.PendingScheduleDelete, id, "")
+	sc, ok := s.schedule(id)
+	if !ok {
+		return fmt.Errorf("the block was deleted meanwhile")
 	}
 	now := s.now()
 	var err error
@@ -483,29 +599,14 @@ func (s *Service) DeleteSchedule(id int64, password string) error {
 	return nil
 }
 
-// SkipScheduleToday adds today's date as an exception, with when.
-func (s *Service) SkipScheduleToday(id int64, password string) error {
+// SkipScheduleToday adds today's date as an exception, with when. A skip
+// is a pause until the block's end, so the pause rules apply, whenever it
+// is: pauses allowed, an unlock, and one of the day's pauses. A strict
+// block can't be skipped.
+func (s *Service) SkipScheduleToday(id int64, token string) error {
 	for _, sc := range s.Schedules() {
 		if sc.ID != id {
 			continue
-		}
-		if s.activeStrictSchedule(id) {
-			return ErrStrict
-		}
-		// Skipping a block that is on now is a pause until its end, so
-		// the pause rules apply: overrides allowed, the password, and one
-		// of the day's pauses.
-		active := s.activeSchedule(id)
-		if active {
-			if !s.Settings().AllowOverrides {
-				return ErrNoOverrides
-			}
-			if err := s.guard(password); err != nil {
-				return err
-			}
-			if err := s.checkBudget(); err != nil {
-				return err
-			}
 		}
 		now := s.now()
 		w, ok := schedule.ActiveWindow(sc, now)
@@ -518,6 +619,26 @@ func (s *Service) SkipScheduleToday(id int64, password string) error {
 		date := day.Format(stats.DayLayout)
 		if slices.Contains(sc.Exceptions, date) {
 			return nil // already skipped (it can't be on then)
+		}
+		// Only a skip that drops blocking still to come today is a pause;
+		// one of a block that already ended changes nothing.
+		active := ok
+		for _, w := range schedule.Windows(sc, now, stats.AddDays(stats.StartOfDay(now), 1)) {
+			active = active || (w.End.After(now) && w.Start.Format(stats.DayLayout) == date)
+		}
+		if active {
+			if _, strict := s.scheduleProtection(id); strict || sc.Strict {
+				return ErrStrict
+			}
+			if !s.Settings().AllowOverrides {
+				return ErrNoOverrides
+			}
+			if err := s.proof(token, ActSkip); err != nil {
+				return err
+			}
+			if err := s.checkBudget(); err != nil {
+				return err
+			}
 		}
 		sc.Exceptions = append(sc.Exceptions, date)
 		skipped := map[string]time.Time{date: now}
@@ -579,8 +700,9 @@ func (s *Service) UpcomingBlock() (model.Schedule, schedule.Window, bool) {
 	return best, bw, found
 }
 
-// RequestOverride suspends one non-strict source for minutes.
-func (s *Service) RequestOverride(src policy.Source, minutes int, password, reason string) error {
+// RequestOverride suspends one non-strict source for minutes, with an
+// unlock.
+func (s *Service) RequestOverride(src policy.Source, minutes int, token, reason string) error {
 	st := s.Settings()
 	if src.Strict {
 		return ErrStrict
@@ -588,8 +710,8 @@ func (s *Service) RequestOverride(src policy.Source, minutes int, password, reas
 	if !st.AllowOverrides {
 		return ErrNoOverrides
 	}
-	if st.RequirePassword && st.Password != "" && password != st.Password {
-		return ErrPassword
+	if err := s.proof(token, ActPause); err != nil {
+		return err
 	}
 	now := s.now()
 	if st.DailyOverrideBudget > 0 {
@@ -617,8 +739,9 @@ func (s *Service) RequestOverride(src policy.Source, minutes int, password, reas
 	return nil
 }
 
-// PauseAll overrides every active, non-strict source (one budget unit).
-func (s *Service) PauseAll(minutes int, password string) error {
+// PauseAll overrides every active, non-strict source (one budget unit),
+// with an unlock.
+func (s *Service) PauseAll(minutes int, token string) error {
 	pol := s.Policy()
 	if len(pol.Active) == 0 {
 		return ErrNothingActive
@@ -630,8 +753,8 @@ func (s *Service) PauseAll(minutes int, password string) error {
 	if !st.AllowOverrides {
 		return ErrNoOverrides
 	}
-	if st.RequirePassword && st.Password != "" && password != st.Password {
-		return ErrPassword
+	if err := s.proof(token, ActPause); err != nil {
+		return err
 	}
 	now := s.now()
 	if st.DailyOverrideBudget > 0 {
@@ -674,13 +797,13 @@ func (s *Service) ResumeBlocking() {
 }
 
 // ErrWeakerFocusNow refuses to replace a running "Focus now" with a weaker
-// one while stopping it needs the password.
-var ErrWeakerFocusNow = errors.New("Focus now is running: stop it first (with the password) to start a shorter or weaker one")
+// one while stopping it needs an unlock.
+var ErrWeakerFocusNow = errors.New("Focus now is running: stop it first (with an unlock) to start a shorter or weaker one")
 
 // StartManualFocus blocks a list for minutes ("Focus now"). Replacing a
 // running one with a weaker block (ending sooner, a weaker action, a list
 // without all of its rules, or not strict) would be a way round the
-// password that stopping it needs, so it is refused then, and always while
+// unlock that stopping it needs, so it is refused then, and always while
 // it is strict. A block that is at least as strong is fine.
 func (s *Service) StartManualFocus(listID int64, minutes int, action model.Action, strict bool) error {
 	if _, ok := s.BlockList(listID); !ok {
@@ -692,7 +815,7 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 	if !action.Valid() {
 		action = model.ActionTerminate
 	}
-	needPw := s.PasswordNeeded()
+	needPw := s.FrictionOn()
 	s.mu.Lock()
 	old := s.manual
 	m := policy.ManualInput{ListID: listID, Action: action, Until: s.now().Add(time.Duration(minutes) * time.Minute), Strict: strict}
@@ -739,8 +862,9 @@ func (s *Service) ManualFocus() (policy.ManualInput, bool) {
 	return *s.manual, true
 }
 
-// StopManualFocus ends "Focus now" (not possible while strict).
-func (s *Service) StopManualFocus(password string) error {
+// StopManualFocus ends "Focus now", with an unlock (not possible while
+// strict).
+func (s *Service) StopManualFocus(token string) error {
 	s.mu.Lock()
 	m := s.manual
 	s.mu.Unlock()
@@ -750,14 +874,14 @@ func (s *Service) StopManualFocus(password string) error {
 	if m.Strict && m.Until.After(s.now()) {
 		return ErrStrict
 	}
-	if s.PasswordNeeded() && !s.CheckPassword(password) {
-		return ErrPassword
+	if err := s.proof(token, ActStopFocus); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	if s.manual != m {
 		// Replaced meanwhile (maybe by a strict block): check that one.
 		s.mu.Unlock()
-		return s.StopManualFocus(password)
+		return s.StopManualFocus(token)
 	}
 	s.manual = nil
 	s.mu.Unlock()

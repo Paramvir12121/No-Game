@@ -65,6 +65,18 @@ type Settings struct {
 	MaxOverrideMin      int    `json:"max_override_min"`
 	DailyOverrideBudget int    `json:"daily_override_budget"` // 0 = unlimited
 
+	// How hard loosening is. For now these are changed freely in Settings,
+	// to try them out.
+	ProtectLeadMin   int  `json:"protect_lead_min"`    // a block is protected this long before it starts
+	CoolOffMin       int  `json:"cool_off_min"`        // weakening a protected block waits this long
+	StrictCoolOffMin int  `json:"strict_cool_off_min"` // weakening a strict block, or the protection itself, waits this long
+	LimitsNextDay    bool `json:"limits_next_day"`     // looser limits (pauses, breaks) apply from the next day
+	ChallengeLen     int  `json:"challenge_len"`       // characters typed to unlock; 0 = none
+	ChallengeMaxLen  int  `json:"challenge_max_len"`   // the most, however often unlocked
+	RequireReason    bool `json:"require_reason"`      // unlocking asks why
+	ReasonMinWords   int  `json:"reason_min_words"`
+	ClockGuard       bool `json:"clock_guard"` // changing Windows' clock doesn't end blocks or give pauses back
+
 	// System
 	Autostart     bool `json:"autostart"`
 	Watchdog      bool `json:"watchdog"`
@@ -174,6 +186,15 @@ func DefaultSettings() Settings {
 		CountPrivate:        true,
 		Theme:               ThemeSystem,
 		AccentColor:         DefaultAccent,
+		ProtectLeadMin:      60,
+		CoolOffMin:          15,
+		StrictCoolOffMin:    24 * 60,
+		LimitsNextDay:       true,
+		ChallengeLen:        30,
+		ChallengeMaxLen:     100,
+		RequireReason:       true,
+		ReasonMinWords:      3,
+		ClockGuard:          true,
 		BackgroundDim:       25,
 		GlassBlur:           true,
 		ClockSize:           ClockMedium,
@@ -215,6 +236,12 @@ func (s *Settings) Sanitize() {
 	clamp(&s.IdleMin, 1, 60, d.IdleMin)
 	clamp(&s.PollSeconds, 1, 10, d.PollSeconds)
 	clamp(&s.BackgroundDim, 0, 80, d.BackgroundDim)
+	clamp(&s.ProtectLeadMin, 0, 24*60, d.ProtectLeadMin)
+	clamp(&s.CoolOffMin, 0, 24*60, d.CoolOffMin)
+	clamp(&s.StrictCoolOffMin, 0, 7*24*60, d.StrictCoolOffMin)
+	clamp(&s.ChallengeLen, 0, 200, d.ChallengeLen)
+	clamp(&s.ChallengeMaxLen, s.ChallengeLen, 300, max(d.ChallengeMaxLen, s.ChallengeLen))
+	clamp(&s.ReasonMinWords, 1, 20, d.ReasonMinWords)
 	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
 		s.ClockSize = ClockMedium
 	}

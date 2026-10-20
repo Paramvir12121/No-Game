@@ -76,7 +76,7 @@ func TestFlowSettingsWhileBlocking(t *testing.T) {
 	e.s.FocusStart(0)
 	looser := e.s.Settings()
 	looser.FlowEarnEveryMin = 1
-	if err := e.s.SaveSettings(looser, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.SaveSettings(looser, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("earning faster mid-session: %v", err)
 	}
 	stricter := e.s.Settings()
@@ -84,7 +84,7 @@ func TestFlowSettingsWhileBlocking(t *testing.T) {
 	if err := e.s.SaveSettings(stricter, ""); err != nil {
 		t.Fatalf("stricter: %v", err)
 	}
-	if err := e.s.SaveSettings(looser, "1234"); err != nil {
+	if err := e.s.SaveSettings(looser, e.unlockFor(t, ActProtection)); err != nil {
 		t.Fatalf("with the password: %v", err)
 	}
 }

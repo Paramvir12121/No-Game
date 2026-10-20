@@ -52,7 +52,38 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relax(t, e.s)
 	return e
+}
+
+// relax sets the protection as it was before it could be tuned (no
+// characters to type, no reason, no waits): only the tests of those set
+// them.
+func relax(t *testing.T, s *Service) {
+	t.Helper()
+	set := s.Settings()
+	set.ChallengeLen, set.RequireReason, set.ProtectLeadMin, set.CoolOffMin, set.StrictCoolOffMin = 0, false, 0, 0, 0
+	set.LimitsNextDay = false
+	if err := s.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unlockFor unlocks a, typing the characters shown, the password set and
+// a reason, and returns the token.
+func (e *env) unlockFor(t *testing.T, a Action) string {
+	t.Helper()
+	return unlockService(t, e.s, a)
+}
+
+func unlockService(t *testing.T, s *Service, a Action) string {
+	t.Helper()
+	ch := s.NewChallenge(a)
+	tok, err := s.Unlock(a, "", ch.Text, s.Settings().Password, "a good enough reason for it")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 // run moves the clock on by d as the service does, ticking the timer every
@@ -115,13 +146,13 @@ func TestOverridesPasswordBudgetAndStrict(t *testing.T) {
 	if err := e.s.StartManualFocus(g.ID, 60, model.ActionTerminate, false); err != nil {
 		t.Fatal(err)
 	}
-	if !e.s.PasswordNeeded() || !errors.Is(e.s.CanQuit(""), ErrPassword) || e.s.CanQuit("1234") != nil {
+	if !e.s.FrictionOn() || !errors.Is(e.s.CanQuit(""), ErrUnlock) || e.s.CanQuit(e.unlockFor(t, ActQuit)) != nil {
 		t.Fatal("password should guard quitting while blocking")
 	}
-	if err := e.s.PauseAll(10, "nope"); !errors.Is(err, ErrPassword) {
+	if err := e.s.PauseAll(10, "nope"); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("got %v", err)
 	}
-	if err := e.s.PauseAll(10, "1234"); err != nil {
+	if err := e.s.PauseAll(10, e.unlockFor(t, ActPause)); err != nil {
 		t.Fatal(err)
 	}
 	if !e.s.Policy().Empty() {
@@ -132,26 +163,26 @@ func TestOverridesPasswordBudgetAndStrict(t *testing.T) {
 		t.Fatal("resume should restore blocking")
 	}
 	src := e.s.Policy().Active[0]
-	if err := e.s.RequestOverride(src, 5, "1234", ""); !errors.Is(err, ErrBudget) {
+	if err := e.s.RequestOverride(src, 5, e.unlockFor(t, ActPause), ""); !errors.Is(err, ErrBudget) {
 		t.Fatalf("budget of 1 used by pause, got %v", err)
 	}
 
 	// Strict "focus now": nothing can stop it.
-	e.s.StopManualFocus("1234")
+	e.s.StopManualFocus(e.unlockFor(t, ActStopFocus))
 	if err := e.s.StartManualFocus(g.ID, 30, model.ActionTerminate, true); err != nil {
 		t.Fatal(err)
 	}
-	if !errors.Is(e.s.CanQuit("1234"), ErrStrict) || !errors.Is(e.s.StopManualFocus("1234"), ErrStrict) ||
-		!errors.Is(e.s.PauseAll(5, "1234"), ErrStrict) || !errors.Is(e.s.DeleteBlockList(g.ID, "1234"), ErrStrict) {
+	if !errors.Is(e.s.CanQuit(e.unlockFor(t, ActQuit)), ErrStrict) || !errors.Is(e.s.StopManualFocus(e.unlockFor(t, ActStopFocus)), ErrStrict) ||
+		!errors.Is(e.s.PauseAll(5, e.unlockFor(t, ActPause)), ErrStrict) || !errors.Is(e.s.DeleteBlockList(g.ID, e.unlockFor(t, ActChange)), ErrStrict) {
 		t.Fatal("strict block must refuse quit/stop/pause/delete")
 	}
 	g.Rules = g.Rules[1:]
-	if _, err := e.s.SaveBlockList(g, "1234"); !errors.Is(err, ErrStrict) {
+	if _, err := e.s.SaveBlockList(g, e.unlockFor(t, ActChange)); !errors.Is(err, ErrStrict) {
 		t.Fatalf("removing rules from a strict list must fail, got %v", err)
 	}
 	e.now = e.now.Add(31 * time.Minute)
 	e.s.refreshOverrides(e.now)
-	if e.s.CanQuit("1234") != nil {
+	if e.s.CanQuit(e.unlockFor(t, ActQuit)) != nil {
 		t.Fatal("after the strict block ends quitting works")
 	}
 }
@@ -255,16 +286,16 @@ func TestLooseningNeedsPasswordWhileBlocking(t *testing.T) {
 	}
 	sc, _ := e.s.SaveSchedule(model.Schedule{Title: "Now", DaysMask: model.AllDays, StartMin: 9 * 60, EndMin: 11 * 60, BlockListID: g.ID, Enabled: true}, "")
 	sc.Enabled = false
-	if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrPassword) {
+	if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("disabling an active schedule needs the password, got %v", err)
 	}
-	if _, err := e.s.SaveSchedule(sc, "1234"); err != nil {
+	if _, err := e.s.SaveSchedule(sc, e.unlockFor(t, ActChange)); err != nil {
 		t.Fatal(err)
 	}
 	sc.Enabled = true
-	e.s.SaveSchedule(sc, "1234")
+	e.s.SaveSchedule(sc, e.unlockFor(t, ActChange))
 	st.RequirePassword = false
-	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("turning the password off while blocking needs it, got %v", err)
 	}
 	st.RequirePassword, st.DailyGoalMin = true, 60
@@ -276,10 +307,10 @@ func TestLooseningNeedsPasswordWhileBlocking(t *testing.T) {
 		t.Fatalf("adding rules is always allowed: %v", err)
 	}
 	g.Rules = g.Rules[:1]
-	if _, err := e.s.SaveBlockList(g, ""); !errors.Is(err, ErrPassword) {
+	if _, err := e.s.SaveBlockList(g, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("removing rules from an active list needs the password, got %v", err)
 	}
-	if err := e.s.DeleteBlockList(g.ID, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.DeleteBlockList(g.ID, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("deleting an active list needs the password, got %v", err)
 	}
 }

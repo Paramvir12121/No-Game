@@ -35,6 +35,11 @@ func newDataEnv(t *testing.T, task string) *dataEnv {
 	return e
 }
 
+func (e *dataEnv) unlockFor(t *testing.T, a Action) string {
+	t.Helper()
+	return unlockService(t, e.s, a)
+}
+
 func (e *dataEnv) open(t *testing.T) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(e.dir, backupDB))
@@ -47,6 +52,7 @@ func (e *dataEnv) open(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relax(t, e.s)
 }
 
 // closeDB closes the database, as the app does before it restarts.
@@ -332,33 +338,35 @@ func TestRestoreFollowsTheBlockingRules(t *testing.T) {
 	if err := e.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.CanRestore(""); err != nil {
+	// An old backup could bring back looser rules: restoring always needs
+	// an unlock, blocking or not.
+	if err := e.s.CanRestore(""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("nothing blocking: %v", err)
 	}
 	list := e.s.Settings().FocusBlockListID
 	if err := e.s.StartManualFocus(list, 60, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.StageRestore(zipPath, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.StageRestore(zipPath, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("while blocking, without the password: %v", err)
 	}
-	if err := e.s.StageRestore(zipPath, "nope"); !errors.Is(err, ErrPassword) {
+	if err := e.s.StageRestore(zipPath, "nope"); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("a wrong password: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(e.dir, restoreDir)); err == nil {
 		t.Fatal("nothing should be staged without the password")
 	}
-	if err := e.s.StageRestore(zipPath, "1234"); err != nil {
+	if err := e.s.StageRestore(zipPath, e.unlockFor(t, ActRestore)); err != nil {
 		t.Fatalf("with the password: %v", err)
 	}
 	os.RemoveAll(filepath.Join(e.dir, restoreDir))
-	if err := e.s.StopManualFocus("1234"); err != nil {
+	if err := e.s.StopManualFocus(e.unlockFor(t, ActStopFocus)); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.s.StartManualFocus(list, 60, "", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.StageRestore(zipPath, "1234"); !errors.Is(err, ErrStrict) {
+	if err := e.s.StageRestore(zipPath, e.unlockFor(t, ActRestore)); !errors.Is(err, ErrStrict) {
 		t.Fatalf("while strict: %v", err)
 	}
 }
@@ -509,5 +517,40 @@ func TestFinishRestoreWhenUndoingFailsToo(t *testing.T) {
 	}
 	if got := taskTitles(t, filepath.Join(e.dir, beforeRestore, backupDB)); len(got) != 1 || got[0] != "Current" {
 		t.Fatalf("before the restore: %v", got)
+	}
+}
+
+// A backup from before a password was set doesn't take it away: the
+// password and the protection settings stay as they are.
+func TestRestoreKeepsTheProtection(t *testing.T) {
+	from := newDataEnv(t, "From the backup")
+	zipPath := filepath.Join(t.TempDir(), "b.zip")
+	if _, err := from.s.Backup(zipPath); err != nil {
+		t.Fatal(err)
+	}
+	to := newDataEnv(t, "Current")
+	st := to.s.Settings()
+	st.Password, st.DailyOverrideBudget, st.CoolOffMin = "1234", 1, 30
+	if err := to.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := to.s.StageRestore(zipPath, to.unlockFor(t, ActRestore)); err != nil {
+		t.Fatal(err)
+	}
+	to.closeDB(t)
+	if done, err := FinishRestore(to.dir, backupNow.Add(time.Minute)); err != nil || !done {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(to.dir, backupDB)); len(got) != 1 || got[0] != "From the backup" {
+		t.Fatalf("restored tasks: %v", got)
+	}
+	st2, err := store.Open(filepath.Join(to.dir, backupDB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	got, _ := st2.Settings()
+	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 {
+		t.Fatalf("protection after the restore: %+v", got)
 	}
 }

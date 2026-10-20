@@ -44,6 +44,7 @@ func TestWebsiteBlocking(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relax(t, s)
 	if err := s.web.Start(); err != nil {
 		t.Fatal(err)
 	}
