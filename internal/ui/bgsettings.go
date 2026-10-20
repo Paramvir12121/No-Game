@@ -44,10 +44,14 @@ type bgSettings struct {
 
 const thumbW, thumbH = 96, 60
 
+// thumbLater runs thumbnail making off the UI thread. Tests run it at once:
+// their driver does fyne.Do on the calling goroutine.
+var thumbLater = func(f func()) { go f() }
+
 var showLabels = []string{"Image", "Video"}
 
 func newBgSettings(u *UI) *bgSettings {
-	b := &bgSettings{u: u, thumbs: map[string]image.Image{}, later: func(f func()) { go f() }}
+	b := &bgSettings{u: u, thumbs: map[string]image.Image{}, later: thumbLater}
 	b.show = widget.NewRadioGroup(showLabels, func(sel string) {
 		if b.setting || sel == "" {
 			return

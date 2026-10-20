@@ -20,6 +20,8 @@ import (
 	"nogame/internal/store"
 )
 
+func init() { thumbLater = func(f func()) { f() } } // see thumbLater
+
 // newVideoUI is a test UI whose platform the test controls.
 func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 	t.Helper()
@@ -37,7 +39,6 @@ func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())
-	u.settings.bgs.later = func(f func()) { f() } // thumbnails at once
 	// Frames aren't put on the canvas: the test driver would do it on the
 	// player's goroutine, racing the test's own (the app queues it to the
 	// UI thread).
