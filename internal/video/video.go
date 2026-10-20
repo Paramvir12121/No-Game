@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -95,11 +96,13 @@ func frame(dst *image.RGBA, w, h int) *image.RGBA {
 }
 
 // Animated reports whether a GIF has more than one frame (one frame is a
-// still image).
+// still image). It reads only as far as the second frame.
 func Animated(path string) bool {
-	d, err := openGIF(path, 1, 1)
+	f, err := os.Open(path)
 	if err != nil {
 		return false
 	}
-	return len(d.(*gifDecoder).g.Image) > 1
+	defer f.Close()
+	_, _, n, err := gifScan(f, 2)
+	return err == nil && n > 1
 }

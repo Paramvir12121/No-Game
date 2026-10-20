@@ -64,7 +64,10 @@ func (s *Service) SetBackground(src string) error {
 		os.Remove(dst)
 		return fmt.Errorf("saving the background: %w", err)
 	}
-	if err := s.showImage(dst); err != nil {
+	s.bgMu.Lock()
+	err = s.showImage(dst)
+	s.bgMu.Unlock()
+	if err != nil {
 		os.Remove(dst)
 		return err
 	}
@@ -74,11 +77,13 @@ func (s *Service) SetBackground(src string) error {
 
 // ApplyRecentBackground shows an image used before again.
 func (s *Service) ApplyRecentBackground(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	if !slices.Contains(s.Settings().RecentBackgrounds, path) {
 		return fmt.Errorf("that image isn't among the recent ones")
 	}
 	if _, err := os.Stat(path); err != nil {
-		s.ForgetRecentBackground(path)
+		s.forgetRecent(path)
 		return fmt.Errorf("that image is gone")
 	}
 	return s.showImage(path)
@@ -86,16 +91,21 @@ func (s *Service) ApplyRecentBackground(path string) error {
 
 // showImage makes path, one of our copies, the background image shown, and
 // the newest of the recent images. One pushed off the end of those is
-// deleted.
+// deleted, as is the image shown until now if it isn't among them (it was
+// forgotten). The caller holds bgMu.
 func (s *Service) showImage(path string) error {
 	st := s.Settings()
+	old := st.BackgroundImage
 	recent := []string{path}
-	// The image shown until now stays to pick again (an older install
-	// had no recent ones).
-	for _, p := range append([]string{st.BackgroundImage}, st.RecentBackgrounds...) {
+	for _, p := range st.RecentBackgrounds {
 		if p != "" && !slices.Contains(recent, p) {
 			recent = append(recent, p)
 		}
+	}
+	// An older install had no recent images: the one shown until now
+	// becomes the first to pick again.
+	if len(st.RecentBackgrounds) == 0 && old != "" && old != path {
+		recent = append(recent, old)
 	}
 	var dropped []string
 	if len(recent) > model.MaxRecentBackgrounds {
@@ -104,6 +114,9 @@ func (s *Service) showImage(path string) error {
 	st.BackgroundImage, st.RecentBackgrounds, st.BackgroundShow = path, recent, model.BackgroundShowImage
 	if err := s.SaveSettings(st, ""); err != nil {
 		return err
+	}
+	if old != "" && old != path && !slices.Contains(recent, old) {
+		dropped = append(dropped, old)
 	}
 	for _, p := range dropped {
 		s.removeManagedBackground(p)
@@ -114,6 +127,12 @@ func (s *Service) showImage(path string) error {
 // ForgetRecentBackground takes an image off the recent ones and deletes
 // our copy, unless it is the one shown (which stays until replaced).
 func (s *Service) ForgetRecentBackground(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	return s.forgetRecent(path)
+}
+
+func (s *Service) forgetRecent(path string) error {
 	st := s.Settings()
 	i := slices.Index(st.RecentBackgrounds, path)
 	if i < 0 {
@@ -129,12 +148,14 @@ func (s *Service) ForgetRecentBackground(path string) error {
 	return nil
 }
 
-// ClearBackground goes back to the built-in gradient. The image stays
-// among the recent ones.
+// ClearBackground goes back to the built-in gradient when the image shows
+// (a video showing goes on). The image stays among the recent ones.
 func (s *Service) ClearBackground() error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	st := s.Settings()
 	old := st.BackgroundImage
-	st.BackgroundImage, st.BackgroundShow = "", model.BackgroundShowImage
+	st.BackgroundImage = ""
 	if err := s.SaveSettings(st, ""); err != nil {
 		return err
 	}
@@ -196,6 +217,8 @@ func (s *Service) SetBackgroundVideo(src string) error {
 		os.Remove(VideoPoster(dst))
 		return fmt.Errorf("saving the video's still: %w", err)
 	}
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	st := s.Settings()
 	old := st.BackgroundVideo
 	st.BackgroundVideo, st.BackgroundShow = dst, model.BackgroundShowVideo
@@ -204,7 +227,9 @@ func (s *Service) SetBackgroundVideo(src string) error {
 		os.Remove(VideoPoster(dst))
 		return err
 	}
-	s.removeVideo(old)
+	if old != dst {
+		s.removeVideo(old)
+	}
 	s.log.Info("background video set", "from", src, "to", dst)
 	return nil
 }
@@ -212,6 +237,8 @@ func (s *Service) SetBackgroundVideo(src string) error {
 // RemoveBackgroundVideo deletes the background video; the image (or the
 // gradient) shows again.
 func (s *Service) RemoveBackgroundVideo() error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	st := s.Settings()
 	old := st.BackgroundVideo
 	st.BackgroundVideo, st.BackgroundShow = "", model.BackgroundShowImage
@@ -225,6 +252,8 @@ func (s *Service) RemoveBackgroundVideo() error {
 // ShowBackground chooses what the background shows: model.BackgroundShowImage,
 // or model.BackgroundShowVideo when there is a video.
 func (s *Service) ShowBackground(kind string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	st := s.Settings()
 	if kind == model.BackgroundShowVideo && st.BackgroundVideo == "" {
 		return fmt.Errorf("choose a video first")

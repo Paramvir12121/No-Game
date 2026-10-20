@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -189,5 +190,76 @@ func TestCleanupKeepsBackgrounds(t *testing.T) {
 	}
 	if _, err := os.Stat(stray); !os.IsNotExist(err) {
 		t.Fatal("an unused video was kept")
+	}
+}
+
+// The image shown can be forgotten: it stays while shown, and is deleted
+// (not brought back among the recent ones) once another replaces it.
+func TestForgetTheImageShown(t *testing.T) {
+	s, _, now := bgService(t)
+	var copies []string
+	for i := 0; i < 2; i++ {
+		p := filepath.Join(t.TempDir(), "photo.png")
+		writePNG(t, p, 20+i, 10)
+		*now = now.Add(time.Second)
+		if err := s.SetBackground(p); err != nil {
+			t.Fatal(err)
+		}
+		copies = append(copies, s.Settings().BackgroundImage)
+	}
+	shown := copies[1]
+	if err := s.ForgetRecentBackground(shown); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(shown); err != nil || s.Settings().BackgroundImage != shown {
+		t.Fatal("the image shown went")
+	}
+	if err := s.ApplyRecentBackground(copies[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(shown); !os.IsNotExist(err) || slices.Contains(s.Settings().RecentBackgrounds, shown) {
+		t.Fatalf("forgotten image back: %v", s.Settings().RecentBackgrounds)
+	}
+}
+
+// "Use default" for the image leaves a video showing.
+func TestClearImageKeepsTheVideo(t *testing.T) {
+	s, _, _ := bgService(t)
+	clip := filepath.Join(t.TempDir(), "rain.gif")
+	writeTestGIF(t, clip, 2)
+	if err := s.SetBackgroundVideo(clip); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearBackground(); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.VideoShown(); !ok {
+		t.Fatal("the video stopped showing")
+	}
+}
+
+// An image and a video done copying at the same time are both kept.
+func TestBackgroundChangesAtOnce(t *testing.T) {
+	s, _, now := bgService(t)
+	img := filepath.Join(t.TempDir(), "room.png")
+	writePNG(t, img, 40, 20)
+	clip := filepath.Join(t.TempDir(), "rain.gif")
+	writeTestGIF(t, clip, 2)
+	for i := 0; i < 20; i++ {
+		*now = now.Add(time.Second) // copies are named by the time
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() { defer wg.Done(); s.SetBackground(img) }()
+		go func() { defer wg.Done(); s.SetBackgroundVideo(clip) }()
+		wg.Wait()
+		st := s.Settings()
+		for _, p := range backgroundFiles(st) {
+			if _, err := os.Stat(p); p != "" && err != nil {
+				t.Fatalf("round %d: settings name a deleted file: %v", i, err)
+			}
+		}
+		if st.BackgroundImage == "" || st.BackgroundVideo == "" {
+			t.Fatalf("round %d: one change lost: %+v", i, st)
+		}
 	}
 }

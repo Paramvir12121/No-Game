@@ -1,6 +1,8 @@
 package video
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"image"
 	"image/draw"
@@ -34,18 +36,109 @@ func gifDelay(d int) time.Duration {
 	return time.Duration(d) * 10 * time.Millisecond
 }
 
+// A GIF's frames are all kept decoded (a byte a pixel), and its picture
+// so far as RGBA: GIFs needing more memory than this aren't played.
+const (
+	gifMaxCanvas = 16 << 20  // pixels: 4096×4096
+	gifMaxFrames = 256 << 20 // bytes of frames
+)
+
+// gifScan reads a GIF's blocks, not decoding any picture, for its size and
+// how many frames it has, stopping at stopAt frames (0: all of them).
+func gifScan(r io.Reader, stopAt int) (w, h, frames int, err error) {
+	br := bufio.NewReader(r)
+	var hdr [13]byte // the header and the logical screen descriptor
+	if _, err := io.ReadFull(br, hdr[:]); err != nil {
+		return 0, 0, 0, err
+	}
+	if string(hdr[:3]) != "GIF" {
+		return 0, 0, 0, errors.New("not a GIF")
+	}
+	w, h = int(hdr[6])|int(hdr[7])<<8, int(hdr[8])|int(hdr[9])<<8
+	table := func(flags byte) error { // a colour table, if flags say there is one
+		if flags&0x80 != 0 {
+			_, err := br.Discard(3 << (flags&7 + 1))
+			return err
+		}
+		return nil
+	}
+	subBlocks := func() error {
+		for {
+			n, err := br.ReadByte()
+			if err != nil || n == 0 {
+				return err
+			}
+			if _, err := br.Discard(int(n)); err != nil {
+				return err
+			}
+		}
+	}
+	if err := table(hdr[10]); err != nil {
+		return 0, 0, 0, err
+	}
+	for stopAt <= 0 || frames < stopAt {
+		b, err := br.ReadByte()
+		if err == io.EOF && frames > 0 { // no trailer: Go's reader takes that
+			break
+		}
+		if err != nil {
+			return 0, 0, 0, err
+		}
+		switch b {
+		case 0x21: // an extension: its label, then data
+			if _, err := br.ReadByte(); err != nil {
+				return 0, 0, 0, err
+			}
+			if err := subBlocks(); err != nil {
+				return 0, 0, 0, err
+			}
+		case 0x2c: // a picture: where, its colours, LZW data
+			var d [9]byte
+			if _, err := io.ReadFull(br, d[:]); err != nil {
+				return 0, 0, 0, err
+			}
+			if err := table(d[8]); err != nil {
+				return 0, 0, 0, err
+			}
+			if _, err := br.ReadByte(); err != nil { // LZW code size
+				return 0, 0, 0, err
+			}
+			if err := subBlocks(); err != nil {
+				return 0, 0, 0, err
+			}
+			frames++
+		case 0x3b: // the end
+			return w, h, frames, nil
+		default:
+			return 0, 0, 0, fmt.Errorf("unknown block %#x", b)
+		}
+	}
+	return w, h, frames, nil
+}
+
 func openGIF(path string, maxW, maxH int) (Decoder, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
+	name := filepath.Base(path)
+	w, h, n, err := gifScan(f, 0)
+	if err != nil {
+		return nil, fmt.Errorf("%s isn't a GIF this app can read: %w", name, err)
+	}
+	if w*h > gifMaxCanvas || w*h*n > gifMaxFrames {
+		return nil, fmt.Errorf("%s is too big a GIF to play (%d×%d, %d frames): make it smaller, or an MP4", name, w, h, n)
+	}
+	if _, err := f.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
 	g, err := gif.DecodeAll(f)
 	if err != nil {
-		return nil, fmt.Errorf("%s isn't a GIF this app can read: %w", filepath.Base(path), err)
+		return nil, fmt.Errorf("%s isn't a GIF this app can read: %w", name, err)
 	}
 	if len(g.Image) == 0 {
-		return nil, fmt.Errorf("%s has no frames", filepath.Base(path))
+		return nil, fmt.Errorf("%s has no frames", name)
 	}
 	cw, ch := g.Config.Width, g.Config.Height
 	if cw <= 0 || ch <= 0 {

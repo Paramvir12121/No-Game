@@ -519,10 +519,11 @@ func (p *settingsPage) saveThen(then func()) {
 		showErr(p.u.w, err)
 		return
 	}
-	st := p.collect()
 	// Loosening protection while blocking asks for the current password.
+	// The form is read on each try: settings changed meanwhile (a video
+	// done copying) aren't put back.
 	withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
-		if err := p.u.svc.SaveSettings(st, pw); err != nil {
+		if err := p.u.svc.SaveSettings(p.collect(), pw); err != nil {
 			return err
 		}
 		p.reload() // the Save button goes back to normal: no message needed

@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -110,5 +111,51 @@ func TestFit(t *testing.T) {
 		if w, h := fit(c.w, c.h, c.mw, c.mh); w != c.ww || h != c.wh {
 			t.Errorf("fit(%d×%d) = %d×%d, want %d×%d", c.w, c.h, w, h, c.ww, c.wh)
 		}
+	}
+}
+
+// The block scan counts frames (with their own colour tables too) without
+// decoding them, and Animated stops at the second.
+func TestGIFScan(t *testing.T) {
+	dir := t.TempDir()
+	for _, n := range []int{1, 2, 7} {
+		p := filepath.Join(dir, "a.gif")
+		g := &gif.GIF{Config: image.Config{Width: 20, Height: 10}}
+		for i := 0; i < n; i++ {
+			pal := color.Palette{color.Black, color.RGBA{R: uint8(i * 30), A: 255}} // a table each
+			g.Image = append(g.Image, image.NewPaletted(image.Rect(0, 0, 20, 10), pal))
+			g.Delay = append(g.Delay, 5)
+		}
+		f, _ := os.Create(p)
+		if err := gif.EncodeAll(f, g); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+		f, _ = os.Open(p)
+		w, h, frames, err := gifScan(f, 0)
+		f.Close()
+		if err != nil || w != 20 || h != 10 || frames != n {
+			t.Fatalf("%d frames: scanned %d×%d, %d frames, %v", n, w, h, frames, err)
+		}
+		if Animated(p) != (n > 1) {
+			t.Fatalf("%d frames: animated %v", n, Animated(p))
+		}
+	}
+}
+
+// A GIF too big to hold decoded is refused before it is decoded: this one
+// is 35 bytes but says it is 8000×8000.
+func TestGIFTooBig(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "big.gif")
+	data := []byte("GIF89a\x40\x1f\x40\x1f\x80\x00\x00" + // 8000×8000, a 2-colour table
+		"\x00\x00\x00\xff\xff\xff" +
+		"\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00" + // a 1×1 picture
+		"\x02\x02\x44\x01\x00" + "\x3b")
+	if err := os.WriteFile(p, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, err := Open(p, 100, 100)
+	if err == nil || !strings.Contains(err.Error(), "too big") {
+		t.Fatalf("got %v", err)
 	}
 }
