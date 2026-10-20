@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nogame/internal/model"
+	"nogame/internal/platform"
 )
 
 var now = time.Date(2026, 10, 6, 10, 30, 0, 0, time.UTC) // Tuesday
@@ -49,6 +50,33 @@ func TestMatchKindsAndNoSubstring(t *testing.T) {
 	}
 	if !p.NeedsPath() {
 		t.Error("path rule present, NeedsPath should be true")
+	}
+}
+
+// A name rule also catches a renamed copy by the name in its file details;
+// Windows' own programs stay untouched whatever their details say.
+func TestMatchOriginalName(t *testing.T) {
+	l := map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{{Value: "game.exe"}, {Value: "Notepad.exe"}}}}
+	p := Resolve(Input{Now: now, Lists: l, Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}})
+	for _, c := range []struct {
+		proc platform.Proc
+		path string
+		want bool
+	}{
+		{platform.Proc{Exe: "renamed.exe", Original: "game.exe"}, "", true},
+		{platform.Proc{Exe: "Renamed.EXE", Original: "GAME.EXE"}, `D:\Games\Renamed.exe`, true},
+		{platform.Proc{Exe: "game.exe"}, "", true},
+		{platform.Proc{Exe: "renamed.exe"}, "", false},
+		{platform.Proc{Exe: "renamed.exe", Original: "other.exe"}, "", false},
+		{platform.Proc{Exe: "pad.exe", Original: "notepad.exe"}, `C:\Users\kid\pad.exe`, true},
+		// In the Windows folder, or a system process by name: never.
+		{platform.Proc{Exe: "x.exe", Original: "game.exe"}, `C:\Windows\System32\x.exe`, false},
+		{platform.Proc{Exe: "notepad.exe", Original: "notepad.exe"}, `C:\Windows\System32\notepad.exe`, false},
+		{platform.Proc{Exe: "svchost.exe", Original: "game.exe"}, "", false},
+	} {
+		if _, ok := p.MatchProc(c.proc, c.path); ok != c.want {
+			t.Errorf("MatchProc(%+v, %q) = %v, want %v", c.proc, c.path, ok, c.want)
+		}
 	}
 }
 
@@ -268,7 +296,8 @@ func TestRuleWarning(t *testing.T) {
 	if err := os.WriteFile(notepad, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SystemRoot", root)
+	restore := platform.SetWindowsFolder(root)
+	defer func() { restore() }()
 	for _, c := range []struct {
 		kind  model.RuleKind
 		value string
@@ -323,7 +352,8 @@ func TestRuleWarning(t *testing.T) {
 	}
 
 	// A pattern for the real Windows folder.
-	t.Setenv("SystemRoot", `C:\Windows`)
+	restore()
+	restore = platform.SetWindowsFolder(`C:\Windows`)
 	if w := RuleWarning(model.RuleGlob, `C:\Windows\System32\*.exe`); !strings.Contains(w, "Windows folder") {
 		t.Errorf("System32 pattern: %q", w)
 	}

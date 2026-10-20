@@ -20,6 +20,8 @@ type Linux struct{}
 // New returns the controller for this OS.
 func New() Controller { return Linux{} }
 
+func osFolders() folders { return folders{} }
+
 // Snapshot reads /proc/<pid>/stat for every process.
 func (Linux) Snapshot() ([]Proc, error) {
 	ents, err := os.ReadDir("/proc")

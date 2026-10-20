@@ -6,9 +6,12 @@ package platform
 import (
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -20,6 +23,11 @@ type Proc struct {
 	PID  uint32
 	PPID uint32
 	Exe  string // lower-case image name, e.g. "steam.exe"
+	// Original is the lower-case name the program's file details give
+	// (its version information's original file name, e.g. "steam.exe"),
+	// "" if it has none or it couldn't be read. Renaming the file doesn't
+	// change it, so a name rule still finds a renamed copy.
+	Original string
 }
 
 // Controller lists, inspects and acts on processes.
@@ -82,12 +90,13 @@ var protected = map[string]bool{
 func IsProtected(exe string) bool { return protected[strings.ToLower(exe)] }
 
 // ProtectedProcess reports whether a running process must be left alone.
-// Everything in the Windows folder is (System32, SysWOW64, SystemApps,
-// explorer.exe, …), whatever its name, so a name or pattern rule like
-// "*host*.exe" cannot hit dllhost.exe. A protected name only counts where
-// that program really lives, so a game renamed svchost.exe or nogame.exe in
-// its own folder can still be blocked. imagePath is "" when it could not be
-// read; the name decides then, erring on the safe side.
+// Windows' own programs are (in System32, SysWOW64, SystemApps,
+// explorer.exe, …), whatever their name, so a name or pattern rule like
+// "*host*.exe" cannot hit dllhost.exe; so is No-Game itself. A protected
+// name only counts where that program really lives, so a game renamed
+// svchost.exe or nogame.exe in its own folder can still be blocked.
+// imagePath is "" when it could not be read; the name decides then, erring
+// on the safe side.
 func ProtectedProcess(exe, imagePath string) bool {
 	if imagePath == "" {
 		return IsProtected(exe)
@@ -96,11 +105,11 @@ func ProtectedProcess(exe, imagePath string) bool {
 }
 
 // IsProtectedPath reports whether the program at path must never be acted
-// on: it is in the Windows folder, or it has a protected name and is where
-// that program is installed.
+// on: it is one of Windows' own (see inSystemFolder), it is No-Game itself,
+// or it has a protected name and is where that program is installed.
 func IsProtectedPath(path string) bool {
 	p := normPath(path)
-	if inDir(p, systemRoot()) {
+	if inSystemFolder(p) || isSelf(p) {
 		return true
 	}
 	if !IsProtected(ExeBase(path)) {
@@ -114,6 +123,42 @@ func IsProtectedPath(path string) bool {
 	return false
 }
 
+// systemFolders are the folders in the Windows folder that hold Windows'
+// own programs, and that only Windows can write to. Others there, like
+// Temp, Tasks, tracing or Debug, can be written to by anyone, so a program
+// copied into one would not be left alone just for being there.
+var systemFolders = map[string]bool{
+	"system32": true, "syswow64": true, "systemapps": true, "winsxs": true, "immersivecontrolpanel": true,
+	"servicing": true, "microsoft.net": true, "printdialog": true, "uus": true,
+}
+
+// writableSystemFolders are folders inside System32 and SysWOW64 that
+// anyone can write to. (In Microsoft.NET, "Temporary ASP.NET Files" is.)
+var writableSystemFolders = []string{`tasks\`, `tasks_migrated\`, `spool\printers\`, `spool\servers\`,
+	`spool\drivers\color\`, `com\dmp\`, `fxstmp\`, `microsoft\crypto\rsa\machinekeys\`}
+
+// inSystemFolder reports whether p (from normPath) is a file directly in
+// the Windows folder (explorer.exe) or in one of its systemFolders.
+func inSystemFolder(p string) bool {
+	root := strings.TrimSuffix(systemRoot(), `\`)
+	if !inDir(p, root) {
+		return false
+	}
+	folder, rest, sub := strings.Cut(p[len(root)+1:], `\`)
+	if !sub {
+		return true
+	}
+	if !systemFolders[folder] {
+		return false
+	}
+	for _, w := range writableSystemFolders {
+		if strings.HasPrefix(rest, w) {
+			return false
+		}
+	}
+	return !strings.Contains(rest, `\temporary asp.net files\`)
+}
+
 // InWindowsFolder returns where in the Windows folder (the folder itself,
 // System32 or SysWOW64) a program named exe is installed, if it is. That
 // copy is never acted on (see IsProtectedPath), so a name rule only catches
@@ -122,10 +167,7 @@ func InWindowsFolder(exe string) (string, bool) {
 	if exe == "" || strings.ContainsAny(exe, `/\`) {
 		return "", false
 	}
-	root := os.Getenv("SystemRoot")
-	if root == "" {
-		root = `C:\Windows`
-	}
+	root := windowsFolder()
 	for _, dir := range []string{filepath.Join(root, "System32"), filepath.Join(root, "SysWOW64"), root} {
 		// Windows ignores case; lower case finds them elsewhere too.
 		if fi, err := os.Stat(filepath.Join(dir, strings.ToLower(exe))); err == nil && fi.Mode().IsRegular() {
@@ -145,35 +187,143 @@ func inDir(p, dir string) bool {
 	return dir != "" && strings.HasPrefix(p, strings.TrimSuffix(dir, `\`)+`\`)
 }
 
-func envDir(name, def string) string {
-	if v := os.Getenv(name); v != "" {
-		return normPath(v)
+// folders are where Windows says its folders are, "" where it couldn't
+// say. Each OS has its osFolders; off Windows they are all "".
+type folders struct{ windows, programFiles, programData string }
+
+// knownDir is a folder as Windows says it is (known), failing that (as
+// always off Windows) the environment variable env, or def.
+func knownDir(known, env, def string) string {
+	if known != "" {
+		return known
 	}
-	return normPath(def)
+	if v := os.Getenv(env); v != "" {
+		return v
+	}
+	return def
 }
 
-// systemRoot is the Windows folder (%SystemRoot%).
-func systemRoot() string { return envDir("SystemRoot", `C:\Windows`) }
+var windowsOverride atomic.Pointer[string]
+
+// SetWindowsFolder makes dir the Windows folder until restore is called.
+// It is for tests: otherwise, on Windows, it is where Windows says, never
+// %SystemRoot%, which whoever starts the app could point at a folder of
+// their own to have everything in it left alone.
+func SetWindowsFolder(dir string) (restore func()) {
+	old := windowsOverride.Swap(&dir)
+	return func() { windowsOverride.Store(old) }
+}
+
+// windowsFolder is the Windows folder, e.g. C:\Windows.
+func windowsFolder() string {
+	if d := windowsOverride.Load(); d != nil {
+		return *d
+	}
+	return knownDir(osFolders().windows, "SystemRoot", `C:\Windows`)
+}
+
+// systemRoot is the Windows folder, from normPath.
+func systemRoot() string { return normPath(windowsFolder()) }
 
 // trustedDirs are where programs with protected names really live, besides
-// the Windows folder: Windows Defender, this app's own folder (nogame.exe,
-// its watchdog) and, for local runs on Linux, the system folders.
+// the Windows folder: Windows Defender and, for local runs on Linux, the
+// system folders.
 func trustedDirs() []string {
-	dirs := []string{
-		envDir("ProgramFiles", `C:\Program Files`) + `\windows defender`,
-		envDir("ProgramData", `C:\ProgramData`) + `\microsoft\windows defender`,
+	f := osFolders()
+	return []string{
+		normPath(knownDir(f.programFiles, "ProgramFiles", `C:\Program Files`)) + `\windows defender`,
+		normPath(knownDir(f.programData, "ProgramData", `C:\ProgramData`)) + `\microsoft\windows defender`,
 		`\usr`, `\bin`, `\sbin`, `\lib`, `\lib64`,
 	}
-	if d := selfDir(); d != "" {
-		dirs = append(dirs, d)
-	}
-	return dirs
 }
 
-var selfDir = sync.OnceValue(func() string {
+// selfPaths are No-Game's own program, as started and with links and short
+// names resolved; the app and its watchdog both run from it. Only that
+// file is left alone, not everything in its folder, which may be one
+// anyone can write to.
+var selfPaths = sync.OnceValue(func() []string {
 	exe, err := os.Executable()
 	if err != nil {
+		return nil
+	}
+	out := []string{normPath(exe)}
+	if real, err := filepath.EvalSymlinks(exe); err == nil && normPath(real) != out[0] {
+		out = append(out, normPath(real))
+	}
+	return out
+})
+
+func isSelf(p string) bool { return slices.Contains(selfPaths(), p) }
+
+// originalExe tidies a name from a program's file details the way
+// Proc.Original keeps it: the file name only, in lower case, with .exe
+// added when it has no extension ("Steam" → "steam.exe"). Windows' own
+// programs give the name of their language file ("NOTEPAD.EXE.MUI").
+func originalExe(v string) string {
+	v = strings.TrimSpace(strings.TrimRight(v, "\x00"))
+	if v == "" {
 		return ""
 	}
-	return normPath(filepath.Dir(exe))
-})
+	v = strings.ToLower(path.Base(strings.ReplaceAll(v, `\`, "/")))
+	v = strings.TrimSuffix(v, ".mui")
+	if v == "." || v == "/" || v == "" {
+		return ""
+	}
+	if path.Ext(v) == "" {
+		v += ".exe"
+	}
+	return v
+}
+
+// originalNames fills in Proc.Original for snapshots. Reading it means
+// opening the process for its path and the file for its details, so only
+// processes the previous snapshot didn't have are opened, and a file is
+// read once while any copy of it runs (a browser starts dozens). It keeps
+// only what the latest snapshot saw, so it doesn't grow.
+type originalNames struct {
+	path func(pid uint32) string  // a process's full path, "" if unknown
+	read func(path string) string // a file's original name (originalExe), "" if none
+
+	mu     sync.Mutex
+	byProc map[procKey]procFile
+	byPath map[string]string // lower-case path → original name
+}
+
+// procKey names a process across snapshots. Windows reuses PIDs, but
+// seldom for a process with the same parent and name.
+type procKey struct {
+	pid, ppid uint32
+	exe       string
+}
+
+type procFile struct{ path, original string }
+
+func (c *originalNames) fill(procs []Proc) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	byProc := make(map[procKey]procFile, len(procs))
+	byPath := make(map[string]string, len(c.byPath))
+	for i := range procs {
+		p := &procs[i]
+		k := procKey{p.PID, p.PPID, p.Exe}
+		f, seen := c.byProc[k]
+		if !seen {
+			// A process that can't be opened is not asked again.
+			f.path = strings.ToLower(c.path(p.PID))
+			if f.path != "" {
+				var known bool
+				if f.original, known = byPath[f.path]; !known {
+					if f.original, known = c.byPath[f.path]; !known {
+						f.original = c.read(f.path)
+					}
+				}
+			}
+		}
+		if f.path != "" {
+			byPath[f.path] = f.original
+		}
+		byProc[k] = f
+		p.Original = f.original
+	}
+	c.byProc, c.byPath = byProc, byPath
+}

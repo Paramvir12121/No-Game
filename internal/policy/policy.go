@@ -115,7 +115,14 @@ func (p Policy) Strict() bool {
 // unknown; path rules then cannot match, and system processes are only
 // recognised by name (see platform.ProtectedProcess).
 func (p Policy) Match(exe, imagePath string) (Decision, bool) {
-	exe = strings.ToLower(exe)
+	return p.MatchProc(platform.Proc{Exe: exe}, imagePath)
+}
+
+// MatchProc is Match for a process from a snapshot. A name rule also
+// matches the name its file details give (Proc.Original), so renaming a
+// game's file doesn't get it past a rule for its name.
+func (p Policy) MatchProc(proc platform.Proc, imagePath string) (Decision, bool) {
+	exe := strings.ToLower(proc.Exe)
 	if platform.ProtectedProcess(exe, imagePath) {
 		return Decision{}, false
 	}
@@ -127,6 +134,11 @@ func (p Policy) Match(exe, imagePath string) (Decision, bool) {
 	}
 	if d, ok := p.exact[exe]; ok {
 		consider(d)
+	}
+	if orig := strings.ToLower(proc.Original); orig != "" && orig != exe {
+		if d, ok := p.exact[orig]; ok {
+			consider(d)
+		}
 	}
 	lp := strings.ToLower(strings.ReplaceAll(imagePath, `\`, "/"))
 	if lp != "" {
