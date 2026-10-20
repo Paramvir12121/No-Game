@@ -15,6 +15,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 // The clips in testdata are 128×72, 10 frames a second for 1 s: for the
@@ -172,6 +174,65 @@ func checkClip(t *testing.T, name string, optional bool) {
 func TestNativeMP4(t *testing.T)  { checkClip(t, "clip.mp4", false) }
 func TestNativeWMV(t *testing.T)  { checkClip(t, "clip.wmv", false) }
 func TestNativeWebM(t *testing.T) { checkClip(t, "clip.webm", true) }
+
+// TestNativeWebMDiagnose logs how the WebM clip decodes with each kind of
+// video processing and output type, to see where frames go missing:
+//
+//	go test ./internal/video/ -run WebMDiagnose -v
+//
+// It fails nothing.
+func TestNativeWebMDiagnose(t *testing.T) {
+	path := filepath.Join("testdata", "clip.webm")
+	for _, vp := range []struct {
+		name string
+		g    *windows.GUID
+	}{{"advanced", &mfReaderAdvancedVideoProcessing}, {"basic", &mfReaderVideoProcessing}} {
+		for _, o := range []struct {
+			name              string
+			progressive, rate bool
+		}{{"plain", false, false}, {"progressive", true, false}, {"progressive+rate", true, true}} {
+			var trace []string
+			opts := mfOptions{processing: []*windows.GUID{vp.g}, progressive: o.progressive, keepRate: o.rate,
+				trace: func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }}
+			d, err := openNativeWith(path, 0, 0, opts)
+			if err != nil {
+				t.Logf("%s, %s: %v\n  %s", vp.name, o.name, err, strings.Join(trace, "\n  "))
+				continue
+			}
+			var frames []string
+			for len(frames) < 100 {
+				img, at, err := d.Next(nil)
+				if errors.Is(err, io.EOF) {
+					break
+				}
+				if err != nil {
+					frames = append(frames, err.Error())
+					break
+				}
+				frames = append(frames, fmt.Sprintf("%v %s", at, describe(img)))
+			}
+			d.Close()
+			t.Logf("%s, %s: %d frames\n  %s\n  frames: %s", vp.name, o.name, len(frames),
+				strings.Join(trace, "\n  "), strings.Join(frames, ", "))
+		}
+	}
+}
+
+// describe is which half of the clip a frame is from, and whether
+// neighbouring rows differ (two pictures woven together).
+func describe(img *image.RGBA) string {
+	s := "neither"
+	if second, err := half(img); err == nil {
+		s = map[bool]string{false: "red/blue", true: "blue/red"}[second]
+	}
+	w, h := img.Rect.Dx(), img.Rect.Dy()
+	for _, y := range []int{h / 4, 3 * h / 4} {
+		if isRed(img.RGBAAt(w/2, y)) != isRed(img.RGBAAt(w/2, y+1)) {
+			return s + " (rows differ)"
+		}
+	}
+	return s
+}
 
 func TestNativeScalesDown(t *testing.T) {
 	for _, c := range []struct{ maxW, maxH, w, h int }{

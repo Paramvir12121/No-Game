@@ -61,6 +61,9 @@ var (
 	mfMTPixelAspectRatio       = windows.GUID{Data1: 0xc6376a1e, Data2: 0x8d0a, Data3: 0x4027, Data4: [8]byte{0xbe, 0x45, 0x6d, 0x9a, 0x0a, 0xd3, 0x9b, 0xb6}}
 	mfMTMinimumDisplayAperture = windows.GUID{Data1: 0xd7388766, Data2: 0x18fe, Data3: 0x48c6, Data4: [8]byte{0xa1, 0x77, 0xee, 0x89, 0x48, 0x67, 0xc8, 0xc4}}
 	mfMTDefaultStride          = windows.GUID{Data1: 0x644b4e48, Data2: 0x1e02, Data3: 0x4516, Data4: [8]byte{0xb0, 0xeb, 0xc0, 0x1c, 0xa9, 0xd4, 0x9a, 0xc6}}
+	mfMTInterlaceMode          = windows.GUID{Data1: 0xe2724bb8, Data2: 0xe676, Data3: 0x4806, Data4: [8]byte{0xb4, 0xb2, 0xa8, 0xd6, 0xef, 0xb4, 0x4c, 0xcd}}
+	mfMTFrameRate              = windows.GUID{Data1: 0xc459a2e8, Data2: 0x3d2c, Data3: 0x4e44, Data4: [8]byte{0xb1, 0x32, 0xfe, 0xe5, 0x15, 0x6c, 0x7b, 0xb0}}
+	mfSampleInterlaced         = windows.GUID{Data1: 0xb1d5830a, Data2: 0xdeb8, Data3: 0x40e3, Data4: [8]byte{0x90, 0xfa, 0x38, 0x99, 0x43, 0x71, 0x64, 0x61}}
 	mfMediaTypeVideo           = windows.GUID{Data1: 0x73646976, Data2: 0x0000, Data3: 0x0010, Data4: [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}}
 	mfVideoFormatRGB32         = windows.GUID{Data1: 0x00000016, Data2: 0x0000, Data3: 0x0010, Data4: [8]byte{0x80, 0x00, 0x00, 0xaa, 0x00, 0x38, 0x9b, 0x71}} // D3DFMT_X8R8G8B8
 	mfPDDuration               = windows.GUID{Data1: 0x6c990d33, Data2: 0xbb8e, Data3: 0x477a, Data4: [8]byte{0x85, 0x98, 0x0d, 0x5d, 0x96, 0xfc, 0xd8, 0x8a}}
@@ -86,6 +89,8 @@ const (
 	vtUI8 = 21
 
 	mfMaxSide = 16384 // a bigger frame size is taken as nonsense
+
+	mfInterlaceProgressive = 2 // MFVideoInterlace_Progressive
 )
 
 // HRESULTs (mferror.h, winerror.h).
@@ -126,6 +131,7 @@ const (
 	// SetSampleFlags 34, GetSampleTime 35, SetSampleTime 36,
 	// GetSampleDuration 37, SetSampleDuration 38, GetBufferCount 39,
 	// GetBufferByIndex 40, ConvertToContiguousBuffer 41.
+	mGetSampleDuration         = 37
 	mConvertToContiguousBuffer = 41
 
 	// IMFMediaBuffer (mfobjects.h).
@@ -270,7 +276,29 @@ type mfDecoder struct {
 	closed  bool
 }
 
+// mfOptions are how a reader is made: mfDefaults, or others in tests (see
+// TestNativeWebMDiagnose).
+type mfOptions struct {
+	processing  []*windows.GUID // the video processing to try, in turn
+	progressive bool            // ask for whole pictures, not interlaced fields
+	keepRate    bool            // ask for the video's own frame rate
+	trace       func(format string, args ...any)
+}
+
+// mfDefaults: the advanced processing, which can resize, or else the
+// basic one; whole pictures. Not asked for whole pictures, the reader
+// gave only every other frame of a VP9 WebM, as if two frames were the
+// two fields of one interlaced picture.
+var mfDefaults = mfOptions{
+	processing:  []*windows.GUID{&mfReaderAdvancedVideoProcessing, &mfReaderVideoProcessing},
+	progressive: true,
+}
+
 func openNative(path string, maxW, maxH int) (Decoder, error) {
+	return openNativeWith(path, maxW, maxH, mfDefaults)
+}
+
+func openNativeWith(path string, maxW, maxH int, opts mfOptions) (Decoder, error) {
 	name := filepath.Base(path)
 	fi, err := os.Stat(path)
 	if err != nil {
@@ -293,7 +321,7 @@ func openNative(path string, maxW, maxH int) (Decoder, error) {
 
 	d := &mfDecoder{
 		name:  name,
-		st:    &mfReader{name: name},
+		st:    &mfReader{name: name, opts: opts},
 		reqs:  make(chan func()),
 		reply: make(chan error, 1),
 		done:  make(chan struct{}),
@@ -380,9 +408,11 @@ func (d *mfDecoder) Close() error {
 // the decoder's worker goroutine uses it.
 type mfReader struct {
 	name string
+	opts mfOptions
 	r    mfCOM // IMFSourceReader
 	w, h int   // the frames given out
 	dur  time.Duration
+	rate uint64 // the video's frame rate (MF_MT_FRAME_RATE), 0 if unknown
 
 	// The reader gives outW×outH RGB32 pictures, rows stride bytes apart
 	// (negative: bottom-up), of which crop is shown, scaled to w×h.
@@ -398,14 +428,14 @@ type mfReader struct {
 
 func (m *mfReader) release() { m.r.release() }
 
-// open makes the Source Reader, preferring the advanced video processing
-// that can resize.
+// open makes the Source Reader, with the first video processing in
+// m.opts that works.
 func (m *mfReader) open(url *uint16, maxW, maxH int) error {
 	if err := mfStart(); err != nil {
 		return &mfError{fmt.Sprintf("%s can't be played: %v", m.name, err), ErrUnsupported}
 	}
 	var first error
-	for _, vp := range []*windows.GUID{&mfReaderAdvancedVideoProcessing, &mfReaderVideoProcessing} {
+	for _, vp := range m.opts.processing {
 		retry, err := m.tryOpen(url, vp, maxW, maxH)
 		if err == nil {
 			return nil
@@ -456,11 +486,20 @@ func (m *mfReader) tryOpen(url *uint16, vp *windows.GUID, maxW, maxH int) (retry
 	}
 	m.w, m.h = fit(dw, dh, maxW, maxH)
 	// RGB32 at the size wanted; if the reader can't resize, at its own
-	// size, scaled here.
-	if hr := m.setOutput(m.w, m.h); hr < 0 {
-		if hr := m.setOutput(0, 0); hr < 0 {
-			return true, mfOpenError(m.name, hr)
+	// size, scaled here. Each without the extras (whole pictures, the
+	// frame rate) if the reader won't have them.
+	set := int32(-1)
+sizes:
+	for _, size := range [][2]int{{m.w, m.h}, {0, 0}} {
+		for _, extras := range []bool{true, false} {
+			if set = m.setOutput(size[0], size[1], extras); set >= 0 {
+				m.tracef("output %d×%d, extras %v", size[0], size[1], extras)
+				break sizes
+			}
 		}
+	}
+	if set < 0 {
+		return true, mfOpenError(m.name, set)
 	}
 	if err := m.readOutput(); err != nil {
 		return true, err
@@ -481,6 +520,10 @@ func (m *mfReader) nativeSize() (int, int, error) {
 	}
 	mt := mfCOM{tp}
 	defer mt.release()
+	m.tracef("native type: %s", mfDescribe(mt))
+	if mt.call(mGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(unsafe.Pointer(&m.rate))) < 0 {
+		m.rate = 0
+	}
 	w, h, ok := mfFrameSize(mt)
 	if !ok {
 		return 0, 0, &mfError{m.name + " can't be played: Windows can't tell the size of its pictures", ErrUnsupported}
@@ -498,8 +541,9 @@ func (m *mfReader) nativeSize() (int, int, error) {
 	return w, h, nil
 }
 
-// setOutput asks the reader for RGB32 pictures, w×h if w > 0.
-func (m *mfReader) setOutput(w, h int) int32 {
+// setOutput asks the reader for RGB32 pictures, w×h if w > 0, and with
+// extras, as m.opts says: whole pictures, the video's frame rate.
+func (m *mfReader) setOutput(w, h int, extras bool) int32 {
 	var tp unsafe.Pointer
 	if hr, _, _ := procMFCreateMediaType.Call(uintptr(unsafe.Pointer(&tp))); int32(hr) < 0 {
 		return int32(hr)
@@ -521,6 +565,16 @@ func (m *mfReader) setOutput(w, h int) int32 {
 			return hr
 		}
 	}
+	if extras && m.opts.progressive {
+		if hr := mt.call(mSetUINT32, uintptr(unsafe.Pointer(&mfMTInterlaceMode)), mfInterlaceProgressive); hr < 0 {
+			return hr
+		}
+	}
+	if extras && m.opts.keepRate && m.rate != 0 {
+		if hr := mt.call(mSetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(m.rate)); hr < 0 {
+			return hr
+		}
+	}
 	return m.r.call(mSetCurrentMediaType, mfReaderFirstVideoStrm, 0, uintptr(mt.p))
 }
 
@@ -535,6 +589,7 @@ func (m *mfReader) readOutput() error {
 	}
 	mt := mfCOM{tp}
 	defer mt.release()
+	m.tracef("output type: %s", mfDescribe(mt))
 	var sub windows.GUID
 	if hr := mt.call(mGetGUID, uintptr(unsafe.Pointer(&mfMTSubtype)), uintptr(unsafe.Pointer(&sub))); hr < 0 || sub != mfVideoFormatRGB32 {
 		return &mfError{m.name + " can't be played: Windows gives its pictures in a format this app can't read", ErrUnsupported}
@@ -624,6 +679,9 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 		hr := m.r.call(mReadSample, mfReaderFirstVideoStrm, 0, uintptr(unsafe.Pointer(&stream)),
 			uintptr(unsafe.Pointer(&flags)), uintptr(unsafe.Pointer(&ts)), uintptr(unsafe.Pointer(&sp)))
 		sample := mfCOM{sp}
+		if m.opts.trace != nil {
+			m.traceSample(sample, flags, ts)
+		}
 		if hr < 0 {
 			sample.release()
 			return dst, 0, mfReadError(m.name, hr)
@@ -667,6 +725,39 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 		return out, time.Duration(max(ts-m.base, 0)) * 100, nil
 	}
 	return dst, 0, fmt.Errorf("%s stopped playing: Windows sent no pictures", m.name)
+}
+
+// tracef logs to m.opts.trace, if any.
+func (m *mfReader) tracef(format string, args ...any) {
+	if m.opts.trace != nil {
+		m.opts.trace(format, args...)
+	}
+}
+
+// traceSample logs what ReadSample gave.
+func (m *mfReader) traceSample(sample mfCOM, flags uint32, ts int64) {
+	if !sample.ok() {
+		m.tracef("no sample, flags %#x, at %v", flags, time.Duration(ts)*100)
+		return
+	}
+	var dur int64
+	var interlaced uint32 = 99 // not set
+	sample.call(mGetSampleDuration, uintptr(unsafe.Pointer(&dur)))
+	sample.call(mGetUINT32, uintptr(unsafe.Pointer(&mfSampleInterlaced)), uintptr(unsafe.Pointer(&interlaced)))
+	m.tracef("sample at %v for %v, flags %#x, interlaced %d", time.Duration(ts)*100, time.Duration(dur)*100, flags, interlaced)
+}
+
+// mfDescribe is a media type's subtype, size, frame rate and interlace
+// mode, for traces.
+func mfDescribe(mt mfCOM) string {
+	var sub windows.GUID
+	mt.call(mGetGUID, uintptr(unsafe.Pointer(&mfMTSubtype)), uintptr(unsafe.Pointer(&sub)))
+	var size, rate uint64
+	var il uint32 = 99 // not set
+	mt.call(mGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameSize)), uintptr(unsafe.Pointer(&size)))
+	mt.call(mGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(unsafe.Pointer(&rate)))
+	mt.call(mGetUINT32, uintptr(unsafe.Pointer(&mfMTInterlaceMode)), uintptr(unsafe.Pointer(&il)))
+	return fmt.Sprintf("subtype %08x, %d×%d, %d/%d fps, interlace mode %d", sub.Data1, size>>32, uint32(size), rate>>32, uint32(rate), il)
 }
 
 // copySample copies a sample's picture into a w×h frame.
