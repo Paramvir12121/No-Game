@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -219,35 +220,50 @@ func checkWritable(dir string) error {
 	return nil
 }
 
+// Exit codes of --uninstall-check.
+const (
+	checkAllowed    = 0
+	checkStrict     = 1 // a strict block is active
+	checkUnreadable = 3 // the database couldn't be read (2 is a crash)
+)
+
 // uninstallCheck is run by the installer/uninstaller before it stops the
 // app. It refuses (exit 1) while a strict block is active; otherwise it
 // marks a clean exit so the watchdog does not relaunch the app (exit 0).
+// When the database can't be read it refuses too (exit 3): it can't tell
+// whether a strict block is on, and breaking the database on purpose
+// mustn't be a way round one.
 func uninstallCheck() int {
 	setupLogging("nogame.log")
+	refuse := func(err error) int {
+		slog.Error("uninstall refused: can't read the database", "err", err)
+		fmt.Fprintln(os.Stderr, "No-Game can't read its database to check for a strict block:", err)
+		return checkUnreadable
+	}
 	path, err := store.DefaultPath()
 	if err != nil {
-		return 0
+		return refuse(err)
 	}
-	if _, err := os.Stat(path); err != nil {
-		return 0 // never run: nothing to protect
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return checkAllowed // never run: nothing to protect
+	} else if err != nil {
+		return refuse(err)
 	}
 	st, err := store.Open(path)
 	if err != nil {
-		slog.Error("uninstall check", "err", err)
-		return 0
+		return refuse(err)
 	}
 	defer st.Close()
 	strict, err := app.StrictActive(st, time.Now())
 	if err != nil {
-		slog.Error("uninstall check", "err", err)
-		return 0
+		return refuse(err)
 	}
 	if strict {
 		slog.Info("uninstall refused: strict block active")
-		return 1
+		return checkStrict
 	}
 	system.MarkCleanExitAll() // the running instance, not this process, is about to be stopped
-	return 0
+	return checkAllowed
 }
 
 // logPath is the log file setupLogging opened, "" if none.

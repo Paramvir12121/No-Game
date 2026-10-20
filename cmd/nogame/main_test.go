@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"nogame/internal/store"
 	"nogame/internal/system"
 )
 
@@ -134,5 +135,53 @@ func TestRunReportsAFailedRestore(t *testing.T) {
 	}
 	if !strings.Contains(string(out), "RESULT: restoring a backup was interrupted") {
 		t.Fatalf("run: %s", out)
+	}
+}
+
+// --uninstall-check lets the uninstaller go on when the app never ran, and
+// refuses when the database is there but can't be read: it can't tell
+// whether a strict block is on. It runs in a child process, as above.
+func TestUninstallCheckFailsClosed(t *testing.T) {
+	if os.Getenv("NOGAME_UNINSTALL_CHECK_TEST") != "" {
+		os.Exit(uninstallCheck())
+	}
+	dir := t.TempDir()
+	homeIn(t, dir)
+	check := func() int {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestUninstallCheckFailsClosed$")
+		cmd.Env = append(os.Environ(), "NOGAME_UNINSTALL_CHECK_TEST=1")
+		err := cmd.Run()
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) {
+			return exitErr.ExitCode()
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return 0
+	}
+	if code := check(); code != checkAllowed {
+		t.Fatalf("no database (never run): exit %d", code)
+	}
+	path, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	if code := check(); code != checkAllowed {
+		t.Fatalf("no strict block: exit %d", code)
+	}
+	for _, f := range []string{path, path + "-wal", path + "-shm"} {
+		os.Remove(f)
+	}
+	if err := os.WriteFile(path, []byte("not a database: written over it on purpose"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code := check(); code != checkUnreadable {
+		t.Fatalf("unreadable database: exit %d, want %d", code, checkUnreadable)
 	}
 }

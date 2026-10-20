@@ -204,6 +204,26 @@ func TestProtectionByPath(t *testing.T) {
 	}
 }
 
+// A game renamed to get past a rule for its name is still closed: its file
+// details keep the name. A Windows program whose details say the same is
+// left alone.
+func TestRenamedGameIsBlocked(t *testing.T) {
+	h := newHarness(model.ActionTerminate)
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 80, Exe: "renamed.exe", Original: "game.exe"}, Path: `D:\Games\renamed.exe`})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 81, Exe: "x.exe", Original: "game.exe"}, Path: `C:\Windows\System32\x.exe`})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 82, Exe: "notes.exe", Original: "notes.exe"}, Path: `D:\Apps\notes.exe`})
+	h.e.Tick()
+	if h.fake.Alive(80) {
+		t.Error("the renamed game should be closed")
+	}
+	if !h.fake.Alive(81) || !h.fake.Alive(82) {
+		t.Error("a Windows program and an unlisted one must survive")
+	}
+	if len(h.events) != 1 || h.events[0].Exe != "renamed.exe" {
+		t.Errorf("events %+v", h.events)
+	}
+}
+
 // A blocked game killed and started again before the next poll can get the
 // same PID back; it must be blocked again.
 func TestRelaunchUnderReusedPIDIsBlocked(t *testing.T) {

@@ -9,6 +9,8 @@ type other struct{}
 // New returns a controller that does nothing on unsupported platforms.
 func New() Controller { return other{} }
 
+func osFolders() folders { return folders{} }
+
 func (other) Snapshot() ([]Proc, error)            { return nil, ErrUnsupported }
 func (other) ImagePath(uint32) (string, error)     { return "", ErrUnsupported }
 func (other) CreateTime(uint32) (time.Time, error) { return time.Time{}, ErrUnsupported }

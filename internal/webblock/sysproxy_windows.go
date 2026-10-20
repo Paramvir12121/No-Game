@@ -30,6 +30,8 @@ func NewSystemProxy() SystemProxy { return winProxy{} }
 
 type winProxy struct{}
 
+var _ Reclaimer = winProxy{}
+
 func ours(url string) bool { return strings.Contains(url, "/nogame.pac") }
 
 func (winProxy) Current() (string, error) {
@@ -45,13 +47,47 @@ func (winProxy) Current() (string, error) {
 	return v, err
 }
 
-func (p winProxy) Install(pacURL string) (Upstream, error) {
+// No-Game's own key (the uninstaller removes it) records that its script
+// has been in the setting, for Reclaimer.
+const (
+	appKey         = `Software\NoGame`
+	installedValue = "WebBlockInstalled"
+)
+
+func (winProxy) InstalledBefore() bool {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appKey, registry.QUERY_VALUE)
+	if err != nil {
+		return false
+	}
+	defer k.Close()
+	v, _, err := k.GetIntegerValue(installedValue)
+	return err == nil && v != 0
+}
+
+func rememberInstalled() {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, appKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if v, _, err := k.GetIntegerValue(installedValue); err != nil || v == 0 {
+		k.SetDWordValue(installedValue, 1)
+	}
+}
+
+func (p winProxy) Install(pacURL string) (Upstream, error) { return p.install(pacURL, false) }
+
+func (p winProxy) Reclaim(pacURL string) (Upstream, error) { return p.install(pacURL, true) }
+
+// install points the setting at pacURL; over another script only if
+// reclaim is set.
+func (winProxy) install(pacURL string, reclaim bool) (Upstream, error) {
 	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettings, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return Upstream{}, err
 	}
 	defer k.Close()
-	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) {
+	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) && !reclaim {
 		return Upstream{}, ErrConflict
 	}
 	// A manual proxy stays on under the script: Windows only uses it for
@@ -65,6 +101,7 @@ func (p winProxy) Install(pacURL string) (Upstream, error) {
 	if err := k.SetStringValue("AutoConfigURL", pacURL); err != nil {
 		return Upstream{}, err
 	}
+	rememberInstalled()
 	notify()
 	return up, nil
 }

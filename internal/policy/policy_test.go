@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"nogame/internal/model"
+	"nogame/internal/platform"
 )
 
 var now = time.Date(2026, 10, 6, 10, 30, 0, 0, time.UTC) // Tuesday
@@ -52,6 +53,33 @@ func TestMatchKindsAndNoSubstring(t *testing.T) {
 	}
 }
 
+// A name rule also catches a renamed copy by the name in its file details;
+// Windows' own programs stay untouched whatever their details say.
+func TestMatchOriginalName(t *testing.T) {
+	l := map[int64]model.BlockList{1: {ID: 1, Rules: []model.BlockRule{{Value: "game.exe"}, {Value: "Notepad.exe"}}}}
+	p := Resolve(Input{Now: now, Lists: l, Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}})
+	for _, c := range []struct {
+		proc platform.Proc
+		path string
+		want bool
+	}{
+		{platform.Proc{Exe: "renamed.exe", Original: "game.exe"}, "", true},
+		{platform.Proc{Exe: "Renamed.EXE", Original: "GAME.EXE"}, `D:\Games\Renamed.exe`, true},
+		{platform.Proc{Exe: "game.exe"}, "", true},
+		{platform.Proc{Exe: "renamed.exe"}, "", false},
+		{platform.Proc{Exe: "renamed.exe", Original: "other.exe"}, "", false},
+		{platform.Proc{Exe: "pad.exe", Original: "notepad.exe"}, `C:\Users\kid\pad.exe`, true},
+		// In the Windows folder, or a system process by name: never.
+		{platform.Proc{Exe: "x.exe", Original: "game.exe"}, `C:\Windows\System32\x.exe`, false},
+		{platform.Proc{Exe: "notepad.exe", Original: "notepad.exe"}, `C:\Windows\System32\notepad.exe`, false},
+		{platform.Proc{Exe: "svchost.exe", Original: "game.exe"}, "", false},
+	} {
+		if _, ok := p.MatchProc(c.proc, c.path); ok != c.want {
+			t.Errorf("MatchProc(%+v, %q) = %v, want %v", c.proc, c.path, ok, c.want)
+		}
+	}
+}
+
 func TestStrongestActionWinsAndProtected(t *testing.T) {
 	p := Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{
 		sched(1, 1, model.ActionNotify, false), sched(2, 2, model.ActionTerminate, false),
@@ -85,6 +113,54 @@ func TestOverridesAndStrict(t *testing.T) {
 	p = Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}, Overrides: expired})
 	if p.Empty() {
 		t.Fatal("expired override must not apply")
+	}
+}
+
+// Overrides the app couldn't have made (dated in the future, or longer
+// than a day) are ignored; Pause all's rows dated at the epoch still work.
+func TestImplausibleOverridesIgnored(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		created, until time.Time
+		want           bool // the override applies
+	}{
+		{"made now", now, now.Add(30 * time.Minute), true},
+		{"made a minute late (clock leeway)", now.Add(50 * time.Second), now.Add(time.Hour), true},
+		{"a day long", now.Add(-time.Hour), now.Add(23 * time.Hour), true},
+		{"dated in the future", now.Add(time.Hour), now.Add(2 * time.Hour), false},
+		{"longer than a day", now.Add(-time.Hour), now.Add(24 * time.Hour), false},
+		{"for years", now, now.AddDate(10, 0, 0), false},
+		{"pause all, epoch", time.Unix(0, 0), now.Add(30 * time.Minute), true},
+		{"pause all, epoch, a day", time.Unix(0, 0), now.Add(24 * time.Hour), true},
+		{"epoch, for years", time.Unix(0, 0), now.AddDate(10, 0, 0), false},
+		{"no date, for years", time.Time{}, now.AddDate(10, 0, 0), false},
+	} {
+		ov := []model.Override{{Source: model.SourceSchedule, SourceID: 1, CreatedAt: c.created, Until: c.until}}
+		p := Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}, Overrides: ov})
+		if got := len(p.Overridden) == 1 && p.Empty(); got != c.want {
+			t.Errorf("%s: override applies = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A strict block closes programs whatever action its schedule or "Focus
+// now" names: minimising or notifying is easy to get round.
+func TestStrictAlwaysCloses(t *testing.T) {
+	for _, a := range []model.Action{model.ActionMinimize, model.ActionNotify} {
+		p := Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, a, true)}})
+		if d, ok := p.Match("steam.exe", ""); !ok || d.Action != model.ActionTerminate {
+			t.Errorf("strict %s schedule: %+v, %v", a, d, ok)
+		}
+		m := &ManualInput{ListID: 2, Action: a, Until: now.Add(time.Hour), Strict: true}
+		p = Resolve(Input{Now: now, Lists: lists(), Manual: m})
+		if d, ok := p.Match("discord.exe", ""); !ok || d.Action != model.ActionTerminate {
+			t.Errorf("strict %s Focus now: %+v, %v", a, d, ok)
+		}
+		// Not strict, the action stays.
+		p = Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, a, false)}})
+		if d, _ := p.Match("steam.exe", ""); d.Action != a {
+			t.Errorf("%s schedule: %+v", a, d)
+		}
 	}
 }
 
@@ -220,7 +296,8 @@ func TestRuleWarning(t *testing.T) {
 	if err := os.WriteFile(notepad, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("SystemRoot", root)
+	restore := platform.SetWindowsFolder(root)
+	defer func() { restore() }()
 	for _, c := range []struct {
 		kind  model.RuleKind
 		value string
@@ -275,7 +352,8 @@ func TestRuleWarning(t *testing.T) {
 	}
 
 	// A pattern for the real Windows folder.
-	t.Setenv("SystemRoot", `C:\Windows`)
+	restore()
+	restore = platform.SetWindowsFolder(`C:\Windows`)
 	if w := RuleWarning(model.RuleGlob, `C:\Windows\System32\*.exe`); !strings.Contains(w, "Windows folder") {
 		t.Errorf("System32 pattern: %q", w)
 	}
