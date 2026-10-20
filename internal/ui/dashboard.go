@@ -167,7 +167,7 @@ func newDashPage(u *UI) *dashPage {
 	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
 		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(container.NewCenter(p.lock),
 			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full)),
-			container.New(&musicSlot{}, p.music.obj)))
+			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
 	return p
@@ -1173,22 +1173,36 @@ func (l firstDrawnLast) MinSize(objs []fyne.CanvasObject) fyne.Size {
 // narrowest arrangement, so the bar never makes the window wider.
 type musicSlot struct{}
 
+// musicSlot centres the music bar, and the background video's button
+// right after it when it shows (the two centred together).
 func (musicSlot) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	for _, o := range objs {
-		w := min(size.Width-16, musicBarMaxW)
-		h := o.MinSize().Height
-		o.Move(fyne.NewPos((size.Width-w)/2, (size.Height-h)/2))
-		o.Resize(fyne.NewSize(w, h))
+	bar := objs[0]
+	extra := float32(0)
+	if len(objs) > 1 && objs[1].Visible() {
+		extra = objs[1].MinSize().Width + musicSlotGap
+	}
+	w := min(size.Width-16-extra, musicBarMaxW)
+	h := bar.MinSize().Height
+	x := (size.Width - w - extra) / 2
+	bar.Move(fyne.NewPos(x, (size.Height-h)/2))
+	bar.Resize(fyne.NewSize(w, h))
+	if extra > 0 {
+		b := objs[1].MinSize()
+		objs[1].Move(fyne.NewPos(x+w+musicSlotGap, (size.Height-b.Height)/2))
+		objs[1].Resize(b)
 	}
 }
 
+const musicSlotGap = 10
+
 func (musicSlot) MinSize(objs []fyne.CanvasObject) fyne.Size {
 	var s fyne.Size
-	for _, o := range objs {
-		if o.Visible() {
-			m := o.MinSize()
-			s = fyne.NewSize(max(s.Width, m.Width+16), max(s.Height, m.Height))
-		}
+	if m := objs[0]; m.Visible() {
+		s = fyne.NewSize(m.MinSize().Width+16, m.MinSize().Height)
+	}
+	if len(objs) > 1 && objs[1].Visible() {
+		b := objs[1].MinSize()
+		s = fyne.NewSize(s.Width+b.Width+musicSlotGap, max(s.Height, b.Height))
 	}
 	return s
 }

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -24,6 +25,7 @@ import (
 	"nogame/internal/model"
 	"nogame/internal/sound"
 	"nogame/internal/stats"
+	"nogame/internal/video"
 )
 
 type page interface {
@@ -78,6 +80,8 @@ type UI struct {
 
 	awayPending bool // welcomeBack waits for the window to be opened
 	trayItems   []*fyne.MenuItem
+
+	video *videoCtl // when the background video plays (videobg.go)
 }
 
 // Notifier shows Fyne desktop notifications from any goroutine.
@@ -107,6 +111,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.w.SetCloseIntercept(u.hide)
 
+	u.video = newVideoCtl(u) // its dock button sits by the music player
 	u.dash = newDashPage(u)
 	u.tasks = newTasksPage(u)
 	u.sched = newSchedPage(u)
@@ -276,14 +281,20 @@ func (u *UI) setBackground(path string) {
 	})
 }
 
-// onDropped handles files dropped on the window: an image becomes the
-// background, and songs and folders of songs are added to the music.
+// onDropped handles files dropped on the window: an image or a video (an
+// animated GIF too) becomes the background, and songs and folders of songs
+// are added to the music.
 func (u *UI) onDropped(_ fyne.Position, uris []fyne.URI) {
 	var songs []string
 	background := false
 	for _, uri := range uris {
 		p := localPath(uri)
 		switch {
+		case video.IsVideo(p) && (strings.ToLower(filepath.Ext(p)) != ".gif" || video.Animated(p)):
+			if !background {
+				u.chooseVideoFile(p)
+				background = true
+			}
 		case app.IsBackgroundFile(p):
 			if !background {
 				u.setBackground(p)
@@ -318,6 +329,9 @@ func localPath(uri fyne.URI) string {
 func (u *UI) applyAppearance() {
 	st := u.svc.Settings()
 	u.bg.apply(st)
+	if u.video != nil {
+		u.video.update()
+	}
 	restyleGlass(st.GlassBlur)
 }
 
@@ -350,6 +364,7 @@ func (u *UI) Show() {
 	u.w.Show()
 	u.w.RequestFocus()
 	u.refreshAll()
+	u.video.update()
 	if u.awayPending {
 		u.askAway()
 	}
@@ -358,6 +373,7 @@ func (u *UI) Show() {
 func (u *UI) hide() {
 	u.visible = false
 	u.w.Hide()
+	u.video.update() // nothing to see: paused
 }
 
 // Run starts the event loop (blocking).
@@ -416,12 +432,14 @@ func (u *UI) onEvent(e app.Event) {
 	switch e.Kind {
 	case app.EvMusic:
 		u.music.libraryChanged()
-	case app.EvFocus: // the music follows the timer, window open or not
+	case app.EvFocus: // the music (and a background video) follow the timer, window open or not
 		fs := e.Focus
 		if fs.Phase == "" { // an event without the timer's state
 			fs = u.svc.Focus()
 		}
 		u.music.followTimer(fs)
+		u.video.followTimer(fs)
+		u.video.update()
 	case app.EvSettings:
 		u.music.timerSettingChanged()
 	case app.EvAway:
@@ -505,6 +523,7 @@ func (u *UI) clock() {
 			}
 			if tray {
 				u.updateTray()
+				u.video.update() // on battery, another app full screen…
 			}
 		})
 	}

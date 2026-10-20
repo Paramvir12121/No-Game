@@ -93,3 +93,13 @@ func frame(dst *image.RGBA, w, h int) *image.RGBA {
 	}
 	return image.NewRGBA(image.Rect(0, 0, w, h))
 }
+
+// Animated reports whether a GIF has more than one frame (one frame is a
+// still image).
+func Animated(path string) bool {
+	d, err := openGIF(path, 1, 1)
+	if err != nil {
+		return false
+	}
+	return len(d.(*gifDecoder).g.Image) > 1
+}
