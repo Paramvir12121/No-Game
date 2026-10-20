@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -196,17 +197,20 @@ func TestCheckedFormKeepsInputOnError(t *testing.T) {
 	title := widget.NewEntry()
 	var pws []string
 	saved := false
-	d := newCheckedForm("New block", "Save", []*widget.FormItem{widget.NewFormItem("Title", title)}, func(pw string) error {
-		pws = append(pws, pw)
+	st := u.svc.Settings()
+	st.ChallengeLen = 10
+	u.svc.SaveSettings(st, "")
+	d := newCheckedForm("New block", "Save", []*widget.FormItem{widget.NewFormItem("Title", title)}, func(tok string) error {
+		pws = append(pws, tok)
 		switch {
 		case title.Text == "":
 			return errors.New("a schedule needs a title")
-		case pw != "1234":
-			return app.ErrPassword
+		case tok == "":
+			return &app.NeedUnlock{Action: app.ActChange}
 		}
 		saved = true
 		return nil
-	}, u.w)
+	}, u.svc, u.w)
 	d.Show()
 	test.Tap(dialogButton(t, u, "Save"))
 	if c.Overlays().Top() == nil {
@@ -222,45 +226,74 @@ func TestCheckedFormKeepsInputOnError(t *testing.T) {
 		t.Fatalf("the error should show in the form: %q", shown)
 	}
 	title.SetText("Study")
+	form := c.Overlays().Top()
 	test.Tap(dialogButton(t, u, "Save"))
-	pw, _ := c.Focused().(*widget.Entry)
-	if c.Overlays().Top() == nil || pw == nil || !pw.Password {
-		t.Fatal("the form asks for the password and focuses it")
+	unlock := c.Overlays().Top()
+	if unlock == form || saved {
+		t.Fatal("an unlock is asked for over the form")
 	}
-	test.Type(pw, "0000")
-	pressKey(c, fyne.KeyReturn)
-	if c.Overlays().Top() == nil || saved || pw.Text != "" {
-		t.Fatalf("a wrong password keeps the form open: saved=%v", saved)
+	typed, _ := c.Focused().(*noPasteEntry)
+	if typed == nil {
+		t.Fatal("the field to type in has the focus")
 	}
-	test.Type(pw, "1234")
+	set := ""
+	for _, txt := range deepFind[*canvas.Text](unlock) {
+		if txt.TextSize == 17 { // the set's lines, not the title
+			set += strings.ReplaceAll(txt.Text, " ", "")
+		}
+	}
+	test.Type(typed, set)
 	pressKey(c, fyne.KeyReturn)
-	if !saved || c.Overlays().Top() != nil || title.Text != "Study" {
-		t.Fatalf("saved with the right password and closed: %v %q", saved, pws)
+	if !saved || c.Overlays().Top() != nil || title.Text != "Study" || pws[len(pws)-1] == "" {
+		t.Fatalf("saved with the unlock and closed: %v %q", saved, pws)
 	}
 }
 
-// A wrong password keeps the password dialog open to try again; the right
-// one does the action and closes it.
-func TestPasswordDialogStaysOpenOnAWrongPassword(t *testing.T) {
+// A wrong password keeps the unlock dialog open to try again; the right
+// one does the action and closes it. A mistyped character brings a new
+// set to type.
+func TestUnlockDialogStaysOpenOnAWrongPassword(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
+	st := u.svc.Settings()
+	st.Password, st.ChallengeLen, st.RequireReason = "1234", 10, true
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
 	done := 0
-	withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error {
-		if pw != "1234" {
-			return app.ErrPassword
+	withUnlock(u.w, u.svc, "Stop the focus session", func(tok string) error {
+		if tok == "" {
+			return &app.NeedUnlock{Action: app.ActStopFocus}
 		}
 		done++
 		return nil
 	})
-	pw := deepFind[*widget.Entry](u.w.Canvas().Overlays().Top())[0]
-	test.Type(pw, "nope")
-	test.Tap(dialogButton(t, u, "OK"))
+	top := u.w.Canvas().Overlays().Top()
+	typed := deepFind[*noPasteEntry](top)[0]
+	test.Type(typed, "~") // never in a set
+	if typed.Text != "" || !strings.Contains(dialogError(u), "new set") {
+		t.Fatalf("a wrong character: %q, %q", typed.Text, dialogError(u))
+	}
+	answerUnlock(t, u, "nope")
 	if u.w.Canvas().Overlays().Top() == nil || done != 0 || !strings.Contains(dialogError(u), "Wrong password") {
 		t.Fatalf("a wrong password: open=%v done=%d error=%q", u.w.Canvas().Overlays().Top() != nil, done, dialogError(u))
 	}
-	test.Type(pw, "1234")
-	test.Tap(dialogButton(t, u, "OK"))
+	answerUnlock(t, u, "1234")
 	if done != 1 || u.w.Canvas().Overlays().Top() != nil {
-		t.Fatalf("the right password: done=%d, still open=%v", done, u.w.Canvas().Overlays().Top() != nil)
+		t.Fatalf("the right password: done=%d, still open=%v, error %q", done, u.w.Canvas().Overlays().Top() != nil, dialogError(u))
+	}
+	if us, _ := u.svc.Unlocks(time.Now().Add(-time.Hour)); len(us) != 1 || us[0].Label != "Stop the focus session" {
+		t.Fatalf("recorded: %+v", us)
+	}
+}
+
+// What must be typed can't be pasted.
+func TestNoPasteEntry(t *testing.T) {
+	u := newTestUI(t)
+	e := newNoPasteEntry()
+	u.w.Clipboard().SetContent("pasted")
+	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.w.Clipboard()})
+	if e.Text != "" {
+		t.Fatalf("pasted %q", e.Text)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
 	"nogame/assets"
 	"nogame/internal/app"
@@ -48,6 +49,7 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relaxProtection(t, svc)
 	if _, err := svc.QuickAdd("Read chapter 4 #french !2 ~3 today 9pm"); err != nil {
 		t.Fatal(err)
 	}
@@ -924,8 +926,8 @@ func TestSettingsSaveAfterImportKeepsImportedPassword(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := u.settings
-	if p.password.Text != "1234" || !p.requirePw.Checked {
-		t.Fatalf("the form should show the imported password: %q, %v", p.password.Text, p.requirePw.Checked)
+	if p.password.Text != "" || p.password.PlaceHolder == "No password" || !p.requirePw.Checked {
+		t.Fatalf("the form should say a password is set, not show it: %q %q, %v", p.password.Text, p.password.PlaceHolder, p.requirePw.Checked)
 	}
 	p.goal.SetText("90")
 	p.save()
@@ -1113,4 +1115,48 @@ func TestHomeFitsSmallScreens(t *testing.T) {
 		u.w.Resize(fyne.NewSize(1280, 680))
 		noOverlap(t, d, fmt.Sprintf("clock %d%% in 1280×680", size))
 	}
+}
+
+// relaxProtection sets the protection as it was before it could be tuned
+// (no characters to type, no reason, no waits): only the tests of those
+// set them.
+func relaxProtection(t *testing.T, svc *app.Service) {
+	t.Helper()
+	st := svc.Settings()
+	st.ChallengeLen, st.RequireReason, st.ProtectLeadMin, st.CoolOffMin, st.StrictCoolOffMin = 0, false, 0, 0, 0
+	st.LimitsNextDay = false
+	if err := svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// answerUnlock fills in the unlock dialog on top (the characters shown,
+// the password pw, a reason) and presses Unlock.
+func answerUnlock(t *testing.T, u *UI, pw string) {
+	t.Helper()
+	top := u.w.Canvas().Overlays().Top()
+	if top == nil {
+		t.Fatal("no unlock is asked for")
+	}
+	set := ""
+	for _, txt := range deepFind[*canvas.Text](top) {
+		if txt.TextSize == 17 { // the set's lines
+			set += strings.ReplaceAll(txt.Text, " ", "")
+		}
+	}
+	for _, e := range deepFind[*noPasteEntry](top) {
+		if e.Password {
+			e.SetText("")
+			test.Type(e, pw)
+		} else {
+			e.SetText("")
+			test.Type(e, set)
+		}
+	}
+	for _, e := range deepFind[*widget.Entry](top) {
+		if strings.HasPrefix(e.PlaceHolder, "Why") {
+			e.SetText("a reason that is long enough")
+		}
+	}
+	test.Tap(dialogButton(t, u, "Unlock"))
 }

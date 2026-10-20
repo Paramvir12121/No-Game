@@ -264,12 +264,12 @@ func (p *schedPage) refreshList(scheds []model.Schedule, now time.Time) {
 		meta.Wrapping = fyne.TextWrapWord
 		edit := widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), func() { p.editDialog(sc) })
 		skip := widget.NewButton("Skip today", func() {
-			withPassword(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
+			withUnlock(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
 		})
 		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
 			showConfirm("Delete schedule block", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
-					withPassword(p.u.w, p.u.svc, "Delete an active schedule block", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
+					withUnlock(p.u.w, p.u.svc, "Delete an active schedule block", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
 			}, p.u.w)
 		})
@@ -417,7 +417,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 		}
 		_, err := svc.SaveSchedule(sc, pw)
 		return err
-	}, p.u.w)
+	}, svc, p.u.w)
 	d.Resize(fyne.NewSize(620, 1)) // as tall as its content
 	d.Show()
 }

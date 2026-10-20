@@ -46,6 +46,7 @@ func newFlowUI(t *testing.T) (*UI, *flowClock) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relaxProtection(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())

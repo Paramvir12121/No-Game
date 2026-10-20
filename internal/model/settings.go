@@ -240,7 +240,7 @@ func (s *Settings) Sanitize() {
 	clamp(&s.CoolOffMin, 0, 24*60, d.CoolOffMin)
 	clamp(&s.StrictCoolOffMin, 0, 7*24*60, d.StrictCoolOffMin)
 	clamp(&s.ChallengeLen, 0, 200, d.ChallengeLen)
-	clamp(&s.ChallengeMaxLen, s.ChallengeLen, 300, max(d.ChallengeMaxLen, s.ChallengeLen))
+	clamp(&s.ChallengeMaxLen, 0, 300, d.ChallengeMaxLen) // below ChallengeLen, that is the length
 	clamp(&s.ReasonMinWords, 1, 20, d.ReasonMinWords)
 	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
 		s.ClockSize = ClockMedium

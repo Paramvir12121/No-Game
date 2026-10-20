@@ -209,7 +209,7 @@ func newListsPage(u *UI) *listsPage {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected
-				withPassword(u.w, u.svc, "Delete an active list", func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
+				withUnlock(u.w, u.svc, "Delete an active list", func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
 			}
 		}, u.w)
 	})
@@ -620,7 +620,7 @@ func (p *listsPage) saveThen(then func()) {
 		return
 	}
 	l.Name, l.Color, l.Rules = p.name.Text, p.color.Selected, p.rules
-	withPassword(p.u.w, p.u.svc, "Change an active list", func(pw string) error {
+	withUnlock(p.u.w, p.u.svc, "Change an active list", func(pw string) error {
 		_, err := p.u.svc.SaveBlockList(l, pw)
 		if err == nil {
 			p.setDirty(false)

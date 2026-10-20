@@ -441,7 +441,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
-		withPassword(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
+		withUnlock(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
 	})
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
@@ -880,7 +880,7 @@ func (p *dashPage) refreshBlocking() {
 	if _, ok := p.u.svc.ManualFocus(); ok {
 		p.focusNowBtn.SetText("Stop focus now")
 		p.focusNowBtn.OnTapped = func() {
-			withPassword(p.u.w, p.u.svc, "Stop focus now", p.u.svc.StopManualFocus)
+			withUnlock(p.u.w, p.u.svc, "Stop focus now", p.u.svc.StopManualFocus)
 		}
 	} else {
 		p.focusNowBtn.SetText("Focus now…")
@@ -1030,11 +1030,7 @@ func (p *dashPage) pauseDialog() {
 	}
 	mins := widget.NewSelectEntry([]string{"5", "10", "15", "30"})
 	mins.SetText(fmt.Sprint(min(10, st.MaxOverrideMin)))
-	pw := widget.NewPasswordEntry()
 	items := []*widget.FormItem{widget.NewFormItem("Minutes", mins)}
-	if st.RequirePassword && st.Password != "" {
-		items = append(items, widget.NewFormItem("Password", pw))
-	}
 	budget := "unlimited"
 	if st.DailyOverrideBudget > 0 {
 		budget = fmt.Sprintf("%d per day", st.DailyOverrideBudget)
@@ -1044,7 +1040,9 @@ func (p *dashPage) pauseDialog() {
 	items = append(items, widget.NewFormItem("", hint))
 	showForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
 		if ok {
-			showErr(p.u.w, svc.PauseAll(atoi(mins.Text, 0), pw.Text))
+			n := atoi(mins.Text, 0)
+			withUnlock(p.u.w, svc, fmt.Sprintf("Pause blocking for %d minutes", min(n, st.MaxOverrideMin)),
+				func(tok string) error { return svc.PauseAll(n, tok) })
 		}
 	}, p.u.w)
 }

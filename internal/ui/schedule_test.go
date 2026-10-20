@@ -81,7 +81,7 @@ func TestBlockEditorAsksForThePassword(t *testing.T) {
 	if err := u.svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
-	if !u.svc.PasswordNeeded() {
+	if len(u.svc.Policy().Active) == 0 {
 		t.Skip("the block isn't active")
 	}
 	u.sched.editDialog(sc)
@@ -98,18 +98,16 @@ func TestBlockEditorAsksForThePassword(t *testing.T) {
 			c.SetChecked(false)
 		}
 	}
+	editor := u.w.Canvas().Overlays().Top()
 	test.Tap(dialogButton(t, u, "Save"))
-	pw, _ := u.w.Canvas().Focused().(*widget.Entry)
-	if pw == nil || !pw.Password || dialogError(u) == "" {
-		t.Fatalf("asks for the password in the editor; error %q", dialogError(u))
+	if pw, _ := u.w.Canvas().Focused().(*noPasteEntry); pw == nil || !pw.Password || u.w.Canvas().Overlays().Top() == editor {
+		t.Fatal("asks for an unlock over the editor")
 	}
-	test.Type(pw, "0000")
-	test.Tap(dialogButton(t, u, "Save"))
-	if dialogError(u) != "Wrong password" || entryWith(t, u, "Later") == nil {
+	answerUnlock(t, u, "0000")
+	if dialogError(u) != "Wrong password" {
 		t.Fatalf("wrong password: %q", dialogError(u))
 	}
-	test.Type(pw, "1234")
-	test.Tap(dialogButton(t, u, "Save"))
+	answerUnlock(t, u, "1234")
 	if u.w.Canvas().Overlays().Top() != nil {
 		t.Fatalf("saved with the password; error %q", dialogError(u))
 	}

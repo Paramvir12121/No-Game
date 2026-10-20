@@ -578,6 +578,7 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relaxProtection(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.Show()
 	p := u.lists

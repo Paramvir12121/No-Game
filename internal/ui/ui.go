@@ -479,6 +479,8 @@ func (u *UI) onEvent(e app.Event) {
 		u.music.timerSettingChanged()
 	case app.EvAway:
 		u.welcomeBack(e.Away)
+	case app.EvPending:
+		u.settings.refreshPending()
 	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {
@@ -528,6 +530,10 @@ func (u *UI) onEvent(e app.Event) {
 	case app.EvTime:
 		u.stats.log.refresh()
 		u.dash.refresh()
+	case app.EvUnlocks:
+		if u.current == pageStats {
+			u.stats.refreshSoon()
+		}
 	}
 }
 
@@ -742,28 +748,26 @@ func (u *UI) askAway() {
 	}, u.w).Show()
 }
 
-// requestQuit enforces strict mode and the password before quitting.
+// requestQuit enforces strict mode and asks for an unlock before
+// quitting: nothing blocks once the app is closed.
 func (u *UI) requestQuit() {
 	err := u.svc.CanQuit("")
+	var need *app.NeedUnlock
 	switch {
 	case err == nil:
 		u.quit()
 	case errors.Is(err, app.ErrStrict):
 		u.Show()
-		showInfo("Strict block active", "No-Game can't be closed until the strict block ends.", u.w)
-	case errors.Is(err, app.ErrPassword):
+		showInfo("Strict block", "No-Game can't be closed while a strict block is on, paused or about to start.", u.w)
+	case errors.As(err, &need):
 		u.Show()
-		pw := widget.NewPasswordEntry()
-		showForm("Quit No-Game", "Quit", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, func(ok bool) {
-			if !ok {
-				return
-			}
-			if err := u.svc.CanQuit(pw.Text); err != nil {
+		showUnlock(u.w, u.svc, need.Action, "Quit No-Game", func(tok string) {
+			if err := u.svc.CanQuit(tok); err != nil {
 				showErr(u.w, err)
 				return
 			}
 			u.quit()
-		}, u.w)
+		})
 	default:
 		showErr(u.w, err)
 	}

@@ -104,35 +104,11 @@ func showErr(w fyne.Window, err error) {
 	if len(msg) > 0 {
 		msg = strings.ToUpper(msg[:1]) + msg[1:]
 	}
-	showInfo("Can't do that", msg, w)
-}
-
-// withPassword runs fn("") and, if the service answers that the password
-// is needed, asks for it and runs fn again.
-func withPassword(w fyne.Window, svc *app.Service, title string, fn func(pw string) error) {
-	err := fn("")
-	if !errors.Is(err, app.ErrPassword) {
-		showErr(w, err)
+	if errors.Is(err, app.ErrQueued) { // not a refusal: it waits
+		showInfo("The change waits", msg+".", w)
 		return
 	}
-	pw := widget.NewPasswordEntry()
-	pw.SetPlaceHolder("Password")
-	d := newForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, nil, w)
-	pw.OnSubmitted = func(string) { d.answer(true) }
-	// A wrong password (or another refusal) keeps the dialog open to try
-	// again, instead of closing it and losing the action.
-	d.check = func() error {
-		err := fn(pw.Text)
-		if errors.Is(err, app.ErrPassword) {
-			pw.SetText("")
-			w.Canvas().Focus(pw)
-			return fmt.Errorf("wrong password")
-		}
-		return err
-	}
-	d.Resize(fyne.NewSize(360, 180))
-	d.Show()
-	w.Canvas().Focus(pw)
+	showInfo("Can't do that", msg, w)
 }
 
 // clock renders a countdown "MM:SS" or "H:MM:SS".

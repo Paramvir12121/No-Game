@@ -162,7 +162,7 @@ func (u *UI) confirmRestore(path string, info app.BackupInfo) {
 		if !ok {
 			return
 		}
-		withPassword(u.w, u.svc, "Password", func(pw string) error {
+		withUnlock(u.w, u.svc, "Password", func(pw string) error {
 			if err := u.svc.CanRestore(pw); err != nil {
 				return err
 			}

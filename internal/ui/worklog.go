@@ -154,7 +154,7 @@ func (l *workLog) addTimeDialog() {
 			return err
 		}
 		return l.u.svc.AddManualEntry(id, at, time.Duration(atoi(mins.Text, 0))*time.Minute)
-	}, l.u.w).Show()
+	}, l.u.svc, l.u.w).Show()
 }
 
 // addTimeDefaults is the date and start Add time suggests: an hour ago, on
@@ -173,7 +173,7 @@ var interruptReasons = []string{"Phone", "Got distracted", "Someone interrupted"
 func (u *UI) stopFocusDialog() {
 	fs := u.svc.Focus()
 	stop := func(reason string) {
-		withPassword(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
+		withUnlock(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
 	}
 	if fs.Phase != model.PhaseFocus || fs.Mode == focus.ModeFlow { // Flow focus has no set end to stop short of
 		stop("")

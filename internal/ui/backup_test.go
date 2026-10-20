@@ -102,20 +102,17 @@ func TestSettingsBackUpAndRestore(t *testing.T) {
 	}
 	u.readBackup(zipPath)
 	test.Tap(dialogButton(t, u, "Restore"))
-	pw := deepFind[*widget.Entry](u.w.Canvas().Overlays().Top())
-	if len(pw) != 1 || !pw[0].Password {
+	if pw := deepFind[*noPasteEntry](u.w.Canvas().Overlays().Top()); len(pw) != 1 || !pw[0].Password {
 		t.Fatal("the password should be asked for")
 	}
-	test.Type(pw[0], "nope")
-	test.Tap(dialogButton(t, u, "OK"))
+	answerUnlock(t, u, "nope")
 	if !strings.Contains(dialogError(u), "Wrong password") {
 		t.Fatalf("a wrong password: %q", dialogError(u))
 	}
 	if _, err := os.Stat(staged); err == nil || *restarts != 0 {
 		t.Fatal("a wrong password must not stage the restore")
 	}
-	test.Type(pw[0], "1234")
-	test.Tap(dialogButton(t, u, "OK"))
+	answerUnlock(t, u, "1234")
 	if _, err := os.Stat(filepath.Join(staged, "nogame.db")); err != nil {
 		t.Fatalf("the backup should be staged: %v", err)
 	}
