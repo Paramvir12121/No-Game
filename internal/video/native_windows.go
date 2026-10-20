@@ -391,7 +391,7 @@ type mfReader struct {
 	crop       image.Rectangle
 	tmp        *image.RGBA // crop before scaling, when it isn't w×h
 
-	base     int64 // the first frame's time, in 100 ns
+	base     int64 // subtracted from frame times, in 100 ns (see next)
 	haveBase bool
 	ended    bool // the last frame was given; until Rewind
 }
@@ -607,6 +607,10 @@ func (m *mfReader) rewind() error {
 	return nil
 }
 
+// mfLateStart: a first frame later than this (1 s, in 100 ns) means the
+// stream starts late, rather than a frame being left out.
+const mfLateStart = 10_000_000
+
 func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if m.ended {
 		return dst, 0, io.EOF
@@ -650,8 +654,15 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 			return dst, 0, err
 		}
 		m.ended = flags&mfReaderFlagEndOfStream != 0
+		// Times are the video's own: a decoder that leaves out a first
+		// frame (Windows' VP9 one does) mustn't move the rest earlier.
+		// Only a stream that starts well after 0 (cut from a longer
+		// recording) is brought back to 0, or it would wait that long.
 		if !m.haveBase {
-			m.base, m.haveBase = ts, true
+			if ts > mfLateStart {
+				m.base = ts
+			}
+			m.haveBase = true
 		}
 		return out, time.Duration(max(ts-m.base, 0)) * 100, nil
 	}
