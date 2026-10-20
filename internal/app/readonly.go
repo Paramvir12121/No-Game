@@ -5,12 +5,15 @@ import (
 
 	"nogame/internal/model"
 	"nogame/internal/policy"
+	"nogame/internal/schedule"
 	"nogame/internal/store"
 )
 
-// StrictActive reports whether a strict block is active at now, reading
-// the database without side effects. The installer and uninstaller use it
-// (through --uninstall-check) while the app itself may still be running.
+// StrictActive reports whether a strict block is protected at now: on, or
+// starting within Settings.ProtectLeadMin (strict blocks can't be paused),
+// reading the database without side effects. The installer and
+// uninstaller use it (through --uninstall-check) while the app itself may
+// still be running.
 func StrictActive(st *store.Store, now time.Time) (bool, error) {
 	scheds, err := st.Schedules()
 	if err != nil {
@@ -33,5 +36,23 @@ func StrictActive(st *store.Store, now time.Time) (bool, error) {
 	if ok, err := st.GetJSON(kvManual, &m); err == nil && ok {
 		in.Manual = &m
 	}
-	return policy.Resolve(in).Strict(), nil
+	if policy.Resolve(in).Strict() {
+		return true, nil
+	}
+	set, err := st.Settings()
+	if err != nil {
+		return false, err
+	}
+	lead := time.Duration(set.ProtectLeadMin) * time.Minute
+	for _, sc := range scheds {
+		if !sc.Strict {
+			continue
+		}
+		for _, w := range schedule.Windows(sc, now, now.Add(lead)) {
+			if w.End.After(now) && w.Start.Before(now.Add(lead)) {
+				return true, nil
+			}
+		}
+	}
+	return false, nil
 }

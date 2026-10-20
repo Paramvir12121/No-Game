@@ -328,6 +328,18 @@ func TestStrictActiveReadOnly(t *testing.T) {
 	if on, _ := StrictActive(e.st, e.now.Add(31*time.Minute)); on {
 		t.Fatal("expired strict block must not count")
 	}
+	// A strict block about to start counts (within the protected hour).
+	if _, err := e.s.SaveSchedule(model.Schedule{Title: "Later", DaysMask: model.AllDays, StartMin: 11 * 60, EndMin: 12 * 60,
+		BlockListID: g.ID, Enabled: true, Strict: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	if on, _ := StrictActive(e.st, e.now.Add(31*time.Minute)); on {
+		t.Fatal("protection lead 0 (the test env): 10:30 is too early")
+	}
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin = 60 })
+	if on, _ := StrictActive(e.st, e.now.Add(31*time.Minute)); !on {
+		t.Fatal("10:30, before an 11:00 strict block: protected")
+	}
 }
 
 // TestConcurrentUse runs the engine goroutines while the "UI" calls the API.
