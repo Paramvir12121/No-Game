@@ -326,6 +326,41 @@ func coversMonitor(hwnd uintptr) bool {
 
 // d3dFullScreen asks the shell whether an exclusive full-screen game or
 // presentation mode is on.
+var (
+	procGetSystemPowerStatus = kernel32.NewProc("GetSystemPowerStatus")
+	procSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+)
+
+// systemPowerStatus is SYSTEM_POWER_STATUS.
+type systemPowerStatus struct {
+	ACLineStatus        byte // 0 offline (battery), 1 online, 255 unknown
+	BatteryFlag         byte // 128: no battery
+	BatteryLifePercent  byte
+	SystemStatusFlag    byte
+	BatteryLifeTime     uint32
+	BatteryFullLifeTime uint32
+}
+
+// OnBattery: the AC line is off (a desktop with no battery says online).
+func (Windows) OnBattery() bool {
+	var s systemPowerStatus
+	if r, _, _ := procGetSystemPowerStatus.Call(uintptr(unsafe.Pointer(&s))); r == 0 {
+		return false
+	}
+	return s.ACLineStatus == 0
+}
+
+// ReduceMotion: Settings > Accessibility > Visual effects > Animation
+// effects is off (SPI_GETCLIENTAREAANIMATION).
+func (Windows) ReduceMotion() bool {
+	const spiGetClientAreaAnimation = 0x1042
+	var on int32 = 1
+	if r, _, _ := procSystemParametersInfo.Call(spiGetClientAreaAnimation, 0, uintptr(unsafe.Pointer(&on)), 0); r == 0 {
+		return false
+	}
+	return on == 0
+}
+
 func d3dFullScreen() bool {
 	if procQueryNotifyState.Find() != nil {
 		return false

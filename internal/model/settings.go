@@ -1,5 +1,7 @@
 package model
 
+import "slices"
+
 // Theme choices for the UI.
 const (
 	ThemeSystem = "system"
@@ -25,6 +27,10 @@ type Settings struct {
 	// MusicWhen says.
 	MusicWithTimer bool   `json:"music_with_timer"`
 	MusicWhen      string `json:"music_when"`
+	// VideoWithTimer lets the timer play and pause a background video, as
+	// VideoWhen says.
+	VideoWithTimer bool   `json:"video_with_timer"`
+	VideoWhen      string `json:"video_when"`
 	// TimerMode is the timer on Home: Pomodoro, or Flow (focus counts up
 	// and earns break time). ScheduleTimer is the one schedule blocks start.
 	TimerMode     string `json:"timer_mode"`
@@ -70,10 +76,16 @@ type Settings struct {
 
 	// Appearance
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
-	BackgroundDim   int    `json:"background_dim"`   // 0–80 % darkening so text stays readable
-	GlassBlur       bool   `json:"glass_blur"`       // frosted-glass panels
-	Clock12h        bool   `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
-	ClockSize       int    `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
+	// Images used before, newest first (the current one included), to
+	// pick again in Settings: up to MaxRecentBackgrounds.
+	RecentBackgrounds []string `json:"recent_backgrounds"`
+	BackgroundVideo   string   `json:"background_video"` // file in the data dir; "" = none
+	BackgroundShow    string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
+	VideoOnBattery    bool     `json:"video_on_battery"` // a background video plays on battery too
+	BackgroundDim     int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
+	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
+	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
+	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
 
 // The timers (TimerMode, ScheduleTimer).
@@ -88,6 +100,23 @@ const (
 	MusicWhenFocusBreaks = "focus_breaks" // while the timer runs, breaks included
 	MusicWhenAlways      = "always"       // the timer starts it; it plays on when the timer stops
 )
+
+// When the timer plays a background video (VideoWhen).
+const (
+	VideoWhenNotFocus    = "not_focus"    // still during focus sessions; moving on breaks and when idle
+	VideoWhenFocus       = "focus"        // only while a focus session runs
+	VideoWhenFocusBreaks = "focus_breaks" // while the timer runs, breaks included
+)
+
+// What the background shows (BackgroundShow).
+const (
+	BackgroundShowImage = "image" // the image, or the built-in gradient
+	BackgroundShowVideo = "video"
+)
+
+// MaxRecentBackgrounds is how many images used before are kept to pick
+// again.
+const MaxRecentBackgrounds = 6
 
 // Dashboard clock sizes (percent of the default).
 const (
@@ -108,6 +137,9 @@ func DefaultSettings() Settings {
 		FocusAction:         ActionTerminate,
 		Sound:               true,
 		MusicWhen:           MusicWhenFocus,
+		VideoWithTimer:      true,
+		VideoWhen:           VideoWhenNotFocus,
+		BackgroundShow:      BackgroundShowImage,
 		TimerMode:           TimerPomodoro,
 		ScheduleTimer:       TimerPomodoro,
 		FlowMaxFocusMin:     120,
@@ -178,6 +210,21 @@ func (s *Settings) Sanitize() {
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
 	}
+	switch s.VideoWhen {
+	case VideoWhenNotFocus, VideoWhenFocus, VideoWhenFocusBreaks:
+	default:
+		s.VideoWhen = VideoWhenNotFocus
+	}
+	if s.BackgroundShow != BackgroundShowVideo || s.BackgroundVideo == "" {
+		s.BackgroundShow = BackgroundShowImage
+	}
+	var recent []string
+	for _, p := range s.RecentBackgrounds {
+		if p != "" && !slices.Contains(recent, p) && len(recent) < MaxRecentBackgrounds {
+			recent = append(recent, p)
+		}
+	}
+	s.RecentBackgrounds = recent
 	switch s.MusicWhen {
 	case MusicWhenFocus, MusicWhenFocusBreaks, MusicWhenAlways:
 	default:

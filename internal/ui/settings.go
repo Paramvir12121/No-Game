@@ -36,6 +36,9 @@ type settingsPage struct {
 	autoBreaks, autoFocus, sound       *widget.Check
 	musicTimer                         *widget.Check
 	musicWhen                          *widget.Select
+	videoTimer                         *widget.Check
+	videoWhen                          *widget.Select
+	bgs                                *bgSettings // background image and video (bgsettings.go)
 	focusList                          *listPicker
 	focusAction                        *widget.Select
 	breaks                             *widget.Check
@@ -71,6 +74,17 @@ var musicWhenLabels = map[string]string{
 	model.MusicWhenAlways:      "All the time",
 }
 
+// videoWhenLabels name the "Video plays" choices, in order.
+var videoWhenLabels = map[string]string{
+	model.VideoWhenNotFocus:    "Except while focusing",
+	model.VideoWhenFocus:       "Only while focusing",
+	model.VideoWhenFocusBreaks: "While focusing and on breaks",
+}
+
+func videoWhenOptions() []string {
+	return []string{videoWhenLabels[model.VideoWhenNotFocus], videoWhenLabels[model.VideoWhenFocus], videoWhenLabels[model.VideoWhenFocusBreaks]}
+}
+
 func musicWhenOptions() []string {
 	return []string{musicWhenLabels[model.MusicWhenFocus], musicWhenLabels[model.MusicWhenFocusBreaks], musicWhenLabels[model.MusicWhenAlways]}
 }
@@ -98,6 +112,9 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
 	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
 	p.musicTimer = widget.NewCheck("Play music with the timer", func(on bool) { setEnabled(p.musicWhen, on) })
+	p.videoWhen = widget.NewSelect(videoWhenOptions(), nil)
+	p.videoTimer = widget.NewCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
+	p.bgs = newBgSettings(u)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
@@ -137,6 +154,11 @@ func newSettingsPage(u *UI) *settingsPage {
 		"next change. Music is lowered while a timer sound plays, so you hear each start and end.")
 	musicHelp.Wrapping = fyne.TextWrapWord
 	musicHelp.Importance = widget.LowImportance
+	videoHelp := widget.NewLabel("With a video background, the timer plays and pauses it as sessions and breaks start and " +
+		"end, and as you pause, resume or stop the timer. Except while focusing keeps it still during focus, so it doesn't " +
+		"pull your eye. In between, the button by the music player is yours.")
+	videoHelp.Wrapping = fyne.TextWrapWord
+	videoHelp.Importance = widget.LowImportance
 
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
@@ -144,7 +166,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Focus (minutes)", p.focus), fi("Short break", p.short), fi("Long break", p.long),
 		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.every), widget.NewLabel("focus sessions"))),
 		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview()),
-		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp)))
+		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp),
+		fi("", p.videoTimer), fi("Video plays", p.videoWhen), fi("", videoHelp)))
 	unit := func(e *widget.Entry, text string) fyne.CanvasObject {
 		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), e), widget.NewLabel(text))
 	}
@@ -218,14 +241,15 @@ func newSettingsPage(u *UI) *settingsPage {
 	layoutHelp := widget.NewLabel("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. The lock in the dock stops changes.")
 	layoutHelp.Wrapping = fyne.TextWrapWord
 	layoutHelp.Importance = widget.LowImportance
-	appearance := card("Appearance", form(
+	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Theme", p.themeSel),
-		fi("Background", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
-		fi("", bgHelp),
+		fi("Image", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
+		fi("", bgHelp)}, append(p.bgs.items(),
 		fi("Darken background", p.dim),
 		fi("", p.blur),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
-		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp))))
+		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
+	appearance := card("Appearance", appearanceForm)
 
 	appTrack := card("App tracking", p.buildAppTracking())
 	webTrack := card("Website tracking", p.buildWebTracking())
@@ -244,9 +268,9 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), ver))
 
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(container.NewVBox(
-		appearance, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data,
-	)))
+	cards := container.NewVBox(appearance, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
+	p.bgs.relayout = cards.Refresh // the background rows can change height
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(cards))
 	p.watchForChanges()
 	return p
 }
@@ -266,6 +290,7 @@ func (p *settingsPage) refreshAppearance() {
 	} else {
 		p.bgName.SetText("Your image")
 	}
+	p.bgs.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
 	bcb := p.blur.OnChanged
@@ -324,6 +349,9 @@ func (p *settingsPage) reload() {
 	p.musicTimer.SetChecked(st.MusicWithTimer)
 	p.musicWhen.SetSelected(musicWhenLabels[st.MusicWhen])
 	setEnabled(p.musicWhen, st.MusicWithTimer)
+	p.videoTimer.SetChecked(st.VideoWithTimer)
+	p.videoWhen.SetSelected(videoWhenLabels[st.VideoWhen])
+	setEnabled(p.videoWhen, st.VideoWithTimer)
 	p.focusList.load(p.u.svc.BlockLists(), st.FocusBlockListID)
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
@@ -365,6 +393,12 @@ func (p *settingsPage) collect() model.Settings {
 	}
 	st.AutoStartBreaks, st.AutoStartFocus, st.Sound = p.autoBreaks.Checked, p.autoFocus.Checked, p.sound.Checked
 	st.MusicWithTimer = p.musicTimer.Checked
+	st.VideoWithTimer = p.videoTimer.Checked
+	for k, l := range videoWhenLabels {
+		if l == p.videoWhen.Selected {
+			st.VideoWhen = k
+		}
+	}
 	for k, l := range musicWhenLabels {
 		if l == p.musicWhen.Selected {
 			st.MusicWhen = k
@@ -406,7 +440,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.breaks, p.requirePw, p.allowOv,
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv} {
 		c := c
 		prev := c.OnChanged
@@ -417,7 +451,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.schedTimer} {
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.videoWhen, p.schedTimer} {
 		sel := sel
 		prev := sel.OnChanged
 		sel.OnChanged = func(v string) {
@@ -485,10 +519,11 @@ func (p *settingsPage) saveThen(then func()) {
 		showErr(p.u.w, err)
 		return
 	}
-	st := p.collect()
 	// Loosening protection while blocking asks for the current password.
+	// The form is read on each try: settings changed meanwhile (a video
+	// done copying) aren't put back.
 	withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
-		if err := p.u.svc.SaveSettings(st, pw); err != nil {
+		if err := p.u.svc.SaveSettings(p.collect(), pw); err != nil {
 			return err
 		}
 		p.reload() // the Save button goes back to normal: no message needed

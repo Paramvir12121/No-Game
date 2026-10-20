@@ -8,6 +8,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -452,8 +453,8 @@ func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
 	if err := s.SetBackground(webp); err != nil {
 		t.Fatalf("webp: %v", err)
 	}
-	if _, err := os.Stat(first); !os.IsNotExist(err) {
-		t.Fatal("previous copy should be deleted")
+	if _, err := os.Stat(first); err != nil || !slices.Contains(s.Settings().RecentBackgrounds, first) {
+		t.Fatal("the previous copy is kept, to pick again")
 	}
 
 	// Huge photos are scaled down but still cover a large window.

@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 )
 
@@ -107,6 +108,8 @@ type backdrop struct {
 	img      *canvas.Image
 	dim      *canvas.Rectangle
 	path     string
+	player   *videoPlayer // a background video, on img (videobg.go)
+	video    string       // the video loaded
 }
 
 func newBackdrop() *backdrop {
@@ -118,6 +121,7 @@ func newBackdrop() *backdrop {
 	}
 	b.glow.CenterOffsetX, b.glow.CenterOffsetY = -0.25, 0.3
 	b.img.Hide()
+	b.player = newVideoPlayer(b.img)
 	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim)
 	return b
 }
@@ -127,6 +131,24 @@ func newBackdrop() *backdrop {
 func (b *backdrop) apply(st model.Settings) {
 	b.dim.FillColor = color.NRGBA{A: uint8(st.BackgroundDim * 255 / 100)}
 	b.dim.Refresh()
+	// A video shows its still until it plays (videoCtl decides when).
+	if v := st.BackgroundVideo; st.BackgroundShow == model.BackgroundShowVideo && v != "" {
+		if _, err := os.Stat(v); err == nil {
+			if v != b.video {
+				b.video, b.path = v, "\x00" // the image is shown again when back
+				b.player.load(v)
+				b.img.Image, b.img.Resource, b.img.File = nil, nil, app.VideoPoster(v)
+				b.img.Show()
+				b.img.Refresh()
+			}
+			return
+		}
+	}
+	if b.video != "" {
+		b.video = ""
+		b.player.load("")
+		b.img.Image = nil
+	}
 	if st.BackgroundImage == b.path {
 		return
 	}

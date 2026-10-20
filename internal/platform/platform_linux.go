@@ -106,5 +106,9 @@ func (Linux) GamepadInput() bool { return false }
 // FullScreen is not supported.
 func (Linux) FullScreen() bool { return false }
 
+func (Linux) OnBattery() bool { return false }
+
+func (Linux) ReduceMotion() bool { return false }
+
 // Beep writes the terminal bell.
 func (Linux) Beep() { os.Stdout.WriteString("\a") }

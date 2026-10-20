@@ -5,11 +5,16 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"golang.org/x/image/draw"
+
+	"nogame/internal/model"
+	"nogame/internal/video"
 
 	// Formats a background can be picked in.
 	_ "image/gif"
@@ -59,28 +64,257 @@ func (s *Service) SetBackground(src string) error {
 		os.Remove(dst)
 		return fmt.Errorf("saving the background: %w", err)
 	}
-	st := s.Settings()
-	old := st.BackgroundImage
-	st.BackgroundImage = dst
-	if err := s.SaveSettings(st, ""); err != nil {
+	s.bgMu.Lock()
+	err = s.showImage(dst)
+	s.bgMu.Unlock()
+	if err != nil {
 		os.Remove(dst)
 		return err
 	}
-	s.removeManagedBackground(old)
 	s.log.Info("background set", "from", src, "to", dst)
 	return nil
 }
 
-// ClearBackground goes back to the built-in gradient.
+// ApplyRecentBackground shows an image used before again.
+func (s *Service) ApplyRecentBackground(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	if !slices.Contains(s.Settings().RecentBackgrounds, path) {
+		return fmt.Errorf("that image isn't among the recent ones")
+	}
+	if _, err := os.Stat(path); err != nil {
+		s.forgetRecent(path)
+		return fmt.Errorf("that image is gone")
+	}
+	return s.showImage(path)
+}
+
+// showImage makes path, one of our copies, the background image shown, and
+// the newest of the recent images. One pushed off the end of those is
+// deleted, as is the image shown until now if it isn't among them (it was
+// forgotten). The caller holds bgMu.
+func (s *Service) showImage(path string) error {
+	st := s.Settings()
+	old := st.BackgroundImage
+	recent := []string{path}
+	for _, p := range st.RecentBackgrounds {
+		if p != "" && !slices.Contains(recent, p) {
+			recent = append(recent, p)
+		}
+	}
+	// An older install had no recent images: the one shown until now
+	// becomes the first to pick again.
+	if len(st.RecentBackgrounds) == 0 && old != "" && old != path {
+		recent = append(recent, old)
+	}
+	var dropped []string
+	if len(recent) > model.MaxRecentBackgrounds {
+		recent, dropped = recent[:model.MaxRecentBackgrounds], recent[model.MaxRecentBackgrounds:]
+	}
+	st.BackgroundImage, st.RecentBackgrounds, st.BackgroundShow = path, recent, model.BackgroundShowImage
+	if err := s.SaveSettings(st, ""); err != nil {
+		return err
+	}
+	if old != "" && old != path && !slices.Contains(recent, old) {
+		dropped = append(dropped, old)
+	}
+	for _, p := range dropped {
+		s.removeManagedBackground(p)
+	}
+	return nil
+}
+
+// ForgetRecentBackground takes an image off the recent ones and deletes
+// our copy, unless it is the one shown (which stays until replaced).
+func (s *Service) ForgetRecentBackground(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	return s.forgetRecent(path)
+}
+
+func (s *Service) forgetRecent(path string) error {
+	st := s.Settings()
+	i := slices.Index(st.RecentBackgrounds, path)
+	if i < 0 {
+		return nil
+	}
+	st.RecentBackgrounds = slices.Delete(slices.Clone(st.RecentBackgrounds), i, i+1)
+	if err := s.SaveSettings(st, ""); err != nil {
+		return err
+	}
+	if path != st.BackgroundImage {
+		s.removeManagedBackground(path)
+	}
+	return nil
+}
+
+// ClearBackground goes back to the built-in gradient when the image shows
+// (a video showing goes on). The image stays among the recent ones.
 func (s *Service) ClearBackground() error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
 	st := s.Settings()
 	old := st.BackgroundImage
 	st.BackgroundImage = ""
 	if err := s.SaveSettings(st, ""); err != nil {
 		return err
 	}
-	s.removeManagedBackground(old)
+	if !slices.Contains(st.RecentBackgrounds, old) {
+		s.removeManagedBackground(old)
+	}
 	return nil
+}
+
+// Background videos: the window shows frames of no more than this size
+// (scaled up to fill it), and files over videoMaxBytes aren't taken.
+const (
+	VideoFrameW, VideoFrameH = 1280, 720
+	videoMaxBytes            = 2 << 30
+	VideoLargeBytes          = 500 << 20 // worth asking before copying
+)
+
+// VideoExts are the video types SetBackgroundVideo accepts.
+var VideoExts = video.Exts
+
+// VideoPoster is the still of a background video: its first frame, shown
+// while the video doesn't play.
+func VideoPoster(videoPath string) string {
+	if videoPath == "" {
+		return ""
+	}
+	return strings.TrimSuffix(videoPath, filepath.Ext(videoPath)) + ".jpg"
+}
+
+// SetBackgroundVideo copies a video into the data folder, with a still of
+// its first frame, and shows it as the background. The video must be one
+// this computer can play.
+func (s *Service) SetBackgroundVideo(src string) error {
+	if !video.IsVideo(src) {
+		return fmt.Errorf("%s isn't a video this app plays. Pick an MP4, MOV, WMV, WebM or GIF file", filepath.Base(src))
+	}
+	info, err := os.Stat(src)
+	if err != nil {
+		return fmt.Errorf("opening the video: %w", err)
+	}
+	if info.Size() > videoMaxBytes {
+		return fmt.Errorf("%s is %d GB: too big for a background (2 GB at most)", filepath.Base(src), info.Size()>>30)
+	}
+	poster, err := video.Poster(src, VideoFrameW, VideoFrameH)
+	if err != nil {
+		return fmt.Errorf("%s can't be played: %w", filepath.Base(src), err)
+	}
+	dir := filepath.Join(s.dataDir, "backgrounds")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	dst := filepath.Join(dir, fmt.Sprintf("video-%d%s", s.now().UnixNano(), strings.ToLower(filepath.Ext(src))))
+	if err := copyFile(src, dst); err != nil {
+		os.Remove(dst)
+		return fmt.Errorf("copying the video: %w", err)
+	}
+	if err := writeJPEG(VideoPoster(dst), poster); err != nil {
+		os.Remove(dst)
+		os.Remove(VideoPoster(dst))
+		return fmt.Errorf("saving the video's still: %w", err)
+	}
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	st := s.Settings()
+	old := st.BackgroundVideo
+	st.BackgroundVideo, st.BackgroundShow = dst, model.BackgroundShowVideo
+	if err := s.SaveSettings(st, ""); err != nil {
+		os.Remove(dst)
+		os.Remove(VideoPoster(dst))
+		return err
+	}
+	if old != dst {
+		s.removeVideo(old)
+	}
+	s.log.Info("background video set", "from", src, "to", dst)
+	return nil
+}
+
+// RemoveBackgroundVideo deletes the background video; the image (or the
+// gradient) shows again.
+func (s *Service) RemoveBackgroundVideo() error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	st := s.Settings()
+	old := st.BackgroundVideo
+	st.BackgroundVideo, st.BackgroundShow = "", model.BackgroundShowImage
+	if err := s.SaveSettings(st, ""); err != nil {
+		return err
+	}
+	s.removeVideo(old)
+	return nil
+}
+
+// ShowBackground chooses what the background shows: model.BackgroundShowImage,
+// or model.BackgroundShowVideo when there is a video.
+func (s *Service) ShowBackground(kind string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	st := s.Settings()
+	if kind == model.BackgroundShowVideo && st.BackgroundVideo == "" {
+		return fmt.Errorf("choose a video first")
+	}
+	st.BackgroundShow = kind
+	return s.SaveSettings(st, "")
+}
+
+// VideoShown is the background video when it is what the background shows.
+func (s *Service) VideoShown() (string, bool) {
+	st := s.Settings()
+	if st.BackgroundShow != model.BackgroundShowVideo || st.BackgroundVideo == "" {
+		return "", false
+	}
+	return st.BackgroundVideo, true
+}
+
+// OnBattery reports whether the computer runs on its battery.
+func (s *Service) OnBattery() bool { return s.ctl.OnBattery() }
+
+// ReduceMotion reports whether the system asks for fewer animations.
+func (s *Service) ReduceMotion() bool { return s.ctl.ReduceMotion() }
+
+// OtherFullScreen reports whether another app fills the screen (a game, a
+// film).
+func (s *Service) OtherFullScreen() bool { return s.ctl.FullScreen() }
+
+func (s *Service) removeVideo(path string) {
+	if path == "" {
+		return
+	}
+	s.removeManagedBackground(path)
+	s.removeManagedBackground(VideoPoster(path))
+}
+
+// backgroundFiles are the files of the backgrounds folder that settings
+// refer to: the image, the recent ones, the video and its still.
+func backgroundFiles(st model.Settings) []string {
+	out := append([]string{st.BackgroundImage}, st.RecentBackgrounds...)
+	if st.BackgroundVideo != "" {
+		out = append(out, st.BackgroundVideo, VideoPoster(st.BackgroundVideo))
+	}
+	return slices.DeleteFunc(out, func(p string) bool { return p == "" })
+}
+
+// copyFile copies src to a new file dst.
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		out.Close()
+		return err
+	}
+	return out.Close()
 }
 
 // removeManagedBackground deletes a background file only if it is one of

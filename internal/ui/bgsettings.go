@@ -1,0 +1,226 @@
+package ui
+
+import (
+	"image"
+	"image/color"
+	"os"
+	"path/filepath"
+	"sync"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+	"golang.org/x/image/draw"
+
+	"nogame/internal/model"
+
+	_ "image/jpeg"
+)
+
+// bgSettings is the background part of Settings > Appearance: image or
+// video, the images used before (click one to show it again), the video,
+// and whether it plays on battery. It applies at once, like the rest of
+// Appearance.
+type bgSettings struct {
+	u         *UI
+	showRow   *fyne.Container
+	show      *widget.RadioGroup
+	setting   bool // refresh is setting show: not a choice
+	recent    *fyne.Container
+	videoRow  *fyne.Container
+	videoName *widget.Label
+	remove    *widget.Button
+	battery   *widget.Check
+	relayout  func() // lays the page out again when rows change height
+
+	mu     sync.Mutex
+	thumbs map[string]image.Image // small copies, made once
+	later  func(func())           // runs off the UI thread (tests: at once)
+}
+
+const thumbW, thumbH = 96, 60
+
+// thumbLater runs thumbnail making off the UI thread. Tests run it at once:
+// their driver does fyne.Do on the calling goroutine.
+var thumbLater = func(f func()) { go f() }
+
+var showLabels = []string{"Image", "Video"}
+
+func newBgSettings(u *UI) *bgSettings {
+	b := &bgSettings{u: u, thumbs: map[string]image.Image{}, later: thumbLater}
+	b.show = widget.NewRadioGroup(showLabels, func(sel string) {
+		if b.setting || sel == "" {
+			return
+		}
+		kind := model.BackgroundShowImage
+		if sel == showLabels[1] {
+			kind = model.BackgroundShowVideo
+		}
+		showErr(u.w, u.svc.ShowBackground(kind))
+	})
+	b.show.Horizontal, b.show.Required = true, true
+	b.showRow = container.NewHBox(b.show)
+	b.recent = container.NewHBox()
+	b.videoName = widget.NewLabel("")
+	choose := widget.NewButtonWithIcon("Choose video…", theme.MediaVideoIcon(), u.chooseVideo)
+	b.remove = widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() {
+		showConfirm("Remove the video", "Remove the background video? The image (or the built-in gradient) shows again.", func(ok bool) {
+			if ok {
+				showErr(u.w, u.svc.RemoveBackgroundVideo())
+			}
+		}, u.w)
+	})
+	b.videoRow = container.NewBorder(nil, nil, nil, container.NewHBox(choose, b.remove), b.videoName)
+	b.battery = widget.NewCheck("Pause the video on battery", func(on bool) {
+		if b.setting {
+			return
+		}
+		st := u.svc.Settings()
+		st.VideoOnBattery = !on
+		showErr(u.w, u.svc.SaveSettings(st, ""))
+	})
+	return b
+}
+
+// items are the form rows, after the image's own row.
+func (b *bgSettings) items() []*widget.FormItem {
+	help := widget.NewLabel("A video is pictures only: MP4, MOV, WMV or WebM (whatever Windows can play) or an animated GIF. " +
+		"It pauses while the window is hidden or another app fills the screen, and, unless you press play by the music " +
+		"player, on battery and when Windows' animation effects are off. Settings > Pomodoro can have the timer pause it too.")
+	help.Wrapping, help.Importance = fyne.TextWrapWord, widget.LowImportance
+	return []*widget.FormItem{
+		widget.NewFormItem("Recent images", b.recent),
+		widget.NewFormItem("Video", b.videoRow),
+		widget.NewFormItem("", b.battery),
+		widget.NewFormItem("Show", b.showRow),
+		widget.NewFormItem("", help),
+	}
+}
+
+// refresh shows the saved settings.
+func (b *bgSettings) refresh() {
+	st := b.u.svc.Settings()
+	b.setting = true
+	defer func() { b.setting = false }()
+	b.battery.SetChecked(!st.VideoOnBattery)
+	if st.BackgroundVideo == "" {
+		b.showRow.Hide() // nothing to choose between
+		b.videoName.SetText("No video")
+		b.remove.Hide()
+		b.battery.Disable()
+	} else {
+		b.showRow.Show()
+		sel := showLabels[0]
+		if st.BackgroundShow == model.BackgroundShowVideo {
+			sel = showLabels[1]
+		}
+		b.show.SetSelected(sel)
+		b.videoName.SetText("Your video")
+		b.remove.Show()
+		b.battery.Enable()
+	}
+	var objs []fyne.CanvasObject
+	for _, p := range st.RecentBackgrounds {
+		current := p == st.BackgroundImage && st.BackgroundShow != model.BackgroundShowVideo
+		objs = append(objs, b.recentThumb(p, current))
+	}
+	if len(objs) == 0 {
+		none := widget.NewLabel("Images you use show here, to pick again (the last 6).")
+		none.Importance = widget.LowImportance
+		objs = append(objs, none)
+	}
+	b.recent.Objects = objs
+	b.recent.Refresh()
+	if b.relayout != nil {
+		b.relayout()
+	}
+}
+
+// recentThumb is one of the images used before: click it to show it again,
+// × to forget it.
+func (b *bgSettings) recentThumb(path string, current bool) fyne.CanvasObject {
+	img := &canvas.Image{FillMode: canvas.ImageFillCover}
+	img.SetMinSize(fyne.NewSize(thumbW, thumbH))
+	img.CornerRadius = 6
+	b.setThumb(img, path)
+	ring := canvas.NewRectangle(color.Transparent)
+	ring.CornerRadius = 7
+	if current {
+		ring.StrokeColor, ring.StrokeWidth = accent, 3
+	}
+	u := b.u
+	pick := newTapArea(func() { showErr(u.w, u.svc.ApplyRecentBackground(path)) })
+	forget := newMusicButton(theme.CancelIcon(), 20, func() { showErr(u.w, u.svc.ForgetRecentBackground(path)) })
+	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), forget), layout.NewSpacer())
+	return container.NewStack(img, ring, pick, container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
+}
+
+// setThumb shows a small copy of the image at path on img, made off the
+// UI thread the first time.
+func (b *bgSettings) setThumb(img *canvas.Image, path string) {
+	b.mu.Lock()
+	t, ok := b.thumbs[path]
+	b.mu.Unlock()
+	if ok {
+		img.Image = t
+		img.Refresh()
+		return
+	}
+	b.later(func() {
+		t := makeThumb(path)
+		if t == nil {
+			return
+		}
+		b.mu.Lock()
+		b.thumbs[path] = t
+		b.mu.Unlock()
+		fyne.Do(func() {
+			img.Image = t
+			img.Refresh()
+		})
+	})
+}
+
+// makeThumb is a small copy (twice the size shown, for sharp screens) of
+// one of our JPEGs.
+func makeThumb(path string) image.Image {
+	f, err := os.Open(filepath.Clean(path))
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	src, _, err := image.Decode(f)
+	if err != nil {
+		return nil
+	}
+	sb := src.Bounds()
+	scale := max(float64(2*thumbW)/float64(sb.Dx()), float64(2*thumbH)/float64(sb.Dy()))
+	if scale >= 1 {
+		return src
+	}
+	dst := image.NewRGBA(image.Rect(0, 0, max(1, int(float64(sb.Dx())*scale)), max(1, int(float64(sb.Dy())*scale))))
+	draw.ApproxBiLinear.Scale(dst, dst.Bounds(), src, sb, draw.Src, nil)
+	return dst
+}
+
+// tapArea is an invisible tappable area with a hand pointer.
+type tapArea struct {
+	widget.BaseWidget
+	onTap func()
+}
+
+func newTapArea(onTap func()) *tapArea {
+	t := &tapArea{onTap: onTap}
+	t.ExtendBaseWidget(t)
+	return t
+}
+
+func (t *tapArea) Tapped(*fyne.PointEvent) { t.onTap() }
+func (t *tapArea) Cursor() desktop.Cursor  { return desktop.PointerCursor }
+func (t *tapArea) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
