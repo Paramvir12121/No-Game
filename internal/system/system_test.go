@@ -1,8 +1,10 @@
 package system
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -60,6 +62,21 @@ func TestPIDAliveAndRestartBudget(t *testing.T) {
 	}
 	if !allowRestart(now.Add(restartWindow + time.Second)) {
 		t.Fatal("budget should recover after the window")
+	}
+	// Times in the future, written into the file to stop restarts, don't
+	// count.
+	later := now.Add(10 * restartWindow)
+	b, _ := json.Marshal([]time.Time{later.Add(2 * time.Minute), later.Add(time.Hour), later.Add(1000 * time.Hour)})
+	if err := os.WriteFile(filepath.Join(dir, AppName, restartsFile), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < maxRestarts; i++ {
+		if !allowRestart(later) {
+			t.Fatalf("restart %d: times in the future must not use up the budget", i)
+		}
+	}
+	if allowRestart(later) {
+		t.Fatal("restart budget should be exhausted")
 	}
 	MarkCleanExit()
 	if !cleanExitMarked(os.Getpid()) {
