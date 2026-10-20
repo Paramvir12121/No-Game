@@ -1,12 +1,15 @@
 package ui
 
 import (
+	"errors"
 	"image"
 	"image/color"
 	"image/gif"
 	"image/png"
+	"io"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/store"
+	"nogame/internal/video"
 )
 
 func init() { thumbLater = func(f func()) { f() } } // see thumbLater
@@ -114,6 +118,167 @@ func TestVideoPlayerLoopsAndPauses(t *testing.T) {
 	p.load("") // unloading stops it
 	if p.isPlaying() {
 		t.Fatal("still playing")
+	}
+}
+
+// fakeClip is a video of n frames, one every 40 ms (under the frame rate
+// cap, so each is shown). Before frame stallAt
+// Next waits stall (once); at frame failAt it fails.
+type fakeClip struct {
+	mu                    sync.Mutex
+	i, n, stallAt, failAt int
+	stall                 time.Duration
+	decoded               int
+}
+
+func (c *fakeClip) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
+	c.mu.Lock()
+	i := c.i
+	stall := time.Duration(0)
+	if i == c.stallAt {
+		stall, c.stall = c.stall, 0
+	}
+	c.mu.Unlock()
+	time.Sleep(stall)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if i == c.n {
+		return dst, 0, io.EOF
+	}
+	if i == c.failAt {
+		return dst, 0, errors.New("broken")
+	}
+	c.i++
+	c.decoded++
+	if dst == nil {
+		dst = image.NewRGBA(image.Rect(0, 0, 2, 2))
+	}
+	return dst, time.Duration(i) * 40 * time.Millisecond, nil
+}
+
+func (c *fakeClip) Rewind() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.i = 0
+	return nil
+}
+
+func (c *fakeClip) Duration() time.Duration { return time.Duration(c.n) * 40 * time.Millisecond }
+func (c *fakeClip) Close() error            { return nil }
+
+func (c *fakeClip) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.decoded
+}
+
+// playClip plays clip on u's player, returning how many times the player
+// opened it.
+func playClip(u *UI, clip *fakeClip) func() int {
+	var mu sync.Mutex
+	opens := 0
+	p := u.bg.player
+	p.open = func(string) (video.Decoder, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		opens++
+		return clip, nil
+	}
+	p.load("clip")
+	p.play()
+	return func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return opens
+	}
+}
+
+// Played again after a pause, the video goes on at once from where it
+// stopped (it used to wait as long as it had played).
+func TestVideoPlayerResumesAtOnce(t *testing.T) {
+	u, _ := newVideoUI(t)
+	p := u.bg.player
+	playClip(u, &fakeClip{n: 10000, stallAt: -1, failAt: -1})
+	waitFor(t, "a second of video", func() bool { return shown(p) >= 25 })
+	p.pause()
+	n := shown(p)
+	p.play()
+	end := time.Now().Add(250 * time.Millisecond)
+	for shown(p) == n {
+		if time.Now().After(end) {
+			t.Fatal("no frame within 250 ms of playing again")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// After a stall (the computer slept), the video goes on from where it is
+// rather than racing through the frames it missed.
+func TestVideoPlayerAfterAStall(t *testing.T) {
+	u, _ := newVideoUI(t)
+	p := u.bg.player
+	clip := &fakeClip{n: 10000, stallAt: 10, stall: 1500 * time.Millisecond, failAt: -1}
+	playClip(u, clip)
+	waitFor(t, "frames after the stall", func() bool { return shown(p) >= 15 })
+	p.pause()
+	if skipped := clip.count() - shown(p); skipped > 3 {
+		t.Fatalf("%d frames decoded but not shown", skipped)
+	}
+}
+
+// A video that fails while playing stops (the button can say so), and
+// playing again opens it again.
+func TestVideoPlayerAfterAnError(t *testing.T) {
+	u, _ := newVideoUI(t)
+	p := u.bg.player
+	clip := &fakeClip{n: 10000, stallAt: -1, failAt: 5}
+	opens := playClip(u, clip)
+	waitFor(t, "the error", func() bool { return !p.isPlaying() })
+	clip.mu.Lock()
+	clip.failAt, clip.i = -1, 0
+	clip.mu.Unlock()
+	p.play()
+	if !p.isPlaying() || opens() != 2 {
+		t.Fatalf("playing %v, opened %d times", p.isPlaying(), opens())
+	}
+}
+
+// A frame queued to be shown before the video changed (here, back to the
+// image) isn't shown after.
+func TestVideoPlayerQueuedFrameAfterUnload(t *testing.T) {
+	u, _ := newVideoUI(t)
+	p := u.bg.player
+	var mu sync.Mutex
+	var queued []func()
+	p.show = func(f func()) {
+		mu.Lock()
+		defer mu.Unlock()
+		queued = append(queued, f)
+	}
+	playClip(u, &fakeClip{n: 10000, stallAt: -1, failAt: -1})
+	waitFor(t, "frames", func() bool { return shown(p) >= 2 })
+	p.load("")
+	u.bg.img.File, u.bg.img.Image = "photo.jpg", nil
+	mu.Lock()
+	for _, f := range queued {
+		f()
+	}
+	mu.Unlock()
+	if u.bg.img.File != "photo.jpg" || u.bg.img.Image != nil {
+		t.Fatal("a frame of the old video was shown")
+	}
+}
+
+// With its file gone, the video can't show: no button.
+func TestVideoButtonWithoutTheFile(t *testing.T) {
+	u, _ := newVideoUI(t)
+	if err := u.svc.SetBackgroundVideo(testClip(t, 2)); err != nil {
+		t.Fatal(err)
+	}
+	os.Remove(u.svc.Settings().BackgroundVideo)
+	u.applyAppearance()
+	if u.video.btn.Visible() || u.bg.player.isPlaying() {
+		t.Fatal("button for a video that isn't there")
 	}
 }
 

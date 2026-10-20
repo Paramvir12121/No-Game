@@ -42,6 +42,7 @@ type videoPlayer struct {
 
 	mu      sync.Mutex
 	path    string
+	gen     int // counts loads: a frame queued before one isn't shown
 	dec     video.Decoder
 	playing bool
 	stop    chan struct{} // closed to stop the running goroutine
@@ -64,6 +65,7 @@ func (p *videoPlayer) load(path string) {
 		p.dec = nil
 	}
 	p.path = path
+	p.gen++
 }
 
 // play plays from where it was paused.
@@ -84,7 +86,7 @@ func (p *videoPlayer) play() {
 	}
 	p.playing = true
 	p.stop, p.done = make(chan struct{}), make(chan struct{})
-	go p.run(p.dec, p.stop, p.done)
+	go p.run(p.dec, p.gen, p.stop, p.done)
 }
 
 // pause stops at the frame shown, and waits for the goroutine to stop.
@@ -107,17 +109,19 @@ func (p *videoPlayer) isPlaying() bool {
 	return p.playing
 }
 
-// run decodes and shows frames until stop is closed. Times are kept from a
-// start moved by each loop, so a slow frame is caught up on (by dropping
-// frames) rather than slowing the video down.
-func (p *videoPlayer) run(dec video.Decoder, stop, done chan struct{}) {
+// run decodes and shows frames until stop is closed. Times are kept from
+// a start set by the first frame (playing on after a pause goes on from
+// that frame) and moved by each loop, so a slow frame is caught up on (by
+// dropping frames) rather than slowing the video down.
+func (p *videoPlayer) run(dec video.Decoder, gen int, stop, done chan struct{}) {
 	defer close(done)
 	// Three frames take turns: the one shown, the one queued to be shown,
 	// and the one being decoded.
 	var bufs [3]*image.RGBA
 	turn := 0
-	start := time.Now()
+	var start, shownAt time.Time // start: when the video's 0 is, on the clock
 	var last, lastShown time.Duration = 0, -time.Hour
+	gap := time.Second / videoMaxFPS
 	for {
 		select {
 		case <-stop:
@@ -127,22 +131,26 @@ func (p *videoPlayer) run(dec video.Decoder, stop, done chan struct{}) {
 		img, at, err := dec.Next(bufs[turn])
 		if errors.Is(err, io.EOF) {
 			if err := dec.Rewind(); err != nil {
-				slog.Warn("background video: rewinding", "err", err)
+				p.failed(dec, stop, fmt.Errorf("rewinding: %w", err))
 				return
 			}
-			gap := time.Second / videoMaxFPS
-			start = start.Add(last + gap) // the next round starts after the last frame
+			if !start.IsZero() {
+				start = start.Add(last + gap) // the next round starts after the last frame
+			}
 			last, lastShown = 0, -time.Hour
 			continue
 		}
 		if err != nil {
-			slog.Warn("background video", "err", err)
+			p.failed(dec, stop, err)
 			return
 		}
 		bufs[turn] = img
 		last = at
-		if at-lastShown < time.Second/videoMaxFPS {
+		if at-lastShown < gap {
 			continue // over the frame rate cap
+		}
+		if start.IsZero() {
+			start = time.Now().Add(-at)
 		}
 		due := start.Add(at)
 		if wait := time.Until(due); wait > 0 {
@@ -153,11 +161,21 @@ func (p *videoPlayer) run(dec video.Decoder, stop, done chan struct{}) {
 				return
 			case <-t.C:
 			}
-		} else if -wait > 2*time.Second/videoMaxFPS {
+		} else if -wait > time.Second {
+			// Far behind (the computer slept, or can't keep up): go on
+			// from here rather than race through the frames missed.
+			start = time.Now().Add(-at)
+		} else if -wait > 2*gap && time.Since(shownAt) < 4*gap {
 			continue // late: drop it, the next one may be on time
 		}
-		lastShown = at
+		lastShown, shownAt = at, time.Now()
 		p.show(func() {
+			p.mu.Lock()
+			current := p.gen == gen
+			p.mu.Unlock()
+			if !current { // queued before the video changed or went
+				return
+			}
 			p.img.File, p.img.Resource, p.img.Image = "", nil, img
 			p.img.Refresh()
 		})
@@ -165,6 +183,22 @@ func (p *videoPlayer) run(dec video.Decoder, stop, done chan struct{}) {
 		p.shown++
 		p.mu.Unlock()
 		turn = (turn + 1) % len(bufs)
+	}
+}
+
+// failed stops playing after an error decoding dec: the next play opens
+// the video again.
+func (p *videoPlayer) failed(dec video.Decoder, stop chan struct{}, err error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	slog.Warn("background video", "path", p.path, "err", err)
+	if p.stop != stop { // already paused or unloaded
+		return
+	}
+	p.playing = false
+	if p.dec == dec {
+		dec.Close()
+		p.dec = nil
 	}
 }
 
@@ -206,7 +240,7 @@ func timerWants(st model.Settings, fs focus.State) bool {
 // and with Windows' animation effects off it waits for the button.
 func (c *videoCtl) wanted() bool {
 	svc := c.u.svc
-	if _, ok := svc.VideoShown(); !ok || !c.u.visible || svc.OtherFullScreen() {
+	if c.u.bg.video == "" || !c.u.visible || svc.OtherFullScreen() {
 		return false
 	}
 	if c.manual != nil {
@@ -242,9 +276,9 @@ func (c *videoCtl) toggle() {
 }
 
 // update plays or pauses the video as wanted, and shows the dock button
-// when the background is a video.
+// when the background shows a video (not when its file has gone).
 func (c *videoCtl) update() {
-	_, isVideo := c.u.svc.VideoShown()
+	isVideo := c.u.bg.video != ""
 	if isVideo != c.btn.Visible() {
 		if isVideo {
 			c.btn.Show()
