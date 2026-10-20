@@ -482,10 +482,16 @@ func (m *mfReader) tryOpen(url *uint16, vp *windows.GUID, maxW, maxH int) (retry
 	}
 	m.w, m.h = fit(dw, dh, maxW, maxH)
 	// RGB32 at the size wanted; if the reader can't resize, at its own
-	// size, scaled here.
-	if hr := m.setOutput(m.w, m.h); hr < 0 {
-		if hr := m.setOutput(0, 0); hr < 0 {
-			return true, mfOpenError(m.name, hr)
+	// size, scaled here. Only the advanced processing resizes: the basic
+	// one may take a smaller size and then crash the app, writing whole
+	// pictures into the smaller buffers (seen with WebM).
+	set := int32(-1)
+	if vp == &mfReaderAdvancedVideoProcessing {
+		set = m.setOutput(m.w, m.h)
+	}
+	if set < 0 {
+		if set = m.setOutput(0, 0); set < 0 {
+			return true, mfOpenError(m.name, set)
 		}
 	}
 	if err := m.readOutput(); err != nil {
