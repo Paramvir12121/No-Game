@@ -30,7 +30,7 @@ var (
 )
 
 func panelFill() color.Color {
-	return pick(variant(), color.NRGBA{R: 250, G: 248, B: 252, A: 0xc8}, color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc})
+	return pick(variant(), tint(color.NRGBA{R: 250, G: 248, B: 252, A: 0xc8}), tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}))
 }
 
 func panelStroke() color.Color {
@@ -38,7 +38,7 @@ func panelStroke() color.Color {
 }
 
 func tileFill() color.Color {
-	return pick(variant(), color.NRGBA{R: 60, G: 40, B: 90, A: 0x10}, color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e})
+	return pick(variant(), tint(color.NRGBA{R: 60, G: 40, B: 90, A: 0x10}), color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e})
 }
 
 // glass wraps content in a frosted panel.
@@ -114,16 +114,25 @@ type backdrop struct {
 
 func newBackdrop() *backdrop {
 	b := &backdrop{
-		gradient: canvas.NewLinearGradient(hex(0x2a1b3f), hex(0x0f0b18), 160),
-		glow:     canvas.NewRadialGradient(color.NRGBA{R: 0x9b, G: 0x6b, B: 0xd4, A: 0x55}, color.NRGBA{}),
+		gradient: canvas.NewLinearGradient(nil, nil, 160),
+		glow:     canvas.NewRadialGradient(nil, color.NRGBA{}),
 		img:      &canvas.Image{FillMode: canvas.ImageFillCover, ScaleMode: canvas.ImageScaleSmooth},
 		dim:      canvas.NewRectangle(color.NRGBA{A: 0x40}),
 	}
 	b.glow.CenterOffsetX, b.glow.CenterOffsetY = -0.25, 0.3
+	b.recolor()
 	b.img.Hide()
 	b.player = newVideoPlayer(b.img)
 	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim)
 	return b
+}
+
+// recolor gives the built-in dusk gradient and its glow the accent's hue.
+func (b *backdrop) recolor() {
+	b.gradient.StartColor, b.gradient.EndColor = tint(hex(0x2a1b3f)), tint(hex(0x0f0b18))
+	b.glow.StartColor = tint(color.NRGBA{R: 0x9b, G: 0x6b, B: 0xd4, A: 0x55})
+	b.gradient.Refresh()
+	b.glow.Refresh()
 }
 
 // apply shows the configured image, falling back to the gradient when the
@@ -299,7 +308,7 @@ func (r *navRenderer) Refresh() {
 		r.circle.StrokeColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x55}
 		r.img.Resource = theme.NewColoredResource(r.b.icon, theme.ColorNameForegroundOnPrimary)
 	case r.b.hovered:
-		r.circle.FillColor = pick(variant(), color.NRGBA{R: 255, G: 255, B: 255, A: 0xe8}, color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8})
+		r.circle.FillColor = pick(variant(), color.NRGBA{R: 255, G: 255, B: 255, A: 0xe8}, tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8}))
 		r.circle.StrokeColor = panelStroke()
 		r.img.Resource = r.b.icon
 	default:

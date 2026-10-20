@@ -336,7 +336,7 @@ func (r *rowGripRenderer) MinSize() fyne.Size { return fyne.NewSize(14, 24) }
 func (r *rowGripRenderer) Refresh() {
 	c := cMuted()
 	if r.g.held {
-		c = accent
+		c = accent()
 	}
 	for _, d := range r.g.dots {
 		d.FillColor = c

@@ -651,7 +651,7 @@ func (s *dragSurface) Tapped(*fyne.PointEvent) {
 
 func (s *dragSurface) FocusGained() {
 	s.focused = true
-	s.it.ring.StrokeColor = accent
+	s.it.ring.StrokeColor = accent()
 	s.it.ring.Show()
 	s.it.ring.Refresh()
 	s.b.setHot(s.it)
@@ -1016,7 +1016,7 @@ const (
 )
 
 func gripColor() color.Color {
-	return pick(variant(), color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: 0xc0}, color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: 0xc8})
+	return pick(variant(), tint(color.NRGBA{R: 0x3a, G: 0x2c, B: 0x52, A: 0xc0}), tint(color.NRGBA{R: 0xf4, G: 0xf0, B: 0xfa, A: 0xc8}))
 }
 
 func newGripDots() *gripDots {

@@ -368,6 +368,7 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 
 func TestTasksPageDragReorder(t *testing.T) {
 	u, _ := newChecklistUI(t)
+	u.showPage(pageTasks) // laid out in the window, to drag on
 	p := u.tasks
 	p.view.SetSelected(viewTodos)
 	order := func() string {

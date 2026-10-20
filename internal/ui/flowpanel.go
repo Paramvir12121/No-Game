@@ -190,7 +190,7 @@ func flowDraw(fill float64, text, tip string) drawFunc {
 		if fill >= 0 {
 			bg := canvas.NewRectangle(tileFill())
 			bg.CornerRadius = 8
-			bg.StrokeColor, bg.StrokeWidth = accent, 2
+			bg.StrokeColor, bg.StrokeWidth = accent(), 2
 			objs = append(objs, place(bg, 0, 0, w, h))
 			if f := progressFill(float32(fill), w, h); f != nil {
 				objs = append(objs, f)
@@ -280,7 +280,7 @@ func (t *segTabs) Cursor() desktop.Cursor {
 }
 
 func (t *segTabs) CreateRenderer() fyne.WidgetRenderer {
-	r := &segRenderer{t: t, bg: canvas.NewRectangle(color.Transparent), pill: canvas.NewRectangle(accent)}
+	r := &segRenderer{t: t, bg: canvas.NewRectangle(color.Transparent), pill: canvas.NewRectangle(accent())}
 	for _, o := range t.options {
 		txt := canvas.NewText(o, cInk())
 		txt.TextSize = theme.CaptionTextSize() + 1
@@ -325,14 +325,14 @@ func (r *segRenderer) Layout(size fyne.Size) {
 
 func (r *segRenderer) Refresh() {
 	r.bg.FillColor = tileFill()
-	r.pill.FillColor = accent
+	r.pill.FillColor = accent()
 	if r.t.disabled {
-		r.pill.FillColor = color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x66}
+		r.pill.FillColor = accentA(0x66)
 	}
 	for i, t := range r.texts {
 		t.Color = cMuted()
 		if r.t.options[i] == r.t.Selected {
-			t.Color = color.White
+			t.Color = theme.Color(theme.ColorNameForegroundOnPrimary) // dark on a light accent
 		}
 		t.Refresh()
 	}

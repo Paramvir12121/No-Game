@@ -112,8 +112,9 @@ type Service struct {
 	subMu sync.Mutex
 	subs  []func(Event)
 
-	// bgMu makes each change to the background settings (read, change,
-	// save, delete files) one step: copies finish on other goroutines.
+	// bgMu makes each change to the background settings and the accent
+	// colour (read, change, save, delete files) one step: copies finish
+	// on other goroutines.
 	bgMu sync.Mutex
 
 	cancel context.CancelFunc

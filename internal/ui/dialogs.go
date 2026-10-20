@@ -182,7 +182,7 @@ func firstField(o fyne.CanvasObject) fyne.Focusable {
 // dialogFill is a little more solid than a panel: a dialog sits over
 // everything else and must read clearly.
 func dialogFill() color.Color {
-	return pick(variant(), color.NRGBA{R: 250, G: 248, B: 252, A: 0xf0}, color.NRGBA{R: 30, G: 21, B: 42, A: 0xec})
+	return pick(variant(), tint(color.NRGBA{R: 250, G: 248, B: 252, A: 0xf0}), tint(color.NRGBA{R: 30, G: 21, B: 42, A: 0xec}))
 }
 
 func (m *modal) answer(ok bool) {

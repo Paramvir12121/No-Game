@@ -269,6 +269,13 @@ func (b *musicBar) speakerTapped() {
 }
 
 // update shows the player's state.
+// recolor gives the cover shown with no song's own the accent colour.
+func (b *musicBar) recolor() {
+	b.coverBg.FillColor = theme.Color(theme.ColorNamePrimary)
+	b.coverBg.Refresh()
+	b.note.Refresh()
+}
+
 func (b *musicBar) update() {
 	c := b.c
 	t, ok := c.track()
