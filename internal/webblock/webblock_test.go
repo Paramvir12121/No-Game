@@ -25,23 +25,49 @@ type fakeProxy struct {
 	conflict bool
 	fail     error // Install fails with it, leaving the setting as it was
 	installs int
+	before   bool // our script was in the setting in an earlier run
+	reclaims int
 }
 
 func (f *fakeProxy) Install(u string) (Upstream, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.conflict {
+	if f.conflict || f.url != "" && !strings.Contains(f.url, "/nogame.pac") {
 		return Upstream{}, ErrConflict
 	}
+	return f.set(u)
+}
+
+func (f *fakeProxy) set(u string) (Upstream, error) {
 	if f.fail != nil {
 		return Upstream{}, f.fail
 	}
 	f.url = u
 	f.installs++
+	f.before = true
 	return f.upstream, nil
 }
+
+func (f *fakeProxy) Reclaim(u string) (Upstream, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.reclaims++
+	return f.set(u)
+}
+
+func (f *fakeProxy) InstalledBefore() bool    { f.mu.Lock(); defer f.mu.Unlock(); return f.before }
 func (f *fakeProxy) Current() (string, error) { f.mu.Lock(); defer f.mu.Unlock(); return f.url, nil }
-func (f *fakeProxy) Uninstall() error         { f.mu.Lock(); defer f.mu.Unlock(); f.url = ""; return nil }
+func (f *fakeProxy) Uninstall() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if strings.Contains(f.url, "/nogame.pac") {
+		f.url = ""
+	}
+	return nil
+}
+
+// setURL changes the setting as something else would.
+func (f *fakeProxy) setURL(u string) { f.mu.Lock(); defer f.mu.Unlock(); f.url = u }
 
 func start(t *testing.T) (*Blocker, *fakeProxy, *[]Hit) {
 	t.Helper()
@@ -189,6 +215,80 @@ func TestConflictIsReported(t *testing.T) {
 	b.Update(map[string]bool{"x.com": true})
 	if st := b.Status(); st.Active || st.Err != ErrConflict {
 		t.Fatalf("status %+v", st)
+	}
+}
+
+// Another script that was there before No-Game ever set its own (a
+// company's) is left alone, and website blocking stays off.
+func TestConflictWithScriptThatWasThereFirst(t *testing.T) {
+	b, fp, _ := start(t)
+	tells := 0
+	b.OnTamper(func(string) { tells++ })
+	fp.setURL("http://proxy.corp.example/proxy.pac")
+	b.Update(map[string]bool{"x.com": true})
+	if st := b.Status(); st.Active || st.Err != ErrConflict || !st.Tampered.IsZero() {
+		t.Fatalf("status %+v", st)
+	}
+	if u, _ := fp.Current(); u != "http://proxy.corp.example/proxy.pac" || fp.reclaims != 0 || tells != 0 {
+		t.Fatalf("the company's script was replaced: %q, %d reclaims, %d told", u, fp.reclaims, tells)
+	}
+}
+
+// Once our script has been in the setting, another put in its place (or
+// the setting emptied) while blocking is undone and reported.
+func TestTamperingIsUndone(t *testing.T) {
+	b, fp, _ := start(t)
+	var told []string
+	b.OnTamper(func(found string) { told = append(told, found) })
+	b.Update(map[string]bool{"x.com": true})
+	ours, _ := fp.Current()
+	if !b.Status().Active || !b.Status().Tampered.IsZero() || len(told) != 0 {
+		t.Fatalf("installing isn't tampering: %+v, %q", b.Status(), told)
+	}
+	for _, other := range []string{"http://127.0.0.1:9/off.pac", ""} {
+		fp.setURL(other)
+		b.lastCheck = b.lastCheck.Add(-time7s())
+		b.Update(map[string]bool{"x.com": true})
+		if u, _ := fp.Current(); u != ours {
+			t.Fatalf("setting %q: not put back (%q)", other, u)
+		}
+		if st := b.Status(); !st.Active || st.Err != nil || st.Tampered.IsZero() {
+			t.Fatalf("setting %q: status %+v", other, st)
+		}
+	}
+	// Told once: at most once a minute.
+	if len(told) != 1 || told[0] != "http://127.0.0.1:9/off.pac" {
+		t.Fatalf("told %q", told)
+	}
+	b.told = b.told.Add(-time.Minute)
+	fp.setURL("http://127.0.0.1:9/off.pac")
+	b.Update(map[string]bool{"x.com": true, "y.com": true}) // the list changed too
+	if u, _ := fp.Current(); !strings.Contains(u, "/nogame.pac") || len(told) != 2 {
+		t.Fatalf("with a new list: %q, told %q", u, told)
+	}
+}
+
+// A script put in place of ours while the app wasn't running is replaced
+// at the next start.
+func TestScriptReplacedWhileNotRunning(t *testing.T) {
+	fp := &fakeProxy{url: "http://127.0.0.1:9/off.pac", before: true}
+	b := New(fp, nil, nil)
+	var told []string
+	b.OnTamper(func(found string) { told = append(told, found) })
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Stop)
+	b.Update(map[string]bool{"x.com": true})
+	if u, _ := fp.Current(); !strings.Contains(u, "/nogame.pac") || fp.reclaims != 1 {
+		t.Fatalf("setting %q, %d reclaims", u, fp.reclaims)
+	}
+	if st := b.Status(); !st.Active || st.Tampered.IsZero() || len(told) != 1 || told[0] != "http://127.0.0.1:9/off.pac" {
+		t.Fatalf("status %+v, told %q", st, told)
+	}
+	b.Stop()
+	if u, _ := fp.Current(); u != "" {
+		t.Fatalf("Stop leaves %q", u)
 	}
 }
 

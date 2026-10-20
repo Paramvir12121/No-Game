@@ -215,6 +215,9 @@ func New(o Options) (*Service, error) {
 		sys = webOff{}
 	}
 	s.web = webblock.New(sys, s.log, s.onWebHit)
+	s.web.OnTamper(func(string) {
+		s.notifier.Notify("Website blocking", "Something changed the proxy setting, so No-Game has turned website blocking back on.")
+	})
 	s.trk = tracker.New(s.ctl, s.st, s.now)
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
 	s.configureSites(s.settings)
