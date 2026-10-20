@@ -4,6 +4,7 @@ package video
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -30,15 +31,29 @@ func near(a, b, tol time.Duration) bool { return a-b <= tol && b-a <= tol }
 // colours, which also shows it is the right way up.
 func checkColours(t *testing.T, img *image.RGBA, at time.Duration) {
 	t.Helper()
+	if second, err := half(img); err != nil {
+		t.Fatalf("frame at %v: %v", at, err)
+	} else if second != (at >= switchAt) {
+		t.Fatalf("frame at %v is from the wrong half", at)
+	}
+}
+
+// switchAt is when the clips' colours swap.
+const switchAt = 500 * time.Millisecond
+
+// half tells which half of a clip a frame is from: false, red over blue;
+// true, blue over red. Anything else (upside down is still one of these,
+// but a garbled or grey picture isn't) is an error.
+func half(img *image.RGBA) (bool, error) {
 	w, h := img.Rect.Dx(), img.Rect.Dy()
 	top, bottom := img.RGBAAt(w/2, h/4), img.RGBAAt(w/2, 3*h/4)
-	if at < 450*time.Millisecond {
-		if !isRed(top) || !isBlue(bottom) {
-			t.Fatalf("frame at %v: top %v, bottom %v; want red over blue", at, top, bottom)
-		}
-	} else if !isBlue(top) || !isRed(bottom) {
-		t.Fatalf("frame at %v: top %v, bottom %v; want blue over red", at, top, bottom)
+	switch {
+	case isRed(top) && isBlue(bottom):
+		return false, nil
+	case isBlue(top) && isRed(bottom):
+		return true, nil
 	}
+	return false, fmt.Errorf("top %v, bottom %v: neither red over blue nor blue over red", top, bottom)
 }
 
 // openClip opens a test clip, skipping the test if this Windows has no
@@ -57,10 +72,21 @@ func openClip(t *testing.T, name string, maxW, maxH int, optional bool) Decoder 
 
 // playAll reads every frame, checking size, colours and times, and
 // returns the times.
-func playAll(t *testing.T, d Decoder, w, h int) []time.Duration {
+//
+// slack is how far from the colour switch a frame's time may be and the
+// frame still be from the other half: Windows' VP9 decoder gives each
+// picture a frame's time early. MP4 and WMV are exact (slack 0).
+func playAll(t *testing.T, d Decoder, w, h int, slack time.Duration) []time.Duration {
 	t.Helper()
 	var buf *image.RGBA
-	var ats []time.Duration
+	var ats, wrong []time.Duration
+	var halves []string
+	sawSecond := false
+	defer func() {
+		if len(wrong) > 0 {
+			t.Fatalf("frames from the wrong half at %v; frames %v", wrong, halves)
+		}
+	}()
 	for {
 		img, at, err := d.Next(buf)
 		if errors.Is(err, io.EOF) {
@@ -78,7 +104,18 @@ func playAll(t *testing.T, d Decoder, w, h int) []time.Duration {
 		if len(ats) > 0 && at <= ats[len(ats)-1] {
 			t.Fatalf("frame time %v after %v", at, ats[len(ats)-1])
 		}
-		checkColours(t, img, at)
+		second, err := half(img)
+		if err != nil {
+			t.Fatalf("frame at %v: %v", at, err)
+		}
+		halves = append(halves, fmt.Sprintf("%v:%v", at, map[bool]string{false: "red/blue", true: "blue/red"}[second]))
+		if second != (at >= switchAt) && (slack == 0 || !near(at, switchAt, slack)) {
+			wrong = append(wrong, at)
+		}
+		if !second && sawSecond {
+			wrong = append(wrong, at) // back to the first half: out of order
+		}
+		sawSecond = sawSecond || second
 		buf = img
 		ats = append(ats, at)
 		if len(ats) > 100 {
@@ -94,7 +131,11 @@ func checkClip(t *testing.T, name string, optional bool) {
 	if dur := d.Duration(); !near(dur, time.Second, 100*time.Millisecond) {
 		t.Errorf("duration %v, want about 1s", dur)
 	}
-	ats := playAll(t, d, 128, 72)
+	slack := time.Duration(0)
+	if name == "clip.webm" {
+		slack = 100 * time.Millisecond
+	}
+	ats := playAll(t, d, 128, 72, slack)
 	t.Logf("frame times %v", ats)
 	// Windows' VP9 decoder leaves out the first frame: the rest keep their
 	// own times (their colours are checked against them).
@@ -114,7 +155,7 @@ func checkClip(t *testing.T, name string, optional bool) {
 	if err := d.Rewind(); err != nil {
 		t.Fatal(err)
 	}
-	if again := playAll(t, d, 128, 72); len(again) != len(ats) || !near(again[0], first, 30*time.Millisecond) {
+	if again := playAll(t, d, 128, 72, slack); len(again) != len(ats) || !near(again[0], first, 30*time.Millisecond) {
 		t.Fatalf("after rewind: %v", again)
 	}
 	if err := d.Close(); err != nil {
@@ -139,7 +180,7 @@ func TestNativeScalesDown(t *testing.T) {
 		{1920, 1080, 128, 72},
 	} {
 		d := openClip(t, "clip.mp4", c.maxW, c.maxH, false)
-		ats := playAll(t, d, c.w, c.h)
+		ats := playAll(t, d, c.w, c.h, 0)
 		d.Close()
 		if len(ats) != 10 {
 			t.Fatalf("%d×%d: %d frames", c.w, c.h, len(ats))
