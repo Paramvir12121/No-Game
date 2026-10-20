@@ -120,8 +120,10 @@ func backupFiles(snap, dataDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rel, ok := managedBackground(dataDir, set.BackgroundImage); ok {
-		out = append(out, backupBgs+"/"+rel)
+	for _, p := range backgroundFiles(set) {
+		if rel, ok := managedBackground(dataDir, p); ok {
+			out = append(out, backupBgs+"/"+rel)
+		}
 	}
 	slices.Sort(out)
 	return slices.Compact(out), nil
@@ -377,17 +379,29 @@ func relinkBackground(dbPath, stage, dataDir string) error {
 	if err != nil {
 		return err
 	}
-	if set.BackgroundImage == "" {
-		return nil
+	// Our copies are named background-<time>.jpg (video-<time>.<ext>),
+	// whatever the folder; one missing from the backup is dropped.
+	relink := func(p string) string {
+		if p == "" {
+			return ""
+		}
+		name := filepath.Base(strings.ReplaceAll(p, `\`, "/"))
+		if filepath.IsLocal(name) {
+			if _, err := os.Stat(filepath.Join(stage, backupBgs, name)); err == nil {
+				return filepath.Join(dataDir, backupBgs, name)
+			}
+		}
+		return ""
 	}
-	// Our copies are named background-<time>.jpg, whatever the folder.
-	name := filepath.Base(strings.ReplaceAll(set.BackgroundImage, `\`, "/"))
-	set.BackgroundImage = ""
-	if filepath.IsLocal(name) {
-		if _, err := os.Stat(filepath.Join(stage, backupBgs, name)); err == nil {
-			set.BackgroundImage = filepath.Join(dataDir, backupBgs, name)
+	set.BackgroundImage, set.BackgroundVideo = relink(set.BackgroundImage), relink(set.BackgroundVideo)
+	var recent []string
+	for _, p := range set.RecentBackgrounds {
+		if q := relink(p); q != "" {
+			recent = append(recent, q)
 		}
 	}
+	set.RecentBackgrounds = recent
+	set.Sanitize() // no video: the image shows
 	return st.SaveSettings(set)
 }
 

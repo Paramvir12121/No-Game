@@ -26,6 +26,8 @@ type Fake struct {
 	Idle       time.Duration
 	Pad        bool       // what GamepadInput returns: a controller in use
 	Full       bool       // what FullScreen returns
+	Battery    bool       // what OnBattery returns
+	Still      bool       // what ReduceMotion returns
 	FullChecks int        // FullScreen calls
 	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
@@ -177,6 +179,25 @@ func (f *Fake) FullScreen() bool {
 	defer f.mu.Unlock()
 	f.FullChecks++
 	return f.Full
+}
+
+func (f *Fake) OnBattery() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Battery
+}
+
+func (f *Fake) ReduceMotion() bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Still
+}
+
+// SetPower sets what OnBattery and ReduceMotion return.
+func (f *Fake) SetPower(battery, still bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.Battery, f.Still = battery, still
 }
 
 // SetActivity sets what GamepadInput and FullScreen return.

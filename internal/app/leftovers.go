@@ -23,8 +23,9 @@ var (
 	musicTempName = regexp.MustCompile(`^\.adding-[0-9]+\.(mp3|ogg|oga|wav)$`)
 	// A song or its cover, named by its hash.
 	musicFileName = regexp.MustCompile(`^[0-9a-f]{16}\.(mp3|ogg|oga|wav|jpg)$`)
-	// A background's copy (SetBackground).
-	backgroundName = regexp.MustCompile(`^background-[0-9]+\.jpg$`)
+	// A background image's copy (SetBackground), a background video's copy
+	// and its still (SetBackgroundVideo).
+	backgroundName = regexp.MustCompile(`^(background-[0-9]+\.jpg|video-[0-9]+\.(mp4|m4v|mov|wmv|webm|gif|jpg))$`)
 )
 
 // cleanLeftovers deletes what earlier runs left behind in the music and
@@ -55,9 +56,12 @@ func (s *Service) cleanLeftovers(ctx context.Context) {
 		return musicTempName.MatchString(name) || (len(tracks) > 0 && musicFileName.MatchString(name) && !songs[name])
 	})
 
-	bg := s.Settings().BackgroundImage
+	inUse := map[string]bool{}
+	for _, p := range backgroundFiles(s.Settings()) {
+		inUse[filepath.Base(p)] = true
+	}
 	s.removeLeftovers(ctx, filepath.Join(s.dataDir, "backgrounds"), func(name string) bool {
-		return backgroundName.MatchString(name) && (bg == "" || name != filepath.Base(bg))
+		return backgroundName.MatchString(name) && !inUse[name]
 	})
 }
 

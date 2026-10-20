@@ -45,6 +45,11 @@ type Controller interface {
 	// FullScreen reports whether the focused window fills its monitor (a
 	// game, a video), the desktop and this app aside.
 	FullScreen() bool
+	// OnBattery reports whether the computer runs on its battery.
+	OnBattery() bool
+	// ReduceMotion reports whether the system asks for fewer animations
+	// (Windows: "Animation effects" off).
+	ReduceMotion() bool
 	// Beep plays a short system sound.
 	Beep()
 }

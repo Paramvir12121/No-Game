@@ -84,8 +84,14 @@ func (e *dataEnv) withMedia(t *testing.T) {
 	}
 	bg := filepath.Join(e.dir, "backgrounds", "background-1.jpg")
 	writeFile(t, bg, "picture")
+	older := filepath.Join(e.dir, "backgrounds", "background-2.jpg")
+	writeFile(t, older, "an image used before")
+	clip := filepath.Join(e.dir, "backgrounds", "video-3.gif")
+	writeFile(t, clip, "video")
+	writeFile(t, VideoPoster(clip), "still")
 	st := e.s.Settings()
-	st.BackgroundImage = bg
+	st.BackgroundImage, st.RecentBackgrounds = bg, []string{bg, older}
+	st.BackgroundVideo, st.BackgroundShow = clip, model.BackgroundShowVideo
 	if err := e.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -134,18 +140,18 @@ func TestBackupAndRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Files != 3 || res.Size == 0 || res.Path != zipPath {
+	if res.Files != 6 || res.Size == 0 || res.Path != zipPath {
 		t.Fatalf("result: %+v", res)
 	}
 	got := strings.Join(zipNames(t, zipPath), " ")
-	if got != "nogame.db backgrounds/background-1.jpg music/abc.jpg music/abc.mp3" {
+	if got != "nogame.db backgrounds/background-1.jpg backgrounds/background-2.jpg backgrounds/video-3.gif backgrounds/video-3.jpg music/abc.jpg music/abc.mp3" {
 		t.Fatalf("in the zip: %s", got)
 	}
 	if _, err := os.Stat(zipPath + ".partial"); err == nil {
 		t.Fatal("the partial file should be gone")
 	}
 	info, err := ReadBackup(zipPath)
-	if err != nil || info.Files != 3 || info.Created.IsZero() {
+	if err != nil || info.Files != 6 || info.Created.IsZero() {
 		t.Fatalf("read: %+v, %v", info, err)
 	}
 
@@ -181,6 +187,11 @@ func TestBackupAndRestore(t *testing.T) {
 	to.open(t)
 	if bg := to.s.Settings().BackgroundImage; bg != filepath.Join(to.dir, "backgrounds", "background-1.jpg") {
 		t.Fatalf("the background should point into this data folder: %s", bg)
+	}
+	set := to.s.Settings()
+	if v, ok := to.s.VideoShown(); !ok || v != filepath.Join(to.dir, "backgrounds", "video-3.gif") ||
+		len(set.RecentBackgrounds) != 2 || set.RecentBackgrounds[1] != filepath.Join(to.dir, "backgrounds", "background-2.jpg") {
+		t.Fatalf("the video and recent images should point into this data folder: %q %+v", v, set.RecentBackgrounds)
 	}
 	if n := len(to.s.MusicTracks()); n != 2 {
 		t.Fatalf("songs: %d", n)

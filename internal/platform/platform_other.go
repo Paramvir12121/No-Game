@@ -18,4 +18,6 @@ func (other) ForegroundPID() uint32                { return 0 }
 func (other) IdleTime() time.Duration              { return 0 }
 func (other) GamepadInput() bool                   { return false }
 func (other) FullScreen() bool                     { return false }
+func (other) OnBattery() bool                      { return false }
+func (other) ReduceMotion() bool                   { return false }
 func (other) Beep()                                {}
