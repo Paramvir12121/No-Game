@@ -72,23 +72,12 @@ func openClip(t *testing.T, name string, maxW, maxH int, optional bool) Decoder 
 	return d
 }
 
-// playAll reads every frame, checking size, colours and times, and
-// returns the times.
-//
-// slack is how far from the colour switch a frame's time may be and the
-// frame still be from the other half: Windows' VP9 decoder gives each
-// picture a frame's time early. MP4 and WMV are exact (slack 0).
-func playAll(t *testing.T, d Decoder, w, h int, slack time.Duration) []time.Duration {
+// playAll reads every frame, checking size, colours, order and times,
+// and returns the times.
+func playAll(t *testing.T, d Decoder, w, h int) []time.Duration {
 	t.Helper()
 	var buf *image.RGBA
-	var ats, wrong []time.Duration
-	var halves []string
-	sawSecond := false
-	defer func() {
-		if len(wrong) > 0 {
-			t.Fatalf("frames from the wrong half at %v; frames %v", wrong, halves)
-		}
-	}()
+	var ats []time.Duration
 	for {
 		img, at, err := d.Next(buf)
 		if errors.Is(err, io.EOF) {
@@ -106,18 +95,7 @@ func playAll(t *testing.T, d Decoder, w, h int, slack time.Duration) []time.Dura
 		if len(ats) > 0 && at <= ats[len(ats)-1] {
 			t.Fatalf("frame time %v after %v", at, ats[len(ats)-1])
 		}
-		second, err := half(img)
-		if err != nil {
-			t.Fatalf("frame at %v: %v", at, err)
-		}
-		halves = append(halves, fmt.Sprintf("%v:%v", at, map[bool]string{false: "red/blue", true: "blue/red"}[second]))
-		if second != (at >= switchAt) && (slack == 0 || !near(at, switchAt, slack)) {
-			wrong = append(wrong, at)
-		}
-		if !second && sawSecond {
-			wrong = append(wrong, at) // back to the first half: out of order
-		}
-		sawSecond = sawSecond || second
+		checkColours(t, img, at)
 		buf = img
 		ats = append(ats, at)
 		if len(ats) > 100 {
@@ -133,22 +111,15 @@ func checkClip(t *testing.T, name string, optional bool) {
 	if dur := d.Duration(); !near(dur, time.Second, 100*time.Millisecond) {
 		t.Errorf("duration %v, want about 1s", dur)
 	}
-	slack := time.Duration(0)
-	if name == "clip.webm" {
-		slack = 100 * time.Millisecond
-	}
-	ats := playAll(t, d, 128, 72, slack)
+	ats := playAll(t, d, 128, 72)
 	t.Logf("frame times %v", ats)
-	// Windows' VP9 decoder leaves out the first frame: the rest keep their
-	// own times (their colours are checked against them).
-	first := time.Duration(0)
-	if len(ats) == 9 && name == "clip.webm" {
-		first = 100 * time.Millisecond
-	} else if len(ats) != 10 {
+	if len(ats) != 10 {
 		t.Fatalf("%d frames at %v, want 10", len(ats), ats)
 	}
-	if !near(ats[0], first, 30*time.Millisecond) || !near(ats[len(ats)-1], 900*time.Millisecond, 30*time.Millisecond) {
-		t.Fatalf("times %v", ats)
+	for i, at := range ats {
+		if want := time.Duration(i) * 100 * time.Millisecond; !near(at, want, 30*time.Millisecond) {
+			t.Fatalf("frame %d at %v, want %v: %v", i, at, want, ats)
+		}
 	}
 	// Still at the end, then back to the start.
 	if _, _, err := d.Next(nil); !errors.Is(err, io.EOF) {
@@ -157,7 +128,7 @@ func checkClip(t *testing.T, name string, optional bool) {
 	if err := d.Rewind(); err != nil {
 		t.Fatal(err)
 	}
-	if again := playAll(t, d, 128, 72, slack); len(again) != len(ats) || !near(again[0], first, 30*time.Millisecond) {
+	if again := playAll(t, d, 128, 72); len(again) != len(ats) || !near(again[0], 0, 30*time.Millisecond) {
 		t.Fatalf("after rewind: %v", again)
 	}
 	if err := d.Close(); err != nil {
@@ -176,7 +147,7 @@ func TestNativeWMV(t *testing.T)  { checkClip(t, "clip.wmv", false) }
 func TestNativeWebM(t *testing.T) { checkClip(t, "clip.webm", true) }
 
 // TestNativeWebMDiagnose logs how the WebM clip decodes with each kind of
-// video processing and output type, to see where frames go missing:
+// video processing, to see where frames go missing:
 //
 //	go test ./internal/video/ -run WebMDiagnose -v
 //
@@ -187,34 +158,29 @@ func TestNativeWebMDiagnose(t *testing.T) {
 		name string
 		g    *windows.GUID
 	}{{"advanced", &mfReaderAdvancedVideoProcessing}, {"basic", &mfReaderVideoProcessing}} {
-		for _, o := range []struct {
-			name              string
-			progressive, rate bool
-		}{{"plain", false, false}, {"progressive", true, false}, {"progressive+rate", true, true}} {
-			var trace []string
-			opts := mfOptions{processing: []*windows.GUID{vp.g}, progressive: o.progressive, keepRate: o.rate,
-				trace: func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }}
-			d, err := openNativeWith(path, 0, 0, opts)
-			if err != nil {
-				t.Logf("%s, %s: %v\n  %s", vp.name, o.name, err, strings.Join(trace, "\n  "))
-				continue
-			}
-			var frames []string
-			for len(frames) < 100 {
-				img, at, err := d.Next(nil)
-				if errors.Is(err, io.EOF) {
-					break
-				}
-				if err != nil {
-					frames = append(frames, err.Error())
-					break
-				}
-				frames = append(frames, fmt.Sprintf("%v %s", at, describe(img)))
-			}
-			d.Close()
-			t.Logf("%s, %s: %d frames\n  %s\n  frames: %s", vp.name, o.name, len(frames),
-				strings.Join(trace, "\n  "), strings.Join(frames, ", "))
+		var trace []string
+		opts := mfOptions{processing: []*windows.GUID{vp.g},
+			trace: func(f string, a ...any) { trace = append(trace, fmt.Sprintf(f, a...)) }}
+		d, err := openNativeWith(path, 0, 0, opts)
+		if err != nil {
+			t.Logf("%s: %v\n  %s", vp.name, err, strings.Join(trace, "\n  "))
+			continue
 		}
+		var frames []string
+		for len(frames) < 100 {
+			img, at, err := d.Next(nil)
+			if errors.Is(err, io.EOF) {
+				break
+			}
+			if err != nil {
+				frames = append(frames, err.Error())
+				break
+			}
+			frames = append(frames, fmt.Sprintf("%v %s", at, describe(img)))
+		}
+		d.Close()
+		t.Logf("%s: %d frames\n  %s\n  frames: %s", vp.name, len(frames),
+			strings.Join(trace, "\n  "), strings.Join(frames, ", "))
 	}
 }
 
@@ -235,17 +201,23 @@ func describe(img *image.RGBA) string {
 }
 
 func TestNativeScalesDown(t *testing.T) {
-	for _, c := range []struct{ maxW, maxH, w, h int }{
-		{64, 64, 64, 36},
-		{45, 0, 45, 25}, // odd sizes
-		{1920, 1080, 128, 72},
+	for _, c := range []struct {
+		clip             string
+		maxW, maxH, w, h int
+	}{
+		{"clip.mp4", 64, 64, 64, 36},
+		{"clip.mp4", 45, 0, 45, 25}, // odd sizes
+		{"clip.mp4", 1920, 1080, 128, 72},
+		{"clip.webm", 64, 64, 64, 36}, // scaled here, not by Windows
 	} {
-		d := openClip(t, "clip.mp4", c.maxW, c.maxH, false)
-		ats := playAll(t, d, c.w, c.h, 0)
-		d.Close()
-		if len(ats) != 10 {
-			t.Fatalf("%d×%d: %d frames", c.w, c.h, len(ats))
-		}
+		t.Run(fmt.Sprintf("%s %d×%d", c.clip, c.w, c.h), func(t *testing.T) {
+			d := openClip(t, c.clip, c.maxW, c.maxH, c.clip == "clip.webm")
+			ats := playAll(t, d, c.w, c.h)
+			d.Close()
+			if len(ats) != 10 {
+				t.Fatalf("%d frames", len(ats))
+			}
+		})
 	}
 	img, err := Poster(filepath.Join("testdata", "clip.mp4"), 1280, 720)
 	if err != nil || img.Rect.Dx() != 128 || img.Rect.Dy() != 72 { // never scaled up

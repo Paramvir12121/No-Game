@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -89,8 +90,6 @@ const (
 	vtUI8 = 21
 
 	mfMaxSide = 16384 // a bigger frame size is taken as nonsense
-
-	mfInterlaceProgressive = 2 // MFVideoInterlace_Progressive
 )
 
 // HRESULTs (mferror.h, winerror.h).
@@ -276,26 +275,24 @@ type mfDecoder struct {
 	closed  bool
 }
 
-// mfOptions are how a reader is made: mfDefaults, or others in tests (see
+// mfOptions are how a reader is made (tests try others: see
 // TestNativeWebMDiagnose).
 type mfOptions struct {
-	processing  []*windows.GUID // the video processing to try, in turn
-	progressive bool            // ask for whole pictures, not interlaced fields
-	keepRate    bool            // ask for the video's own frame rate
-	trace       func(format string, args ...any)
-}
-
-// mfDefaults: the advanced processing, which can resize, or else the
-// basic one; whole pictures. Not asked for whole pictures, the reader
-// gave only every other frame of a VP9 WebM, as if two frames were the
-// two fields of one interlaced picture.
-var mfDefaults = mfOptions{
-	processing:  []*windows.GUID{&mfReaderAdvancedVideoProcessing, &mfReaderVideoProcessing},
-	progressive: true,
+	processing []*windows.GUID // the video processing to try, in turn
+	trace      func(format string, args ...any)
 }
 
 func openNative(path string, maxW, maxH int) (Decoder, error) {
-	return openNativeWith(path, maxW, maxH, mfDefaults)
+	// The advanced processing, which can resize, or else the basic one
+	// (scaled here). Not for WebM: Windows' WebM reader gets the frame
+	// rate wrong (5 fps for a 10 fps clip) and the advanced processing
+	// converts to that rate, dropping every other frame. The basic
+	// processing passes on every frame, at its own time.
+	opts := mfOptions{processing: []*windows.GUID{&mfReaderAdvancedVideoProcessing, &mfReaderVideoProcessing}}
+	if strings.EqualFold(filepath.Ext(path), ".webm") {
+		opts.processing = opts.processing[1:]
+	}
+	return openNativeWith(path, maxW, maxH, opts)
 }
 
 func openNativeWith(path string, maxW, maxH int, opts mfOptions) (Decoder, error) {
@@ -412,7 +409,6 @@ type mfReader struct {
 	r    mfCOM // IMFSourceReader
 	w, h int   // the frames given out
 	dur  time.Duration
-	rate uint64 // the video's frame rate (MF_MT_FRAME_RATE), 0 if unknown
 
 	// The reader gives outW×outH RGB32 pictures, rows stride bytes apart
 	// (negative: bottom-up), of which crop is shown, scaled to w×h.
@@ -486,20 +482,11 @@ func (m *mfReader) tryOpen(url *uint16, vp *windows.GUID, maxW, maxH int) (retry
 	}
 	m.w, m.h = fit(dw, dh, maxW, maxH)
 	// RGB32 at the size wanted; if the reader can't resize, at its own
-	// size, scaled here. Each without the extras (whole pictures, the
-	// frame rate) if the reader won't have them.
-	set := int32(-1)
-sizes:
-	for _, size := range [][2]int{{m.w, m.h}, {0, 0}} {
-		for _, extras := range []bool{true, false} {
-			if set = m.setOutput(size[0], size[1], extras); set >= 0 {
-				m.tracef("output %d×%d, extras %v", size[0], size[1], extras)
-				break sizes
-			}
+	// size, scaled here.
+	if hr := m.setOutput(m.w, m.h); hr < 0 {
+		if hr := m.setOutput(0, 0); hr < 0 {
+			return true, mfOpenError(m.name, hr)
 		}
-	}
-	if set < 0 {
-		return true, mfOpenError(m.name, set)
 	}
 	if err := m.readOutput(); err != nil {
 		return true, err
@@ -521,9 +508,6 @@ func (m *mfReader) nativeSize() (int, int, error) {
 	mt := mfCOM{tp}
 	defer mt.release()
 	m.tracef("native type: %s", mfDescribe(mt))
-	if mt.call(mGetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(unsafe.Pointer(&m.rate))) < 0 {
-		m.rate = 0
-	}
 	w, h, ok := mfFrameSize(mt)
 	if !ok {
 		return 0, 0, &mfError{m.name + " can't be played: Windows can't tell the size of its pictures", ErrUnsupported}
@@ -541,9 +525,8 @@ func (m *mfReader) nativeSize() (int, int, error) {
 	return w, h, nil
 }
 
-// setOutput asks the reader for RGB32 pictures, w×h if w > 0, and with
-// extras, as m.opts says: whole pictures, the video's frame rate.
-func (m *mfReader) setOutput(w, h int, extras bool) int32 {
+// setOutput asks the reader for RGB32 pictures, w×h if w > 0.
+func (m *mfReader) setOutput(w, h int) int32 {
 	var tp unsafe.Pointer
 	if hr, _, _ := procMFCreateMediaType.Call(uintptr(unsafe.Pointer(&tp))); int32(hr) < 0 {
 		return int32(hr)
@@ -562,16 +545,6 @@ func (m *mfReader) setOutput(w, h int, extras bool) int32 {
 		}
 		// Square pixels, so the picture fills w×h with no bars.
 		if hr := mt.call(mSetUINT64, uintptr(unsafe.Pointer(&mfMTPixelAspectRatio)), uintptr(uint64(1)<<32|1)); hr < 0 {
-			return hr
-		}
-	}
-	if extras && m.opts.progressive {
-		if hr := mt.call(mSetUINT32, uintptr(unsafe.Pointer(&mfMTInterlaceMode)), mfInterlaceProgressive); hr < 0 {
-			return hr
-		}
-	}
-	if extras && m.opts.keepRate && m.rate != 0 {
-		if hr := mt.call(mSetUINT64, uintptr(unsafe.Pointer(&mfMTFrameRate)), uintptr(m.rate)); hr < 0 {
 			return hr
 		}
 	}
@@ -712,10 +685,10 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 			return dst, 0, err
 		}
 		m.ended = flags&mfReaderFlagEndOfStream != 0
-		// Times are the video's own: a decoder that leaves out a first
-		// frame (Windows' VP9 one does) mustn't move the rest earlier.
-		// Only a stream that starts well after 0 (cut from a longer
-		// recording) is brought back to 0, or it would wait that long.
+		// Times are the video's own, so a first frame a little after 0
+		// doesn't move the rest earlier. Only a stream that starts well
+		// after 0 (cut from a longer recording) is brought back to 0, or
+		// it would wait that long.
 		if !m.haveBase {
 			if ts > mfLateStart {
 				m.base = ts
