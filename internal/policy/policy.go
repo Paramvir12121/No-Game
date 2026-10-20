@@ -281,7 +281,7 @@ func Resolve(in Input) Policy {
 
 	overridden := map[string]time.Time{}
 	for _, o := range in.Overrides {
-		if o.Until.After(in.Now) {
+		if o.Until.After(in.Now) && plausible(o, in.Now) {
 			k := Source{Kind: o.Source, ID: o.SourceID}.Key()
 			if o.Until.After(overridden[k]) {
 				overridden[k] = o.Until
@@ -301,7 +301,9 @@ func Resolve(in Input) Policy {
 		if !ok {
 			continue
 		}
-		if !src.Action.Valid() {
+		// A strict block always closes programs: a minimised one is a click
+		// away, and a notification can be ignored.
+		if !src.Action.Valid() || src.Strict {
 			src.Action = model.ActionTerminate
 		}
 		p.Active = append(p.Active, src)
@@ -341,6 +343,26 @@ func Resolve(in Input) Policy {
 	sort.Strings(fp)
 	p.Fingerprint = strings.Join(fp, ";")
 	return p
+}
+
+// MaxOverride is the longest an override can last: the most Settings allow.
+const MaxOverride = 24 * time.Hour
+
+// plausible reports whether an override could have been made by the app:
+// not dated in the future, and no longer than MaxOverride. Otherwise a row
+// written into the database by hand could pause blocking for years. Rows
+// dated at the Unix epoch are real (Pause all dates all but one of its rows
+// so that the budget counts one); they can't end more than MaxOverride from
+// now.
+func plausible(o model.Override, now time.Time) bool {
+	const leeway = time.Minute // clocks differ a little
+	created := o.CreatedAt
+	if created.IsZero() || created.Equal(time.Unix(0, 0)) {
+		created = now
+	} else if created.After(now.Add(leeway)) {
+		return false
+	}
+	return !o.Until.After(created.Add(MaxOverride))
 }
 
 // ValidateRule rejects rules that could hurt the system.

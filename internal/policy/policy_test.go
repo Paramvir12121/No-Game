@@ -88,6 +88,54 @@ func TestOverridesAndStrict(t *testing.T) {
 	}
 }
 
+// Overrides the app couldn't have made (dated in the future, or longer
+// than a day) are ignored; Pause all's rows dated at the epoch still work.
+func TestImplausibleOverridesIgnored(t *testing.T) {
+	for _, c := range []struct {
+		name           string
+		created, until time.Time
+		want           bool // the override applies
+	}{
+		{"made now", now, now.Add(30 * time.Minute), true},
+		{"made a minute late (clock leeway)", now.Add(50 * time.Second), now.Add(time.Hour), true},
+		{"a day long", now.Add(-time.Hour), now.Add(23 * time.Hour), true},
+		{"dated in the future", now.Add(time.Hour), now.Add(2 * time.Hour), false},
+		{"longer than a day", now.Add(-time.Hour), now.Add(24 * time.Hour), false},
+		{"for years", now, now.AddDate(10, 0, 0), false},
+		{"pause all, epoch", time.Unix(0, 0), now.Add(30 * time.Minute), true},
+		{"pause all, epoch, a day", time.Unix(0, 0), now.Add(24 * time.Hour), true},
+		{"epoch, for years", time.Unix(0, 0), now.AddDate(10, 0, 0), false},
+		{"no date, for years", time.Time{}, now.AddDate(10, 0, 0), false},
+	} {
+		ov := []model.Override{{Source: model.SourceSchedule, SourceID: 1, CreatedAt: c.created, Until: c.until}}
+		p := Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, model.ActionTerminate, false)}, Overrides: ov})
+		if got := len(p.Overridden) == 1 && p.Empty(); got != c.want {
+			t.Errorf("%s: override applies = %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// A strict block closes programs whatever action its schedule or "Focus
+// now" names: minimising or notifying is easy to get round.
+func TestStrictAlwaysCloses(t *testing.T) {
+	for _, a := range []model.Action{model.ActionMinimize, model.ActionNotify} {
+		p := Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, a, true)}})
+		if d, ok := p.Match("steam.exe", ""); !ok || d.Action != model.ActionTerminate {
+			t.Errorf("strict %s schedule: %+v, %v", a, d, ok)
+		}
+		m := &ManualInput{ListID: 2, Action: a, Until: now.Add(time.Hour), Strict: true}
+		p = Resolve(Input{Now: now, Lists: lists(), Manual: m})
+		if d, ok := p.Match("discord.exe", ""); !ok || d.Action != model.ActionTerminate {
+			t.Errorf("strict %s Focus now: %+v, %v", a, d, ok)
+		}
+		// Not strict, the action stays.
+		p = Resolve(Input{Now: now, Lists: lists(), Schedules: []model.Schedule{sched(1, 1, a, false)}})
+		if d, _ := p.Match("steam.exe", ""); d.Action != a {
+			t.Errorf("%s schedule: %+v", a, d)
+		}
+	}
+}
+
 func TestFocusAndManual(t *testing.T) {
 	f := FocusInput{Phase: model.PhaseFocus, Running: true, EndsAt: now.Add(20 * time.Minute), ListID: 2, Action: model.ActionMinimize}
 	p := Resolve(Input{Now: now, Lists: lists(), Focus: f})
