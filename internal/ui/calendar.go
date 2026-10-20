@@ -324,7 +324,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		for i := 0; i < 7; i++ {
 			x := calLeft + float32(i)*colW
 			if stats.AddDays(w.Start, i).Equal(today) {
-				r := canvas.NewRectangle(color.NRGBA{R: 0x76, G: 0x53, B: 0xbf, A: 0x14})
+				r := canvas.NewRectangle(accentA(0x14))
 				objs = append(objs, place(r, x, 0, colW, 24*calHourH))
 			}
 			for h := 0; h < 24; h++ {

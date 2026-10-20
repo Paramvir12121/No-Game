@@ -1,6 +1,10 @@
 package model
 
-import "slices"
+import (
+	"slices"
+
+	"nogame/internal/colors"
+)
 
 // Theme choices for the UI.
 const (
@@ -8,6 +12,9 @@ const (
 	ThemeLight  = "light"
 	ThemeDark   = "dark"
 )
+
+// DefaultAccent is the UI's own colour, a soft violet (AccentColor).
+const DefaultAccent = "#7653bf"
 
 // Settings are the user preferences. They are stored as one JSON document,
 // so fields added later fall back to the defaults below.
@@ -75,6 +82,9 @@ type Settings struct {
 	CheckUpdates bool     `json:"check_updates"`
 
 	// Appearance
+	// The colour of buttons, highlights and selection, which also tints
+	// the panels and the built-in background: #rrggbb.
+	AccentColor     string `json:"accent_color"`
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
 	// Images used before, newest first (the current one included), to
 	// pick again in Settings: up to MaxRecentBackgrounds.
@@ -163,6 +173,7 @@ func DefaultSettings() Settings {
 		SkipPrivate:         true,
 		CountPrivate:        true,
 		Theme:               ThemeSystem,
+		AccentColor:         DefaultAccent,
 		BackgroundDim:       25,
 		GlassBlur:           true,
 		ClockSize:           ClockMedium,
@@ -234,5 +245,10 @@ func (s *Settings) Sanitize() {
 	case ThemeSystem, ThemeLight, ThemeDark:
 	default:
 		s.Theme = ThemeSystem
+	}
+	if c, ok := colors.Normalize(s.AccentColor); ok {
+		s.AccentColor = c
+	} else {
+		s.AccentColor = DefaultAccent
 	}
 }

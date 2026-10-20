@@ -5,6 +5,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,13 +56,15 @@ type UI struct {
 	// songList is the song list while it is open.
 	songList *songList
 
-	pages   []page
-	navs    []*navButton
-	current int
-	visible bool
-	theme   string
-	variant fyne.ThemeVariant // light or dark, as last drawn
-	bg      *backdrop
+	pages       []page
+	navs        []*navButton
+	current     int
+	visible     bool
+	theme       string
+	accent      string            // the accent colour setting applied
+	variant     fyne.ThemeVariant // light or dark, as last drawn
+	drawnAccent color.NRGBA       // the accent, as last drawn
+	bg          *backdrop
 
 	dash     *dashPage
 	tasks    *tasksPage
@@ -397,29 +400,34 @@ func (u *UI) refreshAll() {
 }
 
 func (u *UI) applyTheme() {
-	if mode := u.svc.Settings().Theme; mode != u.theme {
-		u.theme = mode
-		u.a.Settings().SetTheme(appTheme{mode: mode})
+	st := u.svc.Settings()
+	if st.Theme != u.theme || st.AccentColor != u.accent {
+		u.theme, u.accent = st.Theme, st.AccentColor
+		setAccent(st.AccentColor)
+		u.a.Settings().SetTheme(appTheme{mode: st.Theme}) // every widget redraws
 	}
 	u.restyle()
 }
 
 // restyle redraws what keeps its colours once built (glass panels, tiles,
-// reused task rows, the rail) if light or dark changed since it was last
-// drawn, and reports whether it did.
+// reused task rows, the rail, the built-in background) if light or dark,
+// or the accent colour, changed since it was last drawn, and reports
+// whether it did.
 func (u *UI) restyle() bool {
 	v := variant()
-	if v == u.variant {
+	if v == u.variant && chosenAccent == u.drawnAccent {
 		return false
 	}
-	u.variant = v
+	u.variant, u.drawnAccent = v, chosenAccent
 	if u.dash != nil { // reused task rows keep their colours: build them anew
 		u.dash.rowCache = newRowCache()
 		u.tasks.rows = newRowCache()
 		u.dash.refreshChecklist()
 		u.tasks.refresh()
+		u.dash.music.recolor()
 	}
 	if u.bg != nil {
+		u.bg.recolor()
 		restyleGlass(u.svc.Settings().GlassBlur)
 		for _, n := range u.navs {
 			n.Refresh()

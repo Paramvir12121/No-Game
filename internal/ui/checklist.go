@@ -225,11 +225,11 @@ func styleRow(bg *canvas.Rectangle, current, held bool) {
 	bg.FillColor, bg.StrokeColor, bg.StrokeWidth = color.Transparent, color.Transparent, 0
 	switch {
 	case held:
-		bg.FillColor = color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x66}
-		bg.StrokeColor, bg.StrokeWidth = accent, 2
+		bg.FillColor = accentA(0x66)
+		bg.StrokeColor, bg.StrokeWidth = accent(), 2
 	case current:
-		bg.FillColor = color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x40}
-		bg.StrokeColor, bg.StrokeWidth = accent, 1
+		bg.FillColor = accentA(0x40)
+		bg.StrokeColor, bg.StrokeWidth = accent(), 1
 	}
 	bg.Refresh()
 }

@@ -150,7 +150,7 @@ func (b *bgSettings) recentThumb(path string, current bool) fyne.CanvasObject {
 	ring := canvas.NewRectangle(color.Transparent)
 	ring.CornerRadius = 7
 	if current {
-		ring.StrokeColor, ring.StrokeWidth = accent, 3
+		ring.StrokeColor, ring.StrokeWidth = accent(), 3
 	}
 	u := b.u
 	pick := newTapArea(func() { showErr(u.w, u.svc.ApplyRecentBackground(path)) })

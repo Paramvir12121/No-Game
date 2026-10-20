@@ -558,10 +558,10 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
-				bg.FillColor = color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88}
+				bg.FillColor = accentA(0x88)
 				state = "done"
 			case i == fs.currentStep:
-				bg.StrokeColor = accent
+				bg.StrokeColor = accent()
 				bg.StrokeWidth = 2
 				state = "now"
 			}
@@ -607,7 +607,7 @@ func progressFill(progress, w, h float32) *canvas.Rectangle {
 	if mid := fw / 2; mid < r { // the corner arc's height at the fill's middle
 		dy = r - float32(math.Sqrt(float64(r*r-(r-mid)*(r-mid))))
 	}
-	fill := canvas.NewRectangle(color.NRGBA{R: accent.R, G: accent.G, B: accent.B, A: 0x88})
+	fill := canvas.NewRectangle(accentA(0x88))
 	fill.CornerRadius = min(r, fw/2, (ih-2*dy)/2)
 	return place(fill, inset, inset+dy, fw, ih-2*dy).(*canvas.Rectangle)
 }
@@ -686,7 +686,7 @@ func barLine(frac float64) drawFunc {
 		track.CornerRadius = h / 2
 		objs := []fyne.CanvasObject{place(track, 0, y, size.Width, h)}
 		if frac > 0 {
-			f := canvas.NewRectangle(pick(variant(), accent, color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff}))
+			f := canvas.NewRectangle(pick(variant(), accent(), tint(color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff})))
 			f.CornerRadius = h / 2
 			objs = append(objs, place(f, 0, y, size.Width*float32(frac), h))
 		}

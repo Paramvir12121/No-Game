@@ -7,11 +7,12 @@ import (
 	"fyne.io/fyne/v2/theme"
 
 	"nogame/assets"
+	"nogame/internal/colors"
 	"nogame/internal/model"
 )
 
 // appTheme wraps the default theme: it can force light/dark and uses the
-// palette below for the accent so charts and controls agree.
+// accent colour (setAccent) for buttons, focus and selection.
 type appTheme struct{ mode string }
 
 func (t appTheme) variant(v fyne.ThemeVariant) fyne.ThemeVariant {
@@ -28,9 +29,11 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 	v = t.variant(v)
 	switch n {
 	case theme.ColorNamePrimary, theme.ColorNameFocus:
-		return accent
+		return accentFor(v)
 	case theme.ColorNameForegroundOnPrimary:
-		return color.White
+		return colors.On(accentFor(v)) // white, or dark on a light accent
+	case theme.ColorNameSelection:
+		return withAlpha(accentFor(v), 0x40)
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
@@ -95,9 +98,50 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	return theme.DefaultTheme().Size(n)
 }
 
-// accent is the UI chrome color (buttons, selection): a soft violet that
-// reads with white text in both themes. Charts use the palette below.
-var accent = hex(0x7653bf)
+// The accent is the UI's colour: buttons, highlights, selection, chosen
+// in Settings > Appearance (a soft violet unless changed). The app's other
+// tinted colours (glass, dialogs, the built-in background) were designed
+// around that violet: tint gives them the chosen colour's hue instead.
+// Charts keep the palette below, whose colours mean something.
+var (
+	designAccent = hex(0x7653bf)
+	chosenAccent = designAccent
+	// The accent as shown on light and on dark panels: made lighter or
+	// darker, if needed, to stand out from them by 3:1.
+	accentLight, accentDark = designAccent, designAccent
+)
+
+// The surfaces the accent is drawn on: light and dark glass.
+var surfaceLight, surfaceDark = hex(0xfaf8fc), hex(0x1a1224)
+
+// setAccent makes code (#rrggbb) the accent; a bad code is the default.
+// The caller redraws (applyTheme).
+func setAccent(code string) {
+	c, ok := colors.Parse(code)
+	if !ok {
+		c = designAccent
+	}
+	chosenAccent = c
+	accentLight = colors.Apart(c, surfaceLight, 3)
+	accentDark = colors.Apart(c, surfaceDark, 3)
+}
+
+// accent is the accent colour for the light or dark look in effect.
+func accent() color.NRGBA { return accentFor(variant()) }
+
+func accentFor(v fyne.ThemeVariant) color.NRGBA {
+	if v == theme.VariantDark {
+		return accentDark
+	}
+	return accentLight
+}
+
+// accentA is the accent, see-through by alpha a.
+func accentA(a uint8) color.Color { return withAlpha(accent(), a) }
+
+// tint gives one of the app's violet-designed colours the accent's hue
+// (and, for a greyer accent, less colour). With the violet, it is c.
+func tint(c color.NRGBA) color.NRGBA { return colors.Retint(c, designAccent, chosenAccent) }
 
 // Palette: the validated reference categorical slots (blue, orange, aqua)
 // plus chart chrome, each with a light and a dark step.

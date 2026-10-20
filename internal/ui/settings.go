@@ -38,7 +38,8 @@ type settingsPage struct {
 	musicWhen                          *widget.Select
 	videoTimer                         *widget.Check
 	videoWhen                          *widget.Select
-	bgs                                *bgSettings // background image and video (bgsettings.go)
+	bgs                                *bgSettings     // background image and video (bgsettings.go)
+	accent                             *accentSettings // the accent colour (accentsettings.go)
 	focusList                          *listPicker
 	focusAction                        *widget.Select
 	breaks                             *widget.Check
@@ -115,6 +116,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.videoWhen = widget.NewSelect(videoWhenOptions(), nil)
 	p.videoTimer = widget.NewCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
 	p.bgs = newBgSettings(u)
+	p.accent = newAccentSettings(u)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
@@ -243,6 +245,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	layoutHelp.Importance = widget.LowImportance
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Theme", p.themeSel),
+		fi("Accent colour", p.accent.obj),
+		fi("", p.accent.help()),
 		fi("Image", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
 		fi("", bgHelp)}, append(p.bgs.items(),
 		fi("Darken background", p.dim),
@@ -291,6 +295,7 @@ func (p *settingsPage) refreshAppearance() {
 		p.bgName.SetText("Your image")
 	}
 	p.bgs.refresh()
+	p.accent.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
 	bcb := p.blur.OnChanged
