@@ -461,11 +461,16 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if u.w.Canvas().Focused() != fyne.Focusable(clock.surface) || !clock.ring.Visible() {
 		t.Fatal("clicking a panel should select it")
 	}
+	// Down first, then back up: the panel above may sit right on top of it.
 	p0 := clock.obj.Position()
 	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	if p := clock.obj.Position(); p != p0.AddXY(10, 10) {
+		t.Fatalf("clock at %v after → ↓, want %v", p, p0.AddXY(10, 10))
+	}
 	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
-	if p := clock.obj.Position(); p != p0.AddXY(10, -10) {
-		t.Fatalf("clock at %v after → ↑, want %v", p, p0.AddXY(10, -10))
+	if p := clock.obj.Position(); p != p0.AddXY(10, 0) {
+		t.Fatalf("clock at %v after ↑, want %v", p, p0.AddXY(10, 0))
 	}
 
 	// A new window over the same data restores positions and sizes.
