@@ -560,7 +560,7 @@ func TestFinishRestoreWithAnUnreadableRecord(t *testing.T) {
 func TestRestoreKeepsTheProtection(t *testing.T) {
 	from := newDataEnv(t, "From the backup")
 	fst := from.s.Settings()
-	fst.Watchdog, fst.FlowMaxBreakMin = false, 60
+	fst.Watchdog, fst.FlowMaxBreakMin = false, 60 // the watchdog stays as it is; Flow is the backup's
 	if err := from.s.applySettings(fst); err != nil {
 		t.Fatal(err)
 	}
@@ -604,7 +604,7 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	defer st2.Close()
 	got, _ := st2.Settings()
 	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 ||
-		!got.Watchdog || got.FlowMaxBreakMin == 60 {
+		!got.Watchdog || got.FlowMaxBreakMin != 60 { // Flow isn't protected: the backup's
 		t.Fatalf("protection after the restore: %+v", got)
 	}
 	if ps, _ := st2.PendingChanges(); len(ps) != 0 {

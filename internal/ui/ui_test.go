@@ -60,15 +60,21 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}} // never the real audio device
 	u.music.setPlayer(newSilentPlayer())
-	// Notes save on each key: no timer left to fire in a later test.
+	testTimers(t, u)
+	return u, st
+}
+
+// testTimers makes the UI's timers run at once in a test (or never), so
+// none is left to fire in a later test.
+func testTimers(t *testing.T, u *UI) {
+	// Notes save on each key.
 	now := func(_ time.Duration, f func()) { f() }
 	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
 	oldTick := confirmTick
-	confirmTick = func(f func()) { f() } // the 10 s before Yes, at once
+	confirmTick = func(f func()) { f() } // countdowns (the password's 10 s, Flow's wait) at once
 	t.Cleanup(func() { confirmTick = oldTick })
 	never := func(time.Duration, func()) {} // "Saved" stays: tests read it
 	u.dash.noteEd.fade, u.notes.ed.fade = never, never
-	return u, st
 }
 
 // silentDevice is an audio device that plays nothing: the mixer is only

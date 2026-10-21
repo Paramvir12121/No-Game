@@ -63,40 +63,30 @@ func TestFlowBlocksAndRecords(t *testing.T) {
 	}
 }
 
-// Flow's settings change with no unlock, even making breaks easier while
-// a Flow session blocks (they still wait for the next day when looser
-// limits do; see SaveSettings).
-func TestFlowSettingsWithoutUnlock(t *testing.T) {
+// Flow's timer changes at once, with no unlock, even making breaks easier
+// while a Flow session blocks, and even when looser limits wait for the
+// next day: its only check is the countdown in the UI.
+func TestFlowSettingsChangeAtOnce(t *testing.T) {
 	e := newEnv(t)
 	e.s.SetTimerMode(model.TimerFlow)
-	st := e.s.Settings()
-	st.Password, st.RequirePassword = "1234", true
-	if err := e.s.SaveSettings(st, ""); err != nil {
-		t.Fatal(err)
-	}
+	tune(t, e, func(st *model.Settings) {
+		st.Password, st.RequirePassword, st.ChallengeLen, st.LimitsNextDay = "1234", true, 10, true
+	})
 	e.s.FocusStart(0)
 	looser := e.s.Settings()
-	looser.FlowEarnEveryMin = 1
+	looser.FlowEarnEveryMin, looser.FlowMaxBreakMin = 1, looser.FlowMaxBreakMin+10
 	if err := e.s.SaveSettings(looser, ""); err != nil {
-		t.Fatalf("earning faster mid-session: %v", err)
+		t.Fatalf("easier breaks mid-session: %v", err)
 	}
-	if e.s.Settings().FlowEarnEveryMin != 1 {
-		t.Fatal("not saved")
+	if got := e.s.Settings(); got.FlowEarnEveryMin != 1 || got.FlowMaxBreakMin != looser.FlowMaxBreakMin || len(e.s.PendingChanges()) != 0 {
+		t.Fatalf("not at once: %+v", e.s.PendingChanges())
 	}
-	// A looser Flow change made with another that needs an unlock: the
-	// unlock is asked for that one.
+	// Made with a change that needs an unlock: that one asks for it.
 	both := e.s.Settings()
 	both.FlowMaxBreakMin++
 	both.Password = "5678"
 	if err := e.s.SaveSettings(both, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("with a password change: %v", err)
-	}
-	// Waiting for the next day, when looser limits do: still no unlock.
-	tune(t, e, func(st *model.Settings) { st.LimitsNextDay = true })
-	later := e.s.Settings()
-	later.FlowMaxBreakMin++
-	if err := e.s.SaveSettings(later, ""); !errors.Is(err, ErrQueued) {
-		t.Fatalf("next day: %v", err)
 	}
 }
 

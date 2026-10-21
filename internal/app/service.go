@@ -721,12 +721,13 @@ func (s *Service) Settings() model.Settings {
 //     StrictCoolOffMin;
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
-//   - looser Flow breaks: the same wait, but no unlock (Flow is tuned
-//     often, from the timer itself);
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
 //     and not at all while a strict block is protected;
 //   - weaker focus blocking while it blocks: CoolOffMin, and not at all
 //     while strict.
+//
+// Flow's timer changes at once: the UI counts FlowChangeWaitSec down
+// before it saves the change, and that is its only check.
 //
 // Setting a password for the first time turns on asking for it. The
 // tuning of all this (lead, waits, the set's length, the reason) changes
@@ -780,22 +781,8 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		}
 		add("daily_override_budget", label, limitsDue, ActProtection)
 	}
-	flow := []struct {
-		key, label string
-		looser     bool
-	}{
-		{"flow_max_break_min", "Flow: longer breaks", st.FlowMaxBreakMin > old.FlowMaxBreakMin},
-		{"flow_earn_every_min", "Flow: breaks earned sooner", st.FlowEarnEveryMin < old.FlowEarnEveryMin},
-		{"flow_min_focus_min", "Flow: breaks after less focus", st.FlowMinFocusMin < old.FlowMinFocusMin},
-		{"flow_long_break_min", "Flow: a longer long break", st.FlowLongBreakMin > old.FlowLongBreakMin},
-		{"flow_long_after_min", "Flow: the long break sooner", st.FlowLongAfterMin < old.FlowLongAfterMin},
-		{"flow_keep_hours", "Flow: break time kept longer", st.FlowKeepHours > old.FlowKeepHours},
-	}
-	for _, f := range flow {
-		if f.looser {
-			add(f.key, f.label, limitsDue, "") // no unlock: Flow's breaks are only tuned
-		}
-	}
+	// Flow's timer isn't checked here: a change to it counts down first
+	// (Settings.FlowChangeWaitSec, in the UI), then applies at once.
 	strictNow := s.strictProtected()
 	system := []struct {
 		key, label string

@@ -366,10 +366,12 @@ type stepper struct {
 	up, down *chevButton
 	get      func(model.Settings) int
 	obj      fyne.CanvasObject
+	flow     bool // one of Flow's: a change counts down first (flowChange)
 }
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get}
+	title := func(v int) string { return fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = 28
 	s.value.TextStyle = headingStyle
@@ -386,10 +388,18 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		if v > hi {
 			v = max(hi, cur)
 		}
+		if s.flow {
+			// Flow's timer: once the wait counts down, on the settings as
+			// they are then.
+			p.u.flowChange(title(v), func() {
+				st := p.u.svc.Settings()
+				set(&st, v)
+				showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
+			})
+			return
+		}
 		set(&st, v)
-		// Easier breaks (Flow) take an unlock and wait for the next day.
-		withUnlock(p.u.w, p.u.svc, fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit),
-			func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
+		withUnlock(p.u.w, p.u.svc, title(v), func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })

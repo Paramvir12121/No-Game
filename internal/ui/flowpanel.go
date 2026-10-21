@@ -61,6 +61,7 @@ func (p *dashPage) buildFlow() {
 	}
 	cols := make([]fyne.CanvasObject, len(f.steppers))
 	for i, s := range f.steppers {
+		s.flow = true
 		cols[i] = s.obj
 	}
 	f.idle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
@@ -350,3 +351,16 @@ func (r *segRenderer) Objects() []fyne.CanvasObject {
 }
 
 func (r *segRenderer) Destroy() {}
+
+// flowChange makes a change to Flow's timer (apply) once the wait set in
+// Settings (FlowChangeWaitSec) has counted down in a dialog, or at once
+// with no wait. Cancel makes no change. Nothing else is asked.
+func (u *UI) flowChange(title string, apply func()) {
+	wait := time.Duration(u.svc.Settings().FlowChangeWaitSec) * time.Second
+	if wait <= 0 {
+		apply()
+		return
+	}
+	countdown(u.w, title, "This changes the Flow timer. It can be made once the wait is over.",
+		"Make the change", "Cancel", "You can make the change in %d s.", wait, apply)
+}
