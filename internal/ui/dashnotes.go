@@ -134,19 +134,15 @@ func (p *dashPage) noteMenu() {
 	widget.ShowPopUpMenuAtPosition(fyne.NewMenu("", items...), c, pos)
 }
 
+// newHomeNote shows a blank note: it is kept once something is written.
 func (p *dashPage) newHomeNote() {
-	n, err := p.u.svc.NewNote("", "")
-	if err != nil {
-		showErr(p.u.w, err)
-		return
-	}
-	p.showHomeNote(n)
+	p.showHomeNote(model.Note{})
 	p.u.w.Canvas().Focus(p.notes)
 }
 
 // openHomeNote opens the Home note on the Notes page.
 func (p *dashPage) openHomeNote() {
-	p.noteEd.flush()
+	p.noteEd.leave(true)
 	id := p.noteEd.id
 	p.u.showPage(pageNotes)
 	if n, err := p.u.svc.Note(id); err == nil {
@@ -154,9 +150,9 @@ func (p *dashPage) openHomeNote() {
 	}
 }
 
-// canLeave saves what was typed in the Home note.
+// canLeave saves what was typed in the Home note (or drops it if emptied).
 func (p *dashPage) canLeave(func()) bool {
-	p.noteEd.flush()
+	p.noteEd.leave(true)
 	return true
 }
 

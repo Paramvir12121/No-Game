@@ -43,6 +43,7 @@ type notesPage struct {
 	top       *fyne.Container // the title and its buttons
 	none      fyne.CanvasObject
 	selecting bool // refresh is selecting the open note in the list
+	draft     bool // a new note open, not kept until written in
 }
 
 func newNotesPage(u *UI) *notesPage {
@@ -71,6 +72,7 @@ func newNotesPage(u *UI) *notesPage {
 	p.meta.Truncation = fyne.TextTruncateEllipsis
 	p.ed = newNoteEditor(u, p.title, p.body, p.status)
 	p.ed.onGone = func() { p.showNote(model.Note{}) }
+	p.ed.onCreate = func(n model.Note) { p.showNote(n) } // a draft written in: a note now
 
 	p.pinBtn = widget.NewButton("Pin", p.togglePin)
 	p.delBtn = widget.NewButtonWithIcon("", theme.DeleteIcon(), p.trashOpen)
@@ -201,7 +203,10 @@ func (p *notesPage) open(n model.Note) {
 
 // showNote fills the editor with n, or shows the hint with a zero n.
 func (p *notesPage) showNote(n model.Note) {
-	p.ed.load(n)
+	if n.ID != p.ed.id || n.ID == 0 {
+		p.ed.load(n)
+	}
+	p.draft = false
 	setVisible(p.editor, n.ID != 0)
 	setVisible(p.none, n.ID == 0)
 	p.selectOpen()
@@ -241,18 +246,25 @@ func (p *notesPage) showMeta(n model.Note) {
 	}
 }
 
+// newNote opens a blank note: it is kept once something is written in it
+// (an empty note isn't).
 func (p *notesPage) newNote() {
 	if p.trash {
 		p.toggleTrash()
 	}
 	p.search.SetText("")
-	n, err := p.u.svc.NewNote("", "")
-	if err != nil {
-		showErr(p.u.w, err)
-		return
+	p.ed.load(model.Note{})
+	p.draft = true
+	setVisible(p.editor, true)
+	setVisible(p.none, false)
+	p.selectOpen()
+	for _, e := range []*keyEntry{p.title, p.body} {
+		e.Enable()
 	}
-	p.showNote(n)
-	p.refresh()
+	for _, b := range []fyne.CanvasObject{p.pinBtn, p.delBtn, p.restore, p.forever} {
+		setVisible(b, false)
+	}
+	p.meta.SetText("New note: kept once you write something")
 	p.u.w.Canvas().Focus(p.title)
 }
 
@@ -326,9 +338,13 @@ func (p *notesPage) emptyTrash() {
 		}, p.u.w)
 }
 
-// canLeave saves what was typed: leaving never loses it.
+// canLeave saves what was typed (leaving never loses it), or drops the
+// note if everything was erased from it.
 func (p *notesPage) canLeave(func()) bool {
-	p.ed.flush()
+	p.ed.leave(true)
+	if p.draft {
+		p.showNote(model.Note{}) // nothing was written: no note
+	}
 	return true
 }
 

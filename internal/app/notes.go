@@ -16,6 +16,9 @@ const noteTrashDays = 30
 // ErrNoNote: the note was deleted for good (or never was).
 var ErrNoNote = errors.New("that note no longer exists")
 
+// ErrEmptyNote: a note is made only once something is written in it.
+var ErrEmptyNote = errors.New("a note needs a title or some text")
+
 // Notes returns the notes, pinned first, then the most recently changed;
 // with search, only those whose title or text holds it.
 func (s *Service) Notes(search string) ([]model.Note, error) { return s.st.Notes(search, false) }
@@ -32,10 +35,15 @@ func (s *Service) Note(id int64) (model.Note, error) {
 	return n, err
 }
 
-// NewNote makes a note.
+// NewNote makes a note, with something in it: an empty note isn't kept
+// (ErrEmptyNote).
 func (s *Service) NewNote(title, body string) (model.Note, error) {
 	now := s.now()
-	n, err := s.st.AddNote(model.Note{Title: strings.TrimSpace(title), Body: body, CreatedAt: now, UpdatedAt: now})
+	n := model.Note{Title: strings.TrimSpace(title), Body: body, CreatedAt: now, UpdatedAt: now}
+	if n.Empty() {
+		return n, ErrEmptyNote
+	}
+	n, err := s.st.AddNote(n)
 	if err != nil {
 		return n, err
 	}
@@ -79,6 +87,16 @@ func (s *Service) writeNote(n model.Note) error {
 	return nil
 }
 
+// DropIfEmpty deletes a note, for good, if all was erased from it (a note
+// is only kept with something in it), and reports whether it did.
+func (s *Service) DropIfEmpty(id int64) (bool, error) {
+	n, err := s.Note(id)
+	if err != nil || !n.Empty() || !n.DeletedAt.IsZero() {
+		return false, err
+	}
+	return true, s.DeleteNote(id)
+}
+
 // TrashNote moves a note to the trash, where it stays noteTrashDays.
 func (s *Service) TrashNote(id int64) error { return s.trashNote(id, s.now()) }
 
@@ -115,15 +133,28 @@ func (s *Service) EmptyTrash() error {
 }
 
 // purgeOldNotes deletes the notes in the trash for longer than
-// noteTrashDays (at start-up).
+// noteTrashDays, and any left empty (at start-up).
 func (s *Service) purgeOldNotes() {
-	n, err := s.st.PurgeNotes(s.now().AddDate(0, 0, -noteTrashDays))
+	empty := 0
+	if ns, err := s.st.Notes("", false); err == nil {
+		for _, n := range ns {
+			if n.Empty() {
+				if err := s.st.DeleteNote(n.ID); err != nil {
+					s.log.Warn("deleting an empty note", "err", err)
+					continue
+				}
+				empty++
+			}
+		}
+	}
+	old, err := s.st.PurgeNotes(s.now().AddDate(0, 0, -noteTrashDays))
 	if err != nil {
 		s.log.Warn("emptying old notes from the trash", "err", err)
-		return
 	}
-	if n > 0 {
-		s.log.Info("deleted notes left in the trash", "notes", n, "days", noteTrashDays)
+	if old > 0 {
+		s.log.Info("deleted notes left in the trash", "notes", old, "days", noteTrashDays)
+	}
+	if old+empty > 0 {
 		s.emit(Event{Kind: EvNotes})
 	}
 }

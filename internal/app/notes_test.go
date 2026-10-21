@@ -70,3 +70,23 @@ func TestNotesService(t *testing.T) {
 		t.Fatal("emptied")
 	}
 }
+
+// Empty notes aren't made, and any found at start-up are deleted.
+func TestEmptyNotes(t *testing.T) {
+	e := newEnv(t)
+	if _, err := e.s.NewNote(" ", "\n "); !errors.Is(err, ErrEmptyNote) {
+		t.Fatalf("an empty note: %v", err)
+	}
+	keep, _ := e.s.NewNote("", "x")
+	gone, _ := e.s.NewNote("", "y")
+	if err := e.s.SaveNote(gone.ID, "", "  "); err != nil {
+		t.Fatal(err)
+	}
+	if dropped, err := e.s.DropIfEmpty(keep.ID); err != nil || dropped {
+		t.Fatalf("a note with text stays: %v %v", dropped, err)
+	}
+	e.s.purgeOldNotes()
+	if ns, _ := e.s.Notes(""); len(ns) != 1 || ns[0].ID != keep.ID {
+		t.Fatalf("after start-up: %+v", ns)
+	}
+}

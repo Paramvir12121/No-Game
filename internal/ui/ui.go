@@ -549,8 +549,8 @@ func (u *UI) onEvent(e app.Event) {
 // flushNotes saves what was typed in the notes, before the window goes or
 // the app quits.
 func (u *UI) flushNotes() {
-	u.notes.ed.flush()
-	u.dash.noteEd.flush()
+	u.notes.ed.leave(true)
+	u.dash.noteEd.leave(true)
 }
 
 // clock updates countdowns once a second while the window is visible and

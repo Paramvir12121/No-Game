@@ -336,6 +336,11 @@ type Note struct {
 	DeletedAt time.Time
 }
 
+// Empty reports whether the note has neither a title nor any text.
+func (n Note) Empty() bool {
+	return strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Body) == ""
+}
+
 // noteTitleMax is how much of the first line stands in for a missing title.
 const noteTitleMax = 60
 

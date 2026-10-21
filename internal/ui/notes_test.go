@@ -34,8 +34,8 @@ func TestNotesPage(t *testing.T) {
 		t.Fatal("no note open at first")
 	}
 	test.Tap(p.newBtn)
-	if p.ed.id == 0 || !p.editor.Visible() {
-		t.Fatal("New note opens it")
+	if p.ed.id != 0 || !p.editor.Visible() {
+		t.Fatal("New note opens a blank note, kept once written in")
 	}
 	test.Type(p.title, "Shopping")
 	test.Type(p.body, "milk\neggs")
@@ -213,4 +213,51 @@ func mustNote(t *testing.T, u *UI, id int64) model.Note {
 		t.Fatal(err)
 	}
 	return n
+}
+
+// A note is only kept with something in it: New note left blank leaves
+// nothing behind, and a note erased is deleted on leaving it.
+func TestEmptyNotesAreNotKept(t *testing.T) {
+	u := newTestUI(t)
+	u.visible = true
+	p := u.notes
+	u.showPage(pageNotes)
+	test.Tap(p.newBtn)
+	if !p.editor.Visible() || p.ed.id != 0 || p.pinBtn.Visible() {
+		t.Fatal("New note opens a blank draft")
+	}
+	u.showPage(pageTasks)
+	u.showPage(pageNotes)
+	if got := noteNames(t, u); len(got) != 0 || p.editor.Visible() {
+		t.Fatalf("a blank note was kept: %v", got)
+	}
+	// Written in: kept. Erased, then left: gone.
+	test.Tap(p.newBtn)
+	test.Type(p.body, "x")
+	id := p.ed.id
+	if id == 0 || !p.pinBtn.Visible() || len(noteNames(t, u)) != 1 {
+		t.Fatal("written in: a note")
+	}
+	p.body.SetText("")
+	if len(noteNames(t, u)) != 1 {
+		t.Fatal("kept while it is open (it may be written in again)")
+	}
+	test.Tap(p.newBtn) // leaves it
+	if got := noteNames(t, u); len(got) != 0 {
+		t.Fatalf("an erased note was kept: %v", got)
+	}
+	// Home: + leaves nothing until written in.
+	d := u.dash
+	u.showPage(pageDash)
+	d.newHomeNote()
+	d.newHomeNote()
+	if d.noteEd.id != 0 || len(noteNames(t, u)) != 0 {
+		t.Fatal("Home's + keeps nothing until written in")
+	}
+	test.Type(d.notes, "y")
+	d.notes.SetText(" \n ")
+	u.flushNotes() // closing the window
+	if got := noteNames(t, u); len(got) != 0 || d.noteEd.id != 0 || d.pick.Text != "New note" {
+		t.Fatalf("Home's erased note: %v", got)
+	}
 }

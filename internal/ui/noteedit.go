@@ -48,10 +48,12 @@ func newNoteEditor(u *UI, title, body *keyEntry, status *widget.Label) *noteEdit
 	return ed
 }
 
-// load shows note n (saving the one shown first), or none with a zero n.
+// load shows note n (saving the one shown first, or dropping it if it
+// was emptied), or a blank one with a zero n: with onCreate, a draft kept
+// once something is written in it.
 func (ed *noteEditor) load(n model.Note) {
 	if n.ID != ed.id {
-		ed.flush()
+		ed.leave(false)
 	}
 	ed.id, ed.dirty = n.ID, false
 	ed.gen++
@@ -69,10 +71,15 @@ func (ed *noteEditor) changed() {
 		return
 	}
 	if ed.id == 0 {
-		if ed.onCreate == nil || strings.TrimSpace(ed.body.Text) == "" {
+		// A draft: kept as a note once something is written in it.
+		title := ""
+		if ed.title != nil {
+			title = ed.title.Text
+		}
+		if ed.onCreate == nil || (strings.TrimSpace(title) == "" && strings.TrimSpace(ed.body.Text) == "") {
 			return
 		}
-		n, err := ed.u.svc.NewNote("", ed.body.Text)
+		n, err := ed.u.svc.NewNote(title, ed.body.Text)
 		if err != nil {
 			showErr(ed.u.w, err)
 			return
@@ -116,6 +123,27 @@ func (ed *noteEditor) flush() {
 		showErr(ed.u.w, err)
 	default:
 		ed.setStatus("Saved")
+	}
+}
+
+// leave saves what was typed and, if everything was erased from the note,
+// deletes it: an empty note isn't kept. With notify, the editor is told it
+// has no note any more (onGone).
+func (ed *noteEditor) leave(notify bool) {
+	ed.flush()
+	if ed.id == 0 {
+		return
+	}
+	id := ed.id
+	if n, err := ed.u.svc.Note(id); err != nil || !n.Empty() {
+		return
+	}
+	ed.id = 0 // first: the deletion's event finds no note here
+	if _, err := ed.u.svc.DropIfEmpty(id); err != nil {
+		showErr(ed.u.w, err)
+	}
+	if notify && ed.onGone != nil {
+		ed.onGone()
 	}
 }
 
