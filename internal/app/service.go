@@ -719,8 +719,10 @@ func (s *Service) Settings() model.Settings {
 // says what waits:
 //   - the password changed or removed, or no longer asked for:
 //     StrictCoolOffMin;
-//   - looser limits (pauses allowed, longer, more of them; looser Flow
-//     breaks): from the next day (LimitsNextDay), at least CoolOffMin;
+//   - looser limits (pauses allowed, longer, more of them): from the next
+//     day (LimitsNextDay), at least CoolOffMin;
+//   - looser Flow breaks: the same wait, but no unlock (Flow is tuned
+//     often, from the timer itself);
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
 //     and not at all while a strict block is protected;
 //   - weaker focus blocking while it blocks: CoolOffMin, and not at all
@@ -791,7 +793,7 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	}
 	for _, f := range flow {
 		if f.looser {
-			add(f.key, f.label, limitsDue, ActProtection)
+			add(f.key, f.label, limitsDue, "") // no unlock: Flow's breaks are only tuned
 		}
 	}
 	strictNow := s.strictProtected()
@@ -830,13 +832,18 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	}
 	// Changes that don't loosen anything apply now, as do loosening ones
 	// with no wait; the others are kept as they are until they're due.
-	if len(loose) > 0 {
-		a := ActChange
-		for _, c := range loose {
-			if c.action == ActProtection {
-				a = ActProtection
-			}
+	// One unlock covers them all: for the protection itself if any is.
+	need, a := false, ActChange
+	for _, c := range loose {
+		if c.action == "" {
+			continue
 		}
+		need = true
+		if c.action == ActProtection {
+			a = ActProtection
+		}
+	}
+	if need {
 		if err := s.proof(token, a); err != nil {
 			return err
 		}

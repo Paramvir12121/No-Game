@@ -63,6 +63,9 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	// Notes save on each key: no timer left to fire in a later test.
 	now := func(_ time.Duration, f func()) { f() }
 	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
+	oldTick := confirmTick
+	confirmTick = func(f func()) { f() } // the 10 s before Yes, at once
+	t.Cleanup(func() { confirmTick = oldTick })
 	never := func(time.Duration, func()) {} // "Saved" stays: tests read it
 	u.dash.noteEd.fade, u.notes.ed.fade = never, never
 	return u, st
@@ -1173,4 +1176,14 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 		}
 	}
 	test.Tap(dialogButton(t, u, "Unlock"))
+	// With the password right, it is asked again (the wait is at once in
+	// tests): go ahead.
+	if top := u.w.Canvas().Overlays().Top(); top != nil {
+		for _, b := range deepFind[*widget.Button](top) {
+			if b.Text == "Yes, go ahead" {
+				test.Tap(b)
+				break
+			}
+		}
+	}
 }
