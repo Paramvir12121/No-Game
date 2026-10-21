@@ -50,6 +50,7 @@ func newFlowUI(t *testing.T) (*UI, *flowClock) {
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())
+	testTimers(t, u)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1200, 800))
 	return u, c
@@ -74,12 +75,14 @@ func TestFlowOnHome(t *testing.T) {
 	if !f.idle.Visible() || f.pomoIdle.Visible() || d.startBtn.Text != "START FLOW" {
 		t.Fatalf("idle Flow: steppers %v, Pomodoro's %v, %q", f.idle.Visible(), f.pomoIdle.Visible(), d.startBtn.Text)
 	}
-	// A stepper changes the setting.
+	// A stepper changes the setting, once its wait has counted down.
 	test.Tap(f.steppers[2].up)
+	test.Tap(dialogButton(t, u, "Make the change"))
 	if u.svc.Settings().FlowEarnEveryMin != 6 {
 		t.Fatalf("earn every %d", u.svc.Settings().FlowEarnEveryMin)
 	}
 	test.Tap(f.steppers[2].down)
+	test.Tap(dialogButton(t, u, "Make the change"))
 
 	test.Tap(d.startBtn)
 	c.run(u, 4*time.Minute)
@@ -196,6 +199,7 @@ func TestFlowSettings(t *testing.T) {
 		t.Fatal("not dirty")
 	}
 	p.save()
+	test.Tap(dialogButton(t, u, "Make the change")) // a Flow change: counted down first
 	st := u.svc.Settings()
 	if st.FlowMaxFocusMin != 90 || st.FlowEarnEveryMin != 4 || st.ScheduleTimer != model.TimerFlow {
 		t.Fatalf("saved %+v", st)

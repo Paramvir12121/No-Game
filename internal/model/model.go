@@ -323,3 +323,40 @@ type MusicTrack struct {
 	Favourite bool
 	AddedAt   time.Time
 }
+
+// Note is a note: a title (may be empty) and plain text. A note in the
+// trash has DeletedAt set; it is deleted for good after a while.
+type Note struct {
+	ID        int64
+	Title     string
+	Body      string
+	Pinned    bool
+	CreatedAt time.Time
+	UpdatedAt time.Time
+	DeletedAt time.Time
+}
+
+// Empty reports whether the note has neither a title nor any text.
+func (n Note) Empty() bool {
+	return strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Body) == ""
+}
+
+// noteTitleMax is how much of the first line stands in for a missing title.
+const noteTitleMax = 60
+
+// Name is what the note is called: its title, or else its first line of
+// text, or "Untitled".
+func (n Note) Name() string {
+	if t := strings.TrimSpace(n.Title); t != "" {
+		return t
+	}
+	for _, line := range strings.Split(n.Body, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			if r := []rune(line); len(r) > noteTitleMax {
+				return string(r[:noteTitleMax]) + "…"
+			}
+			return line
+		}
+	}
+	return "Untitled"
+}

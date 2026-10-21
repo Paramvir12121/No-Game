@@ -50,6 +50,7 @@ type UI struct {
 	restart  func()       // quits to finish a restore (tests replace it)
 
 	toast *toast
+	tips  *tipLayer // tooltips (tips.go)
 	sound soundPlayer
 	cues  *cuePlayer
 	music *musicCtl
@@ -71,6 +72,7 @@ type UI struct {
 
 	dash     *dashPage
 	tasks    *tasksPage
+	notes    *notesPage
 	sched    *schedPage
 	lists    *listsPage
 	stats    *statsPage
@@ -103,6 +105,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
 	u.toast = newToast()
+	u.tips = newTipLayer()
 	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.sound = player
 	u.applyVolume(svc.Settings())
@@ -121,17 +124,18 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.video = newVideoCtl(u) // its dock button sits by the music player
 	u.dash = newDashPage(u)
 	u.tasks = newTasksPage(u)
+	u.notes = newNotesPage(u)
 	u.sched = newSchedPage(u)
 	u.lists = newListsPage(u)
 	u.stats = newStatsPage(u)
 	u.settings = newSettingsPage(u)
-	u.pages = []page{u.dash, u.tasks, u.sched, u.lists, u.stats, u.settings}
+	u.pages = []page{u.dash, u.tasks, u.notes, u.sched, u.lists, u.stats, u.settings}
 
 	// Shell: backdrop (image or gradient) under a rail of round icon
 	// buttons and the page area; only the current page is visible.
-	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.CalendarIcon(),
+	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
-	names := []string{"Home", "Tasks", "Calendar", "Block", "Stats", "Settings"}
+	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
 	rail := container.NewVBox()
 	for i := range u.pages {
 		i := i
@@ -157,7 +161,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.applyAppearance()
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
 	shield = newCursorShield()
-	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, shield))
+	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
@@ -222,6 +226,7 @@ func (u *UI) currentPage() page { return u.pages[u.current] }
 const (
 	pageDash = iota
 	pageTasks
+	pageNotes
 	pageSched
 	pageLists
 	pageStats
@@ -243,6 +248,7 @@ func (u *UI) showPage(i int) {
 	// panel would go on taking the arrow keys, a field the typing. The
 	// Undo offer ends too, as its bar belongs to that page.
 	u.w.Canvas().Unfocus()
+	u.tips.hideAll()
 	u.toast.flush()
 	u.navs[u.current].setSelected(false)
 	u.current = i
@@ -395,6 +401,8 @@ func (u *UI) Show() {
 }
 
 func (u *UI) hide() {
+	u.flushNotes()
+	u.tips.hideAll()
 	u.visible = false
 	u.w.Hide()
 	u.video.update() // nothing to see: paused
@@ -482,6 +490,9 @@ func (u *UI) onEvent(e app.Event) {
 		u.welcomeBack(e.Away)
 	case app.EvPending:
 		u.settings.refreshPending()
+	case app.EvNotes: // window open or not: Home's note follows the Notes page
+		u.notes.refresh()
+		u.dash.notesChanged()
 	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {
@@ -539,6 +550,13 @@ func (u *UI) onEvent(e app.Event) {
 	}
 }
 
+// flushNotes saves what was typed in the notes, before the window goes or
+// the app quits.
+func (u *UI) flushNotes() {
+	u.notes.ed.leave(true)
+	u.dash.noteEd.leave(true)
+}
+
 // clock updates countdowns once a second while the window is visible and
 // the tray text every few seconds.
 func (u *UI) clock() {
@@ -583,6 +601,8 @@ func (u *UI) everyMinute() {
 		u.dash.refreshChecklist()
 	case pageSched:
 		u.sched.refresh() // the line at the current time, the running focus time
+	case pageNotes:
+		u.notes.refreshMeta() // "Edited 5 min ago"
 	}
 }
 
@@ -776,6 +796,7 @@ func (u *UI) requestQuit() {
 }
 
 func (u *UI) quit() {
+	u.flushNotes()
 	u.toast.flush() // a delete waiting for Undo becomes final
 	u.music.save()  // where the song was
 	if u.onQuit != nil {

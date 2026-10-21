@@ -60,7 +60,21 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}} // never the real audio device
 	u.music.setPlayer(newSilentPlayer())
+	testTimers(t, u)
 	return u, st
+}
+
+// testTimers makes the UI's timers run at once in a test (or never), so
+// none is left to fire in a later test.
+func testTimers(t *testing.T, u *UI) {
+	// Notes save on each key.
+	now := func(_ time.Duration, f func()) { f() }
+	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
+	oldTick := confirmTick
+	confirmTick = func(f func()) { f() } // countdowns (the password's 10 s, Flow's wait) at once
+	t.Cleanup(func() { confirmTick = oldTick })
+	never := func(time.Duration, func()) {} // "Saved" stays: tests read it
+	u.dash.noteEd.fade, u.notes.ed.fade = never, never
 }
 
 // silentDevice is an audio device that plays nothing: the mixer is only
@@ -109,7 +123,7 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	names := []string{"dashboard", "tasks", "schedule", "lists", "stats", "settings"}
+	names := []string{"dashboard", "tasks", "notes", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {
 		u.showPage(i)
 		p.refresh()
@@ -274,6 +288,7 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 		t.Fatal("dock buttons should toggle panels")
 	}
 	test.Type(d.notes, "Read ch. 5")
+	u.flushNotes() // as quitting or closing the window does
 
 	// A new window over the same data restores the layout and the notes.
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
@@ -457,11 +472,19 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if u.w.Canvas().Focused() != fyne.Focusable(clock.surface) || !clock.ring.Visible() {
 		t.Fatal("clicking a panel should select it")
 	}
+	// A step is 10 px, short of a panel or the edge: down, then up, as
+	// far as there is room (the panels above and below vary in height).
 	p0 := clock.obj.Position()
 	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
+	if p := clock.obj.Position(); p != p0.AddXY(10, 0) {
+		t.Fatalf("clock at %v after →, want %v", p, p0.AddXY(10, 0))
+	}
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	p1 := clock.obj.Position()
 	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
-	if p := clock.obj.Position(); p != p0.AddXY(10, -10) {
-		t.Fatalf("clock at %v after → ↑, want %v", p, p0.AddXY(10, -10))
+	p2 := clock.obj.Position()
+	if down, up := p1.Y-p0.Y, p1.Y-p2.Y; down < 0 || down > 10 || up < 0 || up > 10 || (down != 10 && up != 10) {
+		t.Fatalf("↓ moved %v, ↑ %v: want steps of 10 px where there is room", down, up)
 	}
 
 	// A new window over the same data restores positions and sizes.
@@ -1159,4 +1182,14 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 		}
 	}
 	test.Tap(dialogButton(t, u, "Unlock"))
+	// With the password right, it is asked again (the wait is at once in
+	// tests): go ahead.
+	if top := u.w.Canvas().Overlays().Top(); top != nil {
+		for _, b := range deepFind[*widget.Button](top) {
+			if b.Text == "Yes, go ahead" {
+				test.Tap(b)
+				break
+			}
+		}
+	}
 }

@@ -73,7 +73,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 		grid.Add(container.New(vstack{gap: 1}, container.NewCenter(t.btn), name, t.slider))
 	}
 
-	title := widget.NewLabelWithStyle("Sounds", fyne.TextAlignLeading, headingStyle)
+	title := panelTitle("Sounds")
 	sp.stop = widget.NewButtonWithIcon("Stop all", theme.MediaStopIcon(), sp.stopAll)
 	sp.stop.Importance = widget.LowImportance
 	sp.stop.Disable()

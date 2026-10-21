@@ -324,9 +324,7 @@ func (s *Service) CanRestore(token string) error {
 var protectionKeys = []string{"password", "require_password", "allow_overrides", "max_override_min",
 	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
 	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words", "clock_guard",
-	"autostart", "watchdog", "poll_seconds",
-	"flow_max_break_min", "flow_earn_every_min", "flow_min_focus_min", "flow_long_break_min",
-	"flow_long_after_min", "flow_keep_hours"}
+	"autostart", "watchdog", "poll_seconds"}
 
 // keepProtection reads the protection of the database at p (its settings,
 // the unlocks so far, today's pauses and skips, and the clock guard's

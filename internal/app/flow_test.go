@@ -63,29 +63,30 @@ func TestFlowBlocksAndRecords(t *testing.T) {
 	}
 }
 
-// While a Flow session blocks, settings that make breaks easier to come by
-// weaken blocking: they need the password.
-func TestFlowSettingsWhileBlocking(t *testing.T) {
+// Flow's timer changes at once, with no unlock, even making breaks easier
+// while a Flow session blocks, and even when looser limits wait for the
+// next day: its only check is the countdown in the UI.
+func TestFlowSettingsChangeAtOnce(t *testing.T) {
 	e := newEnv(t)
 	e.s.SetTimerMode(model.TimerFlow)
-	st := e.s.Settings()
-	st.Password, st.RequirePassword = "1234", true
-	if err := e.s.SaveSettings(st, ""); err != nil {
-		t.Fatal(err)
-	}
+	tune(t, e, func(st *model.Settings) {
+		st.Password, st.RequirePassword, st.ChallengeLen, st.LimitsNextDay = "1234", true, 10, true
+	})
 	e.s.FocusStart(0)
 	looser := e.s.Settings()
-	looser.FlowEarnEveryMin = 1
-	if err := e.s.SaveSettings(looser, ""); !errors.Is(err, ErrUnlock) {
-		t.Fatalf("earning faster mid-session: %v", err)
+	looser.FlowEarnEveryMin, looser.FlowMaxBreakMin = 1, looser.FlowMaxBreakMin+10
+	if err := e.s.SaveSettings(looser, ""); err != nil {
+		t.Fatalf("easier breaks mid-session: %v", err)
 	}
-	stricter := e.s.Settings()
-	stricter.FlowMaxBreakMin, stricter.FlowMinFocusMin = 10, 15
-	if err := e.s.SaveSettings(stricter, ""); err != nil {
-		t.Fatalf("stricter: %v", err)
+	if got := e.s.Settings(); got.FlowEarnEveryMin != 1 || got.FlowMaxBreakMin != looser.FlowMaxBreakMin || len(e.s.PendingChanges()) != 0 {
+		t.Fatalf("not at once: %+v", e.s.PendingChanges())
 	}
-	if err := e.s.SaveSettings(looser, e.unlockFor(t, ActProtection)); err != nil {
-		t.Fatalf("with the password: %v", err)
+	// Made with a change that needs an unlock: that one asks for it.
+	both := e.s.Settings()
+	both.FlowMaxBreakMin++
+	both.Password = "5678"
+	if err := e.s.SaveSettings(both, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("with a password change: %v", err)
 	}
 }
 

@@ -34,6 +34,7 @@ type settingsPage struct {
 	flowEarn, flowMinFocus       *widget.Entry
 	flowLong, flowLongAfter      *widget.Entry
 	flowKeep, flowAway           *widget.Entry
+	flowWait                     *widget.Entry // seconds a Flow change counts down
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
 	musicTimer                   *widget.Check
@@ -116,6 +117,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
+	p.flowWait = intEntry(0)
 	p.schedTimer = widget.NewSelect(timerTabs, nil)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
@@ -205,6 +207,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Long break after", unit(p.flowLongAfter, "minutes of focus")),
 		fi("Keep break time for", unit(p.flowKeep, "hours")),
 		fi("Pause when away for", unit(p.flowAway, "minutes (0 = never)")),
+		fi("Wait before a change", unit(p.flowWait, fmt.Sprintf("seconds (0–%d): a change to Flow counts down first", model.FlowChangeWaitMax))),
 		fi("Schedule blocks start", p.schedTimer),
 		fi("", flowHelp)))
 	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
@@ -389,6 +392,7 @@ func (p *settingsPage) reload() {
 	set(p.flowLongAfter, st.FlowLongAfterMin)
 	set(p.flowKeep, st.FlowKeepHours)
 	set(p.flowAway, st.FlowAwayMin)
+	set(p.flowWait, st.FlowChangeWaitSec)
 	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
@@ -451,6 +455,7 @@ func (p *settingsPage) collect() model.Settings {
 	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
 	st.FlowKeepHours = atoi(p.flowKeep.Text, st.FlowKeepHours)
 	st.FlowAwayMin = atoi(p.flowAway.Text, st.FlowAwayMin)
+	st.FlowChangeWaitSec = atoi(p.flowWait.Text, st.FlowChangeWaitSec)
 	st.ScheduleTimer = model.TimerPomodoro
 	if p.schedTimer.Selected == timerTabs[1] {
 		st.ScheduleTimer = model.TimerFlow
@@ -503,7 +508,7 @@ func (p *settingsPage) collect() model.Settings {
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
 	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
-		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, &p.password.Entry, p.maxOv, p.budget,
+		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, &p.password.Entry, p.maxOv, p.budget,
 		p.idle, p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
 		e := e
 		prev := e.OnChanged
@@ -567,6 +572,7 @@ func (p *settingsPage) numberFields() []numberField {
 		{p.flowEarn, "1 min of break per", 1, 60}, {p.flowMinFocus, "Breaks after", 0, 120},
 		{p.flowLong, "Long break (Flow)", 1, 120}, {p.flowLongAfter, "Long break after (Flow)", 5, 24 * 60},
 		{p.flowKeep, "Keep break time for", 1, 48}, {p.flowAway, "Pause when away for", 0, 120},
+		{p.flowWait, "Wait before a Flow change", 0, model.FlowChangeWaitMax},
 		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
 		{p.budget, "Pauses per day", 0, 100}, {p.idle, "Idle after (min)", 1, 60}, {p.poll, "Check apps every (s)", 1, 10},
@@ -597,9 +603,18 @@ func (p *settingsPage) saveThen(then func()) {
 		showErr(p.u.w, err)
 		return
 	}
-	// Loosening the protection or blocking asks for an unlock, and some of
-	// it waits (said so after). The form is read on each try: settings
-	// changed meanwhile (a video done copying) aren't put back.
+	// A change to Flow's timer counts down first (and asks nothing else).
+	if model.FlowChanged(p.collect(), p.u.svc.Settings()) {
+		p.u.flowChange("Change the Flow timer", func() { p.saveNow(then) })
+		return
+	}
+	p.saveNow(then)
+}
+
+// saveNow saves the form. Loosening the protection or blocking asks for an
+// unlock, and some of it waits (said so after). The form is read on each
+// try: settings changed meanwhile (a video done copying) aren't put back.
+func (p *settingsPage) saveNow(then func()) {
 	withUnlock(p.u.w, p.u.svc, "Save settings that loosen blocking", func(tok string) error {
 		err := p.u.svc.SaveSettings(p.collect(), tok)
 		if err != nil && !errors.Is(err, app.ErrQueued) {

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"image/color"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -103,6 +104,12 @@ type unlockDialog struct {
 func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, done func(tok string)) *unlockDialog {
 	d := &unlockDialog{svc: svc, action: a}
 	d.ch = svc.NewChallenge(a)
+	if d.ch.Password {
+		// With the password given, a moment to think it over: asked again
+		// after confirmWait, and nothing happens unless it is confirmed.
+		goOn := done
+		done = func(tok string) { confirmAfterWait(w, title, func() { goOn(tok) }) }
+	}
 	var items []fyne.CanvasObject
 	intro := "This loosens blocking. "
 	if d.ch.Text != "" {
@@ -175,6 +182,66 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 	}
 	d.m.Show()
 	return d
+}
+
+// confirmWait is how long, after the password, before the change can be
+// confirmed.
+const confirmWait = 10 * time.Second
+
+// confirmTick runs f a second from now (tests replace it).
+var confirmTick = func(f func()) { time.AfterFunc(time.Second, func() { fyne.Do(f) }) }
+
+// errNotYet keeps the confirmation open while it counts down.
+var errNotYet = errors.New("take a few more seconds")
+
+// confirmAfterWait asks whether to go ahead with title, once confirmWait
+// has passed (Yes counts down until then); goOn runs only on Yes.
+func confirmAfterWait(w fyne.Window, title string, goOn func()) *modal {
+	return countdown(w, title, "Take a moment before you go on. Do you really want to make this change?",
+		"Yes, go ahead", "No", "You can answer Yes in %d s.", confirmWait, goOn)
+}
+
+// countdown is a dialog whose confirm button can be pressed (or Enter
+// used) only once wait has passed, counting down the seconds left (count
+// says it, with a %d); goOn runs on confirm, nothing on dismiss.
+func countdown(w fyne.Window, title, text, confirm, dismiss, count string, wait time.Duration, goOn func()) *modal {
+	left := int((wait + time.Second - 1) / time.Second)
+	label := widget.NewLabel("")
+	label.Importance = widget.LowImportance
+	m := newModal(title, confirm, dismiss, container.NewVBox(dialogText(text), label), func(ok bool) {
+		if ok {
+			goOn()
+		}
+	}, w)
+	yes := m.buttons.Objects[len(m.buttons.Objects)-1].(*widget.Button)
+	m.check = func() error {
+		if left > 0 {
+			return errNotYet
+		}
+		return nil
+	}
+	var tick func()
+	tick = func() {
+		if m.overlay != nil && !m.pop.Visible() {
+			return // answered No (or closed) meanwhile
+		}
+		if left > 0 {
+			label.SetText(fmt.Sprintf(count, left))
+			yes.Disable()
+			left--
+			confirmTick(tick)
+			return
+		}
+		label.SetText("")
+		yes.Enable()
+		if m.errText.Visible() {
+			m.errText.Hide()
+			m.relayout()
+		}
+	}
+	tick()
+	m.Show()
+	return m
 }
 
 // showSet draws the set to type, and how much of it is typed.

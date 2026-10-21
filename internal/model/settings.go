@@ -58,6 +58,9 @@ type Settings struct {
 	FlowLongAfterMin int `json:"flow_long_after_min"` // focus that unlocks the long break
 	FlowKeepHours    int `json:"flow_keep_hours"`     // break time not taken is lost after this
 	FlowAwayMin      int `json:"flow_away_min"`       // pause a session when away this long; 0 = never
+	// FlowChangeWaitSec is how long a change to Flow's timer counts down
+	// before it can be made (0: at once). It is the only check on it.
+	FlowChangeWaitSec int `json:"flow_change_wait_sec"`
 
 	// Goals
 	DailyGoalMin int `json:"daily_goal_min"`
@@ -182,6 +185,7 @@ func DefaultSettings() Settings {
 		FlowLongAfterMin:    90,
 		FlowKeepHours:       12,
 		FlowAwayMin:         15,
+		FlowChangeWaitSec:   10,
 		DailyGoalMin:        120,
 		StreakMinMin:        25,
 		AllowOverrides:      true,
@@ -237,6 +241,7 @@ func (s *Settings) Sanitize() {
 	clamp(&s.FlowLongAfterMin, 5, 24*60, d.FlowLongAfterMin)
 	clamp(&s.FlowKeepHours, 1, 48, d.FlowKeepHours)
 	clamp(&s.FlowAwayMin, 0, 120, d.FlowAwayMin)
+	clamp(&s.FlowChangeWaitSec, 0, FlowChangeWaitMax, d.FlowChangeWaitSec)
 	if s.TimerMode != TimerFlow {
 		s.TimerMode = TimerPomodoro
 	}
@@ -292,4 +297,15 @@ func (s *Settings) Sanitize() {
 	} else {
 		s.AccentColor = DefaultAccent
 	}
+}
+
+// FlowChangeWaitMax is the longest wait before a Flow change: 2 minutes.
+const FlowChangeWaitMax = 120
+
+// FlowChanged reports whether a and b set Flow's timer differently.
+func FlowChanged(a, b Settings) bool {
+	return a.FlowMaxFocusMin != b.FlowMaxFocusMin || a.FlowMaxBreakMin != b.FlowMaxBreakMin ||
+		a.FlowEarnEveryMin != b.FlowEarnEveryMin || a.FlowMinFocusMin != b.FlowMinFocusMin ||
+		a.FlowLongBreakMin != b.FlowLongBreakMin || a.FlowLongAfterMin != b.FlowLongAfterMin ||
+		a.FlowKeepHours != b.FlowKeepHours || a.FlowAwayMin != b.FlowAwayMin
 }

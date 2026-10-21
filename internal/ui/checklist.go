@@ -23,15 +23,20 @@ import (
 // makes a task the current one (the timer records time for it). Details
 // are edited on the Tasks page.
 
-// Home's task panel: its heading a little bigger than body text (about as
-// big as the Pomodoro panel's START SESSION) and some room under the field.
-const (
-	taskHeadingText = 14
-	taskFieldGap    = 8
-)
+// Home's task panel: some room under the field.
+const taskFieldGap = 8
+
+// panelTitleText is the size of Home's panel titles (Tasks, Notes,
+// Sounds): the same for all, well above body text, as the clock's date.
+const panelTitleText = 17
+
+// panelTitle is a Home panel's title.
+func panelTitle(text string) fyne.CanvasObject {
+	return container.NewThemeOverride(widget.NewLabelWithStyle(text, fyne.TextAlignLeading, headingStyle), textSized(panelTitleText))
+}
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
-	title := container.NewThemeOverride(widget.NewLabelWithStyle("Tasks", fyne.TextAlignLeading, headingStyle), textSized(taskHeadingText))
+	title := panelTitle("Tasks")
 	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
 	manage.Importance = widget.LowImportance
 	head := container.NewBorder(nil, nil, nil, manage, title)
