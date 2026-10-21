@@ -402,6 +402,16 @@ func TestCancelledChangeIsNotMade(t *testing.T) {
 	if _, ok := e.s.schedule(sc.ID); !ok {
 		t.Fatal("deleted after cancelling")
 	}
+	// And the other way: cancelling one already made says so.
+	if err := e.s.DeleteSchedule(sc.ID, ""); !errors.Is(err, ErrQueued) {
+		t.Fatal(err)
+	}
+	p = e.s.PendingChanges()[0]
+	e.now = e.now.Add(15 * time.Minute)
+	e.s.applyDue(e.now)
+	if err := e.s.CancelPending(p.ID); !errors.Is(err, ErrAlreadyMade) {
+		t.Fatalf("cancel after it was made: %v", err)
+	}
 }
 
 // Pausing blocking while a focus session blocks doesn't make its blocking

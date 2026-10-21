@@ -313,4 +313,11 @@ func TestProtectedPathTricks(t *testing.T) {
 	if !IsProtectedPath(`C:\Windows\System32\notepad.exe`) {
 		t.Error("notepad")
 	}
+	// Only short names count: a ~ in a user name is just a character.
+	for name, want := range map[string]bool{"progra~1": true, "tasks_~1.exe": true, "ta4f2~12": true,
+		"~bob": false, "bob~": false, "my~notes": false, "a~b.txt": false} {
+		if shortName.MatchString(name) != want {
+			t.Errorf("%s: short name %v", name, !want)
+		}
+	}
 }

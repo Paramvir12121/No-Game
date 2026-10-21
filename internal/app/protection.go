@@ -449,12 +449,21 @@ func (s *Service) PendingChanges() []model.PendingChange {
 // CancelPending cancels a change waiting (keeping things as they are needs
 // no unlock).
 func (s *Service) CancelPending(id int64) error {
-	if _, err := s.st.DeletePending(id); err != nil {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
+	gone, err := s.st.DeletePending(id)
+	s.reloadPending()
+	if err != nil {
 		return err
 	}
-	s.reloadPending()
+	if !gone {
+		return ErrAlreadyMade
+	}
 	return nil
 }
+
+// ErrAlreadyMade: a change cancelled as it came due was made first.
+var ErrAlreadyMade = errors.New("it was already made: its wait was over")
 
 func (s *Service) reloadPending() {
 	ps, err := s.st.PendingChanges()
@@ -478,15 +487,10 @@ func (s *Service) applyDue(now time.Time) {
 		if s.heldByStrict(p) {
 			continue
 		}
-		// Taking it off the list first: one cancelled meanwhile is gone.
-		if gone, err := s.st.DeletePending(p.ID); err != nil || !gone {
-			if err != nil {
-				s.log.Error("pending change", "change", p.Label, "err", err)
-			}
+		if err := s.applyDueChange(p); errors.Is(err, errCancelled) {
 			s.reloadPending()
 			continue
-		}
-		if err := s.applyPending(p); err != nil {
+		} else if err != nil {
 			s.log.Error("apply pending change", "change", p.Label, "err", err)
 			s.notifier.Notify("A change couldn't be made", p.Label+": "+err.Error())
 		} else {
@@ -494,6 +498,29 @@ func (s *Service) applyDue(now time.Time) {
 		}
 		s.reloadPending()
 	}
+}
+
+var errCancelled = errors.New("cancelled")
+
+// applyDueChange takes p off the list and makes it, as one step against an
+// edit of the same thing or a cancel: one cancelled or replaced meanwhile
+// is gone from the list (errCancelled).
+func (s *Service) applyDueChange(p model.PendingChange) error {
+	if p.Kind == model.PendingSetting {
+		s.setMu.Lock()
+		defer s.setMu.Unlock()
+	} else {
+		s.changeMu.Lock()
+		defer s.changeMu.Unlock()
+	}
+	gone, err := s.st.DeletePending(p.ID)
+	if err != nil {
+		return err
+	}
+	if !gone {
+		return errCancelled
+	}
+	return s.applyPending(p)
 }
 
 // heldByStrict reports whether p weakens a strict block that is protected
@@ -561,9 +588,7 @@ func (s *Service) applyPending(p model.PendingChange) error {
 		return nil
 	case model.PendingListDelete:
 		return s.removeList(p.Target)
-	case model.PendingSetting:
-		s.setMu.Lock()
-		defer s.setMu.Unlock()
+	case model.PendingSetting: // setMu held (applyDueChange, or SaveSettings)
 		st, err := withSetting(s.Settings(), p.Key, json.RawMessage(p.Payload))
 		if err != nil {
 			return err

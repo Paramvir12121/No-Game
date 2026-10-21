@@ -99,6 +99,8 @@ Function ${UN}StopApp
     IntOp $3 $3 + 1
     Goto search
   proxydone:
+  ; Ours put back or gone: a script remembered as replaced is out of date.
+  DeleteRegValue HKCU "Software\NoGame" "WebBlockReplaced"
 FunctionEnd
 !macroend
 !insertmacro StopApp ""

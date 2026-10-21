@@ -216,6 +216,26 @@ func (s *Store) CountOverridesSince(t time.Time) (int, error) {
 	return n, err
 }
 
+// OverridesSince returns the overrides made at or after t.
+func (s *Store) OverridesSince(t time.Time) ([]model.Override, error) {
+	rows, err := s.db.Query(`SELECT id, source, source_id, created_at, until_at, reason FROM overrides WHERE created_at >= ?`, t.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []model.Override
+	for rows.Next() {
+		var o model.Override
+		var c, u int64
+		if err := rows.Scan(&o.ID, &o.Source, &o.SourceID, &c, &u, &o.Reason); err != nil {
+			return nil, err
+		}
+		o.CreatedAt, o.Until = time.Unix(c, 0), time.Unix(u, 0)
+		out = append(out, o)
+	}
+	return out, rows.Err()
+}
+
 // EndOverrides expires every active override for a source now.
 func (s *Store) EndOverrides(src model.SourceKind, id int64, now time.Time) error {
 	_, err := s.db.Exec(`UPDATE overrides SET until_at = ? WHERE source = ? AND source_id = ? AND until_at > ?`,

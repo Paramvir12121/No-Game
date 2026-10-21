@@ -581,6 +581,12 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	if err := to.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
+	// Today's pauses used: a restore doesn't give them back (nor carry on
+	// the pause itself: the blocks are numbered differently in the backup).
+	if _, err := to.st.AddOverride(model.Override{Source: model.SourceSchedule, SourceID: 1, CreatedAt: backupNow,
+		Until: backupNow.Add(time.Hour), Reason: "pause"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := to.s.StageRestore(zipPath, to.unlockFor(t, ActRestore)); err != nil {
 		t.Fatal(err)
 	}
@@ -608,5 +614,11 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	// long.
 	if us, _ := st2.UnlocksSince(time.Time{}); len(us) != 1 || us[0].Action != string(ActRestore) {
 		t.Fatalf("unlocks after the restore: %+v", us)
+	}
+	if n, _ := st2.CountOverridesSince(backupNow.Add(-time.Minute)); n != 1 {
+		t.Fatalf("today's pauses after the restore: %d", n)
+	}
+	if ov, _ := st2.ActiveOverrides(backupNow.Add(2 * time.Minute)); len(ov) != 0 {
+		t.Fatalf("a pause carried on: %+v", ov)
 	}
 }

@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -328,12 +329,14 @@ var protectionKeys = []string{"password", "require_password", "allow_overrides",
 	"flow_long_after_min", "flow_keep_hours"}
 
 // keepProtection reads the protection of the database at p (its settings,
-// the unlocks so far and the clock guard's record), and returns a function
-// that writes it into the database there after the swap (nothing to keep
-// if it can't be read). The changes waiting in the backup are dropped:
-// long due, they would all be made at once; those waiting now are for
-// blocks and lists the backup numbers differently, so they go too.
-func keepProtection(p string) func() error {
+// the unlocks so far, today's pauses and skips, and the clock guard's
+// record), and returns a function that writes it into the database there
+// after the swap, in one go (nothing to keep if the settings can't be
+// read; a part that can't be read is left as restored). The changes
+// waiting in the backup are dropped: long due, they would all be made at
+// once; those waiting now are for blocks and lists the backup numbers
+// differently, so they go too.
+func keepProtection(p string, now time.Time) func() error {
 	none := func() error { return nil }
 	if _, err := os.Stat(p); err != nil {
 		return none
@@ -343,12 +346,27 @@ func keepProtection(p string) func() error {
 		return none
 	}
 	cur, err := st.Settings()
-	unlocks, uerr := st.UnlocksSince(time.Time{})
-	clock, clockOK, cerr := st.GetKV(kvClock)
-	st.Close()
-	if err != nil || uerr != nil || cerr != nil {
+	if err != nil {
+		st.Close()
 		return none
 	}
+	c := store.Carry{Since: stats.StartOfDay(now), RestoredAt: now, ClockKey: kvClock}
+	if us, err := st.UnlocksSince(time.Time{}); err == nil {
+		c.Unlocks, c.HaveUnlocks = us, true
+	} else {
+		slog.Warn("restore: reading the unlocks", "err", err)
+	}
+	if ovs, err := st.OverridesSince(c.Since); err == nil {
+		c.Overrides, c.HaveOverrides = ovs, true
+	} else {
+		slog.Warn("restore: reading today's pauses", "err", err)
+	}
+	if v, ok, err := st.GetKV(kvClock); err == nil {
+		c.Clock, c.ClockSet, c.HaveClock = v, ok, true
+	} else {
+		slog.Warn("restore: reading the clock guard's record", "err", err)
+	}
+	st.Close()
 	keep := settingsMap(cur)
 	return func() error {
 		st, err := store.Open(p)
@@ -365,19 +383,8 @@ func keepProtection(p string) func() error {
 				return err
 			}
 		}
-		if err := st.SaveSettings(got); err != nil {
-			return err
-		}
-		if err := st.ClearPending(); err != nil {
-			return err
-		}
-		if err := st.ReplaceUnlocks(unlocks); err != nil {
-			return err
-		}
-		if clockOK {
-			return st.SetKV(kvClock, clock)
-		}
-		return nil
+		c.Settings = got
+		return st.CarryProtection(c)
 	}
 }
 
@@ -515,7 +522,7 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 	if strictNow(filepath.Join(dataDir, backupDB), now) {
 		return drop("a strict block started before No-Game restarted. Restore it again once the block ends.")
 	}
-	restoreProtection := keepProtection(filepath.Join(dataDir, backupDB))
+	restoreProtection := keepProtection(filepath.Join(dataDir, backupDB), now)
 	if err := swapIn(dataDir); err != nil {
 		var hard *swapError
 		if errors.As(err, &hard) {

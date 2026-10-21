@@ -64,6 +64,8 @@ func (s *Service) activeLists() map[int64]bool {
 // block uses at other times, it waits longer. Renaming it, recolouring it
 // or adding rules applies at once.
 func (s *Service) SaveBlockList(l model.BlockList, token string) (model.BlockList, error) {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 	l.Name = strings.TrimSpace(l.Name)
 	if l.Name == "" {
 		return l, fmt.Errorf("a block list needs a name")
@@ -133,6 +135,8 @@ func (s *Service) listWait(id int64, token string) (time.Duration, bool, error) 
 // DeleteBlockList removes a list: as taking all of its rules off, a list a
 // protected or strict block uses is deleted only after a wait.
 func (s *Service) DeleteBlockList(id int64, token string) error {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 	l, ok := s.BlockList(id)
 	if !ok {
 		return fmt.Errorf("list not found")
@@ -154,12 +158,18 @@ func (s *Service) removeList(id int64) error {
 	// store: deleting the list was allowed above, and SaveSettings' guards
 	// (e.g. under another strict block) would refuse and leave the setting
 	// pointing at a deleted list.
+	s.setMu.Lock()
 	if st := s.Settings(); st.FocusBlockListID == id {
 		st.FocusBlockListID = 0
 		if err := s.st.SaveSettings(st); err != nil {
+			s.setMu.Unlock()
 			return err
 		}
+		s.mu.Lock()
+		s.settings = st
+		s.mu.Unlock()
 	}
+	s.setMu.Unlock()
 	if err := s.st.DeleteBlockList(id); err != nil {
 		return err
 	}
@@ -268,6 +278,8 @@ var ErrSkipByEdit = errors.New("this block is on now: to skip it today, use Skip
 // refused while it is strict; weakening a strict block at other times waits
 // longer. Other edits (title, colour, a later end…) apply at once.
 func (s *Service) SaveSchedule(sc model.Schedule, token string) (model.Schedule, error) {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 	sc.Title = strings.TrimSpace(sc.Title)
 	if sc.Title == "" {
 		return sc, fmt.Errorf("a schedule needs a title")
@@ -566,6 +578,8 @@ func shownBefore(sc model.Schedule, now time.Time) bool {
 // calendar already drew in the past ends now instead, so those days keep
 // it.
 func (s *Service) DeleteSchedule(id int64, token string) error {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 	sc, ok := s.schedule(id)
 	if !ok {
 		return fmt.Errorf("schedule not found")
@@ -604,6 +618,8 @@ func (s *Service) removeSchedule(id int64) error {
 // is: pauses allowed, an unlock, and one of the day's pauses. A strict
 // block can't be skipped.
 func (s *Service) SkipScheduleToday(id int64, token string) error {
+	s.changeMu.Lock()
+	defer s.changeMu.Unlock()
 	for _, sc := range s.Schedules() {
 		if sc.ID != id {
 			continue

@@ -125,6 +125,10 @@ type Service struct {
 	// setMu makes each settings save one step, against a waiting setting
 	// coming due on the loop: neither undoes the other.
 	setMu sync.Mutex
+	// changeMu makes each edit of a block or a list one step against a
+	// change of them coming due (or cancelled): a due change doesn't undo
+	// a newer edit. Taken before setMu when both are.
+	changeMu sync.Mutex
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -299,7 +303,16 @@ func (s *Service) seed() error {
 
 // reload refreshes the in-memory copies used by the resolver.
 func (s *Service) reload() error {
+	// The settings are read and put in memory as one step against a save
+	// (which writes the store, then memory): an older copy can't win.
+	s.setMu.Lock()
 	st, err := s.st.Settings()
+	if err == nil {
+		s.mu.Lock()
+		s.settings = st
+		s.mu.Unlock()
+	}
+	s.setMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -320,7 +333,7 @@ func (s *Service) reload() error {
 		lists[l.ID] = l
 	}
 	s.mu.Lock()
-	s.settings, s.schedules, s.lists, s.overrides = st, scheds, lists, ov
+	s.schedules, s.lists, s.overrides = scheds, lists, ov
 	s.mu.Unlock()
 	return nil
 }

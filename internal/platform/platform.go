@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -109,13 +110,16 @@ func ProtectedProcess(exe, imagePath string) bool {
 // or it has a protected name and is where that program is installed.
 func IsProtectedPath(path string) bool {
 	p := normPath(longPath(path))
+	if isSelf(p) { // exactly No-Game's own path: whatever is in it (a user name with ~)
+		return true
+	}
 	// A file's stream (C:\Windows\Tasks:x.exe) or a short name left
 	// unexpanded (TASKS_~1) would get round the folder checks below, and
 	// Windows' own programs have neither.
-	if strings.Contains(p[min(2, len(p)):], ":") || strings.Contains(p, "~") {
+	if strings.Contains(p[min(2, len(p)):], ":") || slices.ContainsFunc(strings.Split(p, `\`), shortName.MatchString) {
 		return false
 	}
-	if inSystemFolder(p) || isSelf(p) {
+	if inSystemFolder(p) {
 		return true
 	}
 	if !IsProtected(ExeBase(path)) {
@@ -128,6 +132,10 @@ func IsProtectedPath(path string) bool {
 	}
 	return false
 }
+
+// shortName is a short (8.3) file name, as Windows makes them: up to six
+// characters, ~ and a number, and an extension (PROGRA~1, TASKS_~1.EXE).
+var shortName = regexp.MustCompile(`^[^.]{1,6}~[0-9]{1,6}(\.[^.]{1,3})?$`)
 
 // systemFolders are the folders in the Windows folder that hold Windows'
 // own programs, and that only Windows can write to. Others there, like

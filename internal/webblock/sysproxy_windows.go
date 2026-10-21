@@ -91,11 +91,14 @@ func (winProxy) install(pacURL string, reclaim bool) (Upstream, error) {
 		return Upstream{}, err
 	}
 	defer k.Close()
-	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) {
+	switch cur, _, err := k.GetStringValue("AutoConfigURL"); {
+	case err == nil && cur != "" && !ours(cur):
 		if !reclaim {
 			return Upstream{}, ErrConflict
 		}
 		rememberReplaced(cur)
+	case err != nil || cur == "":
+		forgetReplaced() // nothing replaced: one remembered from before is out of date
 	}
 	// A manual proxy stays on under the script: Windows only uses it for
 	// what the script says, so the script carries it on, with its bypass
@@ -121,7 +124,8 @@ func (winProxy) Uninstall() error {
 	defer k.Close()
 	cur, _, err := k.GetStringValue("AutoConfigURL")
 	if err != nil || !ours(cur) {
-		return nil // nothing of ours to remove
+		forgetReplaced() // another script is there now: the one ours replaced is out of date
+		return nil       // nothing of ours to remove
 	}
 	// The script ours replaced comes back; with none, the setting goes.
 	if prev := takeReplaced(); prev != "" {
@@ -162,6 +166,16 @@ func takeReplaced() string {
 	}
 	k.DeleteValue(replacedValue)
 	return v
+}
+
+// forgetReplaced drops the script ours replaced.
+func forgetReplaced() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appKey, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	k.DeleteValue(replacedValue)
 }
 
 // notify tells running programs that the proxy settings changed.

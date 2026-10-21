@@ -2,6 +2,7 @@ package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"time"
 
 	"nogame/internal/model"
@@ -50,22 +51,81 @@ func (s *Store) DeletePending(id int64) (bool, error) {
 	return n > 0, err
 }
 
-// ClearPending drops every waiting change.
-func (s *Store) ClearPending() error {
-	_, err := s.db.Exec(`DELETE FROM pending_changes`)
-	return err
+// Carry is what a restore keeps of the data it replaces (see
+// CarryProtection). A part not read (Have… false) is left as restored.
+type Carry struct {
+	Settings model.Settings // the restored settings with the protection kept
+
+	Unlocks     []model.Unlock
+	HaveUnlocks bool
+
+	// The pauses and skips made since Since (today), for the day's budget.
+	Overrides     []model.Override
+	Since         time.Time
+	HaveOverrides bool
+
+	// The clock guard's record, under ClockKey: none if ClockSet is false.
+	ClockKey  string
+	Clock     string
+	ClockSet  bool
+	HaveClock bool
+
+	RestoredAt time.Time // overrides carried end by then: they count, but pause nothing
 }
 
-// ReplaceUnlocks makes us the only unlocks recorded (a restore keeps the ones
-// made since the backup).
-func (s *Store) ReplaceUnlocks(us []model.Unlock) error {
+// CarryProtection writes c into the database in one transaction, and drops
+// the changes waiting in it: long due, they would all be made at once.
+func (s *Store) CarryProtection(c Carry) error {
+	c.Settings.Sanitize()
+	b, err := json.Marshal(c.Settings)
+	if err != nil {
+		return err
+	}
 	return s.tx(func(tx *sql.Tx) error {
-		if _, err := tx.Exec(`DELETE FROM unlocks`); err != nil {
+		if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+			ON CONFLICT (key) DO UPDATE SET value = excluded.value`, settingsKey, string(b)); err != nil {
 			return err
 		}
-		for _, u := range us {
-			if _, err := tx.Exec(`INSERT INTO unlocks (at, action, label, reason) VALUES (?, ?, ?, ?)`,
-				u.At.Unix(), u.Action, u.Label, u.Reason); err != nil {
+		if _, err := tx.Exec(`DELETE FROM pending_changes`); err != nil {
+			return err
+		}
+		if c.HaveUnlocks {
+			if _, err := tx.Exec(`DELETE FROM unlocks`); err != nil {
+				return err
+			}
+			for _, u := range c.Unlocks {
+				if _, err := tx.Exec(`INSERT INTO unlocks (at, action, label, reason) VALUES (?, ?, ?, ?)`,
+					u.At.Unix(), u.Action, u.Label, u.Reason); err != nil {
+					return err
+				}
+			}
+		}
+		if c.HaveOverrides {
+			if _, err := tx.Exec(`DELETE FROM overrides WHERE created_at >= ?`, c.Since.Unix()); err != nil {
+				return err
+			}
+			for _, o := range c.Overrides {
+				// The blocks are numbered differently in the backup: a
+				// pause carried on could pause another one.
+				until := o.Until
+				if until.After(c.RestoredAt) {
+					until = c.RestoredAt
+				}
+				if _, err := tx.Exec(`INSERT INTO overrides (source, source_id, created_at, until_at, reason) VALUES (?, ?, ?, ?, ?)`,
+					o.Source, o.SourceID, o.CreatedAt.Unix(), until.Unix(), o.Reason); err != nil {
+					return err
+				}
+			}
+		}
+		if c.HaveClock {
+			var err error
+			if c.ClockSet {
+				_, err = tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+					ON CONFLICT (key) DO UPDATE SET value = excluded.value`, c.ClockKey, c.Clock)
+			} else {
+				_, err = tx.Exec(`DELETE FROM settings WHERE key = ?`, c.ClockKey)
+			}
+			if err != nil {
 				return err
 			}
 		}
