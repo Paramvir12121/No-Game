@@ -107,6 +107,7 @@ Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 When No-Game can't start (the database can't be opened or updated, the data folder can't be written to, a restore couldn't be finished…), it shows a message box titled "No-Game couldn't start" that says what went wrong and where the log file is (`%LOCALAPPDATA%\NoGame\logs\nogame.log`). Starting it while it already runs just brings its window to the front.
 
+- **The database can't be read at all** (damaged, or something written over it): No-Game asks whether to start with empty data. Yes keeps the old file next to it as `nogame.db.damaged-<date>-<time>` (to try recovering it, or to put back later) and starts afresh; restore a backup then if you have one. No closes No-Game and changes nothing.
 - **The database is damaged** or a new version can't update it: restore a backup (Settings → Data → **Restore…**, see below), or move `nogame.db` (and `nogame.db-wal` and `nogame.db-shm`, if there) out of `%APPDATA%\NoGame` to start with empty data.
 - **A restore went wrong:** No-Game keeps the data it replaced in `%APPDATA%\NoGame\before-restore`. Quit No-Game and move the files and folders in it (`nogame.db`, `music`, `backgrounds`) back into `%APPDATA%\NoGame`, replacing the ones there.
 

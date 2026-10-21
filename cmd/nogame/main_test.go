@@ -55,7 +55,6 @@ func catchFatal(t *testing.T) *fakeBox {
 	return b
 }
 
-// homeIn points the data and log folders at dir.
 // homeIn points the data and log folders at dir. It stops the test if
 // they still lead elsewhere: these tests write over the database.
 func homeIn(t *testing.T, dir string) {
@@ -205,5 +204,45 @@ func TestUninstallCheckFailsClosed(t *testing.T) {
 	}
 	if code := check(); code != checkUnreadable {
 		t.Fatalf("unreadable database: exit %d, want %d", code, checkUnreadable)
+	}
+}
+
+// A database written over can't be read: No-Game asks, and on Yes keeps
+// the file aside and starts with empty data; on No it changes nothing.
+func TestOpenStoreSetsADamagedDatabaseAside(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nogame.db")
+	junk := []byte("not a database: written over it on purpose")
+	os.WriteFile(path, junk, 0o644)
+	asked := 0
+	answer := false
+	old := askYesNo
+	askYesNo = func(title, text string) bool { asked++; return answer }
+	t.Cleanup(func() { askYesNo = old })
+
+	if _, err := openStore(path); err == nil || !strings.Contains(err.Error(), "To start with empty data") || asked != 1 {
+		t.Fatalf("No: %v (asked %d)", err, asked)
+	}
+	if b, _ := os.ReadFile(path); string(b) != string(junk) {
+		t.Fatal("No changes nothing")
+	}
+	answer = true
+	st, err := openStore(path)
+	if err != nil {
+		t.Fatalf("Yes: %v", err)
+	}
+	st.Close()
+	kept, _ := filepath.Glob(path + ".damaged-*")
+	if len(kept) != 1 {
+		t.Fatalf("kept: %v", kept)
+	}
+	if b, _ := os.ReadFile(kept[0]); string(b) != string(junk) {
+		t.Fatal("the damaged file is kept as it was")
+	}
+	// A good database opens without asking.
+	if st, err := openStore(path); err != nil || asked != 2 {
+		t.Fatalf("good database: %v (asked %d)", err, asked)
+	} else {
+		st.Close()
 	}
 }
