@@ -41,6 +41,7 @@ const (
 	EvAway                       // back after a Flow session was paused while away (Event.Away)
 	EvPending                    // changes waiting to take effect changed
 	EvUnlocks                    // an unlock was made
+	EvNotes                      // notes changed
 )
 
 // Event is delivered to subscribers. Handlers run on a service goroutine:
@@ -350,7 +351,7 @@ func (s *Service) Start() {
 	go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
-	go func() { defer s.wg.Done(); s.cleanLeftovers(ctx) }()
+	go func() { defer s.wg.Done(); s.purgeOldNotes(); s.cleanLeftovers(ctx) }()
 }
 
 // webOff is the system proxy when website blocking isn't wired up.

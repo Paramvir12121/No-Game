@@ -45,6 +45,7 @@ const noteFor = 5 * time.Second
 type toastPlace func(bar fyne.Size) fyne.Position
 
 type undoAction struct {
+	noun   string // what id is: "task" or "note"
 	verb   string // "Completed" or "Deleted"
 	id     int64  // the task
 	title  string
@@ -101,8 +102,13 @@ func (t *toast) showNote(msg string) int {
 // timeout or quit. The same action on the same task replaces the one
 // offered, so a task is never counted twice.
 func (t *toast) show(verb string, id int64, title string, undo, commit func(), place toastPlace) {
-	t.remove(verb, id)
-	t.pending = append(t.pending, undoAction{verb: verb, id: id, title: title, undo: undo, commit: commit})
+	t.offer(undoAction{noun: "task", verb: verb, id: id, title: title, undo: undo, commit: commit}, place)
+}
+
+// offer adds a to the Undo offer, as show does for a task.
+func (t *toast) offer(a undoAction, place toastPlace) {
+	t.remove(a.noun, a.verb, a.id)
+	t.pending = append(t.pending, a)
 	t.place = place
 	t.gen++
 	gen := t.gen
@@ -120,7 +126,7 @@ func (t *toast) show(verb string, id int64, title string, undo, commit func(), p
 // "Completed" when the task is unticked again: there is nothing left to
 // undo. The bar goes when nothing else is offered.
 func (t *toast) drop(verb string, id int64) {
-	if !t.remove(verb, id) {
+	if !t.remove("task", verb, id) {
 		return
 	}
 	if len(t.pending) == 0 {
@@ -131,12 +137,12 @@ func (t *toast) drop(verb string, id int64) {
 	t.msg.SetText(t.message())
 }
 
-// remove takes the action verb on task id out of the pending ones,
+// remove takes the action verb on the noun id out of the pending ones,
 // without running it, and reports whether there was one.
-func (t *toast) remove(verb string, id int64) bool {
+func (t *toast) remove(noun, verb string, id int64) bool {
 	var kept []undoAction
 	for _, a := range t.pending {
-		if a.verb != verb || a.id != id {
+		if a.noun != noun || a.verb != verb || a.id != id {
 			kept = append(kept, a)
 		}
 	}
@@ -146,7 +152,7 @@ func (t *toast) remove(verb string, id int64) bool {
 }
 
 // message is "Completed “Essay”" for one action and a count for several,
-// e.g. "Completed 1 · deleted 2 tasks".
+// e.g. "Completed 1 · deleted 2 tasks" ("items" when tasks and notes mix).
 func (t *toast) message() string {
 	if len(t.pending) == 1 {
 		a := t.pending[0]
@@ -154,7 +160,11 @@ func (t *toast) message() string {
 	}
 	counts := map[string]int{}
 	var verbs []string
+	noun := t.pending[0].noun + "s"
 	for _, a := range t.pending {
+		if a.noun+"s" != noun {
+			noun = "items"
+		}
 		if counts[a.verb] == 0 {
 			verbs = append(verbs, a.verb)
 		}
@@ -168,7 +178,7 @@ func (t *toast) message() string {
 		}
 		parts = append(parts, fmt.Sprintf("%s %d", label, counts[v]))
 	}
-	return strings.Join(parts, " · ") + " tasks"
+	return strings.Join(parts, " · ") + " " + noun
 }
 
 // flush makes the pending actions final.

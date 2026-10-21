@@ -71,6 +71,7 @@ type UI struct {
 
 	dash     *dashPage
 	tasks    *tasksPage
+	notes    *notesPage
 	sched    *schedPage
 	lists    *listsPage
 	stats    *statsPage
@@ -121,17 +122,18 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.video = newVideoCtl(u) // its dock button sits by the music player
 	u.dash = newDashPage(u)
 	u.tasks = newTasksPage(u)
+	u.notes = newNotesPage(u)
 	u.sched = newSchedPage(u)
 	u.lists = newListsPage(u)
 	u.stats = newStatsPage(u)
 	u.settings = newSettingsPage(u)
-	u.pages = []page{u.dash, u.tasks, u.sched, u.lists, u.stats, u.settings}
+	u.pages = []page{u.dash, u.tasks, u.notes, u.sched, u.lists, u.stats, u.settings}
 
 	// Shell: backdrop (image or gradient) under a rail of round icon
 	// buttons and the page area; only the current page is visible.
-	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.CalendarIcon(),
+	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
-	names := []string{"Home", "Tasks", "Calendar", "Block", "Stats", "Settings"}
+	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
 	rail := container.NewVBox()
 	for i := range u.pages {
 		i := i
@@ -222,6 +224,7 @@ func (u *UI) currentPage() page { return u.pages[u.current] }
 const (
 	pageDash = iota
 	pageTasks
+	pageNotes
 	pageSched
 	pageLists
 	pageStats
@@ -395,6 +398,7 @@ func (u *UI) Show() {
 }
 
 func (u *UI) hide() {
+	u.flushNotes()
 	u.visible = false
 	u.w.Hide()
 	u.video.update() // nothing to see: paused
@@ -482,6 +486,9 @@ func (u *UI) onEvent(e app.Event) {
 		u.welcomeBack(e.Away)
 	case app.EvPending:
 		u.settings.refreshPending()
+	case app.EvNotes: // window open or not: Home's note follows the Notes page
+		u.notes.refresh()
+		u.dash.notesChanged()
 	}
 	u.updateTray()
 	if e.Kind == app.EvSettings {
@@ -537,6 +544,13 @@ func (u *UI) onEvent(e app.Event) {
 			u.stats.refreshSoon()
 		}
 	}
+}
+
+// flushNotes saves what was typed in the notes, before the window goes or
+// the app quits.
+func (u *UI) flushNotes() {
+	u.notes.ed.flush()
+	u.dash.noteEd.flush()
 }
 
 // clock updates countdowns once a second while the window is visible and
@@ -776,6 +790,7 @@ func (u *UI) requestQuit() {
 }
 
 func (u *UI) quit() {
+	u.flushNotes()
 	u.toast.flush() // a delete waiting for Undo becomes final
 	u.music.save()  // where the song was
 	if u.onQuit != nil {

@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -196,7 +197,18 @@ func atoi(s string, def int) int {
 // ignores these two.
 type keyEntry struct {
 	widget.Entry
-	onKey func(*fyne.KeyEvent)
+	onKey  func(*fyne.KeyEvent)
+	onSave func() // Ctrl+S, if set
+}
+
+// TypedShortcut takes Ctrl+S for onSave; the rest goes to the entry.
+func (e *keyEntry) TypedShortcut(s fyne.Shortcut) {
+	if cs, ok := s.(*desktop.CustomShortcut); ok && e.onSave != nil && cs.KeyName == fyne.KeyS &&
+		cs.Modifier == fyne.KeyModifierShortcutDefault {
+		e.onSave()
+		return
+	}
+	e.Entry.TypedShortcut(s)
 }
 
 func newKeyEntry(onKey func(*fyne.KeyEvent)) *keyEntry {

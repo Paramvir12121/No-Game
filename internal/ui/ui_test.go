@@ -60,6 +60,9 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}} // never the real audio device
 	u.music.setPlayer(newSilentPlayer())
+	// Notes save on each key: no timer left to fire in a later test.
+	now := func(_ time.Duration, f func()) { f() }
+	u.dash.noteEd.after, u.notes.ed.after = now, now
 	return u, st
 }
 
@@ -109,7 +112,7 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	names := []string{"dashboard", "tasks", "schedule", "lists", "stats", "settings"}
+	names := []string{"dashboard", "tasks", "notes", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {
 		u.showPage(i)
 		p.refresh()
@@ -274,6 +277,7 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 		t.Fatal("dock buttons should toggle panels")
 	}
 	test.Type(d.notes, "Read ch. 5")
+	u.flushNotes() // as quitting or closing the window does
 
 	// A new window over the same data restores the layout and the notes.
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)

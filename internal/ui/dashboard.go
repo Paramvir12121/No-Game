@@ -28,7 +28,9 @@ type dashPage struct {
 	root   *fyne.Container
 	board  *board
 	panels []*dockPanel
-	notes  *keyEntry
+	notes  *keyEntry // the Home note's text (dashnotes.go)
+	noteEd *noteEditor
+	pick   *widget.Button // the Home note's name: a menu of the notes
 	sounds *soundsPanel
 	music  *musicBar
 	lock   *navButton
@@ -352,23 +354,6 @@ func (p *dashPage) toggle(dp *dockPanel) {
 	if dp.on {
 		p.refresh()
 	}
-}
-
-// buildNotes is a free-text scratchpad saved as you type.
-func (p *dashPage) buildNotes() fyne.CanvasObject {
-	p.notes = newKeyMultiLineEntry(p.u.typedKey)
-	p.notes.SetMinRowsVisible(5)
-	p.notes.SetPlaceHolder("Notes for today…")
-	var text string
-	p.u.svc.LoadPref("dash.notes", &text)
-	p.notes.SetText(text)
-	p.notes.OnChanged = func(s string) {
-		if err := p.u.svc.SavePref("dash.notes", s); err != nil {
-			showErr(p.u.w, err)
-		}
-	}
-	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, headingStyle)
-	return glassTop(container.NewBorder(title, nil, nil, nil, p.notes), boardPadTop)
 }
 
 func (p *dashPage) content() fyne.CanvasObject { return p.root }

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -135,7 +136,38 @@ func (s *Store) migrate() error {
 // afterMigration holds data conversions written in Go, run in the same
 // transaction right after the migration with that number.
 var afterMigration = map[int]func(*sql.Tx) error{
-	4: convertToDailyAndTodos,
+	4:  convertToDailyAndTodos,
+	13: moveOldNote,
+}
+
+// oldNoteKey is where earlier versions kept their single note (a UI
+// preference: JSON text).
+const oldNoteKey = "ui.dash.notes"
+
+// moveOldNote makes the note of earlier versions the first note, called
+// "Notes", and drops the old setting.
+func moveOldNote(tx *sql.Tx) error {
+	var raw string
+	err := tx.QueryRow(`SELECT value FROM settings WHERE key = ?`, oldNoteKey).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var body string
+	if json.Unmarshal([]byte(raw), &body) != nil {
+		body = raw // not JSON: kept as it is rather than lost
+	}
+	if strings.TrimSpace(body) != "" {
+		now := time.Now().Unix()
+		if _, err := tx.Exec(`INSERT INTO notes (title, body, created_at, updated_at) VALUES ('Notes', ?, ?, ?)`,
+			body, now, now); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(`DELETE FROM settings WHERE key = ?`, oldNoteKey)
+	return err
 }
 
 // convertToDailyAndTodos fills the task history from completed tasks (on
