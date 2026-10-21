@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -14,6 +15,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/importer"
 	"nogame/internal/model"
 	"nogame/internal/policy"
@@ -209,7 +211,11 @@ func newListsPage(u *UI) *listsPage {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected
-				withUnlock(u.w, u.svc, "Delete an active list", func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
+				name := "Delete the list"
+				if l, ok := u.svc.BlockList(id); ok {
+					name = "Delete the list " + l.Name
+				}
+				withUnlock(u.w, u.svc, name, func(pw string) error { return u.svc.DeleteBlockList(id, pw) })
 			}
 		}, u.w)
 	})
@@ -620,9 +626,14 @@ func (p *listsPage) saveThen(then func()) {
 		return
 	}
 	l.Name, l.Color, l.Rules = p.name.Text, p.color.Selected, p.rules
-	withUnlock(p.u.w, p.u.svc, "Change an active list", func(pw string) error {
+	withUnlock(p.u.w, p.u.svc, "Take rules off the list "+l.Name, func(pw string) error {
 		_, err := p.u.svc.SaveBlockList(l, pw)
-		if err == nil {
+		if err == nil || errors.Is(err, app.ErrQueued) {
+			// Saved, or waiting to take effect (said so): the list keeps its
+			// rules until then, as the editor shows again.
+			if cur, ok := p.u.svc.BlockList(p.selected); ok && err != nil {
+				p.loadEditor(cur)
+			}
 			p.setDirty(false)
 			then()
 		}

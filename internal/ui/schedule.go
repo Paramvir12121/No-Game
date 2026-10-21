@@ -269,7 +269,7 @@ func (p *schedPage) refreshList(scheds []model.Schedule, now time.Time) {
 		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
 			showConfirm("Delete schedule block", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
-					withUnlock(p.u.w, p.u.svc, "Delete an active schedule block", func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
+					withUnlock(p.u.w, p.u.svc, "Delete the block "+sc.Title, func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
 			}, p.u.w)
 		})

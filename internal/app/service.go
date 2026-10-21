@@ -720,9 +720,11 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		st.RequirePassword = true
 	}
 	now := s.now()
-	cool := time.Duration(st.CoolOffMin) * time.Minute
+	// The waits are the ones in force when the change is asked for: a save
+	// shortening them doesn't shorten its own changes'.
+	cool := time.Duration(old.CoolOffMin) * time.Minute
 	limitsDue := cool
-	if st.LimitsNextDay {
+	if old.LimitsNextDay {
 		limitsDue = max(cool, tomorrow(now).Sub(now))
 	}
 	type change struct {

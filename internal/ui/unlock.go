@@ -202,6 +202,10 @@ func (d *unlockDialog) typing(s string) {
 	t := strings.Join(strings.Fields(s), "")
 	if strings.HasPrefix(d.ch.Text, t) {
 		d.showProgress(len(t))
+		if len(t) > 0 && d.m.errText.Visible() {
+			d.m.errText.Hide() // typing right again
+			d.m.relayout()
+		}
 		return
 	}
 	d.newSet()

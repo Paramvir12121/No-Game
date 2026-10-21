@@ -402,7 +402,9 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 			v = max(hi, cur)
 		}
 		set(&st, v)
-		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
+		// Easier breaks (Flow) take an unlock and wait for the next day.
+		withUnlock(p.u.w, p.u.svc, fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit),
+			func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })
