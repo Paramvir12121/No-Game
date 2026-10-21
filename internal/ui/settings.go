@@ -605,7 +605,7 @@ func (p *settingsPage) saveThen(then func()) {
 	}
 	// A change to Flow's timer counts down first (and asks nothing else).
 	if model.FlowChanged(p.collect(), p.u.svc.Settings()) {
-		p.u.flowChange("Change the Flow timer", func() { p.saveNow(then) })
+		p.u.flowChange("Change the Flow timer", "", func() { p.saveNow(then) }, nil)
 		return
 	}
 	p.saveNow(then)

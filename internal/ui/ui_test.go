@@ -70,6 +70,7 @@ func testTimers(t *testing.T, u *UI) {
 	// Notes save on each key.
 	now := func(_ time.Duration, f func()) { f() }
 	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
+	u.dash.flow.after = now // the Flow arrows' changes are asked about at once
 	oldTick := confirmTick
 	confirmTick = func(f func()) { f() } // countdowns (the password's 10 s, Flow's wait) at once
 	t.Cleanup(func() { confirmTick = oldTick })

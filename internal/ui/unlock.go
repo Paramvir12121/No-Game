@@ -198,19 +198,21 @@ var errNotYet = errors.New("take a few more seconds")
 // has passed (Yes counts down until then); goOn runs only on Yes.
 func confirmAfterWait(w fyne.Window, title string, goOn func()) *modal {
 	return countdown(w, title, "Take a moment before you go on. Do you really want to make this change?",
-		"Yes, go ahead", "No", "You can answer Yes in %d s.", confirmWait, goOn)
+		"Yes, go ahead", "No", "You can answer Yes in %d s.", confirmWait, goOn, nil)
 }
 
 // countdown is a dialog whose confirm button can be pressed (or Enter
 // used) only once wait has passed, counting down the seconds left (count
-// says it, with a %d); goOn runs on confirm, nothing on dismiss.
-func countdown(w fyne.Window, title, text, confirm, dismiss, count string, wait time.Duration, goOn func()) *modal {
+// says it, with a %d); goOn runs on confirm, cancel (if set) on dismiss.
+func countdown(w fyne.Window, title, text, confirm, dismiss, count string, wait time.Duration, goOn, cancel func()) *modal {
 	left := int((wait + time.Second - 1) / time.Second)
 	label := widget.NewLabel("")
 	label.Importance = widget.LowImportance
 	m := newModal(title, confirm, dismiss, container.NewVBox(dialogText(text), label), func(ok bool) {
 		if ok {
 			goOn()
+		} else if cancel != nil {
+			cancel()
 		}
 	}, w)
 	yes := m.buttons.Objects[len(m.buttons.Objects)-1].(*widget.Button)

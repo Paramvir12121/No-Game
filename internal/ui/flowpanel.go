@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -35,11 +36,19 @@ type flowParts struct {
 	brk, long   *widget.Button
 	breakPause  *widget.Button
 	barKey      string // what the bar shows, to redraw it only when that changes
+	// The arrows' changes are asked about once they rest for flowQuiet.
+	quietGen int
+	after    func(time.Duration, func()) // a timer; tests replace it
 }
+
+// flowQuiet is how long the Flow arrows rest before the changes made with
+// them are asked about.
+const flowQuiet = 2 * time.Second
 
 // buildFlow makes the Flow side and the tabs. Called by buildPomodoro.
 func (p *dashPage) buildFlow() {
 	f := &p.flow
+	f.after = func(d time.Duration, fn func()) { time.AfterFunc(d, func() { fyne.Do(fn) }) }
 	f.tabs = newSegTabs(timerTabs, func(sel string) {
 		if f.settingTabs {
 			return
@@ -352,15 +361,63 @@ func (r *segRenderer) Objects() []fyne.CanvasObject {
 
 func (r *segRenderer) Destroy() {}
 
+// flowEdited notes a change made with the Flow arrows: once they have
+// rested for flowQuiet, all the changes made are asked about together.
+func (p *dashPage) flowEdited() {
+	f := &p.flow
+	f.quietGen++
+	gen := f.quietGen
+	f.after(flowQuiet, func() {
+		if gen == f.quietGen {
+			p.askFlowChanges()
+		}
+	})
+}
+
+// askFlowChanges asks about the values chosen with the Flow arrows: made
+// together once the wait counts down, or all put back on Cancel.
+func (p *dashPage) askFlowChanges() {
+	st := p.u.svc.Settings()
+	var lines []string
+	for _, s := range p.flow.steppers {
+		if s.pending != nil {
+			lines = append(lines, fmt.Sprintf("%s: %d → %d %s", s.label, s.get(st), *s.pending, s.unit))
+		}
+	}
+	if len(lines) == 0 {
+		return
+	}
+	forget := func() {
+		for _, s := range p.flow.steppers {
+			s.pending = nil
+		}
+		p.refresh()
+	}
+	p.u.flowChange("Change the Flow timer", strings.Join(lines, "\n"), func() {
+		st := p.u.svc.Settings() // as it is now
+		for _, s := range p.flow.steppers {
+			if s.pending != nil {
+				s.set(&st, *s.pending)
+			}
+		}
+		forget()
+		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
+	}, forget)
+}
+
 // flowChange makes a change to Flow's timer (apply) once the wait set in
 // Settings (FlowChangeWaitSec) has counted down in a dialog, or at once
-// with no wait. Cancel makes no change. Nothing else is asked.
-func (u *UI) flowChange(title string, apply func()) {
+// with no wait; what says what changes. Cancel makes no change (and calls
+// cancel, if set). Nothing else is asked.
+func (u *UI) flowChange(title, what string, apply, cancel func()) {
 	wait := time.Duration(u.svc.Settings().FlowChangeWaitSec) * time.Second
 	if wait <= 0 {
 		apply()
 		return
 	}
-	countdown(u.w, title, "This changes the Flow timer. It can be made once the wait is over.",
-		"Make the change", "Cancel", "You can make the change in %d s.", wait, apply)
+	text := "This changes the Flow timer. It can be made once the wait is over."
+	if what != "" {
+		text = what + "\n\n" + text
+	}
+	countdown(u.w, title, text, "Make the change", "Cancel", "You can make the change in %d s.", wait, apply, cancel)
 }

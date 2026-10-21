@@ -366,11 +366,35 @@ type stepper struct {
 	up, down *chevButton
 	get      func(model.Settings) int
 	obj      fyne.CanvasObject
-	flow     bool // one of Flow's: a change counts down first (flowChange)
+	flow     bool // one of Flow's: changes are gathered, then asked about together
+	// Flow's: the label and unit for the question, how to set the value,
+	// and the value chosen but not yet made (nil: none).
+	label, unit string
+	set         func(*model.Settings, int)
+	pending     *int
+}
+
+// shown is the value the stepper shows: the one chosen, if any, or the
+// saved one.
+func (s *stepper) shown(st model.Settings) int {
+	if s.pending != nil {
+		return *s.pending
+	}
+	return s.get(st)
+}
+
+// show draws the value, in the accent colour while it is only chosen.
+func (s *stepper) show(st model.Settings) {
+	s.value.Text = fmt.Sprint(s.shown(st))
+	s.value.Color = theme.Color(theme.ColorNameForeground)
+	if s.pending != nil {
+		s.value.Color = accent()
+	}
+	s.value.Refresh()
 }
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
-	s := &stepper{get: get}
+	s := &stepper{get: get, label: label, unit: unit, set: set}
 	title := func(v int) string { return fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = 28
@@ -380,7 +404,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		st := p.u.svc.Settings()
 		// Into the range, but never against the arrow pressed (a value
 		// set lower in Settings stays put when Down is pressed).
-		cur := get(st)
+		cur := s.shown(st)
 		v := cur + d
 		if v < lo {
 			v = min(lo, cur)
@@ -389,13 +413,14 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 			v = max(hi, cur)
 		}
 		if s.flow {
-			// Flow's timer: once the wait counts down, on the settings as
-			// they are then.
-			p.u.flowChange(title(v), func() {
-				st := p.u.svc.Settings()
-				set(&st, v)
-				showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
-			})
+			// Flow's timer: the value is only chosen; once the arrows rest,
+			// the changes are asked about together (flowEdited).
+			s.pending = &v
+			if v == get(st) {
+				s.pending = nil // back where it was
+			}
+			s.show(st)
+			p.flowEdited()
 			return
 		}
 		set(&st, v)
@@ -816,9 +841,7 @@ func (p *dashPage) refresh() {
 	p.applyClock(st)
 	p.sounds.refreshTheme()
 	for _, s := range append(p.steppers, p.flow.steppers...) {
-		s.value.Text = fmt.Sprint(s.get(st))
-		s.value.Color = theme.Color(theme.ColorNameForeground)
-		s.value.Refresh()
+		s.show(st)
 	}
 	if t, err := svc.Today(); err == nil {
 		p.stats[0].set(fmtDur(t.FocusSec))
