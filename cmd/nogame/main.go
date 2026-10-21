@@ -164,7 +164,9 @@ func run(minimized bool, restartAfter int) error {
 	}
 	st, err := store.Open(dbPath)
 	if err != nil {
-		return fmt.Errorf("couldn't open the database %s (%w)", dbPath, err)
+		return fmt.Errorf("couldn't open the database %s (%w). To start with empty data, move nogame.db "+
+			"(and nogame.db-wal and nogame.db-shm, if there) out of %s; then restore a backup, if you have one, "+
+			"in Settings → Data", dbPath, err, filepath.Dir(dbPath))
 	}
 	defer st.Close()
 
