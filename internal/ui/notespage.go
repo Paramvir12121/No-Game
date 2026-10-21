@@ -165,6 +165,13 @@ func (p *notesPage) selectOpen() {
 	p.list.UnselectAll()
 }
 
+// The list's text sizes: a note's name a little bigger than the rest, over
+// when it was edited and its next line, a little smaller.
+const (
+	noteRowName = 16
+	noteRowSub  = 12
+)
+
 func (p *notesPage) newRow() fyne.CanvasObject {
 	name := widget.NewLabel("")
 	name.TextStyle = fyne.TextStyle{Bold: true}
@@ -172,7 +179,16 @@ func (p *notesPage) newRow() fyne.CanvasObject {
 	sub := widget.NewLabel("")
 	sub.Importance = widget.LowImportance
 	sub.Truncation = fyne.TextTruncateEllipsis
-	return container.NewVBox(name, sub)
+	return container.New(vstack{gap: -6},
+		container.NewThemeOverride(name, textSized(noteRowName)),
+		container.NewThemeOverride(sub, textSized(noteRowSub)))
+}
+
+// rowLabels are a list row's name and the line under it.
+func rowLabels(o fyne.CanvasObject) (name, sub *widget.Label) {
+	objs := o.(*fyne.Container).Objects
+	return objs[0].(*container.ThemeOverride).Content.(*widget.Label),
+		objs[1].(*container.ThemeOverride).Content.(*widget.Label)
 }
 
 func (p *notesPage) fillRow(i widget.ListItemID, o fyne.CanvasObject) {
@@ -180,8 +196,8 @@ func (p *notesPage) fillRow(i widget.ListItemID, o fyne.CanvasObject) {
 		return
 	}
 	n := p.shown[i]
-	box := o.(*fyne.Container)
-	box.Objects[0].(*widget.Label).SetText(n.Name())
+	name, sub := rowLabels(o)
+	name.SetText(n.Name())
 	h12 := p.u.svc.Settings().Clock12h
 	when := whenText(n.UpdatedAt, time.Now(), h12)
 	switch {
@@ -193,7 +209,7 @@ func (p *notesPage) fillRow(i widget.ListItemID, o fyne.CanvasObject) {
 	if prev := notePreview(n); prev != "" {
 		when += " · " + prev
 	}
-	box.Objects[1].(*widget.Label).SetText(when)
+	sub.SetText(when)
 }
 
 // open shows note n, saving the one open first.
