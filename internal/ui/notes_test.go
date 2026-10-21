@@ -1,12 +1,14 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/model"
 )
@@ -64,8 +66,8 @@ func TestNotesPage(t *testing.T) {
 		t.Fatalf("opened %d %q", p.ed.id, p.title.Text)
 	}
 	test.Tap(p.pinBtn)
-	if p.shown[0].ID != shop || p.pinBtn.Text != "Unpin" {
-		t.Fatal("pinned on top")
+	if p.shown[0].ID != shop || p.pinBtn.Importance != widget.HighImportance || p.pinBtn.Tip != "Unpin" {
+		t.Fatal("pinned on top, the pin lit")
 	}
 	// Trash, Undo.
 	test.Tap(p.delBtn)
@@ -259,5 +261,60 @@ func TestEmptyNotesAreNotKept(t *testing.T) {
 	u.flushNotes() // closing the window
 	if got := noteNames(t, u); len(got) != 0 || d.noteEd.id != 0 || d.pick.Text != "New note" {
 		t.Fatalf("Home's erased note: %v", got)
+	}
+}
+
+// The editor's line: "Edited …" for how long ago, the dates in full in
+// its tooltip; "Saved" fades a moment after saving.
+func TestNoteMetaAndStatus(t *testing.T) {
+	u := newTestUI(t)
+	u.visible = true
+	p := u.notes
+	var fades []func()
+	p.ed.fade = func(_ time.Duration, f func()) { fades = append(fades, f) }
+	n, _ := u.svc.NewNote("Plan", "x")
+	u.showPage(pageNotes)
+	p.open(n)
+	if p.meta.Text != "Edited just now" {
+		t.Fatalf("meta: %q", p.meta.Text)
+	}
+	if tip := p.metaTip(); !strings.HasPrefix(tip, "Created ") || !strings.Contains(tip, " · edited ") {
+		t.Fatalf("tooltip: %q", tip)
+	}
+	test.Type(p.body, "y")
+	if p.status.Text != "Saved" || len(fades) != 1 {
+		t.Fatalf("status %q, %d fades", p.status.Text, len(fades))
+	}
+	test.Type(p.body, "z") // a newer save: the first fade does nothing
+	fades[0]()
+	if c := toNRGBA(p.status.Color); c.A == 0 {
+		t.Fatal("an old fade hid the newer status")
+	}
+	now := time.Date(2026, 10, 21, 15, 0, 0, 0, time.Local)
+	for _, c := range []struct {
+		t    time.Time
+		want string
+	}{{now.Add(-20 * time.Second), "just now"}, {now.Add(-5 * time.Minute), "5 min ago"}, {now.Add(-3 * time.Hour), "3 h ago"},
+		{now.AddDate(0, 0, -1), "yesterday 15:00"}, {now.AddDate(0, -2, 0), "21 Aug"}} {
+		if got := agoText(c.t, now, false); got != c.want {
+			t.Errorf("%v: %q, want %q", c.t, got, c.want)
+		}
+	}
+}
+
+// A tooltip goes with its page.
+func TestTooltipGoesWithThePage(t *testing.T) {
+	u := newTestUI(t)
+	u.visible = true
+	n, _ := u.svc.NewNote("Plan", "x")
+	u.showPage(pageNotes)
+	u.notes.open(n)
+	u.tips.showFor(u.notes.pinBtn, u.notes.pinBtn.Tip)
+	if !u.tips.txt.Visible() || u.tips.txt.Text != "Pin to the top of the list" {
+		t.Fatalf("tooltip: %v %q", u.tips.txt.Visible(), u.tips.txt.Text)
+	}
+	u.showPage(pageDash)
+	if u.tips.txt.Visible() {
+		t.Fatal("the tooltip stays after leaving the page")
 	}
 }

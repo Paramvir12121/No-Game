@@ -51,4 +51,6 @@ var (
 		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
 	iconUnlock = svgIcon("unlock.svg", `<path fill="#000000" d="M7 10V7.5a5 5 0 0 1 9.7-1.7l-1.9.7A3 3 0 0 0 9 7.5V10z"/>`+
 		`<path fill="#000000" fill-rule="evenodd" d="M5 10h14v11H5zM11 13.5h2v4h-2z"/>`)
+	// iconPin is a push pin: a note kept at the top of the list.
+	iconPin = svgIcon("pin.svg", `<path fill="#000000" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5a3 3 0 0 1-3 3v2h6v7l1 1 1-1v-7h6v-2a3 3 0 0 1-3-3z"/>`)
 )

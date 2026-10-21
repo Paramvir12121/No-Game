@@ -62,7 +62,9 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	u.music.setPlayer(newSilentPlayer())
 	// Notes save on each key: no timer left to fire in a later test.
 	now := func(_ time.Duration, f func()) { f() }
-	u.dash.noteEd.after, u.notes.ed.after = now, now
+	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
+	never := func(time.Duration, func()) {} // "Saved" stays: tests read it
+	u.dash.noteEd.fade, u.notes.ed.fade = never, never
 	return u, st
 }
 
@@ -461,16 +463,19 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if u.w.Canvas().Focused() != fyne.Focusable(clock.surface) || !clock.ring.Visible() {
 		t.Fatal("clicking a panel should select it")
 	}
-	// Down first, then back up: the panel above may sit right on top of it.
+	// A step is 10 px, short of a panel or the edge: down, then up, as
+	// far as there is room (the panels above and below vary in height).
 	p0 := clock.obj.Position()
 	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyRight})
-	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
-	if p := clock.obj.Position(); p != p0.AddXY(10, 10) {
-		t.Fatalf("clock at %v after → ↓, want %v", p, p0.AddXY(10, 10))
-	}
-	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
 	if p := clock.obj.Position(); p != p0.AddXY(10, 0) {
-		t.Fatalf("clock at %v after ↑, want %v", p, p0.AddXY(10, 0))
+		t.Fatalf("clock at %v after →, want %v", p, p0.AddXY(10, 0))
+	}
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyDown})
+	p1 := clock.obj.Position()
+	clock.surface.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})
+	p2 := clock.obj.Position()
+	if down, up := p1.Y-p0.Y, p1.Y-p2.Y; down < 0 || down > 10 || up < 0 || up > 10 || (down != 10 && up != 10) {
+		t.Fatalf("↓ moved %v, ↑ %v: want steps of 10 px where there is room", down, up)
 	}
 
 	// A new window over the same data restores positions and sizes.

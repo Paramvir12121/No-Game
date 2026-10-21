@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/theme"
@@ -33,14 +34,14 @@ type notesPage struct {
 	ed        *noteEditor
 	title     *keyEntry
 	body      *keyEntry
-	status    *widget.Label
+	status    *canvas.Text
+	top       *fyne.Container // the title and its buttons
 	meta      *widget.Label
-	pinBtn    *widget.Button
-	delBtn    *widget.Button
+	pinBtn    *tipButton
+	delBtn    *tipButton
 	restore   *widget.Button
 	forever   *widget.Button
 	editor    fyne.CanvasObject
-	top       *fyne.Container // the title and its buttons
 	none      fyne.CanvasObject
 	selecting bool // refresh is selecting the open note in the list
 	draft     bool // a new note open, not kept until written in
@@ -65,8 +66,8 @@ func newNotesPage(u *UI) *notesPage {
 	p.title.TextStyle = fyne.TextStyle{Bold: true}
 	p.body = newKeyMultiLineEntry(u.typedKey)
 	p.body.SetPlaceHolder("Write here…")
-	p.status = widget.NewLabel("")
-	p.status.Importance = widget.LowImportance
+	p.status = canvas.NewText("", cMuted())
+	p.status.TextSize = theme.CaptionTextSize() + 1
 	p.meta = widget.NewLabel("")
 	p.meta.Importance = widget.LowImportance
 	p.meta.Truncation = fyne.TextTruncateEllipsis
@@ -74,16 +75,21 @@ func newNotesPage(u *UI) *notesPage {
 	p.ed.onGone = func() { p.showNote(model.Note{}) }
 	p.ed.onCreate = func(n model.Note) { p.showNote(n) } // a draft written in: a note now
 
-	p.pinBtn = widget.NewButton("Pin", p.togglePin)
-	p.delBtn = widget.NewButtonWithIcon("", theme.DeleteIcon(), p.trashOpen)
+	p.pinBtn = newTipButton(u.tips, iconPin, "Pin to the top of the list", p.togglePin)
+	p.delBtn = newTipButton(u.tips, theme.DeleteIcon(), "Move to the trash", p.trashOpen)
 	p.restore = widget.NewButtonWithIcon("Restore", theme.ContentUndoIcon(), p.restoreOpen)
 	p.forever = widget.NewButtonWithIcon("Delete for good", theme.DeleteIcon(), p.deleteOpen)
 	p.forever.Importance = widget.DangerImportance
 
-	tools := container.NewHBox(p.status, p.pinBtn, p.delBtn, p.restore, p.forever)
-	top := container.NewBorder(nil, nil, nil, tools, p.title)
+	// The title a heading with no box; the text on a light page with room
+	// around it; both in a column no wider than reads well.
+	title := container.NewThemeOverride(p.title, entryLook{text: noteTitleText, bg: noBackground})
+	body := container.NewThemeOverride(p.body, entryLook{pad: notePad, spacing: noteLineSpacing, bg: tileFill})
+	tools := container.NewHBox(container.NewCenter(p.status), p.pinBtn, p.delBtn, p.restore, p.forever)
+	top := container.NewBorder(nil, nil, nil, tools, title)
 	p.top = top
-	p.editor = container.NewBorder(top, p.meta, nil, nil, p.body)
+	meta := newTipArea(u.tips, p.meta, p.metaTip)
+	p.editor = container.New(columnLayout{noteColumnMax}, container.NewBorder(top, meta, nil, nil, body))
 	hint := widget.NewLabel("Pick a note on the left, or make a new one.")
 	hint.Alignment = fyne.TextAlignCenter
 	p.none = container.NewCenter(hint)
@@ -225,25 +231,48 @@ func (p *notesPage) showNote(n model.Note) {
 	setVisible(p.delBtn, !trashed)
 	setVisible(p.restore, trashed)
 	setVisible(p.forever, trashed)
+	p.top.Refresh() // the buttons shown changed: lay the row out again
 	p.showMeta(n)
 }
 
 func (p *notesPage) showMeta(n model.Note) {
 	h12 := p.u.svc.Settings().Clock12h
 	now := time.Now()
-	meta := fmt.Sprintf("Created %s · edited %s", lowerFirst(whenText(n.CreatedAt, now, h12)), lowerFirst(whenText(n.UpdatedAt, now, h12)))
+	meta := "Edited " + agoText(n.UpdatedAt, now, h12)
 	if !n.DeletedAt.IsZero() {
 		meta = fmt.Sprintf("In the trash since %s: deleted for good after 30 days", lowerFirst(whenText(n.DeletedAt, now, h12)))
 	}
 	p.meta.SetText(meta)
-	pin := "Pin"
+	// Pinned: the pin is lit, and the button unpins.
+	tip, imp := "Pin to the top of the list", widget.MediumImportance
 	if n.Pinned {
-		pin = "Unpin"
+		tip, imp = "Unpin", widget.HighImportance
 	}
-	if p.pinBtn.Text != pin {
-		p.pinBtn.SetText(pin)
-		p.top.Refresh() // the button's new width
+	if p.pinBtn.Importance != imp {
+		p.pinBtn.Tip, p.pinBtn.Importance = tip, imp
+		p.pinBtn.Refresh()
 	}
+}
+
+// refreshMeta brings "Edited 5 min ago" up to date (every minute).
+func (p *notesPage) refreshMeta() {
+	if p.ed.id == 0 {
+		return
+	}
+	if n, err := p.u.svc.Note(p.ed.id); err == nil {
+		p.showMeta(n)
+	}
+}
+
+// metaTip is the open note's dates in full, for the tooltip.
+func (p *notesPage) metaTip() string {
+	n, err := p.u.svc.Note(p.ed.id)
+	if err != nil || p.ed.id == 0 {
+		return ""
+	}
+	h12 := p.u.svc.Settings().Clock12h
+	full := func(t time.Time) string { return t.Format("Mon 2 Jan 2006, ") + hhmm(t, h12) }
+	return "Created " + full(n.CreatedAt) + " · edited " + full(n.UpdatedAt)
 }
 
 // newNote opens a blank note: it is kept once something is written in it
@@ -264,6 +293,7 @@ func (p *notesPage) newNote() {
 	for _, b := range []fyne.CanvasObject{p.pinBtn, p.delBtn, p.restore, p.forever} {
 		setVisible(b, false)
 	}
+	p.top.Refresh()
 	p.meta.SetText("New note: kept once you write something")
 	p.u.w.Canvas().Focus(p.title)
 }
@@ -373,6 +403,21 @@ func notePreview(n model.Note) string {
 		return line
 	}
 	return ""
+}
+
+// agoText is how long ago t was: "just now", "5 min ago", "3 h ago" today,
+// then as whenText ("yesterday 15:04", "2 Jan").
+func agoText(t, now time.Time, h12 bool) string {
+	d := now.Sub(t)
+	switch {
+	case d < time.Minute:
+		return "just now"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min ago", int(d/time.Minute))
+	case dayNumber(t) == dayNumber(now):
+		return fmt.Sprintf("%d h ago", int(d/time.Hour))
+	}
+	return lowerFirst(whenText(t, now, h12))
 }
 
 // whenText is a time for a list: its time of day today, Yesterday, the day

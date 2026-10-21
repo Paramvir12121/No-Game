@@ -2,11 +2,12 @@ package ui
 
 import (
 	"errors"
+	"image/color"
 	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/widget"
+	"fyne.io/fyne/v2/canvas"
 
 	"nogame/internal/app"
 	"nogame/internal/model"
@@ -20,24 +21,26 @@ const noteSaveDelay = 600 * time.Millisecond
 // The Home panel and the Notes page each have one; a note changed by the
 // other is shown anew, unless this one is being typed in.
 type noteEditor struct {
-	u       *UI
-	id      int64     // the note shown; 0: none
-	title   *keyEntry // nil on Home: the panel has no title field
-	body    *keyEntry
-	status  *widget.Label // "Saving…", "Saved"; may be nil
-	dirty   bool          // typed since the last save
-	gen     int           // bumps on each change: a save timer from before does nothing
-	after   func(time.Duration, func())
-	onGone  func() // the note was deleted meanwhile
-	filling bool   // load is setting the fields: not typing
+	u         *UI
+	id        int64     // the note shown; 0: none
+	title     *keyEntry // nil on Home: the panel has no title field
+	body      *keyEntry
+	status    *canvas.Text // "Saving…", "Saved"; may be nil
+	dirty     bool         // typed since the last save
+	gen       int          // bumps on each change: a save timer from before does nothing
+	after     func(time.Duration, func())
+	fade      func(time.Duration, func()) // when "Saved" fades; tests replace it
+	statusGen int                         // bumps on each status: a late fade does nothing
+	onGone    func()                      // the note was deleted meanwhile
+	filling   bool                        // load is setting the fields: not typing
 	// onCreate, if set, makes typing with no note open start one: it is
 	// told the note made.
 	onCreate func(model.Note)
 }
 
-func newNoteEditor(u *UI, title, body *keyEntry, status *widget.Label) *noteEditor {
-	ed := &noteEditor{u: u, title: title, body: body, status: status,
-		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
+func newNoteEditor(u *UI, title, body *keyEntry, status *canvas.Text) *noteEditor {
+	later := func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }
+	ed := &noteEditor{u: u, title: title, body: body, status: status, after: later, fade: later}
 	for _, e := range []*keyEntry{title, body} {
 		if e == nil {
 			continue
@@ -161,12 +164,7 @@ func (ed *noteEditor) noteChanged() {
 		if (ed.title == nil || ed.title.Text == n.Title) && ed.body.Text == n.Body {
 			return
 		}
-		status := ""
-		if ed.status != nil {
-			status = ed.status.Text
-		}
 		ed.load(n)
-		ed.setStatus(status)
 	}
 }
 
@@ -184,8 +182,41 @@ func (ed *noteEditor) gone() {
 	}
 }
 
+// setStatus shows s ("Saving…", "Saved"…); "Saved" fades a moment later.
 func (ed *noteEditor) setStatus(s string) {
-	if ed.status != nil && ed.status.Text != s {
-		ed.status.SetText(s)
+	if ed.status == nil {
+		return
 	}
+	ed.statusGen++
+	gen := ed.statusGen
+	ed.status.Text, ed.status.Color = s, cMuted()
+	ed.status.Refresh()
+	if s != "Saved" {
+		return
+	}
+	ed.fade(statusFor, func() {
+		if ed.statusGen != gen {
+			return
+		}
+		from := toNRGBA(cMuted())
+		to := from
+		to.A = 0
+		canvas.NewColorRGBAAnimation(from, to, 400*time.Millisecond, func(c color.Color) {
+			if ed.statusGen == gen {
+				ed.status.Color = c
+				ed.status.Refresh()
+			}
+		}).Start()
+	})
+}
+
+// statusFor is how long "Saved" shows before it fades.
+const statusFor = 2 * time.Second
+
+func toNRGBA(c color.Color) color.NRGBA {
+	r, g, b, a := c.RGBA()
+	if a == 0 {
+		return color.NRGBA{}
+	}
+	return color.NRGBA{R: uint8(r * 0xff / a), G: uint8(g * 0xff / a), B: uint8(b * 0xff / a), A: uint8(a >> 8)}
 }

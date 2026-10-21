@@ -62,7 +62,7 @@ The UI is native ([Fyne](https://fyne.io)): no web page, no embedded browser. Al
 - **Notes.** As many notes as you like, each with an optional title (an untitled one goes by its first line), on the Notes page:
   - The list on the left shows pinned notes first, then the most recently edited, each with when it was edited and its next line. Search finds notes by title or text.
   - New note opens a blank note, kept only once you write something in it: a note left empty, or erased, isn't kept (an erased note is deleted when you leave it).
-  - The note picked opens on the right. It is saved a moment after you stop typing, and at once with Ctrl+S, on switching note, on leaving the page and on closing the window ("Saving…", then "Saved"). Pin keeps a note at the top.
+  - The note picked opens on the right: its title as a heading, its text on a light page with room around it, in a column no wider than reads well; under it, when it was last edited ("Edited 5 min ago"; hover for the dates in full). It is saved a moment after you stop typing, and at once with Ctrl+S, on switching note, on leaving the page and on closing the window ("Saving…", then "Saved", which fades). The pin keeps a note at the top (lit while pinned); the bin moves it to the trash; both say so when hovered.
   - Deleting puts a note in the trash, with Undo for a few seconds. The Trash view lists them read-only, to restore or delete for good; Empty trash clears it. A note is deleted for good after 30 days in the trash.
   - The single note of earlier versions becomes your first note, called "Notes". Notes are part of backups.
 - **Calendar.** One week at a time (previous / Today / next; no month or day view):

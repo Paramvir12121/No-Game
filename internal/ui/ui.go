@@ -50,6 +50,7 @@ type UI struct {
 	restart  func()       // quits to finish a restore (tests replace it)
 
 	toast *toast
+	tips  *tipLayer // tooltips (tips.go)
 	sound soundPlayer
 	cues  *cuePlayer
 	music *musicCtl
@@ -104,6 +105,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
 	u.applyTheme()
 	u.toast = newToast()
+	u.tips = newTipLayer()
 	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.sound = player
 	u.applyVolume(svc.Settings())
@@ -159,7 +161,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.applyAppearance()
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
 	shield = newCursorShield()
-	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, shield))
+	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
@@ -246,6 +248,7 @@ func (u *UI) showPage(i int) {
 	// panel would go on taking the arrow keys, a field the typing. The
 	// Undo offer ends too, as its bar belongs to that page.
 	u.w.Canvas().Unfocus()
+	u.tips.hideAll()
 	u.toast.flush()
 	u.navs[u.current].setSelected(false)
 	u.current = i
@@ -399,6 +402,7 @@ func (u *UI) Show() {
 
 func (u *UI) hide() {
 	u.flushNotes()
+	u.tips.hideAll()
 	u.visible = false
 	u.w.Hide()
 	u.video.update() // nothing to see: paused
@@ -597,6 +601,8 @@ func (u *UI) everyMinute() {
 		u.dash.refreshChecklist()
 	case pageSched:
 		u.sched.refresh() // the line at the current time, the running focus time
+	case pageNotes:
+		u.notes.refreshMeta() // "Edited 5 min ago"
 	}
 }
 
