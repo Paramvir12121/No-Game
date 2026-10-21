@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
+	"nogame/internal/model"
 )
 
 func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCenter(o) }
@@ -104,35 +105,11 @@ func showErr(w fyne.Window, err error) {
 	if len(msg) > 0 {
 		msg = strings.ToUpper(msg[:1]) + msg[1:]
 	}
-	showInfo("Can't do that", msg, w)
-}
-
-// withPassword runs fn("") and, if the service answers that the password
-// is needed, asks for it and runs fn again.
-func withPassword(w fyne.Window, svc *app.Service, title string, fn func(pw string) error) {
-	err := fn("")
-	if !errors.Is(err, app.ErrPassword) {
-		showErr(w, err)
+	if errors.Is(err, app.ErrQueued) { // not a refusal: it waits
+		showInfo("The change waits", msg+".", w)
 		return
 	}
-	pw := widget.NewPasswordEntry()
-	pw.SetPlaceHolder("Password")
-	d := newForm(title, "OK", "Cancel", []*widget.FormItem{widget.NewFormItem("Password", pw)}, nil, w)
-	pw.OnSubmitted = func(string) { d.answer(true) }
-	// A wrong password (or another refusal) keeps the dialog open to try
-	// again, instead of closing it and losing the action.
-	d.check = func() error {
-		err := fn(pw.Text)
-		if errors.Is(err, app.ErrPassword) {
-			pw.SetText("")
-			w.Canvas().Focus(pw)
-			return fmt.Errorf("wrong password")
-		}
-		return err
-	}
-	d.Resize(fyne.NewSize(360, 180))
-	d.Show()
-	w.Canvas().Focus(pw)
+	showInfo("Can't do that", msg, w)
 }
 
 // clock renders a countdown "MM:SS" or "H:MM:SS".
@@ -145,6 +122,15 @@ func clock(d time.Duration) string {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, (s%3600)/60, s%60)
 	}
 	return fmt.Sprintf("%02d:%02d", s/60, s%60)
+}
+
+// hhmm is t's time of day, as the clock shows it: 3:04 PM with the
+// 12-hour clock (Settings → Appearance), 15:04 without.
+func hhmm(t time.Time, h12 bool) string {
+	if h12 {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("15:04")
 }
 
 func relDay(t, now time.Time) string {
@@ -235,4 +221,33 @@ func (e *keyEntry) TypedKey(k *fyne.KeyEvent) {
 		return
 	}
 	e.Entry.TypedKey(k)
+}
+
+// strictCloses shows, while strict is ticked, that a strict block always
+// closes a program it blocks (minimizing and notifying are too easy to get
+// round): the action is set to close it and can't be changed.
+func strictCloses(strict *widget.Check, action *widget.Select) {
+	chosen := action.Selected
+	apply := func(on bool) {
+		if on {
+			if action.Selected != actionLabels[model.ActionTerminate] {
+				chosen = action.Selected
+			}
+			action.SetSelected(actionLabels[model.ActionTerminate])
+			action.Disable()
+			return
+		}
+		action.Enable()
+		if chosen != "" {
+			action.SetSelected(chosen)
+		}
+	}
+	prev := strict.OnChanged
+	strict.OnChanged = func(on bool) {
+		apply(on)
+		if prev != nil {
+			prev(on)
+		}
+	}
+	apply(strict.Checked)
 }

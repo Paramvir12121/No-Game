@@ -325,3 +325,44 @@ func TestPlayerReportsDeviceErrors(t *testing.T) {
 		t.Fatal("a device that stopped working is reported, and the cue dropped")
 	}
 }
+
+// The levels scale each kind of sound, then all of them, with a ramp.
+func TestMixerLevels(t *testing.T) {
+	m := NewMixer(load)
+	m.SetVolume("brown-noise", 1)
+	full := rms(samples(t, m, SampleRate))
+	m.SetLevels(0.5, 1, 1, 1)
+	x := samples(t, m, rampFrames)
+	if r1, r2 := rms(x[:200]), rms(x[len(x)-200:]); r1 < r2 {
+		t.Fatalf("the master level should fall over the ramp: %g then %g", r1, r2)
+	}
+	if ratio := rms(samples(t, m, SampleRate)) / full; ratio < 0.2 || ratio > 0.32 {
+		t.Fatalf("master at half: about a quarter as loud, got %.2f", ratio)
+	}
+	m.SetLevels(1, 1, 1, 0) // sounds off, chimes on
+	samples(t, m, rampFrames)
+	if r := rms(samples(t, m, 4096)); r != 0 {
+		t.Fatalf("sounds at 0 are silent, rms %g", r)
+	}
+	m.PlayCue(CueSamples(CueFocusEnd))
+	if r := rms(samples(t, m, SampleRate/4)); r < 0.02 {
+		t.Fatalf("the chime is still heard (rms %.3f)", r)
+	}
+	m.SetLevels(1, 0, 1, 0)
+	samples(t, m, rampFrames)
+	m.PlayCue(CueSamples(CueFocusEnd))
+	if r := rms(samples(t, m, SampleRate/4)); r != 0 {
+		t.Fatalf("chimes at 0 are silent, rms %g", r)
+	}
+}
+
+// Levels set while nothing plays apply from the first sample: a chime
+// with everything turned down makes no sound at all.
+func TestLevelsSetWhileQuietApplyAtOnce(t *testing.T) {
+	m := NewMixer(load)
+	m.SetLevels(0, 1, 1, 1)
+	m.PlayCue(CueSamples(CueFocusEnd))
+	if r := rms(samples(t, m, SampleRate/10)); r != 0 {
+		t.Fatalf("master at 0: rms %g", r)
+	}
+}

@@ -21,3 +21,20 @@ func ShowError(title, text string) {
 	}
 	windows.MessageBox(0, m, t, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 }
+
+const idYes = 6 // IDYES: MessageBox's answer for Yes
+
+// AskYesNo asks a question in a message box, No by default, and reports
+// whether Yes was chosen.
+func AskYesNo(title, text string) bool {
+	t, err := windows.UTF16PtrFromString(strings.ReplaceAll(title, "\x00", ""))
+	if err != nil {
+		return false
+	}
+	m, err := windows.UTF16PtrFromString(strings.ReplaceAll(text, "\x00", ""))
+	if err != nil {
+		return false
+	}
+	r, _ := windows.MessageBox(0, m, t, windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2|windows.MB_SETFOREGROUND)
+	return r == idYes
+}

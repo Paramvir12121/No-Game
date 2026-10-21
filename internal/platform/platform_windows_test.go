@@ -5,6 +5,7 @@ package platform
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 	"unsafe"
@@ -68,6 +69,41 @@ func TestMonitorInfoLayout(t *testing.T) {
 	if s, m, w, f := unsafe.Sizeof(mi), unsafe.Offsetof(mi.monitor), unsafe.Offsetof(mi.work), unsafe.Offsetof(mi.flags); s != 40 || m != 4 || w != 20 || f != 36 {
 		t.Fatalf("MONITORINFO size %d, rcMonitor %d, rcWork %d, dwFlags %d; want 40, 4, 20, 36", s, m, w, f)
 	}
+}
+
+// A renamed copy of a program still says what it was called in its file
+// details, and Snapshot reports it.
+func TestSnapshotReadsOriginalName(t *testing.T) {
+	src := filepath.Join(windowsFolder(), "System32", "PING.EXE")
+	if got := originalName(src); got != "ping.exe" {
+		t.Fatalf("originalName(%s) = %q", src, got)
+	}
+	b, err := os.ReadFile(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	renamed := filepath.Join(t.TempDir(), "renamed.exe")
+	if err := os.WriteFile(renamed, b, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(renamed, "-n", "30", "127.0.0.1")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cmd.Process.Kill(); cmd.Wait() })
+	procs, err := Windows{}.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range procs {
+		if p.PID == uint32(cmd.Process.Pid) {
+			if p.Exe != "renamed.exe" || p.Original != "ping.exe" {
+				t.Fatalf("renamed copy: %+v", p)
+			}
+			return
+		}
+	}
+	t.Fatal("not in the snapshot")
 }
 
 // Without a controller or a full-screen window the calls must not fail.

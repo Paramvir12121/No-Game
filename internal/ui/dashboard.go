@@ -402,7 +402,9 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 			v = max(hi, cur)
 		}
 		set(&st, v)
-		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
+		// Easier breaks (Flow) take an unlock and wait for the next day.
+		withUnlock(p.u.w, p.u.svc, fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit),
+			func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })
@@ -441,7 +443,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
-		withPassword(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
+		withUnlock(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
 	})
 	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
@@ -834,9 +836,10 @@ func (p *dashPage) refresh() {
 	p.tick(now)
 
 	if sc, w, ok := svc.UpcomingBlock(); ok {
-		when := relDay(w.Start, now) + " " + w.Start.Format("15:04") + "–" + w.End.Format("15:04")
+		h12 := svc.Settings().Clock12h
+		when := relDay(w.Start, now) + " " + hhmm(w.Start, h12) + "–" + hhmm(w.End, h12)
 		if !w.Start.After(now) {
-			when = "now, until " + w.End.Format("15:04")
+			when = "now, until " + hhmm(w.End, h12)
 		}
 		what := ""
 		if l, ok := svc.BlockList(sc.BlockListID); ok {
@@ -850,13 +853,14 @@ func (p *dashPage) refresh() {
 
 func (p *dashPage) refreshBlocking() {
 	pol := p.u.svc.Policy()
+	h12 := p.u.svc.Settings().Clock12h
 	var lines []string
 	for _, src := range pol.Active {
 		name := src.Title
 		if l, ok := p.u.svc.BlockList(src.ListID); ok {
 			name += ": " + l.Name
 		}
-		line := fmt.Sprintf("Blocking (%s) until %s", name, src.Until.Format("15:04"))
+		line := fmt.Sprintf("Blocking (%s) until %s", name, hhmm(src.Until, h12))
 		if src.Strict {
 			line += " (strict)"
 		}
@@ -880,7 +884,7 @@ func (p *dashPage) refreshBlocking() {
 	if _, ok := p.u.svc.ManualFocus(); ok {
 		p.focusNowBtn.SetText("Stop focus now")
 		p.focusNowBtn.OnTapped = func() {
-			withPassword(p.u.w, p.u.svc, "Stop focus now", p.u.svc.StopManualFocus)
+			withUnlock(p.u.w, p.u.svc, "Stop focus now", p.u.svc.StopManualFocus)
 		}
 	} else {
 		p.focusNowBtn.SetText("Focus now…")
@@ -1008,6 +1012,7 @@ func (p *dashPage) focusNowDialog() {
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
 	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
+	strictCloses(strict, action)
 	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Block", lists.sel),
 		widget.NewFormItem("Minutes", mins),
@@ -1030,11 +1035,7 @@ func (p *dashPage) pauseDialog() {
 	}
 	mins := widget.NewSelectEntry([]string{"5", "10", "15", "30"})
 	mins.SetText(fmt.Sprint(min(10, st.MaxOverrideMin)))
-	pw := widget.NewPasswordEntry()
 	items := []*widget.FormItem{widget.NewFormItem("Minutes", mins)}
-	if st.RequirePassword && st.Password != "" {
-		items = append(items, widget.NewFormItem("Password", pw))
-	}
 	budget := "unlimited"
 	if st.DailyOverrideBudget > 0 {
 		budget = fmt.Sprintf("%d per day", st.DailyOverrideBudget)
@@ -1044,7 +1045,9 @@ func (p *dashPage) pauseDialog() {
 	items = append(items, widget.NewFormItem("", hint))
 	showForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
 		if ok {
-			showErr(p.u.w, svc.PauseAll(atoi(mins.Text, 0), pw.Text))
+			n := atoi(mins.Text, 0)
+			withUnlock(p.u.w, svc, fmt.Sprintf("Pause blocking for %d minutes", min(n, st.MaxOverrideMin)),
+				func(tok string) error { return svc.PauseAll(n, tok) })
 		}
 	}, p.u.w)
 }

@@ -139,9 +139,13 @@ func allowRestart(now time.Time) bool {
 	if b, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(b, &times)
 	}
+	// Only restarts in the window count. One "in the future" can't have
+	// happened: written into the file by hand, it would count for ever and
+	// stop every restart. A minute's leeway allows for the clock being set
+	// back a little.
 	recent := times[:0]
 	for _, t := range times {
-		if now.Sub(t) < restartWindow {
+		if age := now.Sub(t); age < restartWindow && age > -time.Minute {
 			recent = append(recent, t)
 		}
 	}

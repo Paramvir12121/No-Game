@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -306,14 +307,85 @@ func ReadBackup(p string) (BackupInfo, error) {
 }
 
 // CanRestore says whether restoring a backup is allowed now. It replaces
-// block lists, schedules and the password, as deleting them would: so it is
-// refused while a strict block is on, and needs the password while
-// blocking (when one is set), as quitting does.
-func (s *Service) CanRestore(password string) error {
-	if s.Policy().Strict() {
+// block lists and schedules, as deleting them would: so it is refused while
+// a strict block is protected (on, paused or about to start), and needs an
+// unlock, as quitting does. The password and the protection settings stay
+// as they are now (see keepProtection).
+func (s *Service) CanRestore(token string) error {
+	if s.strictProtected() {
 		return ErrStrict
 	}
-	return s.guard(password)
+	return s.proof(token, ActRestore)
+}
+
+// protectionKeys are the settings a restore keeps as they are now: an old
+// backup can't take the password away or loosen the protection, blocking's
+// limits or what keeps No-Game running.
+var protectionKeys = []string{"password", "require_password", "allow_overrides", "max_override_min",
+	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
+	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words", "clock_guard",
+	"autostart", "watchdog", "poll_seconds",
+	"flow_max_break_min", "flow_earn_every_min", "flow_min_focus_min", "flow_long_break_min",
+	"flow_long_after_min", "flow_keep_hours"}
+
+// keepProtection reads the protection of the database at p (its settings,
+// the unlocks so far, today's pauses and skips, and the clock guard's
+// record), and returns a function that writes it into the database there
+// after the swap, in one go (nothing to keep if the settings can't be
+// read; a part that can't be read is left as restored). The changes
+// waiting in the backup are dropped: long due, they would all be made at
+// once; those waiting now are for blocks and lists the backup numbers
+// differently, so they go too.
+func keepProtection(p string, now time.Time) func() error {
+	none := func() error { return nil }
+	if _, err := os.Stat(p); err != nil {
+		return none
+	}
+	st, err := store.Open(p)
+	if err != nil {
+		return none
+	}
+	cur, err := st.Settings()
+	if err != nil {
+		st.Close()
+		return none
+	}
+	c := store.Carry{Since: stats.StartOfDay(now), RestoredAt: now, ClockKey: kvClock}
+	if us, err := st.UnlocksSince(time.Time{}); err == nil {
+		c.Unlocks, c.HaveUnlocks = us, true
+	} else {
+		slog.Warn("restore: reading the unlocks", "err", err)
+	}
+	if ovs, err := st.OverridesSince(c.Since); err == nil {
+		c.Overrides, c.HaveOverrides = ovs, true
+	} else {
+		slog.Warn("restore: reading today's pauses", "err", err)
+	}
+	if v, ok, err := st.GetKV(kvClock); err == nil {
+		c.Clock, c.ClockSet, c.HaveClock = v, ok, true
+	} else {
+		slog.Warn("restore: reading the clock guard's record", "err", err)
+	}
+	st.Close()
+	keep := settingsMap(cur)
+	return func() error {
+		st, err := store.Open(p)
+		if err != nil {
+			return err
+		}
+		defer st.Close()
+		got, err := st.Settings()
+		if err != nil {
+			return err
+		}
+		for _, k := range protectionKeys {
+			if got, err = withSetting(got, k, keep[k]); err != nil {
+				return err
+			}
+		}
+		c.Settings = got
+		return st.CarryProtection(c)
+	}
 }
 
 // StageRestore checks a backup and unpacks it into the data folder, to be
@@ -450,6 +522,7 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 	if strictNow(filepath.Join(dataDir, backupDB), now) {
 		return drop("a strict block started before No-Game restarted. Restore it again once the block ends.")
 	}
+	restoreProtection := keepProtection(filepath.Join(dataDir, backupDB), now)
 	if err := swapIn(dataDir); err != nil {
 		var hard *swapError
 		if errors.As(err, &hard) {
@@ -459,6 +532,9 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 		return false, fmt.Errorf("the backup couldn't be restored (%w). Your data was left as it was; start No-Game again to use it, or restore the backup again", err)
 	}
 	os.RemoveAll(stage)
+	if err := restoreProtection(); err != nil {
+		slog.Error("restore: keeping the protection settings", "err", err)
+	}
 	slog.Info("restore finished", "previous data", filepath.Join(dataDir, beforeRestore))
 	return true, nil
 }
@@ -487,10 +563,23 @@ type swapJournal struct {
 	Placed []string `json:"placed"` // staged data moved into place
 }
 
+// save writes the journal whole: to a file of its own, flushed to the disk
+// before it replaces the last one, so a power cut leaves one or the other.
 func (j *swapJournal) save(dataDir string) error {
 	p := filepath.Join(dataDir, restoreJournal)
 	b, _ := json.Marshal(j)
-	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
+	f, err := os.Create(p + ".tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(p+".tmp", p)
@@ -571,7 +660,16 @@ func rollbackSwap(dataDir string) error {
 	}
 	var j swapJournal
 	if err := json.Unmarshal(b, &j); err != nil {
-		return fmt.Errorf("reading %s: %w", restoreJournal, err)
+		if exists(filepath.Join(dataDir, restoreDir, restoreReady)) {
+			// A swap may have been under way: what is where can't be told,
+			// so nothing is moved (the error says where both copies are).
+			return fmt.Errorf("reading %s: %w", restoreJournal, err)
+		}
+		// No backup was waiting, so no swap was under way: the record is
+		// stray. The data in place stays, and before-restore (an earlier
+		// restore's copy) is left alone.
+		slog.Warn("restore: dropping a swap record that can't be read, with no restore waiting", "err", err)
+		return os.Remove(p)
 	}
 	stage := filepath.Join(dataDir, restoreDir)
 	before := filepath.Join(dataDir, beforeRestore)

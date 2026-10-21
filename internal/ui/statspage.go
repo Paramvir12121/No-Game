@@ -33,6 +33,7 @@ type statsPage struct {
 	blockApps, blockSrc, topApps            *chart
 	topSites                                *chart
 	usageLegend, taskLegend                 *fyne.Container
+	unlocks                                 *fyne.Container // each time blocking was loosened, and why
 	table                                   *widget.Table
 	report                                  *stats.Report
 	log                                     *workLog
@@ -118,6 +119,7 @@ func newStatsPage(u *UI) *statsPage {
 	exportEntries := widget.NewButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
 	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
 
+	p.unlocks = container.NewVBox()
 	// Focus time and productive computer time side by side, then the rest.
 	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
 		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
@@ -133,6 +135,7 @@ func newStatsPage(u *UI) *statsPage {
 		two(card("Most-used apps", p.topApps), card("Most-visited websites", p.topSites)),
 		two(card("Why sessions were stopped", p.reasons), card("Blocks by source", p.blockSrc)),
 		card("Blocked apps", p.blockApps),
+		card("Unlocks (blocking loosened, and why)", p.unlocks),
 		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
 		container.NewHBox(exportEntries, exportSessions),
 	)))
@@ -227,6 +230,7 @@ func (p *statsPage) refresh() {
 	p.rateT.set(rate, fmt.Sprintf("%d of %s ran to the end", r.TotalPomodoros, plural(r.FocusPhases, "focus session")))
 	p.taskT.set(fmt.Sprint(r.TotalTasksDone), delta(r.TotalTasksDone, prevVal(prev, func(x *stats.Report) int { return x.TotalTasksDone })))
 	p.blkT.set(fmt.Sprint(r.TotalBlocks), "")
+	p.showUnlocks(from)
 
 	// Daily focus bars (minutes) with goal line.
 	vals := make([]float64, len(r.Days))
@@ -428,4 +432,43 @@ func (p *statsPage) export(sessions bool) {
 	}, p.u.w)
 	d.SetFileName(name)
 	d.Show()
+}
+
+// unlocksShown is how many unlocks the card lists (the newest).
+const unlocksShown = 15
+
+// showUnlocks lists the unlocks since from, newest first, with their
+// reasons: impulses seen afterwards.
+func (p *statsPage) showUnlocks(from time.Time) {
+	p.unlocks.Objects = nil
+	us, err := p.u.svc.Unlocks(from)
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	today := 0
+	for _, u := range us {
+		if !u.At.Before(stats.StartOfDay(time.Now())) {
+			today++
+		}
+	}
+	head := widget.NewLabel(fmt.Sprintf("%s in this range, %d today.", plural(len(us), "unlock"), today))
+	if len(us) == 0 {
+		head.SetText("No unlocks in this range: blocking was never loosened.")
+	}
+	head.Importance = widget.LowImportance
+	p.unlocks.Add(head)
+	for i, u := range us {
+		if i == unlocksShown {
+			break
+		}
+		line := u.At.Format("Mon 2 Jan, 15:04") + " · " + u.Label
+		if u.Reason != "" {
+			line += ": “" + u.Reason + "”"
+		}
+		l := widget.NewLabel(line)
+		l.Wrapping = fyne.TextWrapWord
+		p.unlocks.Add(l)
+	}
+	p.unlocks.Refresh()
 }

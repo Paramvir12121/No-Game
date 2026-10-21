@@ -28,7 +28,7 @@ func TestTimerButtonsDontBypassThePassword(t *testing.T) {
 	e := newEnv(t)
 	protect(t, e)
 	e.s.FocusStart(0)
-	if e.s.Policy().Empty() || !e.s.PasswordNeeded() {
+	if e.s.Policy().Empty() || !e.s.FrictionOn() {
 		t.Fatal("a focus session blocks and needs the password")
 	}
 
@@ -41,7 +41,7 @@ func TestTimerButtonsDontBypassThePassword(t *testing.T) {
 	if e.fake.Alive(77) {
 		t.Fatal("a game must still be closed while the timer is paused")
 	}
-	if err := e.s.CanQuit(""); !errors.Is(err, ErrPassword) {
+	if err := e.s.CanQuit(""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("quitting while paused needs the password: %v", err)
 	}
 	e.s.FocusResume()
@@ -50,14 +50,14 @@ func TestTimerButtonsDontBypassThePassword(t *testing.T) {
 		"stop": func(pw string) error { return e.s.FocusStop("phone", pw) },
 		"skip": e.s.FocusSkip,
 	} {
-		if err := end(""); !errors.Is(err, ErrPassword) {
+		if err := end(""); !errors.Is(err, ErrUnlock) {
 			t.Fatalf("%s without the password: %v", name, err)
 		}
 		if !e.s.Focus().Running() {
 			t.Fatalf("%s without the password must leave the session running", name)
 		}
 	}
-	if err := e.s.FocusStop("phone", "1234"); err != nil || e.s.Focus().Active() {
+	if err := e.s.FocusStop("phone", e.unlockFor(t, ActStopFocus)); err != nil || e.s.Focus().Active() {
 		t.Fatalf("stop with the password: %v", err)
 	}
 
@@ -83,22 +83,24 @@ func TestImportNeedsThePasswordWhileBlocking(t *testing.T) {
 	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.s.ImportPython(p, ""); !errors.Is(err, ErrPassword) {
+	if _, err := e.s.ImportPython(p, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("import while blocking without the password: %v", err)
 	}
-	if st := e.s.Settings(); st.Password != "1234" || !st.RequirePassword || !e.s.PasswordNeeded() {
+	if st := e.s.Settings(); st.Password != "1234" || !st.RequirePassword || !e.s.FrictionOn() {
 		t.Fatalf("the password must be unchanged: %+v", st)
 	}
-	if err := e.s.StopManualFocus(""); !errors.Is(err, ErrPassword) {
+	if err := e.s.StopManualFocus(""); !errors.Is(err, ErrUnlock) {
 		t.Fatal("blocking still needs the password")
 	}
 
-	res, err := e.s.ImportPython(p, "1234")
-	if err != nil || !res.PasswordImported {
+	// With an unlock it imports, but keeps the password set: changing it
+	// waits (see SaveSettings).
+	res, err := e.s.ImportPython(p, e.unlockFor(t, ActRestore))
+	if err != nil || res.PasswordImported {
 		t.Fatalf("import with the password: %+v, %v", res, err)
 	}
-	if st := e.s.Settings(); st.Password != "mine" || st.RequirePassword {
-		t.Fatalf("imported password: %+v", st)
+	if st := e.s.Settings(); st.Password != "1234" || !st.RequirePassword {
+		t.Fatalf("the password set must stay: %+v", st)
 	}
 }
 
@@ -144,12 +146,15 @@ func TestImportWithAScheduleBlockingNow(t *testing.T) {
 	if err := os.WriteFile(p, []byte(cfg), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	res, err := e.s.ImportPython(p, "")
-	if err != nil || res.Schedules != 1 || !res.PasswordImported {
+	if _, err := e.s.ImportPython(p, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("import without an unlock: %v", err)
+	}
+	res, err := e.s.ImportPython(p, e.unlockFor(t, ActRestore))
+	if err != nil || res.Schedules != 1 || res.PasswordImported {
 		t.Fatalf("import: %+v, %v", res, err)
 	}
-	if e.s.Policy().Empty() || e.s.Settings().Password != "mine" {
-		t.Fatal("the schedule blocks and the imported password is set")
+	if e.s.Policy().Empty() || e.s.Settings().Password != "1234" {
+		t.Fatal("the schedule blocks, and the password set stays")
 	}
 	if n := len(e.s.Schedules()); n != 1 {
 		t.Fatalf("%d schedules after one import", n)
@@ -261,9 +266,9 @@ func TestSkippingAnActiveScheduleIsAPause(t *testing.T) {
 	if err := e.s.SkipScheduleToday(c.ID, ""); !errors.Is(err, ErrNoOverrides) {
 		t.Fatalf("skip with overrides off: %v", err)
 	}
-	// A schedule that isn't on yet can still be skipped for today.
+	// A block that isn't on yet is a pause too, when skipped.
 	e.now = e.now.Add(-time.Hour)
-	if err := e.s.SkipScheduleToday(c.ID, ""); err != nil {
-		t.Fatal(err)
+	if err := e.s.SkipScheduleToday(c.ID, ""); !errors.Is(err, ErrNoOverrides) {
+		t.Fatalf("skipping a later block with overrides off: %v", err)
 	}
 }

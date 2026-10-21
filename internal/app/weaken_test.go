@@ -69,14 +69,14 @@ func TestOnlyWeakeningEditsOfAnActiveBlockNeedThePassword(t *testing.T) {
 			sc := mk(t)
 			was := sc
 			edit(&sc)
-			if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrPassword) {
+			if _, err := e.s.SaveSchedule(sc, ""); !errors.Is(err, ErrUnlock) {
 				t.Fatalf("needs the password, got %v", err)
 			}
 			if got, _ := e.s.schedule(sc.ID); got.StartMin != was.StartMin || got.EndMin != was.EndMin || got.Enabled != was.Enabled ||
 				got.BlockListID != was.BlockListID || got.DaysMask != was.DaysMask || got.ValidUntil != was.ValidUntil {
 				t.Fatalf("refused edits must not be saved: %+v", got)
 			}
-			if _, err := e.s.SaveSchedule(sc, "1234"); err != nil {
+			if _, err := e.s.SaveSchedule(sc, e.unlockFor(t, ActChange)); err != nil {
 				t.Fatalf("with the password: %v", err)
 			}
 		})
@@ -142,7 +142,7 @@ func TestStrictBlockRefusesOnlyWeakeningEdits(t *testing.T) {
 	} {
 		x := sc
 		edit(&x)
-		if _, err := e.s.SaveSchedule(x, "1234"); !errors.Is(err, ErrStrict) {
+		if _, err := e.s.SaveSchedule(x, e.unlockFor(t, ActChange)); !errors.Is(err, ErrStrict) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
@@ -172,17 +172,17 @@ func TestSkipDateForTheBlockOnNowGoesThroughSkipToday(t *testing.T) {
 	on := mk("On", 9*60, 11*60)
 	x := on
 	x.Exceptions = []string{"2026-10-06"}
-	if _, err := e.s.SaveSchedule(x, "1234"); !errors.Is(err, ErrSkipByEdit) {
+	if _, err := e.s.SaveSchedule(x, e.unlockFor(t, ActChange)); !errors.Is(err, ErrSkipByEdit) {
 		t.Fatalf("got %v", err)
 	}
 	if !e.s.activeSchedule(on.ID) {
 		t.Fatal("the block must still be on")
 	}
 	// Skip today does it, with its rules: the password and one pause.
-	if err := e.s.SkipScheduleToday(on.ID, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.SkipScheduleToday(on.ID, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("skip today needs the password: %v", err)
 	}
-	if err := e.s.SkipScheduleToday(on.ID, "1234"); err != nil {
+	if err := e.s.SkipScheduleToday(on.ID, e.unlockFor(t, ActSkip)); err != nil {
 		t.Fatal(err)
 	}
 	if n, _ := e.st.CountOverridesSince(stats.StartOfDay(e.now)); n != 1 {
@@ -196,24 +196,28 @@ func TestSkipDateForTheBlockOnNowGoesThroughSkipToday(t *testing.T) {
 	if !e.s.activeSchedule(night.ID) {
 		t.Fatal("the night block should be on")
 	}
-	if _, err := e.s.SaveSchedule(night, "1234"); !errors.Is(err, ErrSkipByEdit) {
+	if _, err := e.s.SaveSchedule(night, e.unlockFor(t, ActChange)); !errors.Is(err, ErrSkipByEdit) {
 		t.Fatalf("overnight: got %v", err)
 	}
 
-	// Paused: nothing is blocked, so the date can be typed in. The calendar
-	// ends that day's block at the edit, as with Skip today.
+	// Paused: nothing is blocked, but a paused block is protected, so
+	// typing the date in is a weakening change (no wait here). The
+	// calendar ends that day's block at the edit, as with Skip today.
 	e.now = time.Date(2026, 10, 8, 9, 59, 0, 0, time.Local)
 	paused := mk("Paused", 9*60, 11*60)
 	st := e.s.Settings()
 	st.DailyOverrideBudget = 0
-	if err := e.s.SaveSettings(st, "1234"); err != nil {
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.RequestOverride(policy.Source{Kind: model.SourceSchedule, ID: paused.ID}, 10, "1234", ""); err != nil {
+	if err := e.s.RequestOverride(policy.Source{Kind: model.SourceSchedule, ID: paused.ID}, 10, e.unlockFor(t, ActPause), ""); err != nil {
 		t.Fatal(err)
 	}
 	paused.Exceptions = []string{"2026-10-08"}
-	got, err := e.s.SaveSchedule(paused, "")
+	if _, err := e.s.SaveSchedule(paused, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("a paused block without an unlock: %v", err)
+	}
+	got, err := e.s.SaveSchedule(paused, e.unlockFor(t, ActChange))
 	if err != nil {
 		t.Fatalf("a paused block: %v", err)
 	}
@@ -294,7 +298,7 @@ func TestStrengtheningFocusBlockingNeedsNoPassword(t *testing.T) {
 	} {
 		st := e.s.Settings()
 		edit(&st)
-		if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrPassword) {
+		if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

@@ -222,6 +222,8 @@ func TestWebsiteRulesMigration(t *testing.T) {
 		`DROP TABLE site_usage`,
 		`DROP TABLE site_categories`,
 		`DROP TABLE music_tracks`,
+		`DROP TABLE pending_changes`,
+		`DROP TABLE unlocks`,
 		`ALTER TABLE focus_sessions DROP COLUMN mode`,
 		`CREATE TABLE old_rules (id INTEGER PRIMARY KEY, list_id INTEGER NOT NULL REFERENCES block_lists (id) ON DELETE CASCADE,
 			kind TEXT NOT NULL DEFAULT 'exe_name' CHECK (kind IN ('exe_name', 'exe_path', 'glob')), value TEXT NOT NULL)`,
@@ -476,5 +478,32 @@ func TestInspectRefusesOtherFiles(t *testing.T) {
 	}
 	if _, err := Inspect(filepath.Join(dir, "missing.db")); err == nil {
 		t.Fatal("a missing file should be refused")
+	}
+}
+
+func TestPendingAndUnlocks(t *testing.T) {
+	s, err := Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	now := time.Unix(1_800_000_000, 0)
+	late, _ := s.AddPending(model.PendingChange{Kind: model.PendingScheduleDelete, Target: 4, Label: "Delete Work",
+		CreatedAt: now, DueAt: now.Add(time.Hour)})
+	soon, _ := s.AddPending(model.PendingChange{Kind: model.PendingSetting, Key: "password", Label: "Remove the password",
+		Payload: `""`, CreatedAt: now, DueAt: now.Add(time.Minute)})
+	got, err := s.PendingChanges()
+	if err != nil || len(got) != 2 || got[0].ID != soon.ID || got[1].ID != late.ID || got[0].Payload != `""` || !got[1].DueAt.Equal(now.Add(time.Hour)) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	s.DeletePending(soon.ID)
+	if got, _ := s.PendingChanges(); len(got) != 1 {
+		t.Fatal("not deleted")
+	}
+	s.AddUnlock(model.Unlock{At: now.Add(-time.Hour), Action: "pause", Reason: "a call"})
+	s.AddUnlock(model.Unlock{At: now, Action: "quit", Label: "Quit", Reason: "done for today"})
+	us, err := s.UnlocksSince(now.Add(-time.Minute))
+	if err != nil || len(us) != 1 || us[0].Action != "quit" || us[0].Label != "Quit" || us[0].Reason != "done for today" {
+		t.Fatalf("%+v %v", us, err)
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -90,6 +91,44 @@ var started atomic.Bool
 // showError shows a message box; tests replace it.
 var showError = system.ShowError
 
+// askYesNo asks a question in a message box; tests replace it.
+var askYesNo = system.AskYesNo
+
+// openStore opens the database. One that can't be read at all (damaged,
+// or written over) is set aside, if the user says so, and No-Game starts
+// with empty data: the file is kept, to be recovered or replaced.
+func openStore(dbPath string) (*store.Store, error) {
+	st, err := store.Open(dbPath)
+	if err == nil {
+		return st, nil
+	}
+	dir := filepath.Dir(dbPath)
+	manual := fmt.Errorf("couldn't open the database %s (%w). To start with empty data, move nogame.db "+
+		"(and nogame.db-wal and nogame.db-shm, if there) out of %s; then restore a backup, if you have one, "+
+		"in Settings → Data", dbPath, err, dir)
+	if !store.Unreadable(err) {
+		return nil, manual
+	}
+	slog.Error("the database can't be read", "path", dbPath, "err", err)
+	if !askYesNo("No-Game's data can't be read",
+		"No-Game's database, "+dbPath+", isn't a database it can read: it is damaged, or something was written over it.\n\n"+
+			"Start with empty data? The file is kept in "+dir+", renamed nogame.db.damaged-…, so it can still be "+
+			"recovered. You can then restore a backup, if you have one, in Settings → Data.\n\n"+
+			"No closes No-Game and leaves everything as it is.") {
+		return nil, manual
+	}
+	aside, aerr := store.SetAside(dbPath, time.Now())
+	if aerr != nil {
+		return nil, fmt.Errorf("couldn't set the damaged database aside (%w). Move nogame.db out of %s yourself", aerr, dir)
+	}
+	slog.Warn("the damaged database was set aside; starting with empty data", "kept as", aside)
+	st, err = store.Open(dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("couldn't make a new database %s (%w)", dbPath, err)
+	}
+	return st, nil
+}
+
 // exit is os.Exit; tests replace it.
 var exit = os.Exit
 
@@ -161,9 +200,9 @@ func run(minimized bool, restartAfter int) error {
 	case restored:
 		slog.Info("backup restored")
 	}
-	st, err := store.Open(dbPath)
+	st, err := openStore(dbPath)
 	if err != nil {
-		return fmt.Errorf("couldn't open the database %s (%w)", dbPath, err)
+		return err
 	}
 	defer st.Close()
 
@@ -219,35 +258,50 @@ func checkWritable(dir string) error {
 	return nil
 }
 
+// Exit codes of --uninstall-check.
+const (
+	checkAllowed    = 0
+	checkStrict     = 1 // a strict block is active
+	checkUnreadable = 3 // the database couldn't be read (2 is a crash)
+)
+
 // uninstallCheck is run by the installer/uninstaller before it stops the
 // app. It refuses (exit 1) while a strict block is active; otherwise it
 // marks a clean exit so the watchdog does not relaunch the app (exit 0).
+// When the database can't be read it refuses too (exit 3): it can't tell
+// whether a strict block is on, and breaking the database on purpose
+// mustn't be a way round one.
 func uninstallCheck() int {
 	setupLogging("nogame.log")
+	refuse := func(err error) int {
+		slog.Error("uninstall refused: can't read the database", "err", err)
+		fmt.Fprintln(os.Stderr, "No-Game can't read its database to check for a strict block:", err)
+		return checkUnreadable
+	}
 	path, err := store.DefaultPath()
 	if err != nil {
-		return 0
+		return refuse(err)
 	}
-	if _, err := os.Stat(path); err != nil {
-		return 0 // never run: nothing to protect
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return checkAllowed // never run: nothing to protect
+	} else if err != nil {
+		return refuse(err)
 	}
 	st, err := store.Open(path)
 	if err != nil {
-		slog.Error("uninstall check", "err", err)
-		return 0
+		return refuse(err)
 	}
 	defer st.Close()
 	strict, err := app.StrictActive(st, time.Now())
 	if err != nil {
-		slog.Error("uninstall check", "err", err)
-		return 0
+		return refuse(err)
 	}
 	if strict {
 		slog.Info("uninstall refused: strict block active")
-		return 1
+		return checkStrict
 	}
 	system.MarkCleanExitAll() // the running instance, not this process, is about to be stopped
-	return 0
+	return checkAllowed
 }
 
 // logPath is the log file setupLogging opened, "" if none.

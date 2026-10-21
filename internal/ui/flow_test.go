@@ -46,6 +46,7 @@ func newFlowUI(t *testing.T) (*UI, *flowClock) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relaxProtection(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())
@@ -227,5 +228,23 @@ func TestWelcomeBackWaitsForTheWindow(t *testing.T) {
 	u.Show()
 	if u.w.Canvas().Overlays().Top() != nil {
 		t.Fatal("asked about a session already running")
+	}
+}
+
+// The Flow bar's times follow the clock's 12- or 24-hour choice.
+func TestFlowBarTimesFollowTheClock(t *testing.T) {
+	now := time.Date(2026, 10, 6, 14, 50, 0, 0, time.Local)
+	fs := focus.State{Phase: model.PhaseShortBreak, Mode: focus.ModeFlow, StartedAt: now, EndsAt: now.Add(10 * time.Minute)}
+	st := model.DefaultSettings()
+	v := focus.FlowView{Break: 5 * time.Minute, Expiring: 5 * time.Minute, ExpiresAt: now.Add(2 * time.Hour)}
+	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 15:00" {
+		t.Fatalf("24-hour: %q", text)
+	}
+	st.Clock12h = true
+	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 3:00 PM" {
+		t.Fatalf("12-hour: %q", text)
+	}
+	if _, _, tip := flowBar(focus.State{Mode: focus.ModeFlow}, v, st, now); !strings.Contains(tip, "4:50 PM") {
+		t.Fatalf("break time lost at: %q", tip)
 	}
 }

@@ -19,6 +19,7 @@ type soundPlayer interface {
 	Set(id string, v float64) error
 	StopAll()
 	Cue(sound.Cue) error
+	SetLevels(master, chimes, music, sounds float64)
 }
 
 const (

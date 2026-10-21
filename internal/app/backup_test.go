@@ -35,6 +35,11 @@ func newDataEnv(t *testing.T, task string) *dataEnv {
 	return e
 }
 
+func (e *dataEnv) unlockFor(t *testing.T, a Action) string {
+	t.Helper()
+	return unlockService(t, e.s, a)
+}
+
 func (e *dataEnv) open(t *testing.T) {
 	t.Helper()
 	st, err := store.Open(filepath.Join(e.dir, backupDB))
@@ -47,6 +52,7 @@ func (e *dataEnv) open(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	relax(t, e.s)
 }
 
 // closeDB closes the database, as the app does before it restarts.
@@ -332,33 +338,35 @@ func TestRestoreFollowsTheBlockingRules(t *testing.T) {
 	if err := e.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.CanRestore(""); err != nil {
+	// An old backup could bring back looser rules: restoring always needs
+	// an unlock, blocking or not.
+	if err := e.s.CanRestore(""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("nothing blocking: %v", err)
 	}
 	list := e.s.Settings().FocusBlockListID
 	if err := e.s.StartManualFocus(list, 60, "", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.StageRestore(zipPath, ""); !errors.Is(err, ErrPassword) {
+	if err := e.s.StageRestore(zipPath, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("while blocking, without the password: %v", err)
 	}
-	if err := e.s.StageRestore(zipPath, "nope"); !errors.Is(err, ErrPassword) {
+	if err := e.s.StageRestore(zipPath, "nope"); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("a wrong password: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(e.dir, restoreDir)); err == nil {
 		t.Fatal("nothing should be staged without the password")
 	}
-	if err := e.s.StageRestore(zipPath, "1234"); err != nil {
+	if err := e.s.StageRestore(zipPath, e.unlockFor(t, ActRestore)); err != nil {
 		t.Fatalf("with the password: %v", err)
 	}
 	os.RemoveAll(filepath.Join(e.dir, restoreDir))
-	if err := e.s.StopManualFocus("1234"); err != nil {
+	if err := e.s.StopManualFocus(e.unlockFor(t, ActStopFocus)); err != nil {
 		t.Fatal(err)
 	}
 	if err := e.s.StartManualFocus(list, 60, "", true); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.StageRestore(zipPath, "1234"); !errors.Is(err, ErrStrict) {
+	if err := e.s.StageRestore(zipPath, e.unlockFor(t, ActRestore)); !errors.Is(err, ErrStrict) {
 		t.Fatalf("while strict: %v", err)
 	}
 }
@@ -509,5 +517,108 @@ func TestFinishRestoreWhenUndoingFailsToo(t *testing.T) {
 	}
 	if got := taskTitles(t, filepath.Join(e.dir, beforeRestore, backupDB)); len(got) != 1 || got[0] != "Current" {
 		t.Fatalf("before the restore: %v", got)
+	}
+}
+
+// A swap record that can't be read with no backup waiting is stray: it is
+// dropped, the data in place stays and before-restore (an earlier
+// restore's copy, here with a -wal of its own) isn't touched. With a
+// backup waiting, a swap may have been under way: nothing is moved and
+// the start stops, saying where both copies are.
+func TestFinishRestoreWithAnUnreadableRecord(t *testing.T) {
+	e := newDataEnv(t, "Current")
+	e.closeDB(t)
+	old := filepath.Join(e.dir, beforeRestore)
+	writeFile(t, filepath.Join(old, backupDB+"-wal"), "an old restore's wal")
+	writeFile(t, filepath.Join(e.dir, restoreJournal), "{broken")
+	if done, err := FinishRestore(e.dir, backupNow); err != nil || done {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("the data must stay: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(old, backupDB+"-wal")); err != nil {
+		t.Fatal("before-restore is left alone")
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, restoreJournal)); err == nil {
+		t.Fatal("the record is dropped")
+	}
+
+	s := stagedEnv(t)
+	writeFile(t, filepath.Join(s.dir, restoreJournal), "\x00\x00")
+	done, err := FinishRestore(s.dir, backupNow.Add(time.Minute))
+	if done || err == nil || !strings.Contains(err.Error(), beforeRestore) {
+		t.Fatalf("with a backup waiting: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(s.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("nothing moved: %v", got)
+	}
+}
+
+// A backup from before a password was set doesn't take it away: the
+// password and the protection settings stay as they are.
+func TestRestoreKeepsTheProtection(t *testing.T) {
+	from := newDataEnv(t, "From the backup")
+	fst := from.s.Settings()
+	fst.Watchdog, fst.FlowMaxBreakMin = false, 60
+	if err := from.s.applySettings(fst); err != nil {
+		t.Fatal(err)
+	}
+	// A change waiting in the backup, long due by the time it's restored,
+	// and an unlock made then.
+	if _, err := from.st.AddPending(model.PendingChange{Kind: model.PendingSetting, Key: "password", Label: "Remove the password",
+		Payload: `""`, CreatedAt: backupNow, DueAt: backupNow.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	from.unlockFor(t, ActPause)
+	zipPath := filepath.Join(t.TempDir(), "b.zip")
+	if _, err := from.s.Backup(zipPath); err != nil {
+		t.Fatal(err)
+	}
+	to := newDataEnv(t, "Current")
+	st := to.s.Settings()
+	st.Password, st.DailyOverrideBudget, st.CoolOffMin = "1234", 1, 30
+	if err := to.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	// Today's pauses used: a restore doesn't give them back (nor carry on
+	// the pause itself: the blocks are numbered differently in the backup).
+	if _, err := to.st.AddOverride(model.Override{Source: model.SourceSchedule, SourceID: 1, CreatedAt: backupNow,
+		Until: backupNow.Add(time.Hour), Reason: "pause"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := to.s.StageRestore(zipPath, to.unlockFor(t, ActRestore)); err != nil {
+		t.Fatal(err)
+	}
+	to.closeDB(t)
+	if done, err := FinishRestore(to.dir, backupNow.Add(time.Minute)); err != nil || !done {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(to.dir, backupDB)); len(got) != 1 || got[0] != "From the backup" {
+		t.Fatalf("restored tasks: %v", got)
+	}
+	st2, err := store.Open(filepath.Join(to.dir, backupDB))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st2.Close()
+	got, _ := st2.Settings()
+	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 ||
+		!got.Watchdog || got.FlowMaxBreakMin == 60 {
+		t.Fatalf("protection after the restore: %+v", got)
+	}
+	if ps, _ := st2.PendingChanges(); len(ps) != 0 {
+		t.Fatalf("the backup's waiting changes come back: %+v", ps)
+	}
+	// The unlocks are today's, not the backup's: the set to type stays as
+	// long.
+	if us, _ := st2.UnlocksSince(time.Time{}); len(us) != 1 || us[0].Action != string(ActRestore) {
+		t.Fatalf("unlocks after the restore: %+v", us)
+	}
+	if n, _ := st2.CountOverridesSince(backupNow.Add(-time.Minute)); n != 1 {
+		t.Fatalf("today's pauses after the restore: %d", n)
+	}
+	if ov, _ := st2.ActiveOverrides(backupNow.Add(2 * time.Minute)); len(ov) != 0 {
+		t.Fatalf("a pause carried on: %+v", ov)
 	}
 }

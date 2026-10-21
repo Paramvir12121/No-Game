@@ -136,6 +136,8 @@ func eachEntry(o fyne.CanvasObject, f func(*widget.Entry)) {
 		f(&x.Entry)
 	case *widget.DateEntry:
 		f(&x.Entry)
+	case *noPasteEntry:
+		f(&x.Entry)
 	case *fyne.Container:
 		for _, k := range x.Objects {
 			eachEntry(k, f)
@@ -158,7 +160,7 @@ func firstField(o fyne.CanvasObject) fyne.Focusable {
 			return
 		}
 		switch x := o.(type) {
-		case *widget.Entry, *widget.SelectEntry, *widget.DateEntry:
+		case *widget.Entry, *widget.SelectEntry, *widget.DateEntry, *noPasteEntry:
 			if d, ok := o.(fyne.Disableable); ok && d.Disabled() {
 				return
 			}
@@ -188,7 +190,9 @@ func dialogFill() color.Color {
 func (m *modal) answer(ok bool) {
 	if ok && m.check != nil {
 		if err := m.check(); err != nil {
-			m.showError(err)
+			if !errors.Is(err, errKeepOpen) {
+				m.showError(err)
+			}
 			return // stays open with everything typed
 		}
 	}
@@ -300,28 +304,31 @@ func newForm(title, confirm, dismiss string, items []*widget.FormItem, callback 
 
 // newCheckedForm is a form whose confirm button runs save. If save fails
 // the dialog stays open, with everything typed, and says why under the
-// form. When blocking makes the change need the password, a Password
-// field appears and save gets what is typed in it.
-func newCheckedForm(title, confirm string, items []*widget.FormItem, save func(pw string) error, w fyne.Window) *modal {
+// form. When the change loosens blocking, an unlock is asked for over the
+// form (see showUnlock) and save gets its token; a change that then waits
+// closes the form and says so.
+func newCheckedForm(title, confirm string, items []*widget.FormItem, save func(token string) error, svc *app.Service, w fyne.Window) *modal {
 	form := widget.NewForm(items...)
 	m := newModal(title, confirm, "Cancel", form, nil, w)
-	pw := widget.NewPasswordEntry()
-	pw.SetPlaceHolder("Password")
-	pw.OnSubmitted = func(string) { m.answer(true) }
-	asked := false
 	m.check = func() error {
-		err := save(pw.Text)
-		if !errors.Is(err, app.ErrPassword) {
-			return err
+		err := save("")
+		var need *app.NeedUnlock
+		switch {
+		case errors.As(err, &need):
+			showUnlock(w, svc, need.Action, title, func(tok string) {
+				err := save(tok)
+				if err != nil && !errors.Is(err, app.ErrQueued) {
+					m.showError(err)
+					return
+				}
+				m.Hide()
+				showErr(w, err) // the wait, if any
+			})
+			return errKeepOpen
+		case errors.Is(err, app.ErrQueued):
+			showErr(w, err)
+			return nil
 		}
-		if !asked {
-			asked = true
-			form.AppendItem(widget.NewFormItem("Password", pw))
-			err = errors.New("blocking is on, so this needs the password")
-		} else {
-			pw.SetText("")
-		}
-		m.canvas.Focus(pw)
 		return err
 	}
 	return m

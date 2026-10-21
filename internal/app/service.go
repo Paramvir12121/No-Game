@@ -39,6 +39,8 @@ const (
 	EvTime                       // time entries changed (stopwatch, manual entries)
 	EvMusic                      // the music library changed
 	EvAway                       // back after a Flow session was paused while away (Event.Away)
+	EvPending                    // changes waiting to take effect changed
+	EvUnlocks                    // an unlock was made
 )
 
 // Event is delivered to subscribers. Handlers run on a service goroutine:
@@ -99,7 +101,11 @@ type Service struct {
 	swBeat     time.Time            // the manual timer's last heartbeat
 	cooldown   map[string]time.Time // exe → last block notification
 	webSites   map[string]policy.Decision
-	hidden     map[int64]bool // tasks deleted while the UI still offers Undo
+	hidden     map[int64]bool        // tasks deleted while the UI still offers Undo
+	pending    []model.PendingChange // changes waiting to take effect, soonest first
+
+	unlock unlockState // the challenge shown, unlocks made, wrong passwords
+	clock  *clockGuard // nil with a test's clock
 
 	// away: a running Flow session is paused once no input came for
 	// FlowAwayMin (see watchAway). Only the loop uses it.
@@ -116,6 +122,13 @@ type Service struct {
 	// colour (read, change, save, delete files) one step: copies finish
 	// on other goroutines.
 	bgMu sync.Mutex
+	// setMu makes each settings save one step, against a waiting setting
+	// coming due on the loop: neither undoes the other.
+	setMu sync.Mutex
+	// changeMu makes each edit of a block or a list one step against a
+	// change of them coming due (or cancelled): a due change doesn't undo
+	// a newer edit. Taken before setMu when both are.
+	changeMu sync.Mutex
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -143,8 +156,10 @@ func (nopNotifier) Notify(string, string) {}
 // New loads state, repairs anything left open by a crash and prepares the
 // engine. Call Start to run it.
 func New(o Options) (*Service, error) {
-	if o.Now == nil {
-		o.Now = time.Now
+	var clock *clockGuard
+	if o.Now == nil { // the real clock: guarded (a test's own clock isn't)
+		clock = newClockGuard()
+		o.Now = clock.now
 	}
 	if o.Logger == nil {
 		o.Logger = slog.Default()
@@ -156,7 +171,7 @@ func New(o Options) (*Service, error) {
 		o.DataDir, _ = system.DataDir()
 	}
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
-		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}}
+		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock}
 
 	if err := s.seed(); err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
@@ -165,6 +180,13 @@ func New(o Options) (*Service, error) {
 	if err := s.reload(); err != nil {
 		return nil, err
 	}
+	if clock != nil {
+		var cs clockState
+		s.st.GetJSON(kvClock, &cs)
+		clock.resume(cs, s.Settings().ClockGuard)
+		clock.check()
+	}
+	s.reloadPending()
 	var m policy.ManualInput
 	if ok, err := s.st.GetJSON(kvManual, &m); err == nil && ok && m.Until.After(s.now()) {
 		s.manual = &m
@@ -215,6 +237,9 @@ func New(o Options) (*Service, error) {
 		sys = webOff{}
 	}
 	s.web = webblock.New(sys, s.log, s.onWebHit)
+	s.web.OnTamper(func(string) {
+		s.notifier.Notify("Website blocking", "Something changed the proxy setting, so No-Game has turned website blocking back on.")
+	})
 	s.trk = tracker.New(s.ctl, s.st, s.now)
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
 	s.configureSites(s.settings)
@@ -278,7 +303,16 @@ func (s *Service) seed() error {
 
 // reload refreshes the in-memory copies used by the resolver.
 func (s *Service) reload() error {
+	// The settings are read and put in memory as one step against a save
+	// (which writes the store, then memory): an older copy can't win.
+	s.setMu.Lock()
 	st, err := s.st.Settings()
+	if err == nil {
+		s.mu.Lock()
+		s.settings = st
+		s.mu.Unlock()
+	}
+	s.setMu.Unlock()
 	if err != nil {
 		return err
 	}
@@ -299,7 +333,7 @@ func (s *Service) reload() error {
 		lists[l.ID] = l
 	}
 	s.mu.Lock()
-	s.settings, s.schedules, s.lists, s.overrides = st, scheds, lists, ov
+	s.schedules, s.lists, s.overrides = scheds, lists, ov
 	s.mu.Unlock()
 	return nil
 }
@@ -405,6 +439,7 @@ func (s *Service) loop(ctx context.Context) {
 	var lastBeat, lastRemind, lastOverrides time.Time
 	var lastDay string
 	for {
+		s.guardClock()
 		now := s.now()
 		// When a day ends, record what wasn't done and let the UI start
 		// the new day (daily tasks unticked again).
@@ -424,6 +459,7 @@ func (s *Service) loop(ctx context.Context) {
 		if now.Sub(lastBeat) >= time.Minute {
 			lastBeat = now
 			s.heartbeat(now)
+			s.saveClock()
 		}
 		if now.Sub(lastRemind) >= 30*time.Second {
 			lastRemind = now
@@ -433,6 +469,7 @@ func (s *Service) loop(ctx context.Context) {
 			lastOverrides = now
 			s.refreshOverrides(now)
 		}
+		s.applyDue(now)
 		select {
 		case <-ctx.Done():
 			return
@@ -675,31 +712,185 @@ func (s *Service) Settings() model.Settings {
 	return s.settings
 }
 
-// SaveSettings validates, stores and applies settings. While blocking is
-// active, loosening protection (password, overrides) or weakening focus
-// blocking needs the current password.
-func (s *Service) SaveSettings(st model.Settings, password string) error {
+// SaveSettings validates, stores and applies settings. A change that
+// loosens the protection or blocking needs an unlock and waits (a pending
+// change, see protection.go); the rest applies now, and a *Queued error
+// says what waits:
+//   - the password changed or removed, or no longer asked for:
+//     StrictCoolOffMin;
+//   - looser limits (pauses allowed, longer, more of them; looser Flow
+//     breaks): from the next day (LimitsNextDay), at least CoolOffMin;
+//   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
+//     and not at all while a strict block is protected;
+//   - weaker focus blocking while it blocks: CoolOffMin, and not at all
+//     while strict.
+//
+// Setting a password for the first time turns on asking for it. The
+// tuning of all this (lead, waits, the set's length, the reason) changes
+// freely for now, to try it out.
+func (s *Service) SaveSettings(st model.Settings, token string) error {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
 	st.Sanitize()
 	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
-	// Focus blocking is weakened by a list without all of the old one's
-	// rules (or none), a weaker action, or no more blocking in breaks; a
-	// stronger one is fine.
-	focusWeakened := !s.listCovers(st.FocusBlockListID, old.FocusBlockListID) ||
-		st.FocusAction.Strength() < old.FocusAction.Strength() || (old.BlockDuringBreaks && !st.BlockDuringBreaks) ||
-		(flowLooser(old, st) && !old.BlockDuringBreaks && s.timer.State().Mode == focus.ModeFlow)
-	if focusWeakened && s.focusBlocking() && s.Policy().Strict() {
-		return ErrStrict
+	if old.Password == "" && st.Password != "" {
+		st.RequirePassword = true
 	}
-	loosened := st.Password != old.Password || (old.RequirePassword && !st.RequirePassword) ||
-		(!old.AllowOverrides && st.AllowOverrides) || st.MaxOverrideMin > old.MaxOverrideMin ||
-		(old.DailyOverrideBudget > 0 && (st.DailyOverrideBudget == 0 || st.DailyOverrideBudget > old.DailyOverrideBudget)) ||
-		(focusWeakened && s.focusBlocking())
-	if loosened {
-		if err := s.guard(password); err != nil {
+	now := s.now()
+	// The waits are the ones in force when the change is asked for: a save
+	// shortening them doesn't shorten its own changes'.
+	cool := time.Duration(old.CoolOffMin) * time.Minute
+	limitsDue := cool
+	if old.LimitsNextDay {
+		limitsDue = max(cool, tomorrow(now).Sub(now))
+	}
+	type change struct {
+		key, label string
+		wait       time.Duration
+		action     Action
+	}
+	var loose []change
+	add := func(key, label string, wait time.Duration, a Action) {
+		loose = append(loose, change{key, label, wait, a})
+	}
+	protect := time.Duration(old.StrictCoolOffMin) * time.Minute
+	switch {
+	case old.Password != "" && st.Password == "":
+		add("password", "Remove the password", protect, ActProtection)
+	case old.Password != "" && st.Password != old.Password:
+		add("password", "Change the password", protect, ActProtection)
+	}
+	if old.RequirePassword && !st.RequirePassword && st.Password != "" {
+		add("require_password", "Stop asking for the password", protect, ActProtection)
+	}
+	if !old.AllowOverrides && st.AllowOverrides {
+		add("allow_overrides", "Allow pausing blocking", limitsDue, ActProtection)
+	}
+	if st.MaxOverrideMin > old.MaxOverrideMin {
+		add("max_override_min", fmt.Sprintf("Pauses of up to %d minutes", st.MaxOverrideMin), limitsDue, ActProtection)
+	}
+	if old.DailyOverrideBudget > 0 && (st.DailyOverrideBudget == 0 || st.DailyOverrideBudget > old.DailyOverrideBudget) {
+		label := "No limit on pauses a day"
+		if st.DailyOverrideBudget > 0 {
+			label = fmt.Sprintf("%d pauses a day", st.DailyOverrideBudget)
+		}
+		add("daily_override_budget", label, limitsDue, ActProtection)
+	}
+	flow := []struct {
+		key, label string
+		looser     bool
+	}{
+		{"flow_max_break_min", "Flow: longer breaks", st.FlowMaxBreakMin > old.FlowMaxBreakMin},
+		{"flow_earn_every_min", "Flow: breaks earned sooner", st.FlowEarnEveryMin < old.FlowEarnEveryMin},
+		{"flow_min_focus_min", "Flow: breaks after less focus", st.FlowMinFocusMin < old.FlowMinFocusMin},
+		{"flow_long_break_min", "Flow: a longer long break", st.FlowLongBreakMin > old.FlowLongBreakMin},
+		{"flow_long_after_min", "Flow: the long break sooner", st.FlowLongAfterMin < old.FlowLongAfterMin},
+		{"flow_keep_hours", "Flow: break time kept longer", st.FlowKeepHours > old.FlowKeepHours},
+	}
+	for _, f := range flow {
+		if f.looser {
+			add(f.key, f.label, limitsDue, ActProtection)
+		}
+	}
+	strictNow := s.strictProtected()
+	system := []struct {
+		key, label string
+		looser     bool
+	}{
+		{"autostart", "Don't start with Windows", old.Autostart && !st.Autostart},
+		{"watchdog", "Turn off the watchdog", old.Watchdog && !st.Watchdog},
+		{"poll_seconds", fmt.Sprintf("Check apps every %d seconds", st.PollSeconds), st.PollSeconds > old.PollSeconds},
+	}
+	for _, f := range system {
+		if f.looser {
+			if strictNow {
+				return ErrStrict
+			}
+			add(f.key, f.label, cool, ActProtection)
+		}
+	}
+	// Focus blocking is weakened by a list without all of the old one's
+	// rules (or none), a weaker action, or no more blocking in breaks.
+	if s.focusBlocking() {
+		n := len(loose)
+		if !s.listCovers(st.FocusBlockListID, old.FocusBlockListID) {
+			add("focus_block_list_id", "Focus sessions: a list that blocks less", cool, ActChange)
+		}
+		if st.FocusAction.Strength() < old.FocusAction.Strength() {
+			add("focus_action", "Focus sessions: a weaker action", cool, ActChange)
+		}
+		if old.BlockDuringBreaks && !st.BlockDuringBreaks {
+			add("block_during_breaks", "Don't block during breaks", cool, ActChange)
+		}
+		if len(loose) > n && s.Policy().Strict() {
+			return ErrStrict
+		}
+	}
+	// Changes that don't loosen anything apply now, as do loosening ones
+	// with no wait; the others are kept as they are until they're due.
+	if len(loose) > 0 {
+		a := ActChange
+		for _, c := range loose {
+			if c.action == ActProtection {
+				a = ActProtection
+			}
+		}
+		if err := s.proof(token, a); err != nil {
 			return err
 		}
 	}
+	nowSt, waiting := st, loose[:0:0]
+	oldMap, newMap := settingsMap(old), settingsMap(st)
+	for _, c := range loose {
+		if c.wait <= 0 {
+			continue
+		}
+		var err error
+		if nowSt, err = withSetting(nowSt, c.key, oldMap[c.key]); err != nil {
+			return err
+		}
+		waiting = append(waiting, c)
+	}
+	// What is set now replaces anything waiting for the same setting.
+	for key := range newMap {
+		if string(newMap[key]) != string(oldMap[key]) {
+			s.dropPending(model.PendingSetting, 0, key)
+		}
+	}
+	if err := s.applySettings(nowSt); err != nil {
+		return err
+	}
+	var first *Queued
+	for _, c := range waiting {
+		err := s.later(model.PendingChange{Kind: model.PendingSetting, Key: c.key, Label: c.label,
+			Payload: string(newMap[c.key])}, c.wait)
+		var q *Queued
+		switch {
+		case errors.As(err, &q):
+			if first == nil || q.Due.Before(first.Due) {
+				more := 0
+				if first != nil {
+					more = first.More + 1
+				}
+				q.More = more
+				first = q
+			} else {
+				first.More++
+			}
+		case err != nil:
+			return err
+		}
+	}
+	if first != nil {
+		return first
+	}
+	return nil
+}
+
+// applySettings stores and applies settings, with no checks.
+func (s *Service) applySettings(st model.Settings) error {
+	old := s.Settings()
 	if err := s.st.SaveSettings(st); err != nil {
 		return err
 	}
@@ -720,8 +911,11 @@ func (s *Service) SaveSettings(st model.Settings, password string) error {
 	return nil
 }
 
+// focusBlocking reports whether the timer's phase blocks, or would if
+// blocking weren't paused (a pause doesn't make it weaker to change).
 func (s *Service) focusBlocking() bool {
-	for _, src := range s.Policy().Active {
+	pol := s.Policy()
+	for _, src := range append(append([]policy.Source(nil), pol.Active...), pol.Overridden...) {
 		if src.Kind == model.SourceFocus {
 			return true
 		}
@@ -729,36 +923,21 @@ func (s *Service) focusBlocking() bool {
 	return false
 }
 
-// CheckPassword reports whether pw matches the configured password. With no
-// password configured, anything matches.
-func (s *Service) CheckPassword(pw string) bool {
-	st := s.Settings()
-	return st.Password == "" || pw == st.Password
-}
-
-// PasswordNeeded reports whether stopping blocking needs the password now.
-func (s *Service) PasswordNeeded() bool {
-	st := s.Settings()
-	return st.RequirePassword && st.Password != "" && len(s.Policy().Active) > 0
-}
-
-// CanQuit decides whether the app may exit now.
-func (s *Service) CanQuit(password string) error {
-	pol := s.Policy()
-	if pol.Strict() {
+// CanQuit decides whether the app may exit now: not while a strict block
+// is protected (on, paused or about to start), and otherwise with an
+// unlock.
+func (s *Service) CanQuit(token string) error {
+	if s.strictProtected() {
 		return ErrStrict
 	}
-	if s.PasswordNeeded() && !s.CheckPassword(password) {
-		return ErrPassword
-	}
-	return nil
+	return s.proof(token, ActQuit)
 }
 
-// ImportPython imports a No-Game-Python config file. Its password replaces
-// the current one, so while blocking the import needs the current password,
-// as changing it in Settings does.
-func (s *Service) ImportPython(path, password string) (importer.Result, error) {
-	if err := s.guard(password); err != nil {
+// ImportPython imports a No-Game-Python config file, with an unlock. Its
+// password is taken only when none is set: changing one waits (see
+// SaveSettings).
+func (s *Service) ImportPython(path, token string) (importer.Result, error) {
+	if err := s.proof(token, ActRestore); err != nil {
 		return importer.Result{}, err
 	}
 	f, err := os.Open(path)
@@ -767,7 +946,7 @@ func (s *Service) ImportPython(path, password string) (importer.Result, error) {
 	}
 	defer f.Close()
 	res, err := importer.Import(f, s.st)
-	if err == nil && res.Password != "" {
+	if err == nil && res.Password != "" && s.Settings().Password == "" {
 		// Allowed by the check above (a schedule just imported may be
 		// blocking now, so it isn't asked again); reload applies it.
 		st := s.Settings()

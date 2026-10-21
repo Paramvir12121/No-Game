@@ -35,8 +35,34 @@ type Mixer struct {
 	cues   []*playing // cues playing once, over the tracks
 	hold   int        // frames the music stays lowered after the last cue (see duckHold)
 	music  *Music
-	buf    []float32
-	mix    []float32
+	// The levels set in Settings: each kind of sound, then all of them.
+	sounds, musicBus, cueBus, master bus
+	buf, mix, mus, cue               []float32
+}
+
+// bus is a level that sounds of one kind (or all) are scaled by; a change
+// is ramped like a track's.
+type bus struct {
+	gain, target float32
+}
+
+// set sets the level from 0 to 1 (the gain follows its square, as the
+// sliders' do).
+func (b *bus) set(v float64) {
+	v = min(max(v, 0), 1)
+	b.target = float32(v * v)
+}
+
+// next is the gain for the next frame.
+func (b *bus) next() float32 {
+	const step = float32(1) / rampFrames
+	switch {
+	case b.gain < b.target:
+		b.gain = min(b.gain+step, b.target)
+	case b.gain > b.target:
+		b.gain = max(b.gain-step, b.target)
+	}
+	return b.gain
 }
 
 type track struct {
@@ -55,7 +81,42 @@ type playing struct {
 // NewMixer returns a mixer that reads a track's Ogg data with load the
 // first time it is played.
 func NewMixer(load func(id string) ([]byte, error)) *Mixer {
-	return &Mixer{load: load, tracks: map[string]*track{}, music: newMusic()}
+	full := bus{1, 1}
+	return &Mixer{load: load, tracks: map[string]*track{}, music: newMusic(),
+		sounds: full, musicBus: full, cueBus: full, master: full}
+}
+
+// SetLevels sets the levels, each from 0 to 1: of everything (master), the
+// timer's chimes, music and ambient sounds. A track's own volume and the
+// music player's are within them. The changes are ramped.
+func (m *Mixer) SetLevels(master, chimes, music, sounds float64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.master.set(master)
+	m.cueBus.set(chimes)
+	m.musicBus.set(music)
+	m.sounds.set(sounds)
+	if !m.audibleLocked() {
+		// Nothing to ramp from: the next sound starts at the new level
+		// (a ramp from the old one would let a chime's attack through).
+		for _, b := range []*bus{&m.master, &m.cueBus, &m.musicBus, &m.sounds} {
+			b.gain = b.target
+		}
+	}
+}
+
+// audibleLocked reports whether anything is being heard or fading (m.mu
+// held).
+func (m *Mixer) audibleLocked() bool {
+	if len(m.cues) > 0 || m.music.active() {
+		return true
+	}
+	for _, t := range m.tracks {
+		if t.gain > 0 || t.target > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // SetVolume sets a track's volume from 0 (off) to 1. The change is ramped.
@@ -107,15 +168,7 @@ func (m *Mixer) dropCues() {
 func (m *Mixer) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.cues) > 0 || m.music.active() {
-		return true
-	}
-	for _, t := range m.tracks {
-		if t.gain > 0 || t.target > 0 {
-			return true
-		}
-	}
-	return false
+	return m.audibleLocked()
 }
 
 // anyOn reports whether any track, cue or music is meant to be heard.
@@ -149,10 +202,12 @@ func (m *Mixer) Read(p []byte) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if cap(m.mix) < n {
-		m.mix, m.buf = make([]float32, n), make([]float32, n)
+		m.mix, m.buf, m.mus, m.cue = make([]float32, n), make([]float32, n), make([]float32, n), make([]float32, n)
 	}
-	mix, buf := m.mix[:n], m.buf[:n]
+	mix, buf, mus, cue := m.mix[:n], m.buf[:n], m.mus[:n], m.cue[:n]
 	clear(mix)
+	clear(mus)
+	clear(cue)
 	for _, t := range m.tracks {
 		if t.gain == 0 && t.target == 0 {
 			continue // paused where it was
@@ -173,17 +228,17 @@ func (m *Mixer) Read(p []byte) (int, error) {
 			mix[2*f+1] += buf[2*f+1] * t.gain
 		}
 	}
-	if len(m.cues) > 0 {
+	if len(m.cues) > 0 && m.cueBus.target > 0 { // chimes turned right down don't lower the music
 		m.hold = duckHold
 	} else {
 		m.hold = max(m.hold-frames, 0)
 	}
-	m.music.mix(mix, len(m.cues) > 0 || m.hold > 0)
+	m.music.mix(mus, m.hold > 0)
 	live := m.cues[:0]
 	for _, c := range m.cues {
 		k := min(n, len(c.s)-c.pos)
 		for i, x := range c.s[c.pos : c.pos+k] {
-			mix[i] += x
+			cue[i] += x
 		}
 		if c.pos += k; c.pos < len(c.s) {
 			live = append(live, c)
@@ -191,6 +246,14 @@ func (m *Mixer) Read(p []byte) (int, error) {
 	}
 	clear(m.cues[len(live):])
 	m.cues = live
+	// mix holds the ambient sounds so far: each kind at its level, then
+	// all at the master level.
+	for f := 0; f < frames; f++ {
+		gs, gm, gc, g := m.sounds.next(), m.musicBus.next(), m.cueBus.next(), m.master.next()
+		for i := 2 * f; i < 2*f+2; i++ {
+			mix[i] = (mix[i]*gs + mus[i]*gm + cue[i]*gc) * g
+		}
+	}
 	for i, x := range mix {
 		binary.LittleEndian.PutUint32(p[4*i:], math.Float32bits(limit(x)))
 	}

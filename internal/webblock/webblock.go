@@ -32,7 +32,8 @@ import (
 )
 
 // ErrConflict means the system already uses another proxy script, which
-// can't be combined with ours.
+// can't be combined with ours. It only stops website blocking when that
+// script was there before No-Game ever set its own (see Reclaimer).
 var ErrConflict = errors.New("another proxy auto-config script is set up on this computer, so website blocking can't be turned on")
 
 // SystemProxy changes the operating system's proxy setting.
@@ -45,6 +46,20 @@ type SystemProxy interface {
 	Current() (string, error)
 	// Uninstall removes our script if it is the configured one.
 	Uninstall() error
+}
+
+// Reclaimer is a SystemProxy that remembers, from one run to the next,
+// that No-Game has put its script in the setting, and can put it back over
+// another. Once No-Game's script has been there, another one in its place
+// was most likely put there to turn website blocking off, not a company's
+// script that was there first; setting any other script mustn't be a way
+// round a block.
+type Reclaimer interface {
+	// InstalledBefore reports whether No-Game's script was ever put in the
+	// setting (for this user, on this computer).
+	InstalledBefore() bool
+	// Reclaim points the system at pacURL whatever script is set now.
+	Reclaim(pacURL string) (Upstream, error)
 }
 
 // Upstream is the manual proxy the user had before blocking, in the form
@@ -70,13 +85,18 @@ type Status struct {
 	Active bool  // the system points at our script
 	Sites  int   // listed sites
 	Err    error // why blocking couldn't be turned on
+	// Tampered is when something else last changed the setting while
+	// websites were blocked (or put its own script in place of ours while
+	// the app wasn't running), and it was put back; zero if never.
+	Tampered time.Time
 }
 
 // Blocker owns the local proxy and the system setting.
 type Blocker struct {
-	sys   SystemProxy
-	log   *slog.Logger
-	onHit func(Hit)
+	sys      SystemProxy
+	log      *slog.Logger
+	onHit    func(Hit)
+	onTamper func(found string)
 
 	ln  net.Listener
 	srv *http.Server
@@ -86,9 +106,12 @@ type Blocker struct {
 	upstream  Upstream
 	url       string // the script URL in place, "" when not installed
 	installed bool   // a script of ours may be in the setting, even after a failed update
+	owned     bool   // our script has been in the setting during this run
 	lastCheck time.Time
 	err       error
 	stopped   bool // after Stop, Update leaves the system setting alone
+	tampered  time.Time
+	told      time.Time // when onTamper was last called
 
 	transport *http.Transport // forwards notify-only sites' plain HTTP
 }
@@ -102,7 +125,7 @@ func New(sys SystemProxy, log *slog.Logger, onHit func(Hit)) *Blocker {
 	if onHit == nil {
 		onHit = func(Hit) {}
 	}
-	b := &Blocker{sys: sys, log: log, onHit: onHit, sites: map[string]bool{}}
+	b := &Blocker{sys: sys, log: log, onHit: onHit, onTamper: func(string) {}, sites: map[string]bool{}}
 	b.transport = http.DefaultTransport.(*http.Transport).Clone()
 	b.transport.Proxy = func(*http.Request) (*url.URL, error) {
 		b.mu.Lock()
@@ -132,6 +155,17 @@ func (b *Blocker) Start() error {
 	return nil
 }
 
+// OnTamper sets f to be called when something else changed the proxy
+// setting while websites were blocked, or put its own script in place of
+// ours while the app wasn't running, and ours was put back (see
+// Status.Tampered). found is what the setting was then. Calls are at least
+// a minute apart, however often it happens; f runs on Update's goroutine.
+func (b *Blocker) OnTamper(f func(found string)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.onTamper = f
+}
+
 // Addr is the proxy's address, e.g. 127.0.0.1:53123.
 func (b *Blocker) Addr() string { return b.ln.Addr().String() }
 
@@ -153,15 +187,23 @@ func (b *Blocker) Stop() {
 // second: the setting is rewritten only when the list changes, and checked
 // every few seconds in case something else changed it.
 func (b *Blocker) Update(sites map[string]bool) {
+	if tell := b.update(sites); tell != nil {
+		tell()
+	}
+}
+
+// update is Update with b.mu held. It returns the call to onTamper to
+// make, if any, once b.mu is released.
+func (b *Blocker) update(sites map[string]bool) (tell func()) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.sites = sites
 	if b.stopped {
-		return
+		return nil
 	}
 	if b.ln == nil {
 		b.err = errors.New("website blocking could not start")
-		return
+		return nil
 	}
 	if len(sites) == 0 {
 		if b.installed {
@@ -169,20 +211,35 @@ func (b *Blocker) Update(sites map[string]bool) {
 			b.log.Info("webblock: off")
 		}
 		b.url, b.err = "", nil
-		return
+		return nil
 	}
 	want := fmt.Sprintf("http://%s/nogame.pac?v=%s", b.Addr(), version(sites))
 	if want == b.url && time.Since(b.lastCheck) < 5*time.Second {
-		return
+		return nil
 	}
 	b.lastCheck = time.Now()
-	if want == b.url {
-		if cur, err := b.sys.Current(); err == nil && cur == want {
-			return // still in place
+	found, tampered := "", false
+	if b.url != "" {
+		cur, err := b.sys.Current()
+		switch {
+		case err != nil:
+		case cur != b.url:
+			found, tampered = cur, true // removed, or another script put in its place
+		case want == b.url:
+			return nil // still in place
 		}
-		b.log.Info("webblock: proxy setting was changed; restoring it")
 	}
 	up, err := b.sys.Install(want)
+	if errors.Is(err, ErrConflict) {
+		if r, ok := b.sys.(Reclaimer); ok && (b.owned || r.InstalledBefore()) {
+			if !tampered {
+				// Put there while the app wasn't running.
+				found, _ = b.sys.Current()
+				tampered = true
+			}
+			up, err = r.Reclaim(want)
+		}
+	}
 	if err != nil {
 		if b.err == nil || b.err.Error() != err.Error() {
 			b.log.Warn("webblock: install", "err", err)
@@ -190,10 +247,23 @@ func (b *Blocker) Update(sites map[string]bool) {
 		// b.installed stays as it was: the script an earlier Install put
 		// in place may still be there, and must be removed at the end.
 		b.url, b.err = "", err
-		return
+		return nil
 	}
-	b.url, b.upstream, b.err, b.installed = want, up, nil, true
-	b.log.Info("webblock: on", "sites", len(sites), "upstream", up.Server, "bypass", up.Bypass)
+	b.url, b.upstream, b.err, b.installed, b.owned = want, up, nil, true, true
+	if !tampered {
+		b.log.Info("webblock: on", "sites", len(sites), "upstream", up.Server, "bypass", up.Bypass)
+		return nil
+	}
+	// A program that keeps setting its own script (a VPN client) is put
+	// right every few seconds: said once a minute, in the log too.
+	b.tampered = time.Now()
+	if b.tampered.Sub(b.told) < time.Minute {
+		return nil
+	}
+	b.told = b.tampered
+	b.log.Warn("webblock: something else changed the proxy setting; restoring it", "found", found)
+	f := b.onTamper
+	return func() { f(found) }
 }
 
 // uninstall removes our script from the system setting (b.mu held).
@@ -213,7 +283,7 @@ func (b *Blocker) uninstall() {
 func (b *Blocker) Status() Status {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return Status{Active: b.url != "", Sites: len(b.sites), Err: b.err}
+	return Status{Active: b.url != "", Sites: len(b.sites), Err: b.err, Tampered: b.tampered}
 }
 
 // version is a short hash of the list, put in the script URL so browsers

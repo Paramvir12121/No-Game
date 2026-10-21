@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"reflect"
@@ -17,6 +18,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/sound"
 	"nogame/internal/system"
@@ -27,26 +29,33 @@ type settingsPage struct {
 	u    *UI
 	root fyne.CanvasObject
 
-	focus, short, long, every          *widget.Entry
-	flowMaxFocus, flowMaxBreak         *widget.Entry
-	flowEarn, flowMinFocus             *widget.Entry
-	flowLong, flowLongAfter            *widget.Entry
-	flowKeep, flowAway                 *widget.Entry
-	schedTimer                         *widget.Select
-	autoBreaks, autoFocus, sound       *widget.Check
-	musicTimer                         *widget.Check
-	musicWhen                          *widget.Select
-	videoTimer                         *widget.Check
-	videoWhen                          *widget.Select
-	bgs                                *bgSettings     // background image and video (bgsettings.go)
-	accent                             *accentSettings // the accent colour (accentsettings.go)
-	focusList                          *listPicker
-	focusAction                        *widget.Select
-	breaks                             *widget.Check
-	goal, streak                       *widget.Entry
-	password                           *widget.Entry
-	requirePw, allowOv                 *widget.Check
-	maxOv, budget                      *widget.Entry
+	focus, short, long, every    *widget.Entry
+	flowMaxFocus, flowMaxBreak   *widget.Entry
+	flowEarn, flowMinFocus       *widget.Entry
+	flowLong, flowLongAfter      *widget.Entry
+	flowKeep, flowAway           *widget.Entry
+	schedTimer                   *widget.Select
+	autoBreaks, autoFocus, sound *widget.Check
+	musicTimer                   *widget.Check
+	musicWhen                    *widget.Select
+	videoTimer                   *widget.Check
+	videoWhen                    *widget.Select
+	bgs                          *bgSettings     // background image and video (bgsettings.go)
+	accent                       *accentSettings // the accent colour (accentsettings.go)
+	volume                       *volumeSettings // the levels (volume.go)
+	focusList                    *listPicker
+	focusAction                  *widget.Select
+	breaks                       *widget.Check
+	goal, streak                 *widget.Entry
+	password                     *noPasteEntry // empty: the password stays as it is
+	removePw                     *widget.Button
+	requirePw, allowOv           *widget.Check
+	maxOv, budget                *widget.Entry
+	// The protection's tuning, changed freely for now to try it out.
+	lead, coolOff, strictCoolOff       *widget.Entry
+	challengeLen, challengeMax, words  *widget.Entry
+	reason, nextDay, clockGuard        *widget.Check
+	pending                            *fyne.Container // changes waiting, each with Cancel
 	autostart, watchdog, track, checkU *widget.Check
 	idle, poll                         *widget.Entry
 	themeSel                           *widget.Select
@@ -117,13 +126,20 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.videoTimer = widget.NewCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
 	p.bgs = newBgSettings(u)
 	p.accent = newAccentSettings(u)
+	p.volume = newVolumeSettings(u)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
-	p.password = widget.NewPasswordEntry()
-	p.password.SetPlaceHolder("No password")
-	p.requirePw = widget.NewCheck("Ask for the password to pause blocking or quit while blocking", nil)
+	p.password = newNoPastePassword()
+	p.removePw = widget.NewButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
+	p.lead, p.coolOff, p.strictCoolOff = intEntry(0), intEntry(0), intEntry(0)
+	p.challengeLen, p.challengeMax, p.words = intEntry(0), intEntry(0), intEntry(0)
+	p.reason = widget.NewCheck("Ask why, in at least", nil)
+	p.nextDay = widget.NewCheck("Looser limits (pauses, Flow breaks) apply from the next day", nil)
+	p.clockGuard = widget.NewCheck("Changing Windows' clock doesn't end blocks or give pauses back", nil)
+	p.pending = container.NewVBox()
+	p.requirePw = widget.NewCheck("Ask for the password to unlock (loosen blocking, quit, restore)", nil)
 	p.allowOv = widget.NewCheck("Allow pausing blocks (overrides)", nil)
 	p.maxOv, p.budget = intEntry(0), intEntry(0)
 	p.autostart = widget.NewCheck("Start No-Game when I sign in", nil)
@@ -193,11 +209,34 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", flowHelp)))
 	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
 	goals := card("Goals", form(fi("Daily focus goal (min)", p.goal), fi("Streak day needs (min)", p.streak)))
-	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security.")
+	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
+		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
 	pwHelp.Wrapping = fyne.TextWrapWord
 	pwHelp.Importance = widget.LowImportance
-	protection := card("Protection", form(fi("Password", p.password), fi("", p.requirePw), fi("", pwHelp), fi("", p.allowOv),
-		fi("Longest pause (min)", p.maxOv), fi("Pauses per day (0 = no limit)", p.budget)))
+	unlockHelp := widget.NewLabel("Loosening blocking takes an unlock: typing a random set of characters (longer for " +
+		"bigger steps, and with each unlock that day), the password if it is asked for, and why. A block is protected " +
+		"while it is on, paused or about to start: weakening it, or its list, then waits before it takes effect, and " +
+		"can be cancelled until then. A strict block can't be weakened then, and at other times waits longer, as " +
+		"changing the password or the limits does.")
+	unlockHelp.Wrapping = fyne.TextWrapWord
+	unlockHelp.Importance = widget.LowImportance
+	tuningHelp := widget.NewLabel("For trying it out, these change at once for now (later they will wait too).")
+	tuningHelp.Wrapping = fyne.TextWrapWord
+	tuningHelp.Importance = widget.LowImportance
+	pendingHead := widget.NewLabelWithStyle("Waiting to take effect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+	protection := card("Protection", container.NewVBox(form(
+		fi("Password", container.NewBorder(nil, nil, nil, p.removePw, p.password)), fi("", p.requirePw), fi("", pwHelp),
+		fi("", p.allowOv), fi("Longest pause (min)", p.maxOv), fi("Pauses per day (0 = no limit)", p.budget),
+		fi("", unlockHelp),
+		fi("Protect blocks starting within", unit(p.lead, "minutes")),
+		fi("Weakening a protected block waits", unit(p.coolOff, "minutes")),
+		fi("Strict blocks and protection wait", unit(p.strictCoolOff, "minutes")),
+		fi("", p.nextDay),
+		fi("Characters to type", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.challengeLen),
+			widget.NewLabel("at first, up to"), container.NewGridWrap(fyne.NewSize(80, 36), p.challengeMax), widget.NewLabel("(0 = none)"))),
+		fi("", container.NewHBox(p.reason, container.NewGridWrap(fyne.NewSize(80, 36), p.words), widget.NewLabel("words"))),
+		fi("", p.clockGuard), fi("", tuningHelp)),
+		pendingHead, p.pending))
 	sys := card("System", form(fi("", p.autostart), fi("", p.watchdog), fi("", p.checkU), fi("Check apps every (s)", p.poll)))
 
 	// Appearance changes apply immediately (no need to press Save).
@@ -254,6 +293,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
 	appearance := card("Appearance", appearanceForm)
+	volume := card("Volume", p.volume.obj)
 
 	appTrack := card("App tracking", p.buildAppTracking())
 	webTrack := card("Website tracking", p.buildWebTracking())
@@ -272,7 +312,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), ver))
 
-	cards := container.NewVBox(appearance, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
+	cards := container.NewVBox(appearance, volume, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
 	p.bgs.relayout = cards.Refresh // the background rows can change height
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(cards))
 	p.watchForChanges()
@@ -296,6 +336,7 @@ func (p *settingsPage) refreshAppearance() {
 	}
 	p.bgs.refresh()
 	p.accent.refresh()
+	p.volume.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
 	bcb := p.blur.OnChanged
@@ -323,6 +364,7 @@ func (p *settingsPage) refresh() {
 	}
 	p.focusList.load(p.u.svc.BlockLists(), p.focusList.selected()) // lists may have been added or renamed
 	p.refreshAppearance()
+	p.refreshPending()
 	p.renderUsage()
 }
 
@@ -362,8 +404,25 @@ func (p *settingsPage) reload() {
 	p.breaks.SetChecked(st.BlockDuringBreaks)
 	set(p.goal, st.DailyGoalMin)
 	set(p.streak, st.StreakMinMin)
-	p.password.SetText(st.Password)
+	p.password.SetText("")
+	if st.Password != "" {
+		p.password.SetPlaceHolder("Set: type a new one to change it")
+		p.removePw.Show()
+	} else {
+		p.password.SetPlaceHolder("No password")
+		p.removePw.Hide()
+	}
 	p.requirePw.SetChecked(st.RequirePassword)
+	set(p.lead, st.ProtectLeadMin)
+	set(p.coolOff, st.CoolOffMin)
+	set(p.strictCoolOff, st.StrictCoolOffMin)
+	set(p.challengeLen, st.ChallengeLen)
+	set(p.challengeMax, st.ChallengeMaxLen)
+	set(p.words, st.ReasonMinWords)
+	p.reason.SetChecked(st.RequireReason)
+	p.nextDay.SetChecked(st.LimitsNextDay)
+	p.clockGuard.SetChecked(st.ClockGuard)
+	p.refreshPending()
 	p.allowOv.SetChecked(st.AllowOverrides)
 	set(p.maxOv, st.MaxOverrideMin)
 	set(p.budget, st.DailyOverrideBudget)
@@ -414,8 +473,17 @@ func (p *settingsPage) collect() model.Settings {
 	st.BlockDuringBreaks = p.breaks.Checked
 	st.DailyGoalMin = atoi(p.goal.Text, st.DailyGoalMin)
 	st.StreakMinMin = atoi(p.streak.Text, st.StreakMinMin)
-	st.Password = p.password.Text
+	if p.password.Text != "" { // empty keeps it
+		st.Password = p.password.Text
+	}
 	st.RequirePassword, st.AllowOverrides = p.requirePw.Checked, p.allowOv.Checked
+	st.ProtectLeadMin = atoi(p.lead.Text, st.ProtectLeadMin)
+	st.CoolOffMin = atoi(p.coolOff.Text, st.CoolOffMin)
+	st.StrictCoolOffMin = atoi(p.strictCoolOff.Text, st.StrictCoolOffMin)
+	st.ChallengeLen = atoi(p.challengeLen.Text, st.ChallengeLen)
+	st.ChallengeMaxLen = atoi(p.challengeMax.Text, st.ChallengeMaxLen)
+	st.ReasonMinWords = atoi(p.words.Text, st.ReasonMinWords)
+	st.RequireReason, st.LimitsNextDay, st.ClockGuard = p.reason.Checked, p.nextDay.Checked, p.clockGuard.Checked
 	st.MaxOverrideMin = atoi(p.maxOv.Text, st.MaxOverrideMin)
 	st.DailyOverrideBudget = atoi(p.budget.Text, st.DailyOverrideBudget)
 	st.Autostart, st.Watchdog, st.TrackActivity, st.CheckUpdates = p.autostart.Checked, p.watchdog.Checked, p.track.Checked, p.checkU.Checked
@@ -435,7 +503,8 @@ func (p *settingsPage) collect() model.Settings {
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
 	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
-		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, p.password, p.maxOv, p.budget, p.idle, p.poll} {
+		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, &p.password.Entry, p.maxOv, p.budget,
+		p.idle, p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
 		e := e
 		prev := e.OnChanged
 		e.OnChanged = func(s string) {
@@ -446,7 +515,7 @@ func (p *settingsPage) watchForChanges() {
 		}
 	}
 	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
-		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv} {
+		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged
 		c.OnChanged = func(on bool) {
@@ -501,6 +570,10 @@ func (p *settingsPage) numberFields() []numberField {
 		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
 		{p.budget, "Pauses per day", 0, 100}, {p.idle, "Idle after (min)", 1, 60}, {p.poll, "Check apps every (s)", 1, 10},
+		{p.lead, "Protect blocks starting within", 0, 24 * 60}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60},
+		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60},
+		{p.challengeLen, "Characters to type", 0, 200}, {p.challengeMax, "Characters to type, up to", 0, 300},
+		{p.words, "Words in the reason", 1, 20},
 	}
 }
 
@@ -524,16 +597,17 @@ func (p *settingsPage) saveThen(then func()) {
 		showErr(p.u.w, err)
 		return
 	}
-	// Loosening protection while blocking asks for the current password.
-	// The form is read on each try: settings changed meanwhile (a video
-	// done copying) aren't put back.
-	withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
-		if err := p.u.svc.SaveSettings(p.collect(), pw); err != nil {
+	// Loosening the protection or blocking asks for an unlock, and some of
+	// it waits (said so after). The form is read on each try: settings
+	// changed meanwhile (a video done copying) aren't put back.
+	withUnlock(p.u.w, p.u.svc, "Save settings that loosen blocking", func(tok string) error {
+		err := p.u.svc.SaveSettings(p.collect(), tok)
+		if err != nil && !errors.Is(err, app.ErrQueued) {
 			return err
 		}
 		p.reload() // the Save button goes back to normal: no message needed
 		then()
-		return nil
+		return err // what waits, if anything
 	})
 }
 
@@ -554,9 +628,8 @@ func (p *settingsPage) importPython() {
 		}
 		path := localPath(r.URI())
 		r.Close()
-		// While blocking, importing (which can replace the password) asks
-		// for the current password.
-		withPassword(p.u.w, p.u.svc, "Current password", func(pw string) error {
+		// Importing replaces lists and schedules: it takes an unlock.
+		withUnlock(p.u.w, p.u.svc, "Import settings", func(pw string) error {
 			res, err := p.u.svc.ImportPython(path, pw)
 			if err != nil {
 				return err
@@ -648,4 +721,52 @@ func (p *settingsPage) cuePreview() fyne.CanvasObject {
 		sel.ClearSelected() // so the same one can be picked again
 	}
 	return container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), sel))
+}
+
+// removePassword asks to remove the password: it takes an unlock, and
+// waits like any loosening of the protection.
+func (p *settingsPage) removePassword() {
+	withUnlock(p.u.w, p.u.svc, "Remove the password", func(tok string) error {
+		st := p.u.svc.Settings()
+		st.Password = ""
+		return p.u.svc.SaveSettings(st, tok)
+	})
+}
+
+// refreshPending lists the changes waiting to take effect, each with
+// Cancel (keeping things as they are needs no unlock).
+func (p *settingsPage) refreshPending() {
+	p.pending.Objects = nil
+	ps := p.u.svc.PendingChanges()
+	if len(ps) == 0 {
+		none := widget.NewLabel("Nothing is waiting.")
+		none.Importance = widget.LowImportance
+		p.pending.Add(none)
+	}
+	for _, c := range ps {
+		id := c.ID
+		when := widget.NewLabel(pendingWhen(c.DueAt, p.u.svc.Now()))
+		when.Importance = widget.LowImportance
+		cancel := widget.NewButtonWithIcon("Cancel", theme.CancelIcon(), func() {
+			showErr(p.u.w, p.u.svc.CancelPending(id))
+		})
+		label := widget.NewLabel(c.Label)
+		label.Truncation = fyne.TextTruncateEllipsis
+		p.pending.Add(container.NewBorder(nil, nil, nil, container.NewHBox(when, cancel), label))
+	}
+	p.pending.Refresh()
+}
+
+// pendingWhen says when a waiting change takes effect.
+func pendingWhen(due, now time.Time) string {
+	left := due.Sub(now).Round(time.Minute)
+	switch {
+	case left < time.Minute:
+		return "any moment"
+	case left < time.Hour:
+		return fmt.Sprintf("in %d min (%s)", int(left.Minutes()), due.Format("15:04"))
+	case due.YearDay() == now.YearDay() && due.Year() == now.Year():
+		return "at " + due.Format("15:04")
+	}
+	return due.Format("Mon 2 Jan, 15:04")
 }

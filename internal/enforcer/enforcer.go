@@ -228,7 +228,7 @@ func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, ch
 		path, pathErr = e.ctl.ImagePath(p.PID)
 		fetched = true
 	}
-	d, ok := pol.Match(p.Exe, path)
+	d, ok := pol.MatchProc(p, path)
 	if !ok {
 		// Reading the path can fail right as a process starts; letting it
 		// off for good would let a folder rule miss it.

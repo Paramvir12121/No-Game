@@ -4,6 +4,7 @@ package platform
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +52,43 @@ type Windows struct{}
 // New returns the controller for this OS.
 func New() Controller { return Windows{} }
 
-// Snapshot uses one CreateToolhelp32Snapshot call; no child process is spawned.
+// osFolders asks Windows, once, where its folders are.
+var osFolders = sync.OnceValue(func() folders {
+	var f folders
+	f.windows, _ = windows.GetSystemWindowsDirectory()
+	f.programFiles, _ = windows.KnownFolderPath(windows.FOLDERID_ProgramFiles, 0)
+	f.programData, _ = windows.KnownFolderPath(windows.FOLDERID_ProgramData, 0)
+	return f
+})
+
+// originals fills in Proc.Original for Snapshot.
+var originals = originalNames{
+	path: func(pid uint32) string { p, _ := (Windows{}).ImagePath(pid); return p },
+	read: originalName,
+	stat: statFile,
+}
+
+// longPath expands short (8.3) names in path ("TASKS_~1" → "Tasks"), as
+// the folder checks compare long names; path as it is if that fails.
+func longPath(path string) string {
+	if !strings.Contains(path, "~") {
+		return path
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return path
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) > len(buf) {
+		return path
+	}
+	return windows.UTF16ToString(buf[:n])
+}
+
+// Snapshot uses one CreateToolhelp32Snapshot call; no child process is
+// spawned. Only processes that are new since the last one are opened, for
+// their file's original name.
 func (Windows) Snapshot() ([]Proc, error) {
 	h, err := windows.CreateToolhelp32Snapshot(windows.TH32CS_SNAPPROCESS, 0)
 	if err != nil {
@@ -64,7 +101,56 @@ func (Windows) Snapshot() ([]Proc, error) {
 	for err = windows.Process32First(h, &e); err == nil; err = windows.Process32Next(h, &e) {
 		out = append(out, Proc{PID: e.ProcessID, PPID: e.ParentProcessID, Exe: strings.ToLower(windows.UTF16ToString(e.ExeFile[:]))})
 	}
+	originals.fill(out)
 	return out, nil
+}
+
+// originalName reads the name a program's file details give it: the
+// OriginalFilename of its version information, or else its InternalName
+// (which seldom has .exe), in the languages the file lists. It is "" for a
+// file without them.
+func originalName(path string) string {
+	size, err := windows.GetFileVersionInfoSize(path, nil)
+	if err != nil || size == 0 || size > 1<<20 {
+		return ""
+	}
+	buf := make([]byte, size)
+	block := unsafe.Pointer(&buf[0])
+	if err := windows.GetFileVersionInfo(path, 0, size, block); err != nil {
+		return ""
+	}
+	var langs []string
+	var p unsafe.Pointer
+	var n uint32
+	if windows.VerQueryValue(block, `\VarFileInfo\Translation`, unsafe.Pointer(&p), &n) == nil && p != nil && n >= 4 {
+		for _, t := range unsafe.Slice((*[2]uint16)(p), n/4) { // language, code page
+			langs = append(langs, fmt.Sprintf("%04x%04x", t[0], t[1]))
+		}
+	}
+	// For files without the table, what most use: US English, Unicode or
+	// the Windows code page.
+	langs = append(langs, "040904b0", "040904e4")
+	for _, field := range []string{"OriginalFilename", "InternalName"} {
+		for _, l := range langs {
+			v := verString(block, `\StringFileInfo\`+l+`\`+field)
+			// An internal name counts only as a file name: a bare word
+			// ("Launcher", "Game") would make a rule for it catch others.
+			if v != "" && (field == "OriginalFilename" || strings.HasSuffix(strings.ToLower(v), ".exe")) {
+				return originalExe(v)
+			}
+		}
+	}
+	return ""
+}
+
+// verString reads a string from version information.
+func verString(block unsafe.Pointer, sub string) string {
+	var p unsafe.Pointer
+	var n uint32 // in characters
+	if windows.VerQueryValue(block, sub, unsafe.Pointer(&p), &n) != nil || p == nil || n == 0 {
+		return ""
+	}
+	return strings.TrimSpace(windows.UTF16ToString(unsafe.Slice((*uint16)(p), n)))
 }
 
 // ImagePath uses QueryFullProcessImageName with the least access right.

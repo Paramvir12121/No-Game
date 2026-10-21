@@ -121,6 +121,39 @@ type Override struct {
 	Reason    string
 }
 
+// PendingChange is a change that weakens blocking, waiting to take effect
+// (a cooling-off period): it can be cancelled until then.
+type PendingChange struct {
+	ID        int64
+	Kind      PendingKind
+	Target    int64  // the schedule or list; 0 for a setting
+	Key       string // the setting's JSON key
+	Label     string // what it does, said for people
+	Payload   string // JSON: the schedule, the list or the setting's value
+	CreatedAt time.Time
+	DueAt     time.Time
+}
+
+// PendingKind is what a pending change does.
+type PendingKind string
+
+const (
+	PendingSetting        PendingKind = "setting"
+	PendingScheduleSave   PendingKind = "schedule.save"
+	PendingScheduleDelete PendingKind = "schedule.delete"
+	PendingListSave       PendingKind = "list.save"
+	PendingListDelete     PendingKind = "list.delete"
+)
+
+// Unlock is a time blocking was loosened, and why.
+type Unlock struct {
+	ID     int64
+	At     time.Time
+	Action string
+	Label  string
+	Reason string
+}
+
 // TaskStatus is the lifecycle state of a task.
 type TaskStatus string
 

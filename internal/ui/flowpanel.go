@@ -160,7 +160,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min, once a session has run %d min · %s",
 			st.FlowEarnEveryMin, st.FlowMaxBreakMin, st.FlowMinFocusMin, longTip)
 	case fs.Active():
-		fill, text = -1, "Back to focus at "+now.Add(fs.Remaining(now)).Format("15:04")
+		fill, text = -1, "Back to focus at "+hhmm(now.Add(fs.Remaining(now)), st.Clock12h)
 		if fs.Paused {
 			text = mmss(fs.Remaining(now)) + " of break left"
 		}
@@ -170,7 +170,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 		switch {
 		case v.Break >= time.Second && !v.ExpiresAt.IsZero():
 			text = fmt.Sprintf("%s of break saved · %s", mmss(v.Break), longLine())
-			tip = fmt.Sprintf("%s of it is lost at %s if it isn't taken", mins(v.Expiring), v.ExpiresAt.Format("15:04"))
+			tip = fmt.Sprintf("%s of it is lost at %s if it isn't taken", mins(v.Expiring), hhmm(v.ExpiresAt, st.Clock12h))
 		case v.LongIn == 0:
 			text, tip = "Long break ready", longTip
 		default:

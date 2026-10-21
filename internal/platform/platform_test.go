@@ -144,14 +144,180 @@ func TestProtectedProcess(t *testing.T) {
 		{"steam.exe", `C:\Program Files\Steam\steam.exe`, false},
 		{"msmpeng.exe", `C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe`, true},
 		{"sshd", "/usr/sbin/sshd", true},
+		// Folders in the Windows folder that anyone can write to.
+		{"game.exe", `C:\Windows\Temp\game.exe`, false},
+		{"svchost.exe", `C:\Windows\Temp\svchost.exe`, false},
+		{"game.exe", `C:\Windows\Tasks\game.exe`, false},
+		{"game.exe", `C:\Windows\tracing\game.exe`, false},
+		{"game.exe", `C:\Windows\Debug\game.exe`, false},
+		{"game.exe", `C:\Windows\System32\Tasks\game.exe`, false},
+		{"game.exe", `C:\Windows\System32\spool\drivers\color\game.exe`, false},
+		{"game.exe", `C:\Windows\SysWOW64\Tasks\game.exe`, false},
+		{"game.exe", `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\Temporary ASP.NET Files\game.exe`, false},
+		// Windows' own folders.
+		{"systemsettings.exe", `C:\Windows\ImmersiveControlPanel\SystemSettings.exe`, true},
+		{"tiworker.exe", `C:\Windows\WinSxS\amd64_x\TiWorker.exe`, true},
+		{"trustedinstaller.exe", `C:\Windows\servicing\TrustedInstaller.exe`, true},
+		{"mscorsvw.exe", `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\mscorsvw.exe`, true},
+		{"splwow64.exe", `\\?\C:\Windows\splwow64.exe`, true},
+		{"x.exe", `C:\Windows\System32\spool\drivers\x64\3\x.exe`, true}, // a printer driver
 	} {
 		if got := ProtectedProcess(c.exe, c.path); got != c.want {
 			t.Errorf("ProtectedProcess(%q, %q) = %v", c.exe, c.path, got)
 		}
 	}
-	// The app's own folder protects its own name.
-	exe, _ := os.Executable()
-	if !ProtectedProcess("nogame.exe", filepath.Join(filepath.Dir(exe), "nogame.exe")) {
-		t.Error("nogame.exe in the app's folder should be protected")
+	// No-Game's own program is protected, whatever its name, but not
+	// everything in its folder: that may be one anyone can write to.
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ProtectedProcess(ExeBase(exe), exe) || !ProtectedProcess(ExeBase(exe), strings.ToUpper(exe)) {
+		t.Error("the app's own program should be protected")
+	}
+	for _, name := range []string{"nogame.exe", "game.exe"} {
+		if ProtectedProcess(name, filepath.Join(filepath.Dir(exe), name)) {
+			t.Errorf("%s in the app's folder should not be protected", name)
+		}
+	}
+}
+
+// The Windows folder is the one Windows names: %SystemRoot% can be set to
+// any folder by whoever starts the app. (Off Windows there is no other
+// way to tell, and tests set it.)
+func TestWindowsFolder(t *testing.T) {
+	restore := SetWindowsFolder(`D:\Win`)
+	if !IsProtectedPath(`D:\Win\System32\x.exe`) || IsProtectedPath(`C:\Windows\System32\x.exe`) {
+		t.Error("SetWindowsFolder")
+	}
+	restore()
+	if runtime.GOOS != "windows" {
+		return
+	}
+	t.Setenv("SystemRoot", `C:\Users\kid\Games`)
+	if IsProtectedPath(`C:\Users\kid\Games\System32\game.exe`) {
+		t.Error("%SystemRoot% must not decide what is the Windows folder")
+	}
+}
+
+func TestOriginalExe(t *testing.T) {
+	for in, want := range map[string]string{
+		"Steam.exe":             "steam.exe",
+		"  Game.EXE \x00":       "game.exe",
+		"chrome":                "chrome.exe",
+		`C:\build\out\Game.exe`: "game.exe",
+		"UnityPlayer.dll":       "unityplayer.dll",
+		"NOTEPAD.EXE.MUI":       "notepad.exe",
+		"":                      "",
+		" ":                     "",
+	} {
+		if got := originalExe(in); got != want {
+			t.Errorf("originalExe(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Original names are read only for processes new since the last snapshot,
+// once per file, and the cache keeps only what the latest snapshot saw.
+func TestOriginalNamesCache(t *testing.T) {
+	opened, read := map[uint32]int{}, map[string]int{}
+	paths := map[uint32]string{1: `C:\Games\Renamed.exe`, 2: `C:\Chrome\chrome.exe`, 3: `C:\Chrome\chrome.exe`}
+	c := originalNames{
+		path: func(pid uint32) string { opened[pid]++; return paths[pid] },
+		read: func(p string) string {
+			read[p]++
+			if strings.HasSuffix(p, `renamed.exe`) {
+				return "game.exe"
+			}
+			return "chrome.exe"
+		},
+	}
+	snap := func(pids ...uint32) []Proc {
+		var out []Proc
+		for _, pid := range pids {
+			out = append(out, Proc{PID: pid, Exe: ExeBase(paths[pid])})
+		}
+		c.fill(out)
+		return out
+	}
+	got := snap(1, 2, 3, 4) // 4: can't be opened
+	if got[0].Original != "game.exe" || got[1].Original != "chrome.exe" || got[2].Original != "chrome.exe" || got[3].Original != "" {
+		t.Fatalf("originals %+v", got)
+	}
+	snap(1, 2, 3, 4)
+	for pid, n := range opened {
+		if want := map[bool]int{true: 2, false: 1}[pid == 4]; n != want {
+			t.Errorf("pid %d opened %d times, want %d", pid, n, want)
+		}
+	}
+	// One that can't be opened is asked a few times (it may be starting),
+	// then left.
+	for i := 0; i < pathTries+3; i++ {
+		snap(1, 2, 3, 4)
+	}
+	if opened[4] != pathTries {
+		t.Errorf("pid 4 asked %d times, want %d", opened[4], pathTries)
+	}
+	if read[`c:\chrome\chrome.exe`] != 1 || read[`c:\games\renamed.exe`] != 1 {
+		t.Errorf("files read %v", read)
+	}
+	// A new copy of a running program isn't read again.
+	paths[5] = paths[2]
+	if got := snap(1, 2, 5); got[2].Original != "chrome.exe" || read[`c:\chrome\chrome.exe`] != 1 {
+		t.Errorf("new copy: %+v, read %v", got, read)
+	}
+	// Exited processes and files drop out.
+	snap(5)
+	if len(c.byProc) != 1 || len(c.byPath) != 1 {
+		t.Errorf("cache keeps %d processes, %d files", len(c.byProc), len(c.byPath))
+	}
+	// A PID reused by another program is asked about again.
+	paths[5] = `C:\Games\Renamed.exe`
+	if got := snap(5); got[0].Original != "game.exe" {
+		t.Errorf("reused PID: %+v", got)
+	}
+}
+
+// A program file replaced at the same path while a copy runs (renamed away,
+// another copied in) is read again, not taken for the one before.
+func TestOriginalNamesNewFileAtThePath(t *testing.T) {
+	paths := map[uint32]string{1: `C:\Games\decoy.exe`}
+	stamps := map[string]fileStamp{`c:\games\decoy.exe`: {size: 1}}
+	originals := map[string]string{`c:\games\decoy.exe`: "notepad.exe"}
+	c := originalNames{
+		path: func(pid uint32) string { return paths[pid] },
+		read: func(p string) string { return originals[p] },
+		stat: func(p string) fileStamp { return stamps[p] },
+	}
+	c.fill([]Proc{{PID: 1, Exe: "decoy.exe"}})
+	// The decoy's file is renamed away and the game copied to its path.
+	paths[2] = paths[1]
+	stamps[`c:\games\decoy.exe`] = fileStamp{size: 2}
+	originals[`c:\games\decoy.exe`] = "game.exe"
+	procs := []Proc{{PID: 1, Exe: "decoy.exe"}, {PID: 2, Exe: "decoy.exe"}}
+	c.fill(procs)
+	if procs[1].Original != "game.exe" {
+		t.Fatalf("the new file: %q", procs[1].Original)
+	}
+}
+
+// A file's stream, or a short name, doesn't pass for one of Windows' own.
+func TestProtectedPathTricks(t *testing.T) {
+	defer SetWindowsFolder(`C:\Windows`)()
+	for _, p := range []string{`C:\Windows\Tasks:x.exe`, `C:\Windows\System32\Tasks:x.exe`,
+		`C:\Windows\System32\TASKS_~1\x.exe`, `C:\Windows\Microsoft.NET\TEMPOR~1\x.exe`} {
+		if IsProtectedPath(p) {
+			t.Errorf("%s counts as Windows' own", p)
+		}
+	}
+	if !IsProtectedPath(`C:\Windows\System32\notepad.exe`) {
+		t.Error("notepad")
+	}
+	// Only short names count: a ~ in a user name is just a character.
+	for name, want := range map[string]bool{"progra~1": true, "tasks_~1.exe": true, "ta4f2~12": true,
+		"~bob": false, "bob~": false, "my~notes": false, "a~b.txt": false} {
+		if shortName.MatchString(name) != want {
+			t.Errorf("%s: short name %v", name, !want)
+		}
 	}
 }

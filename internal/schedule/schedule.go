@@ -142,15 +142,8 @@ type Shown struct {
 // nothing. Each occurrence is cut to the time the schedule was in use,
 // [ShownFrom, EndedAt).
 func Drawn(s model.Schedule, from, to time.Time) []Shown {
-	whole := s
-	whole.Exceptions = nil
-	for _, d := range s.Exceptions {
-		if _, ok := s.SkippedAt[d]; !ok {
-			whole.Exceptions = append(whole.Exceptions, d)
-		}
-	}
 	var out []Shown
-	for _, w := range Windows(whole, from, to) {
+	for _, w := range Windows(Unskipped(s), from, to) {
 		sh := Shown{Window: w}
 		if at, ok := s.SkippedAt[w.Start.Format(dateLayout)]; ok && at.Before(w.End) {
 			if !at.After(w.Start) {
@@ -169,6 +162,19 @@ func Drawn(s model.Schedule, from, to time.Time) []Shown {
 		}
 	}
 	return out
+}
+
+// Unskipped is s without its "Skip today" skips (the days typed in as
+// skips stay skipped): what it would block had it not been skipped.
+func Unskipped(s model.Schedule) model.Schedule {
+	whole := s
+	whole.Exceptions = nil
+	for _, d := range s.Exceptions {
+		if _, ok := s.SkippedAt[d]; !ok {
+			whole.Exceptions = append(whole.Exceptions, d)
+		}
+	}
+	return whole
 }
 
 // FormatMin renders minutes from midnight as HH:MM.
