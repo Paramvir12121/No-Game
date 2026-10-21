@@ -640,7 +640,11 @@ func rollbackSwap(dataDir string) error {
 	}
 	var j swapJournal
 	if err := json.Unmarshal(b, &j); err != nil {
-		return fmt.Errorf("reading %s: %w", restoreJournal, err)
+		// Not one of ours: it is written whole (save). Nothing staged is
+		// known to be in place, so the data there stays; what is missing
+		// comes back from before-restore, if it is there.
+		slog.Warn("restore: the swap's record can't be read; keeping the data in place", "err", err)
+		j = swapJournal{Moved: restoreItems}
 	}
 	stage := filepath.Join(dataDir, restoreDir)
 	before := filepath.Join(dataDir, beforeRestore)

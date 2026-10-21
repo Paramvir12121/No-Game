@@ -22,12 +22,10 @@ func TestCrashOutputGoesToLog(t *testing.T) {
 		select {}
 	}
 	dir := t.TempDir()
+	homeIn(t, dir) // the child too: it inherits the variables
 	cmd := exec.Command(os.Args[0], "-test.run=^TestCrashOutputGoesToLog$")
-	cmd.Env = append(os.Environ(), "NOGAME_CRASH_TEST=1", "XDG_CACHE_HOME="+dir, "LOCALAPPDATA="+dir, "HOME="+dir)
+	cmd.Env = append(os.Environ(), "NOGAME_CRASH_TEST=1")
 	cmd.Run() // it crashes
-	t.Setenv("XDG_CACHE_HOME", dir)
-	t.Setenv("LOCALAPPDATA", dir)
-	t.Setenv("HOME", dir)
 	logDir, err := system.LogDir()
 	if err != nil {
 		t.Fatal(err)
@@ -58,9 +56,29 @@ func catchFatal(t *testing.T) *fakeBox {
 }
 
 // homeIn points the data and log folders at dir.
+// homeIn points the data and log folders at dir. It stops the test if
+// they still lead elsewhere: these tests write over the database.
 func homeIn(t *testing.T, dir string) {
+	t.Helper()
 	for _, v := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
 		t.Setenv(v, dir)
+	}
+	data, err := system.DataDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := store.DefaultPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs, err := system.LogDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range []string{data, db, logs} {
+		if rel, err := filepath.Rel(dir, p); err != nil || !filepath.IsLocal(rel) {
+			t.Fatalf("the test's data would be %s, outside its folder %s: stopped so as not to touch real data", p, dir)
+		}
 	}
 }
 
@@ -125,8 +143,12 @@ func TestRunReportsAFailedRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A swap cut short that can't be undone: the backup's database in
+	// place can't go back to the restore folder, a file in the way.
 	os.MkdirAll(data, 0o755)
-	os.WriteFile(filepath.Join(data, "restore-swap.json"), []byte("{broken"), 0o644)
+	os.WriteFile(filepath.Join(data, "restore-swap.json"), []byte(`{"placed":["nogame.db"]}`), 0o644)
+	os.WriteFile(filepath.Join(data, "nogame.db"), nil, 0o644)
+	os.WriteFile(filepath.Join(data, "restore"), []byte("in the way"), 0o644)
 	cmd := exec.Command(os.Args[0], "-test.run=^TestRunReportsAFailedRestore$")
 	cmd.Env = append(os.Environ(), "NOGAME_RUN_TEST=1")
 	out, _ := cmd.Output()

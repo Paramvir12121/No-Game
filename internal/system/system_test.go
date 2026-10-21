@@ -10,11 +10,29 @@ import (
 	"time"
 )
 
-func TestSingleInstance(t *testing.T) {
+// tempHome points the data and log folders at a new folder, and returns
+// it. It stops the test if they still lead elsewhere: the tests write
+// there, and must never touch real data.
+func tempHome(t *testing.T) string {
+	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
-	t.Setenv("HOME", dir)
+	for _, v := range []string{"APPDATA", "LOCALAPPDATA", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "HOME"} {
+		t.Setenv(v, dir)
+	}
+	for _, f := range []func() (string, error){DataDir, LogDir} {
+		p, err := f()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rel, err := filepath.Rel(dir, p); err != nil || !filepath.IsLocal(rel) {
+			t.Fatalf("the test's data would be in %s, outside its folder %s", p, dir)
+		}
+	}
+	return dir
+}
+
+func TestSingleInstance(t *testing.T) {
+	tempHome(t)
 	inst, ok, err := Acquire()
 	if err != nil || !ok {
 		t.Fatalf("first acquire: ok=%v err=%v", ok, err)
@@ -47,9 +65,7 @@ func TestPIDAliveAndRestartBudget(t *testing.T) {
 	if !PIDAlive(os.Getpid()) {
 		t.Fatal("own PID should be alive")
 	}
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := tempHome(t)
 	os.MkdirAll(dir+"/"+AppName, 0o755)
 	now := time.Now()
 	for i := 0; i < maxRestarts; i++ {
@@ -91,9 +107,7 @@ func TestPIDAliveAndRestartBudget(t *testing.T) {
 // Quitting and starting again at once: the new instance clears its own
 // marker, not the one the old instance's watchdog is about to read.
 func TestCleanExitMarkerIsPerProcess(t *testing.T) {
-	dir := t.TempDir()
-	t.Setenv("APPDATA", dir)
-	t.Setenv("XDG_CONFIG_HOME", dir)
+	dir := tempHome(t)
 	os.MkdirAll(dir+"/"+AppName, 0o755)
 	markCleanExit(111)              // the old instance quits
 	clearCleanExit(222, time.Now()) // a new one starts at once

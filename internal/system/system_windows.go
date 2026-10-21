@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"testing"
 	"time"
 
 	"golang.org/x/sys/windows"
@@ -20,6 +21,9 @@ func AutostartSupported() bool { return true }
 // SetAutostart adds or removes the HKCU Run entry that starts the app
 // (minimized to the tray) at login.
 func SetAutostart(enable bool) error {
+	if testing.Testing() {
+		return nil // a test binary must never point Windows' start-up entry at itself
+	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, runKey, registry.SET_VALUE|registry.QUERY_VALUE)
 	if err != nil {
 		return err

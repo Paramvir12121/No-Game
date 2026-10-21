@@ -520,6 +520,40 @@ func TestFinishRestoreWhenUndoingFailsToo(t *testing.T) {
 	}
 }
 
+// A swap record that can't be read (not written by a swap: they're
+// written whole) leaves the data in place, or brings it back from
+// before-restore if it's missing, and No-Game starts.
+func TestFinishRestoreWithAnUnreadableRecord(t *testing.T) {
+	e := newDataEnv(t, "Current")
+	e.closeDB(t)
+	writeFile(t, filepath.Join(e.dir, restoreJournal), "{broken")
+	if done, err := FinishRestore(e.dir, backupNow); err != nil || done {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("the data must stay: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, restoreJournal)); err == nil {
+		t.Fatal("the record is dropped")
+	}
+	// The database missing, with a copy in before-restore: it comes back.
+	os.MkdirAll(filepath.Join(e.dir, beforeRestore), 0o755)
+	for _, f := range []string{backupDB, backupDB + "-wal", backupDB + "-shm"} {
+		if _, err := os.Stat(filepath.Join(e.dir, f)); err == nil {
+			if err := os.Rename(filepath.Join(e.dir, f), filepath.Join(e.dir, beforeRestore, f)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	writeFile(t, filepath.Join(e.dir, restoreJournal), "\x00\x00")
+	if done, err := FinishRestore(e.dir, backupNow); err != nil || done {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("brought back: %v", got)
+	}
+}
+
 // A backup from before a password was set doesn't take it away: the
 // password and the protection settings stay as they are.
 func TestRestoreKeepsTheProtection(t *testing.T) {
