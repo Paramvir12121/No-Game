@@ -236,8 +236,9 @@ func windowsFolder() string {
 	return knownDir(osFolders().windows, "SystemRoot", `C:\Windows`)
 }
 
-// systemRoot is the Windows folder, from normPath.
-func systemRoot() string { return normPath(windowsFolder()) }
+// systemRoot is the Windows folder, from normPath, with short names
+// expanded as the paths compared with it are (IsProtectedPath).
+func systemRoot() string { return normPath(longPath(windowsFolder())) }
 
 // trustedDirs are where programs with protected names really live, besides
 // the Windows folder: Windows Defender and, for local runs on Linux, the
@@ -245,8 +246,8 @@ func systemRoot() string { return normPath(windowsFolder()) }
 func trustedDirs() []string {
 	f := osFolders()
 	return []string{
-		normPath(knownDir(f.programFiles, "ProgramFiles", `C:\Program Files`)) + `\windows defender`,
-		normPath(knownDir(f.programData, "ProgramData", `C:\ProgramData`)) + `\microsoft\windows defender`,
+		normPath(longPath(knownDir(f.programFiles, "ProgramFiles", `C:\Program Files`))) + `\windows defender`,
+		normPath(longPath(knownDir(f.programData, "ProgramData", `C:\ProgramData`))) + `\microsoft\windows defender`,
 		`\usr`, `\bin`, `\sbin`, `\lib`, `\lib64`,
 	}
 }
@@ -261,8 +262,14 @@ var selfPaths = sync.OnceValue(func() []string {
 		return nil
 	}
 	out := []string{normPath(exe)}
-	if real, err := filepath.EvalSymlinks(exe); err == nil && normPath(real) != out[0] {
-		out = append(out, normPath(real))
+	add := func(p string) {
+		if p = normPath(p); !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	add(longPath(exe))
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		add(real)
 	}
 	return out
 })
