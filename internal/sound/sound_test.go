@@ -355,3 +355,14 @@ func TestMixerLevels(t *testing.T) {
 		t.Fatalf("chimes at 0 are silent, rms %g", r)
 	}
 }
+
+// Levels set while nothing plays apply from the first sample: a chime
+// with everything turned down makes no sound at all.
+func TestLevelsSetWhileQuietApplyAtOnce(t *testing.T) {
+	m := NewMixer(load)
+	m.SetLevels(0, 1, 1, 1)
+	m.PlayCue(CueSamples(CueFocusEnd))
+	if r := rms(samples(t, m, SampleRate/10)); r != 0 {
+		t.Fatalf("master at 0: rms %g", r)
+	}
+}

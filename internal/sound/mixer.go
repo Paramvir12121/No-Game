@@ -96,6 +96,27 @@ func (m *Mixer) SetLevels(master, chimes, music, sounds float64) {
 	m.cueBus.set(chimes)
 	m.musicBus.set(music)
 	m.sounds.set(sounds)
+	if !m.audibleLocked() {
+		// Nothing to ramp from: the next sound starts at the new level
+		// (a ramp from the old one would let a chime's attack through).
+		for _, b := range []*bus{&m.master, &m.cueBus, &m.musicBus, &m.sounds} {
+			b.gain = b.target
+		}
+	}
+}
+
+// audibleLocked reports whether anything is being heard or fading (m.mu
+// held).
+func (m *Mixer) audibleLocked() bool {
+	if len(m.cues) > 0 || m.music.active() {
+		return true
+	}
+	for _, t := range m.tracks {
+		if t.gain > 0 || t.target > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // SetVolume sets a track's volume from 0 (off) to 1. The change is ramped.
@@ -147,15 +168,7 @@ func (m *Mixer) dropCues() {
 func (m *Mixer) Active() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if len(m.cues) > 0 || m.music.active() {
-		return true
-	}
-	for _, t := range m.tracks {
-		if t.gain > 0 || t.target > 0 {
-			return true
-		}
-	}
-	return false
+	return m.audibleLocked()
 }
 
 // anyOn reports whether any track, cue or music is meant to be heard.

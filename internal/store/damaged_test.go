@@ -38,3 +38,42 @@ func TestDamagedDatabaseSetAside(t *testing.T) {
 	}
 	st.Close()
 }
+
+// Setting aside is all or nothing: a file that can't be moved puts back
+// those that were, so no -wal is left for a new database. A copy kept
+// before is never written over.
+func TestSetAsideAllOrNothing(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nogame.db")
+	now := time.Date(2026, 10, 21, 15, 30, 0, 0, time.Local)
+	write := func() {
+		os.WriteFile(path, []byte("db"), 0o644)
+		os.WriteFile(path+"-wal", []byte("wal"), 0o644)
+		os.WriteFile(path+"-shm", []byte("shm"), 0o644)
+	}
+	write()
+	first, err := SetAside(path, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write()
+	second, err := SetAside(path, now) // the same second
+	if err != nil || second == first {
+		t.Fatalf("second: %q, %v", second, err)
+	}
+	if b, _ := os.ReadFile(first + "-wal"); string(b) != "wal" {
+		t.Fatal("the first copy is kept as it was")
+	}
+	write()
+	// The -shm can't be moved: a folder with something in it is in its way.
+	third := path + ".damaged-" + now.Format("20060102-150405") + "-3"
+	os.MkdirAll(filepath.Join(third+"-shm", "x"), 0o755)
+	if _, err := SetAside(path, now); err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, s := range []string{"", "-wal", "-shm"} {
+		if _, err := os.Stat(path + s); err != nil {
+			t.Fatalf("nogame.db%s must be put back", s)
+		}
+	}
+}

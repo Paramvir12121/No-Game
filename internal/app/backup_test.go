@@ -520,12 +520,16 @@ func TestFinishRestoreWhenUndoingFailsToo(t *testing.T) {
 	}
 }
 
-// A swap record that can't be read (not written by a swap: they're
-// written whole) leaves the data in place, or brings it back from
-// before-restore if it's missing, and No-Game starts.
+// A swap record that can't be read with no backup waiting is stray: it is
+// dropped, the data in place stays and before-restore (an earlier
+// restore's copy, here with a -wal of its own) isn't touched. With a
+// backup waiting, a swap may have been under way: nothing is moved and
+// the start stops, saying where both copies are.
 func TestFinishRestoreWithAnUnreadableRecord(t *testing.T) {
 	e := newDataEnv(t, "Current")
 	e.closeDB(t)
+	old := filepath.Join(e.dir, beforeRestore)
+	writeFile(t, filepath.Join(old, backupDB+"-wal"), "an old restore's wal")
 	writeFile(t, filepath.Join(e.dir, restoreJournal), "{broken")
 	if done, err := FinishRestore(e.dir, backupNow); err != nil || done {
 		t.Fatalf("finish: %v, %v", done, err)
@@ -533,24 +537,21 @@ func TestFinishRestoreWithAnUnreadableRecord(t *testing.T) {
 	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
 		t.Fatalf("the data must stay: %v", got)
 	}
+	if _, err := os.Stat(filepath.Join(old, backupDB+"-wal")); err != nil {
+		t.Fatal("before-restore is left alone")
+	}
 	if _, err := os.Stat(filepath.Join(e.dir, restoreJournal)); err == nil {
 		t.Fatal("the record is dropped")
 	}
-	// The database missing, with a copy in before-restore: it comes back.
-	os.MkdirAll(filepath.Join(e.dir, beforeRestore), 0o755)
-	for _, f := range []string{backupDB, backupDB + "-wal", backupDB + "-shm"} {
-		if _, err := os.Stat(filepath.Join(e.dir, f)); err == nil {
-			if err := os.Rename(filepath.Join(e.dir, f), filepath.Join(e.dir, beforeRestore, f)); err != nil {
-				t.Fatal(err)
-			}
-		}
+
+	s := stagedEnv(t)
+	writeFile(t, filepath.Join(s.dir, restoreJournal), "\x00\x00")
+	done, err := FinishRestore(s.dir, backupNow.Add(time.Minute))
+	if done || err == nil || !strings.Contains(err.Error(), beforeRestore) {
+		t.Fatalf("with a backup waiting: %v, %v", done, err)
 	}
-	writeFile(t, filepath.Join(e.dir, restoreJournal), "\x00\x00")
-	if done, err := FinishRestore(e.dir, backupNow); err != nil || done {
-		t.Fatalf("finish: %v, %v", done, err)
-	}
-	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
-		t.Fatalf("brought back: %v", got)
+	if got := taskTitles(t, filepath.Join(s.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("nothing moved: %v", got)
 	}
 }
 

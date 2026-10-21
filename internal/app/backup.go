@@ -556,10 +556,23 @@ type swapJournal struct {
 	Placed []string `json:"placed"` // staged data moved into place
 }
 
+// save writes the journal whole: to a file of its own, flushed to the disk
+// before it replaces the last one, so a power cut leaves one or the other.
 func (j *swapJournal) save(dataDir string) error {
 	p := filepath.Join(dataDir, restoreJournal)
 	b, _ := json.Marshal(j)
-	if err := os.WriteFile(p+".tmp", b, 0o644); err != nil {
+	f, err := os.Create(p + ".tmp")
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(b)
+	if serr := f.Sync(); err == nil {
+		err = serr
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
 		return err
 	}
 	return os.Rename(p+".tmp", p)
@@ -640,11 +653,16 @@ func rollbackSwap(dataDir string) error {
 	}
 	var j swapJournal
 	if err := json.Unmarshal(b, &j); err != nil {
-		// Not one of ours: it is written whole (save). Nothing staged is
-		// known to be in place, so the data there stays; what is missing
-		// comes back from before-restore, if it is there.
-		slog.Warn("restore: the swap's record can't be read; keeping the data in place", "err", err)
-		j = swapJournal{Moved: restoreItems}
+		if exists(filepath.Join(dataDir, restoreDir, restoreReady)) {
+			// A swap may have been under way: what is where can't be told,
+			// so nothing is moved (the error says where both copies are).
+			return fmt.Errorf("reading %s: %w", restoreJournal, err)
+		}
+		// No backup was waiting, so no swap was under way: the record is
+		// stray. The data in place stays, and before-restore (an earlier
+		// restore's copy) is left alone.
+		slog.Warn("restore: dropping a swap record that can't be read, with no restore waiting", "err", err)
+		return os.Remove(p)
 	}
 	stage := filepath.Join(dataDir, restoreDir)
 	before := filepath.Join(dataDir, beforeRestore)
