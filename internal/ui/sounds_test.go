@@ -16,8 +16,13 @@ type fakeSound struct {
 	stopped int
 	err     error
 
-	mu   sync.Mutex
-	cues []sound.Cue
+	mu     sync.Mutex
+	cues   []sound.Cue
+	levels [4]float64 // master, chimes, music, sounds
+}
+
+func (f *fakeSound) SetLevels(master, chimes, music, sounds float64) {
+	f.levels = [4]float64{master, chimes, music, sounds}
 }
 
 func (f *fakeSound) Cue(c sound.Cue) error {
@@ -129,5 +134,29 @@ func TestSoundsPanel(t *testing.T) {
 		if t2.btn.on {
 			t.Fatalf("%s plays by itself", t2.info.ID)
 		}
+	}
+}
+
+// Settings → Volume sets the player's levels: master at half at first,
+// heard as a slider moves and saved when it's let go.
+func TestVolumeSettings(t *testing.T) {
+	u := newTestUI(t)
+	snd := &fakeSound{vol: map[string]float64{}}
+	u.sound = snd
+	v := u.settings.volume
+	if got := v.rows[0].slider.Value; got != 50 || v.rows[0].value.Text != "50%" {
+		t.Fatalf("master starts at %v (%q)", got, v.rows[0].value.Text)
+	}
+	music := v.rows[2].slider
+	music.OnChanged(40)
+	if snd.levels != [4]float64{0.5, 1, 0.4, 1} {
+		t.Fatalf("levels while dragging: %v", snd.levels)
+	}
+	if u.svc.Settings().VolumeMusic != 100 {
+		t.Fatal("saved before the slider was let go")
+	}
+	music.OnChangeEnded(40)
+	if u.svc.Settings().VolumeMusic != 40 || snd.levels[2] != 0.4 {
+		t.Fatalf("after letting go: %d, %v", u.svc.Settings().VolumeMusic, snd.levels)
 	}
 }

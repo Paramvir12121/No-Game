@@ -105,6 +105,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.toast = newToast()
 	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.sound = player
+	u.applyVolume(svc.Settings())
 	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
 	u.cues.flow = svc.FocusFlow
 	u.background = func(f func()) { go f() }
@@ -486,6 +487,7 @@ func (u *UI) onEvent(e app.Event) {
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
 		u.applyAppearance()
+		u.applyVolume(u.svc.Settings())
 		u.settings.refreshAppearance()
 		// Settings saved elsewhere (an import, the timer's steppers…): show
 		// them, unless the form has edits of its own, so a later Save can't

@@ -124,6 +124,15 @@ func clock(d time.Duration) string {
 	return fmt.Sprintf("%02d:%02d", s/60, s%60)
 }
 
+// hhmm is t's time of day, as the clock shows it: 3:04 PM with the
+// 12-hour clock (Settings → Appearance), 15:04 without.
+func hhmm(t time.Time, h12 bool) string {
+	if h12 {
+		return t.Format("3:04 PM")
+	}
+	return t.Format("15:04")
+}
+
 func relDay(t, now time.Time) string {
 	switch dayNumber(t) - dayNumber(now) {
 	case 0:

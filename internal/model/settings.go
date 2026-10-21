@@ -30,6 +30,12 @@ type Settings struct {
 	FocusAction       Action `json:"focus_action"`
 	BlockDuringBreaks bool   `json:"block_during_breaks"`
 	Sound             bool   `json:"sound"`
+	// Volumes in percent: of everything, then of the timer's chimes, the
+	// music and the ambient sounds within it.
+	VolumeMaster int `json:"volume_master"`
+	VolumeChimes int `json:"volume_chimes"`
+	VolumeMusic  int `json:"volume_music"`
+	VolumeSounds int `json:"volume_sounds"`
 	// MusicWithTimer lets the timer play and pause the music player, as
 	// MusicWhen says.
 	MusicWithTimer bool   `json:"music_with_timer"`
@@ -158,6 +164,10 @@ func DefaultSettings() Settings {
 		AutoStartFocus:      false,
 		FocusAction:         ActionTerminate,
 		Sound:               true,
+		VolumeMaster:        50,
+		VolumeChimes:        100,
+		VolumeMusic:         100,
+		VolumeSounds:        100,
 		MusicWhen:           MusicWhenFocus,
 		VideoWithTimer:      true,
 		VideoWhen:           VideoWhenNotFocus,
@@ -212,6 +222,10 @@ func (s *Settings) Sanitize() {
 		}
 	}
 	clamp(&s.FocusMin, 1, 240, d.FocusMin)
+	clamp(&s.VolumeMaster, 0, 100, d.VolumeMaster)
+	clamp(&s.VolumeChimes, 0, 100, d.VolumeChimes)
+	clamp(&s.VolumeMusic, 0, 100, d.VolumeMusic)
+	clamp(&s.VolumeSounds, 0, 100, d.VolumeSounds)
 	clamp(&s.ShortBreakMin, 1, 60, d.ShortBreakMin)
 	clamp(&s.LongBreakMin, 1, 120, d.LongBreakMin)
 	clamp(&s.LongBreakEvery, 1, 12, d.LongBreakEvery)

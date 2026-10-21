@@ -42,6 +42,7 @@ type settingsPage struct {
 	videoWhen                    *widget.Select
 	bgs                          *bgSettings     // background image and video (bgsettings.go)
 	accent                       *accentSettings // the accent colour (accentsettings.go)
+	volume                       *volumeSettings // the levels (volume.go)
 	focusList                    *listPicker
 	focusAction                  *widget.Select
 	breaks                       *widget.Check
@@ -125,6 +126,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.videoTimer = widget.NewCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
 	p.bgs = newBgSettings(u)
 	p.accent = newAccentSettings(u)
+	p.volume = newVolumeSettings(u)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
@@ -291,6 +293,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
 	appearance := card("Appearance", appearanceForm)
+	volume := card("Volume", p.volume.obj)
 
 	appTrack := card("App tracking", p.buildAppTracking())
 	webTrack := card("Website tracking", p.buildWebTracking())
@@ -309,7 +312,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), ver))
 
-	cards := container.NewVBox(appearance, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
+	cards := container.NewVBox(appearance, volume, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
 	p.bgs.relayout = cards.Refresh // the background rows can change height
 	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(cards))
 	p.watchForChanges()
@@ -333,6 +336,7 @@ func (p *settingsPage) refreshAppearance() {
 	}
 	p.bgs.refresh()
 	p.accent.refresh()
+	p.volume.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
 	bcb := p.blur.OnChanged

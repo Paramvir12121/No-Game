@@ -836,9 +836,10 @@ func (p *dashPage) refresh() {
 	p.tick(now)
 
 	if sc, w, ok := svc.UpcomingBlock(); ok {
-		when := relDay(w.Start, now) + " " + w.Start.Format("15:04") + "–" + w.End.Format("15:04")
+		h12 := svc.Settings().Clock12h
+		when := relDay(w.Start, now) + " " + hhmm(w.Start, h12) + "–" + hhmm(w.End, h12)
 		if !w.Start.After(now) {
-			when = "now, until " + w.End.Format("15:04")
+			when = "now, until " + hhmm(w.End, h12)
 		}
 		what := ""
 		if l, ok := svc.BlockList(sc.BlockListID); ok {
@@ -852,13 +853,14 @@ func (p *dashPage) refresh() {
 
 func (p *dashPage) refreshBlocking() {
 	pol := p.u.svc.Policy()
+	h12 := p.u.svc.Settings().Clock12h
 	var lines []string
 	for _, src := range pol.Active {
 		name := src.Title
 		if l, ok := p.u.svc.BlockList(src.ListID); ok {
 			name += ": " + l.Name
 		}
-		line := fmt.Sprintf("Blocking (%s) until %s", name, src.Until.Format("15:04"))
+		line := fmt.Sprintf("Blocking (%s) until %s", name, hhmm(src.Until, h12))
 		if src.Strict {
 			line += " (strict)"
 		}
