@@ -38,7 +38,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 	p.pick.IconPlacement = widget.ButtonIconTrailingText
 	add := widget.NewButtonWithIcon("", theme.ContentAddIcon(), p.newHomeNote)
 	open := widget.NewButtonWithIcon("", theme.DocumentIcon(), p.openHomeNote)
-	title := widget.NewLabelWithStyle("Notes", fyne.TextAlignLeading, headingStyle)
+	title := panelTitle("Notes")
 	header := container.NewBorder(nil, nil, title, container.NewHBox(add, open), p.pick)
 
 	var id int64
