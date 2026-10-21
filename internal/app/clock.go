@@ -20,6 +20,7 @@ type clockGuard struct {
 	mu       sync.Mutex
 	wall     func() time.Time
 	uptime   func() time.Duration
+	boot     func() (uint32, bool) // which start of Windows this is
 	on       bool
 	skew     time.Duration // taken off the clock
 	lastWall time.Time     // the clock (unguarded) when last checked
@@ -32,17 +33,23 @@ type clockState struct {
 	Wall time.Time     `json:"wall"`
 	Up   time.Duration `json:"up"`
 	Skew time.Duration `json:"skew"`
+	Boot uint32        `json:"boot"` // Windows' boot ID then (0: unknown)
 }
 
 func newClockGuard() *clockGuard {
-	return &clockGuard{wall: time.Now, uptime: system.Uptime}
+	return &clockGuard{wall: time.Now, uptime: system.Uptime, boot: system.BootID}
 }
+
+// wallNow is the clock as Windows says it. Go's times carry a monotonic
+// reading, which time differences use when both have one: it is taken
+// off, or a change of the clock would never show.
+func (c *clockGuard) wallNow() time.Time { return c.wall().Round(0) }
 
 // now is the clock with the jumps taken out.
 func (c *clockGuard) now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.wall().Add(-c.skew)
+	return c.wallNow().Add(-c.skew)
 }
 
 // resume carries on from a state saved by an earlier run: within the same
@@ -55,6 +62,9 @@ func (c *clockGuard) resume(st clockState, on bool) {
 	if !on || st.Wall.IsZero() || c.uptime() < st.Up {
 		return // off, nothing saved, or Windows restarted since
 	}
+	if id, ok := c.bootID(); ok && st.Boot != 0 && id != st.Boot {
+		return // Windows restarted since (uptime alone can't always tell)
+	}
 	c.skew, c.lastWall, c.lastUp = st.Skew, st.Wall, st.Up
 }
 
@@ -63,7 +73,7 @@ func (c *clockGuard) resume(st clockState, on bool) {
 func (c *clockGuard) check() time.Duration {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	w, up := c.wall(), c.uptime()
+	w, up := c.wallNow(), c.uptime()
 	var jump time.Duration
 	if c.on && !c.lastWall.IsZero() {
 		expected := c.lastWall.Add(up - c.lastUp)
@@ -88,7 +98,15 @@ func (c *clockGuard) setOn(on bool) {
 func (c *clockGuard) state() clockState {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return clockState{Wall: c.lastWall, Up: c.lastUp, Skew: c.skew}
+	id, _ := c.bootID()
+	return clockState{Wall: c.lastWall, Up: c.lastUp, Skew: c.skew, Boot: id}
+}
+
+func (c *clockGuard) bootID() (uint32, bool) {
+	if c.boot == nil {
+		return 0, false
+	}
+	return c.boot()
 }
 
 // guardClock checks the clock (the service loop, every second).

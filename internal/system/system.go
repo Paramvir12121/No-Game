@@ -4,7 +4,6 @@ package system
 
 import (
 	"log/slog"
-	"os"
 	"path/filepath"
 	"runtime/debug"
 )
@@ -14,16 +13,20 @@ const AppName = "NoGame"
 
 // DataDir is %APPDATA%\NoGame (or the OS equivalent).
 func DataDir() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := ConfigDir()
 	if err != nil {
 		return "", err
 	}
 	return filepath.Join(dir, AppName), nil
 }
 
+// ConfigDir is the user's configuration folder (%APPDATA% on Windows, asked
+// of Windows itself, see configDir).
+func ConfigDir() (string, error) { return configDir() }
+
 // LogDir is %LOCALAPPDATA%\NoGame\logs on Windows, the cache dir elsewhere.
 func LogDir() (string, error) {
-	dir, err := os.UserCacheDir()
+	dir, err := cacheDir()
 	if err != nil {
 		return "", err
 	}

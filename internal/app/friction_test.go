@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -338,5 +339,141 @@ func TestClockGuard(t *testing.T) {
 	c.check()
 	if !c.now().Equal(wall) {
 		t.Fatal("off still guards")
+	}
+}
+
+// Skipping a block today doesn't open the way to deleting it: it stays
+// protected until it would have ended.
+func TestSkippedBlockStaysProtected(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.CoolOffMin = 15 })
+	e.now = time.Date(2026, 10, 6, 10, 45, 0, 0, time.Local)
+	sc := e.upcoming(t, false) // on now, until 12:00
+	if err := e.s.SkipScheduleToday(sc.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.DeleteSchedule(sc.ID, ""); !errors.Is(err, ErrQueued) {
+		t.Fatalf("delete after skipping it: %v", err)
+	}
+	e.s.CancelPending(e.s.PendingChanges()[0].ID)
+	e.now = time.Date(2026, 10, 6, 12, 1, 0, 0, time.Local)
+	if err := e.s.DeleteSchedule(sc.ID, ""); err != nil {
+		t.Fatalf("delete once it would have ended: %v", err)
+	}
+}
+
+// A change to a block that waits doesn't undo a "Skip today" made
+// meanwhile.
+func TestPendingSaveKeepsASkip(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.CoolOffMin = 15 })
+	e.now = time.Date(2026, 10, 6, 10, 45, 0, 0, time.Local)
+	sc := e.upcoming(t, false)
+	shorter := sc
+	shorter.EndMin = 11 * 60
+	if _, err := e.s.SaveSchedule(shorter, ""); !errors.Is(err, ErrQueued) {
+		t.Fatalf("shorter while on: %v", err)
+	}
+	e.now = e.now.Add(time.Minute)
+	if err := e.s.SkipScheduleToday(sc.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.now = e.now.Add(15 * time.Minute)
+	e.s.applyDue(e.now)
+	got, _ := e.s.schedule(sc.ID)
+	if got.EndMin != 11*60 || !slices.Contains(got.Exceptions, "2026-10-06") || got.SkippedAt["2026-10-06"].IsZero() {
+		t.Fatalf("after the change: %+v", got)
+	}
+}
+
+// A change cancelled while it was due isn't made.
+func TestCancelledChangeIsNotMade(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin, st.CoolOffMin = 60, 15 })
+	sc := e.upcoming(t, false)
+	if err := e.s.DeleteSchedule(sc.ID, ""); !errors.Is(err, ErrQueued) {
+		t.Fatal(err)
+	}
+	// The loop read the list before the cancel came.
+	p := e.s.PendingChanges()[0]
+	e.s.st.DeletePending(p.ID)
+	e.now = e.now.Add(15 * time.Minute)
+	e.s.applyDue(e.now) // the list it holds still has the change
+	if _, ok := e.s.schedule(sc.ID); !ok {
+		t.Fatal("deleted after cancelling")
+	}
+}
+
+// Pausing blocking while a focus session blocks doesn't make its blocking
+// weaker to change, nor the session free to stop.
+func TestPausedFocusStaysGuarded(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.ChallengeLen, st.CoolOffMin = 10, 15 })
+	st := e.s.Settings()
+	st.FocusBlockListID = e.games(t).ID
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.s.FocusStart(0)
+	if err := e.s.PauseAll(10, e.unlockFor(t, ActPause)); err != nil {
+		t.Fatal(err)
+	}
+	if !e.s.focusBlocking() {
+		t.Fatal("paused focus isn't blocking")
+	}
+	st = e.s.Settings()
+	st.FocusBlockListID = 0
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("no list while paused: %v", err)
+	}
+	if err := e.s.FocusStop("", ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("stop while paused: %v", err)
+	}
+}
+
+// Turning the watchdog off, asked for before a strict block, waits on
+// while it's protected.
+func TestSystemSettingHeldByAStrictBlock(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.CoolOffMin = 15 })
+	st := e.s.Settings()
+	st.Watchdog = false
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrQueued) {
+		t.Fatal(err)
+	}
+	e.upcoming(t, true) // 10:30
+	e.now = time.Date(2026, 10, 6, 10, 40, 0, 0, time.Local)
+	e.s.applyDue(e.now)
+	if !e.s.Settings().Watchdog {
+		t.Fatal("turned off during a strict block")
+	}
+	e.now = time.Date(2026, 10, 6, 12, 1, 0, 0, time.Local)
+	e.s.applyDue(e.now)
+	if e.s.Settings().Watchdog {
+		t.Fatal("not turned off after the block")
+	}
+}
+
+// A restart of Windows drops the skew even when the uptime has grown past
+// the saved one (Fast Startup, a long session before): the boot ID tells.
+func TestClockGuardNewBoot(t *testing.T) {
+	wall := time.Date(2026, 10, 6, 10, 0, 0, 0, time.Local)
+	boot := uint32(7)
+	c := &clockGuard{wall: func() time.Time { return wall }, uptime: func() time.Duration { return time.Hour },
+		boot: func() (uint32, bool) { return boot, true }}
+	saved := clockState{Wall: wall.Add(-time.Hour), Up: time.Minute, Skew: time.Hour, Boot: 7}
+	c.resume(saved, true)
+	if c.now().Equal(wall) {
+		t.Fatal("same boot: the skew carries on")
+	}
+	boot = 8
+	c2 := &clockGuard{wall: func() time.Time { return wall }, uptime: func() time.Duration { return time.Hour },
+		boot: func() (uint32, bool) { return boot, true }}
+	c2.resume(saved, true)
+	if !c2.now().Equal(wall) {
+		t.Fatal("a new boot keeps the skew")
+	}
+	if c2.state().Boot != 8 {
+		t.Fatal("the boot ID isn't saved")
 	}
 }

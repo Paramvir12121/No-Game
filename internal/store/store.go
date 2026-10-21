@@ -17,6 +17,8 @@ import (
 	"time"
 
 	_ "modernc.org/sqlite"
+
+	"nogame/internal/system"
 )
 
 //go:embed migrations/*.sql
@@ -30,9 +32,10 @@ type Store struct {
 	db *sql.DB
 }
 
-// DefaultPath returns %APPDATA%\NoGame\nogame.db (or the OS equivalent).
+// DefaultPath returns %APPDATA%\NoGame\nogame.db (or the OS equivalent),
+// the folder asked of Windows rather than read from the variable.
 func DefaultPath() (string, error) {
-	dir, err := os.UserConfigDir()
+	dir, err := system.ConfigDir()
 	if err != nil {
 		return "", err
 	}

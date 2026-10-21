@@ -524,6 +524,18 @@ func TestFinishRestoreWhenUndoingFailsToo(t *testing.T) {
 // password and the protection settings stay as they are.
 func TestRestoreKeepsTheProtection(t *testing.T) {
 	from := newDataEnv(t, "From the backup")
+	fst := from.s.Settings()
+	fst.Watchdog, fst.FlowMaxBreakMin = false, 60
+	if err := from.s.applySettings(fst); err != nil {
+		t.Fatal(err)
+	}
+	// A change waiting in the backup, long due by the time it's restored,
+	// and an unlock made then.
+	if _, err := from.st.AddPending(model.PendingChange{Kind: model.PendingSetting, Key: "password", Label: "Remove the password",
+		Payload: `""`, CreatedAt: backupNow, DueAt: backupNow.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	from.unlockFor(t, ActPause)
 	zipPath := filepath.Join(t.TempDir(), "b.zip")
 	if _, err := from.s.Backup(zipPath); err != nil {
 		t.Fatal(err)
@@ -550,7 +562,16 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	}
 	defer st2.Close()
 	got, _ := st2.Settings()
-	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 {
+	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 ||
+		!got.Watchdog || got.FlowMaxBreakMin == 60 {
 		t.Fatalf("protection after the restore: %+v", got)
+	}
+	if ps, _ := st2.PendingChanges(); len(ps) != 0 {
+		t.Fatalf("the backup's waiting changes come back: %+v", ps)
+	}
+	// The unlocks are today's, not the backup's: the set to type stays as
+	// long.
+	if us, _ := st2.UnlocksSince(time.Time{}); len(us) != 1 || us[0].Action != string(ActRestore) {
+		t.Fatalf("unlocks after the restore: %+v", us)
 	}
 }

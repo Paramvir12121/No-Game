@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
+	"nogame/internal/model"
 )
 
 func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCenter(o) }
@@ -211,4 +212,33 @@ func (e *keyEntry) TypedKey(k *fyne.KeyEvent) {
 		return
 	}
 	e.Entry.TypedKey(k)
+}
+
+// strictCloses shows, while strict is ticked, that a strict block always
+// closes a program it blocks (minimizing and notifying are too easy to get
+// round): the action is set to close it and can't be changed.
+func strictCloses(strict *widget.Check, action *widget.Select) {
+	chosen := action.Selected
+	apply := func(on bool) {
+		if on {
+			if action.Selected != actionLabels[model.ActionTerminate] {
+				chosen = action.Selected
+			}
+			action.SetSelected(actionLabels[model.ActionTerminate])
+			action.Disable()
+			return
+		}
+		action.Enable()
+		if chosen != "" {
+			action.SetSelected(chosen)
+		}
+	}
+	prev := strict.OnChanged
+	strict.OnChanged = func(on bool) {
+		apply(on)
+		if prev != nil {
+			prev(on)
+		}
+	}
+	apply(strict.Checked)
 }

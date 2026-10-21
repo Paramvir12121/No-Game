@@ -61,8 +61,14 @@ Function ${UN}StopApp
     MessageBox MB_ICONSTOP "A strict block is active. No-Game can't be updated or removed until it ends."
     Abort
   readable:
-  StrCmp $0 "3" 0 kill
+  StrCmp $0 "3" 0 checked
     MessageBox MB_ICONSTOP "No-Game can't read its database to check for a strict block, so it can't be updated or removed now. The log in $LOCALAPPDATA\NoGame\logs says why."
+    Abort
+  checked:
+  ; Only a clear yes (0) goes on: a crash or a check that couldn't run
+  ; mustn't be a way round a strict block.
+  StrCmp $0 "0" kill 0
+    MessageBox MB_ICONSTOP "No-Game couldn't check for a strict block (code $0), so it can't be updated or removed now. Restart Windows and try again."
     Abort
   kill:
   nsExec::Exec 'taskkill /F /T /IM NoGame.exe'
@@ -77,7 +83,15 @@ Function ${UN}StopApp
     StrCpy $4 $1 $2 $3
     StrCmp $4 "" proxydone
     StrCmp $4 "/nogame.pac" 0 next
-      DeleteRegValue HKCU "${INETSETTINGS}" "AutoConfigURL"
+      ; The script ours replaced (a company's or a VPN's) comes back.
+      ReadRegStr $5 HKCU "Software\NoGame" "WebBlockReplaced"
+      StrCmp $5 "" 0 putback
+        DeleteRegValue HKCU "${INETSETTINGS}" "AutoConfigURL"
+        Goto told
+      putback:
+        WriteRegStr HKCU "${INETSETTINGS}" "AutoConfigURL" $5
+        DeleteRegValue HKCU "Software\NoGame" "WebBlockReplaced"
+      told:
       System::Call 'wininet::InternetSetOptionW(p 0, i 39, p 0, i 0) i'
       System::Call 'wininet::InternetSetOptionW(p 0, i 37, p 0, i 0) i'
       Goto proxydone

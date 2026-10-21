@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -286,15 +287,13 @@ func (s *Service) Unlocks(from time.Time) ([]model.Unlock, error) { return s.st.
 // ---------------------------------------------------------------- the protected window
 
 // protectedSources are the blocks that count as protected now: on, paused,
-// or starting within ProtectLeadMin.
+// skipped today ("Skip today", until the block would have ended: a skip
+// isn't a way round the waits), or starting within ProtectLeadMin.
 func (s *Service) protectedSources() []policy.Source {
 	now := s.now()
 	pol := s.Policy()
 	out := append(append([]policy.Source(nil), pol.Active...), pol.Overridden...)
-	lead := time.Duration(s.Settings().ProtectLeadMin) * time.Minute
-	if lead <= 0 {
-		return out
-	}
+	lead := max(time.Duration(s.Settings().ProtectLeadMin)*time.Minute, 0)
 	seen := map[int64]bool{}
 	for _, src := range out {
 		if src.Kind == model.SourceSchedule {
@@ -305,7 +304,7 @@ func (s *Service) protectedSources() []policy.Source {
 		if seen[sc.ID] {
 			continue
 		}
-		for _, w := range schedule.Windows(sc, now, now.Add(lead)) {
+		for _, w := range schedule.Windows(schedule.Unskipped(sc), now, now.Add(lead)) {
 			if w.End.After(now) {
 				out = append(out, policy.Source{Kind: model.SourceSchedule, ID: sc.ID, Title: sc.Title,
 					Strict: sc.Strict, Until: w.End, ListID: sc.BlockListID, Action: sc.Action})
@@ -377,7 +376,8 @@ var ErrQueued = errors.New("the change waits before it takes effect")
 type Queued struct {
 	Label string
 	Due   time.Time
-	More  int // other changes made with it, waiting too
+	More  int       // other changes made with it, waiting too
+	At    time.Time // when it was asked for (the service's clock)
 }
 
 func (e *Queued) Error() string {
@@ -385,13 +385,14 @@ func (e *Queued) Error() string {
 	if e.More > 0 {
 		s += fmt.Sprintf(" (and %d more)", e.More)
 	}
-	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Protection until then", s, dueText(e.Due))
+	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Protection until then", s, dueText(e.Due, e.At))
 }
 func (e *Queued) Is(target error) bool { return target == ErrQueued }
 
-// dueText says when, for people: at 15:04, or on Mon 15:04 if not today.
-func dueText(t time.Time) string {
-	if stats.StartOfDay(t).Equal(stats.StartOfDay(time.Now())) {
+// dueText says when, for people: at 15:04, or on Mon 15:04 if not the
+// day of now.
+func dueText(t, now time.Time) string {
+	if stats.StartOfDay(t).Equal(stats.StartOfDay(now)) {
 		return "at " + t.Format("15:04")
 	}
 	return "on " + t.Format("Mon 2 Jan, 15:04")
@@ -410,7 +411,7 @@ func (s *Service) later(p model.PendingChange, d time.Duration) error {
 		return err
 	}
 	s.reloadPending()
-	return &Queued{Label: p.Label, Due: p.DueAt}
+	return &Queued{Label: p.Label, Due: p.DueAt, At: now}
 }
 
 // dropPending cancels what waits for the same thing as a change of kind k
@@ -448,7 +449,7 @@ func (s *Service) PendingChanges() []model.PendingChange {
 // CancelPending cancels a change waiting (keeping things as they are needs
 // no unlock).
 func (s *Service) CancelPending(id int64) error {
-	if err := s.st.DeletePending(id); err != nil {
+	if _, err := s.st.DeletePending(id); err != nil {
 		return err
 	}
 	s.reloadPending()
@@ -477,7 +478,14 @@ func (s *Service) applyDue(now time.Time) {
 		if s.heldByStrict(p) {
 			continue
 		}
-		s.st.DeletePending(p.ID)
+		// Taking it off the list first: one cancelled meanwhile is gone.
+		if gone, err := s.st.DeletePending(p.ID); err != nil || !gone {
+			if err != nil {
+				s.log.Error("pending change", "change", p.Label, "err", err)
+			}
+			s.reloadPending()
+			continue
+		}
 		if err := s.applyPending(p); err != nil {
 			s.log.Error("apply pending change", "change", p.Label, "err", err)
 			s.notifier.Notify("A change couldn't be made", p.Label+": "+err.Error())
@@ -498,8 +506,17 @@ func (s *Service) heldByStrict(p model.PendingChange) bool {
 	case model.PendingListSave, model.PendingListDelete:
 		_, strict := s.listProtection(p.Target)
 		return strict
+	case model.PendingSetting:
+		return heldSettings[p.Key] && s.strictProtected()
 	}
 	return false
+}
+
+// heldSettings can't be loosened while a strict block is protected, so a
+// change to them asked for before waits on until it's over.
+var heldSettings = map[string]bool{
+	"autostart": true, "watchdog": true, "poll_seconds": true,
+	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true,
 }
 
 // applyPending makes a change, with no more checks: they were made when it
@@ -514,6 +531,16 @@ func (s *Service) applyPending(p model.PendingChange) error {
 		old, ok := s.schedule(sc.ID)
 		if !ok {
 			return fmt.Errorf("the block was deleted meanwhile")
+		}
+		// A "Skip today" since the change was asked for stays.
+		for d, at := range old.SkippedAt {
+			if !at.Before(p.CreatedAt) && !slices.Contains(sc.Exceptions, d) {
+				sc.Exceptions = append(sc.Exceptions, d)
+				if sc.SkippedAt == nil {
+					sc.SkippedAt = map[string]time.Time{}
+				}
+				sc.SkippedAt[d] = at
+			}
 		}
 		_, err := s.writeSchedule(old, sc)
 		return err
@@ -535,6 +562,8 @@ func (s *Service) applyPending(p model.PendingChange) error {
 	case model.PendingListDelete:
 		return s.removeList(p.Target)
 	case model.PendingSetting:
+		s.setMu.Lock()
+		defer s.setMu.Unlock()
 		st, err := withSetting(s.Settings(), p.Key, json.RawMessage(p.Payload))
 		if err != nil {
 			return err

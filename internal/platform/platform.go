@@ -108,7 +108,13 @@ func ProtectedProcess(exe, imagePath string) bool {
 // on: it is one of Windows' own (see inSystemFolder), it is No-Game itself,
 // or it has a protected name and is where that program is installed.
 func IsProtectedPath(path string) bool {
-	p := normPath(path)
+	p := normPath(longPath(path))
+	// A file's stream (C:\Windows\Tasks:x.exe) or a short name left
+	// unexpanded (TASKS_~1) would get round the folder checks below, and
+	// Windows' own programs have neither.
+	if strings.Contains(p[min(2, len(p)):], ":") || strings.Contains(p, "~") {
+		return false
+	}
 	if inSystemFolder(p) || isSelf(p) {
 		return true
 	}
@@ -281,13 +287,30 @@ func originalExe(v string) string {
 // read once while any copy of it runs (a browser starts dozens). It keeps
 // only what the latest snapshot saw, so it doesn't grow.
 type originalNames struct {
-	path func(pid uint32) string  // a process's full path, "" if unknown
-	read func(path string) string // a file's original name (originalExe), "" if none
+	path func(pid uint32) string     // a process's full path, "" if unknown
+	read func(path string) string    // a file's original name (originalExe), "" if none
+	stat func(path string) fileStamp // when the file last changed; nil: not checked
 
 	mu     sync.Mutex
 	byProc map[procKey]procFile
-	byPath map[string]string // lower-case path → original name
+	byPath map[string]pathInfo // lower-case path → what was read there
 }
+
+// fileStamp tells a file from another put at the same path since: a
+// running program's file can be renamed, and another copied in its place.
+type fileStamp struct {
+	mod  time.Time
+	size int64
+}
+
+type pathInfo struct {
+	original string
+	stamp    fileStamp
+}
+
+// pathTries is how many snapshots a process whose path can't be read is
+// asked again: reading it can fail while the process is starting.
+const pathTries = 5
 
 // procKey names a process across snapshots. Windows reuses PIDs, but
 // seldom for a process with the same parent and name.
@@ -296,34 +319,56 @@ type procKey struct {
 	exe       string
 }
 
-type procFile struct{ path, original string }
+type procFile struct {
+	path, original string
+	tries          int // snapshots its path was asked for
+}
 
 func (c *originalNames) fill(procs []Proc) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	byProc := make(map[procKey]procFile, len(procs))
-	byPath := make(map[string]string, len(c.byPath))
+	byPath := make(map[string]pathInfo, len(c.byPath))
 	for i := range procs {
 		p := &procs[i]
 		k := procKey{p.PID, p.PPID, p.Exe}
 		f, seen := c.byProc[k]
-		if !seen {
-			// A process that can't be opened is not asked again.
+		// One that couldn't be opened is asked again a few times.
+		if !seen || (f.path == "" && f.tries < pathTries) {
+			f.tries++
 			f.path = strings.ToLower(c.path(p.PID))
 			if f.path != "" {
-				var known bool
-				if f.original, known = byPath[f.path]; !known {
-					if f.original, known = c.byPath[f.path]; !known {
-						f.original = c.read(f.path)
-					}
+				var stamp fileStamp
+				if c.stat != nil {
+					stamp = c.stat(f.path)
 				}
+				info, known := byPath[f.path]
+				if !known {
+					info, known = c.byPath[f.path]
+				}
+				if !known || info.stamp != stamp {
+					info = pathInfo{original: c.read(f.path), stamp: stamp}
+				}
+				f.original = info.original
+				byPath[f.path] = info
 			}
 		}
 		if f.path != "" {
-			byPath[f.path] = f.original
+			if _, ok := byPath[f.path]; !ok {
+				byPath[f.path] = c.byPath[f.path]
+			}
 		}
 		byProc[k] = f
 		p.Original = f.original
 	}
 	c.byProc, c.byPath = byProc, byPath
+}
+
+// statFile is a file's fileStamp (zero if it can't be read).
+func statFile(path string) fileStamp {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return fileStamp{}
+	}
+	return fileStamp{mod: fi.ModTime(), size: fi.Size()}
 }

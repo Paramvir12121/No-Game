@@ -122,6 +122,9 @@ type Service struct {
 	// colour (read, change, save, delete files) one step: copies finish
 	// on other goroutines.
 	bgMu sync.Mutex
+	// setMu makes each settings save one step, against a waiting setting
+	// coming due on the loop: neither undoes the other.
+	setMu sync.Mutex
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -713,6 +716,8 @@ func (s *Service) Settings() model.Settings {
 // tuning of all this (lead, waits, the set's length, the reason) changes
 // freely for now, to try it out.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
 	st.Sanitize()
 	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
@@ -893,8 +898,11 @@ func (s *Service) applySettings(st model.Settings) error {
 	return nil
 }
 
+// focusBlocking reports whether the timer's phase blocks, or would if
+// blocking weren't paused (a pause doesn't make it weaker to change).
 func (s *Service) focusBlocking() bool {
-	for _, src := range s.Policy().Active {
+	pol := s.Policy()
+	for _, src := range append(append([]policy.Source(nil), pol.Active...), pol.Overridden...) {
 		if src.Kind == model.SourceFocus {
 			return true
 		}

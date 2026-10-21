@@ -1010,6 +1010,7 @@ func (p *dashPage) focusNowDialog() {
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
 	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
+	strictCloses(strict, action)
 	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Block", lists.sel),
 		widget.NewFormItem("Minutes", mins),

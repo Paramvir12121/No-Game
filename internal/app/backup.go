@@ -318,26 +318,36 @@ func (s *Service) CanRestore(token string) error {
 }
 
 // protectionKeys are the settings a restore keeps as they are now: an old
-// backup can't take the password away or loosen the protection.
+// backup can't take the password away or loosen the protection, blocking's
+// limits or what keeps No-Game running.
 var protectionKeys = []string{"password", "require_password", "allow_overrides", "max_override_min",
 	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
-	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words"}
+	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words", "clock_guard",
+	"autostart", "watchdog", "poll_seconds",
+	"flow_max_break_min", "flow_earn_every_min", "flow_min_focus_min", "flow_long_break_min",
+	"flow_long_after_min", "flow_keep_hours"}
 
-// keepProtection reads the protection settings of the database at p, and
-// returns a function that writes them into the database there after the
-// swap (nothing to keep if it can't be read).
+// keepProtection reads the protection of the database at p (its settings,
+// the unlocks so far and the clock guard's record), and returns a function
+// that writes it into the database there after the swap (nothing to keep
+// if it can't be read). The changes waiting in the backup are dropped:
+// long due, they would all be made at once; those waiting now are for
+// blocks and lists the backup numbers differently, so they go too.
 func keepProtection(p string) func() error {
+	none := func() error { return nil }
 	if _, err := os.Stat(p); err != nil {
-		return func() error { return nil }
+		return none
 	}
 	st, err := store.Open(p)
 	if err != nil {
-		return func() error { return nil }
+		return none
 	}
 	cur, err := st.Settings()
+	unlocks, uerr := st.UnlocksSince(time.Time{})
+	clock, clockOK, cerr := st.GetKV(kvClock)
 	st.Close()
-	if err != nil {
-		return func() error { return nil }
+	if err != nil || uerr != nil || cerr != nil {
+		return none
 	}
 	keep := settingsMap(cur)
 	return func() error {
@@ -355,7 +365,19 @@ func keepProtection(p string) func() error {
 				return err
 			}
 		}
-		return st.SaveSettings(got)
+		if err := st.SaveSettings(got); err != nil {
+			return err
+		}
+		if err := st.ClearPending(); err != nil {
+			return err
+		}
+		if err := st.ReplaceUnlocks(unlocks); err != nil {
+			return err
+		}
+		if clockOK {
+			return st.SetKV(kvClock, clock)
+		}
+		return nil
 	}
 }
 

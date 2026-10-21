@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"time"
 
 	"nogame/internal/model"
@@ -38,10 +39,38 @@ func (s *Store) PendingChanges() ([]model.PendingChange, error) {
 	return out, rows.Err()
 }
 
-// DeletePending removes a waiting change (applied or cancelled).
-func (s *Store) DeletePending(id int64) error {
-	_, err := s.db.Exec(`DELETE FROM pending_changes WHERE id = ?`, id)
+// DeletePending removes a waiting change (applied or cancelled), and
+// reports whether it was there.
+func (s *Store) DeletePending(id int64) (bool, error) {
+	res, err := s.db.Exec(`DELETE FROM pending_changes WHERE id = ?`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
+// ClearPending drops every waiting change.
+func (s *Store) ClearPending() error {
+	_, err := s.db.Exec(`DELETE FROM pending_changes`)
 	return err
+}
+
+// ReplaceUnlocks makes us the only unlocks recorded (a restore keeps the ones
+// made since the backup).
+func (s *Store) ReplaceUnlocks(us []model.Unlock) error {
+	return s.tx(func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`DELETE FROM unlocks`); err != nil {
+			return err
+		}
+		for _, u := range us {
+			if _, err := tx.Exec(`INSERT INTO unlocks (at, action, label, reason) VALUES (?, ?, ?, ?)`,
+				u.At.Unix(), u.Action, u.Label, u.Reason); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 // AddUnlock records an unlock.

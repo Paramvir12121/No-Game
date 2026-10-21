@@ -52,6 +52,10 @@ func (winProxy) Current() (string, error) {
 const (
 	appKey         = `Software\NoGame`
 	installedValue = "WebBlockInstalled"
+	// replacedValue is the script ours was put over (a company's or a
+	// VPN's, set since ours was there first): it is put back when blocking
+	// ends.
+	replacedValue = "WebBlockReplaced"
 )
 
 func (winProxy) InstalledBefore() bool {
@@ -87,8 +91,11 @@ func (winProxy) install(pacURL string, reclaim bool) (Upstream, error) {
 		return Upstream{}, err
 	}
 	defer k.Close()
-	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) && !reclaim {
-		return Upstream{}, ErrConflict
+	if cur, _, err := k.GetStringValue("AutoConfigURL"); err == nil && cur != "" && !ours(cur) {
+		if !reclaim {
+			return Upstream{}, ErrConflict
+		}
+		rememberReplaced(cur)
 	}
 	// A manual proxy stays on under the script: Windows only uses it for
 	// what the script says, so the script carries it on, with its bypass
@@ -116,11 +123,45 @@ func (winProxy) Uninstall() error {
 	if err != nil || !ours(cur) {
 		return nil // nothing of ours to remove
 	}
-	if err := k.DeleteValue("AutoConfigURL"); err != nil {
+	// The script ours replaced comes back; with none, the setting goes.
+	if prev := takeReplaced(); prev != "" {
+		err = k.SetStringValue("AutoConfigURL", prev)
+	} else {
+		err = k.DeleteValue("AutoConfigURL")
+	}
+	if err != nil {
 		return err
 	}
 	notify()
 	return nil
+}
+
+// rememberReplaced keeps the script ours is put over (the first one, if
+// ours replaces several in turn: a later one may be a trick).
+func rememberReplaced(url string) {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, appKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	if v, _, err := k.GetStringValue(replacedValue); err != nil || v == "" {
+		k.SetStringValue(replacedValue, url)
+	}
+}
+
+// takeReplaced returns the script ours replaced, and forgets it.
+func takeReplaced() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(replacedValue)
+	if err != nil {
+		return ""
+	}
+	k.DeleteValue(replacedValue)
+	return v
 }
 
 // notify tells running programs that the proxy settings changed.

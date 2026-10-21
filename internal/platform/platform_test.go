@@ -246,9 +246,17 @@ func TestOriginalNamesCache(t *testing.T) {
 	}
 	snap(1, 2, 3, 4)
 	for pid, n := range opened {
-		if n != 1 {
-			t.Errorf("pid %d opened %d times", pid, n)
+		if want := map[bool]int{true: 2, false: 1}[pid == 4]; n != want {
+			t.Errorf("pid %d opened %d times, want %d", pid, n, want)
 		}
+	}
+	// One that can't be opened is asked a few times (it may be starting),
+	// then left.
+	for i := 0; i < pathTries+3; i++ {
+		snap(1, 2, 3, 4)
+	}
+	if opened[4] != pathTries {
+		t.Errorf("pid 4 asked %d times, want %d", opened[4], pathTries)
 	}
 	if read[`c:\chrome\chrome.exe`] != 1 || read[`c:\games\renamed.exe`] != 1 {
 		t.Errorf("files read %v", read)
@@ -267,5 +275,42 @@ func TestOriginalNamesCache(t *testing.T) {
 	paths[5] = `C:\Games\Renamed.exe`
 	if got := snap(5); got[0].Original != "game.exe" {
 		t.Errorf("reused PID: %+v", got)
+	}
+}
+
+// A program file replaced at the same path while a copy runs (renamed away,
+// another copied in) is read again, not taken for the one before.
+func TestOriginalNamesNewFileAtThePath(t *testing.T) {
+	paths := map[uint32]string{1: `C:\Games\decoy.exe`}
+	stamps := map[string]fileStamp{`c:\games\decoy.exe`: {size: 1}}
+	originals := map[string]string{`c:\games\decoy.exe`: "notepad.exe"}
+	c := originalNames{
+		path: func(pid uint32) string { return paths[pid] },
+		read: func(p string) string { return originals[p] },
+		stat: func(p string) fileStamp { return stamps[p] },
+	}
+	c.fill([]Proc{{PID: 1, Exe: "decoy.exe"}})
+	// The decoy's file is renamed away and the game copied to its path.
+	paths[2] = paths[1]
+	stamps[`c:\games\decoy.exe`] = fileStamp{size: 2}
+	originals[`c:\games\decoy.exe`] = "game.exe"
+	procs := []Proc{{PID: 1, Exe: "decoy.exe"}, {PID: 2, Exe: "decoy.exe"}}
+	c.fill(procs)
+	if procs[1].Original != "game.exe" {
+		t.Fatalf("the new file: %q", procs[1].Original)
+	}
+}
+
+// A file's stream, or a short name, doesn't pass for one of Windows' own.
+func TestProtectedPathTricks(t *testing.T) {
+	defer SetWindowsFolder(`C:\Windows`)()
+	for _, p := range []string{`C:\Windows\Tasks:x.exe`, `C:\Windows\System32\Tasks:x.exe`,
+		`C:\Windows\System32\TASKS_~1\x.exe`, `C:\Windows\Microsoft.NET\TEMPOR~1\x.exe`} {
+		if IsProtectedPath(p) {
+			t.Errorf("%s counts as Windows' own", p)
+		}
+	}
+	if !IsProtectedPath(`C:\Windows\System32\notepad.exe`) {
+		t.Error("notepad")
 	}
 }

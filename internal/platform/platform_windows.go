@@ -65,6 +65,25 @@ var osFolders = sync.OnceValue(func() folders {
 var originals = originalNames{
 	path: func(pid uint32) string { p, _ := (Windows{}).ImagePath(pid); return p },
 	read: originalName,
+	stat: statFile,
+}
+
+// longPath expands short (8.3) names in path ("TASKS_~1" → "Tasks"), as
+// the folder checks compare long names; path as it is if that fails.
+func longPath(path string) string {
+	if !strings.Contains(path, "~") {
+		return path
+	}
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		return path
+	}
+	buf := make([]uint16, windows.MAX_LONG_PATH)
+	n, err := windows.GetLongPathName(p, &buf[0], uint32(len(buf)))
+	if err != nil || n == 0 || int(n) > len(buf) {
+		return path
+	}
+	return windows.UTF16ToString(buf[:n])
 }
 
 // Snapshot uses one CreateToolhelp32Snapshot call; no child process is
@@ -113,7 +132,10 @@ func originalName(path string) string {
 	langs = append(langs, "040904b0", "040904e4")
 	for _, field := range []string{"OriginalFilename", "InternalName"} {
 		for _, l := range langs {
-			if v := verString(block, `\StringFileInfo\`+l+`\`+field); v != "" {
+			v := verString(block, `\StringFileInfo\`+l+`\`+field)
+			// An internal name counts only as a file name: a bare word
+			// ("Launcher", "Game") would make a rule for it catch others.
+			if v != "" && (field == "OriginalFilename" || strings.HasSuffix(strings.ToLower(v), ".exe")) {
 				return originalExe(v)
 			}
 		}

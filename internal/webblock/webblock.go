@@ -240,9 +240,6 @@ func (b *Blocker) update(sites map[string]bool) (tell func()) {
 			up, err = r.Reclaim(want)
 		}
 	}
-	if tampered {
-		b.log.Warn("webblock: something else changed the proxy setting; restoring it", "found", found)
-	}
 	if err != nil {
 		if b.err == nil || b.err.Error() != err.Error() {
 			b.log.Warn("webblock: install", "err", err)
@@ -253,15 +250,18 @@ func (b *Blocker) update(sites map[string]bool) (tell func()) {
 		return nil
 	}
 	b.url, b.upstream, b.err, b.installed, b.owned = want, up, nil, true, true
-	b.log.Info("webblock: on", "sites", len(sites), "upstream", up.Server, "bypass", up.Bypass)
 	if !tampered {
+		b.log.Info("webblock: on", "sites", len(sites), "upstream", up.Server, "bypass", up.Bypass)
 		return nil
 	}
+	// A program that keeps setting its own script (a VPN client) is put
+	// right every few seconds: said once a minute, in the log too.
 	b.tampered = time.Now()
 	if b.tampered.Sub(b.told) < time.Minute {
 		return nil
 	}
 	b.told = b.tampered
+	b.log.Warn("webblock: something else changed the proxy setting; restoring it", "found", found)
 	f := b.onTamper
 	return func() { f(found) }
 }
