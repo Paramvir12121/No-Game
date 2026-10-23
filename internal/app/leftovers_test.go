@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"nogame/internal/model"
 )
 
 // Leftovers of earlier runs go at start: temporary songs, and songs,
@@ -106,5 +108,79 @@ func TestCleanLeftovers(t *testing.T) {
 	empty.cleanLeftovers(context.Background())
 	if got := list(music); got != "0123456789abcdef.mp3" {
 		t.Errorf("empty library: %s", got)
+	}
+}
+
+// While a damaged database is set aside (it may be recovered, and still
+// refers to them), songs and backgrounds nothing in the new one refers to
+// are kept; temporary songs still go. Once it is gone, they go too.
+func TestCleanLeftoversKeepsWhatASetAsideDatabaseUses(t *testing.T) {
+	s := musicService(t)
+	if _, err := s.st.AddMusicTrack(model.MusicTrack{Title: "New", File: "aaaaaaaaaaaaaaaa.mp3", Hash: "a"}); err != nil {
+		t.Fatal(err)
+	}
+	img := filepath.Join(t.TempDir(), "room.png")
+	f, _ := os.Create(img)
+	png.Encode(f, image.NewNRGBA(image.Rect(0, 0, 8, 8)))
+	f.Close()
+	if err := s.SetBackground(img); err != nil {
+		t.Fatal(err)
+	}
+	music, bgs := s.MusicDir(), filepath.Join(s.dataDir, "backgrounds")
+	os.MkdirAll(music, 0o755)
+	old := time.Now().Add(-time.Hour)
+	put := func(p string) {
+		t.Helper()
+		if err := os.WriteFile(p, []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		os.Chtimes(p, old, old)
+	}
+	song, cover := filepath.Join(music, "0123456789abcdef.mp3"), filepath.Join(music, "0123456789abcdef.jpg")
+	bg, temp := filepath.Join(bgs, "background-1.jpg"), filepath.Join(music, ".adding-1.wav")
+	for _, p := range []string{song, cover, bg, temp} {
+		put(p)
+	}
+	aside := filepath.Join(s.dataDir, "nogame.db.damaged-20261021-153000")
+	put(aside)
+
+	s.cleanLeftovers(context.Background())
+	for _, p := range []string{song, cover, bg} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s removed while a damaged database is set aside", filepath.Base(p))
+		}
+	}
+	if _, err := os.Stat(temp); !os.IsNotExist(err) {
+		t.Error("a temporary song is never in a database: it goes")
+	}
+
+	os.Remove(aside)
+	s.cleanLeftovers(context.Background())
+	for _, p := range []string{song, cover, bg} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s kept once the damaged database is gone", filepath.Base(p))
+		}
+	}
+}
+
+// With no background in the settings, the backgrounds are left alone, as
+// the songs of an empty library are: the database may have been replaced.
+func TestCleanLeftoversWithNoBackgroundSet(t *testing.T) {
+	s := musicService(t)
+	bgs := filepath.Join(s.dataDir, "backgrounds")
+	os.MkdirAll(bgs, 0o755)
+	old := time.Now().Add(-time.Hour)
+	var files []string
+	for _, name := range []string{"background-1.jpg", "video-2.mp4", "video-2.jpg"} {
+		p := filepath.Join(bgs, name)
+		os.WriteFile(p, []byte("x"), 0o644)
+		os.Chtimes(p, old, old)
+		files = append(files, p)
+	}
+	s.cleanLeftovers(context.Background())
+	for _, p := range files {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s removed with no background set", filepath.Base(p))
+		}
 	}
 }

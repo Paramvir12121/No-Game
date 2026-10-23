@@ -27,6 +27,11 @@ type fakeProxy struct {
 	installs int
 	before   bool // our script was in the setting in an earlier run
 	reclaims int
+	// restores makes Uninstall put back the script Reclaim replaced, as
+	// winProxy does, and remember it for Restored.
+	restores bool
+	replaced string
+	restored string
 }
 
 func (f *fakeProxy) Install(u string) (Upstream, error) {
@@ -42,6 +47,14 @@ func (f *fakeProxy) set(u string) (Upstream, error) {
 	if f.fail != nil {
 		return Upstream{}, f.fail
 	}
+	switch {
+	case !f.restores:
+	case f.url == "":
+		f.replaced = ""
+	case !strings.Contains(f.url, "/nogame.pac") && f.replaced == "":
+		f.replaced = f.url
+	}
+	f.restored = "" // ours is there now
 	f.url = u
 	f.installs++
 	f.before = true
@@ -57,11 +70,20 @@ func (f *fakeProxy) Reclaim(u string) (Upstream, error) {
 
 func (f *fakeProxy) InstalledBefore() bool    { f.mu.Lock(); defer f.mu.Unlock(); return f.before }
 func (f *fakeProxy) Current() (string, error) { f.mu.Lock(); defer f.mu.Unlock(); return f.url, nil }
+func (f *fakeProxy) Restored() string         { f.mu.Lock(); defer f.mu.Unlock(); return f.restored }
 func (f *fakeProxy) Uninstall() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if strings.Contains(f.url, "/nogame.pac") {
-		f.url = ""
+	if !strings.Contains(f.url, "/nogame.pac") {
+		f.replaced = ""
+		if f.url != f.restored {
+			f.restored = ""
+		}
+		return nil
+	}
+	f.url = ""
+	if f.restores {
+		f.url, f.restored, f.replaced = f.replaced, f.replaced, ""
 	}
 	return nil
 }
@@ -289,6 +311,61 @@ func TestScriptReplacedWhileNotRunning(t *testing.T) {
 	b.Stop()
 	if u, _ := fp.Current(); u != "" {
 		t.Fatalf("Stop leaves %q", u)
+	}
+}
+
+// The script ours was put over goes back when blocking ends. Finding it
+// at the next start isn't tampering: No-Game put it back itself. Another
+// script then, or that one put in place of ours during a block, is.
+func TestScriptPutBackIsNotTampering(t *testing.T) {
+	const vpn = "http://127.0.0.1:9/vpn.pac"
+	fp := &fakeProxy{url: vpn, before: true, restores: true}
+	// run starts the app, blocks a site (calling during, if given, while
+	// it blocks) and quits. It returns what the app said was changed.
+	run := func(during func(b *Blocker)) (told []string, tampered bool) {
+		t.Helper()
+		b := New(fp, nil, nil)
+		b.OnTamper(func(found string) { told = append(told, found) })
+		if err := b.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(b.Stop)
+		b.Update(map[string]bool{"x.com": true})
+		if u, _ := fp.Current(); !strings.Contains(u, "/nogame.pac") {
+			t.Fatalf("not blocking: setting %q", u)
+		}
+		if during != nil {
+			during(b)
+		}
+		tampered = !b.Status().Tampered.IsZero()
+		b.Stop()
+		if u, _ := fp.Current(); u != vpn && u != "http://127.0.0.1:9/other.pac" {
+			t.Fatalf("Stop leaves %q", u)
+		}
+		return told, tampered
+	}
+	// Put over ours since it was there: reported, as before.
+	if told, tampered := run(nil); len(told) != 1 || told[0] != vpn || !tampered {
+		t.Fatalf("first run: told %q", told)
+	}
+	for i := 2; i <= 3; i++ {
+		if told, tampered := run(nil); len(told) != 0 || tampered {
+			t.Fatalf("run %d: the script No-Game put back is reported: told %q", i, told)
+		}
+	}
+	// Put in place of ours while blocking: reported, whichever it is.
+	told, tampered := run(func(b *Blocker) {
+		fp.setURL(vpn)
+		b.lastCheck = b.lastCheck.Add(-time7s())
+		b.Update(map[string]bool{"x.com": true})
+	})
+	if len(told) != 1 || told[0] != vpn || !tampered {
+		t.Fatalf("changed while blocking: told %q", told)
+	}
+	// Another script set while the app wasn't running: reported.
+	fp.setURL("http://127.0.0.1:9/other.pac")
+	if told, tampered := run(nil); len(told) != 1 || told[0] != "http://127.0.0.1:9/other.pac" || !tampered {
+		t.Fatalf("another script: told %q", told)
 	}
 }
 
