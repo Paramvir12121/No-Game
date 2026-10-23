@@ -240,16 +240,14 @@ func styleRow(bg *canvas.Rectangle, current, held bool) {
 }
 
 // dropRange is where a held task may go: among its own group. The list
-// shows today's daily tasks first, then the open to-dos, then those done
-// today, whatever the saved order, so a task dropped in another group
-// would jump back after the drop.
+// shows today's daily tasks first, then the to-dos (open ones and those
+// done today together, in the saved order), whatever the saved order of
+// daily tasks and to-dos, so a task dropped in the other group would jump
+// back after the drop.
 func (p *dashPage) dropRange(id int64) (first, last int) {
 	group := func(it app.ChecklistItem) int {
-		switch {
-		case it.Task.Daily():
+		if it.Task.Daily() {
 			return 0
-		case it.Done:
-			return 2
 		}
 		return 1
 	}

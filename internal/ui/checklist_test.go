@@ -339,7 +339,7 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 	all, _ := u.svc.Tasks()
 	alpha := all[0]
 	ed := u.tasks.stepsEditor(alpha.ID)
-	entry := findAll[*widget.Entry](ed)[0]
+	entry := findAll[*keyEntry](ed)[0]
 	entry.OnSubmitted("Read")
 	entry.OnSubmitted("Summarise")
 	if steps, _ := u.svc.Subtasks(alpha.ID); len(steps) != 2 {
@@ -762,5 +762,135 @@ func TestHomeDropStaysInItsGroup(t *testing.T) {
 	}
 	if titles(d) != "Gym,Stretch,Charlie,Alpha,Bravo" {
 		t.Fatalf("after the drop: %s", titles(d))
+	}
+}
+
+// dragRow picks up row i of l by its middle, moves it by dy and drops it.
+// It returns the order shown while the row is held (each row's key named
+// by name).
+func dragRow(l *sortable, i int, dy float32, name func(key int64) string) string {
+	rowH := l.rows.Objects[0].Size().Height
+	s := findAll[*sortSurface](l.rows.Objects[i])[0]
+	s.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
+	s.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, dy)})
+	var during []string
+	for _, o := range l.rows.Objects {
+		during = append(during, name(findAll[*sortSurface](o)[0].key))
+	}
+	s.DragEnd()
+	return strings.Join(during, ",")
+}
+
+// savedOrder is the titles of all tasks in their saved order.
+func savedOrder(t *testing.T, u *UI) string {
+	t.Helper()
+	all, err := u.svc.Tasks()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var s []string
+	for _, task := range all {
+		s = append(s, task.Title)
+	}
+	return strings.Join(s, ",")
+}
+
+// Home lists the to-dos done today among the open ones, struck through,
+// in the saved order: they are dragged among them as one group.
+func TestHomeDoneTodosReorderWithTheOpenOnes(t *testing.T) {
+	u, d := newChecklistUI(t)
+	alpha := d.items[0].Task
+	if err := u.svc.CompleteTask(alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	d.refresh()
+	if titles(d) != "Alpha,Bravo,Charlie" || !d.items[0].Done {
+		t.Fatalf("start %s", titles(d))
+	}
+	name := func(key int64) string {
+		for _, it := range d.items {
+			if it.Task.ID == key {
+				return it.Task.Title
+			}
+		}
+		return "?"
+	}
+	rowH := d.sort.rows.Objects[0].Size().Height
+	// Alpha, done, moves down past Bravo.
+	if during := dragRow(d.sort, 0, rowH+8, name); during != "Bravo,Alpha,Charlie" {
+		t.Fatalf("Alpha held past Bravo: %s", during)
+	}
+	if titles(d) != "Bravo,Alpha,Charlie" {
+		t.Fatalf("after the drop: %s", titles(d))
+	}
+	// Charlie, open, goes above Alpha, done, to the top.
+	if during := dragRow(d.sort, 2, -10*rowH, name); during != "Charlie,Bravo,Alpha" {
+		t.Fatalf("Charlie held at the top: %s", during)
+	}
+	if titles(d) != "Charlie,Bravo,Alpha" || savedOrder(t, u) != "Charlie,Bravo,Alpha" {
+		t.Fatalf("after the drop: %s, saved %s", titles(d), savedOrder(t, u))
+	}
+}
+
+// With "Show completed", the Tasks page lists the open to-dos, then the
+// completed ones: an open one is dragged among the open ones only, and a
+// completed one stays put, its place in the saved order kept.
+func TestTasksPageDragKeepsCompletedApart(t *testing.T) {
+	u, _ := newChecklistUI(t)
+	if _, err := u.svc.QuickAdd("Delta"); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := u.svc.Tasks()
+	alpha := all[0]
+	if err := u.svc.CompleteTask(alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	u.showPage(pageTasks) // laid out in the window, to drag on
+	p := u.tasks
+	p.view.SetSelected(viewTodos)
+	p.showDone.SetChecked(true)
+	order := func() string {
+		var s []string
+		for _, task := range p.shown {
+			s = append(s, task.Title)
+		}
+		return strings.Join(s, ",")
+	}
+	if order() != "Bravo,Charlie,Delta,Alpha" {
+		t.Fatalf("start %s", order())
+	}
+	name := func(key int64) string {
+		for _, task := range p.shown {
+			if task.ID == key {
+				return task.Title
+			}
+		}
+		return "?"
+	}
+	rowH := p.sort.rows.Objects[0].Size().Height
+	// Bravo, dragged to the very bottom, stops above the completed Alpha.
+	if during := dragRow(p.sort, 0, 10*rowH, name); during != "Charlie,Delta,Bravo,Alpha" {
+		t.Fatalf("Bravo held at the bottom: %s", during)
+	}
+	if order() != "Charlie,Delta,Bravo,Alpha" {
+		t.Fatalf("after the drop: %s", order())
+	}
+	if got := savedOrder(t, u); got != "Alpha,Charlie,Delta,Bravo" {
+		t.Fatalf("Alpha keeps its saved place: %s", got)
+	}
+	// Alpha, completed, can't be moved up among the open ones.
+	if during := dragRow(p.sort, 3, -10*rowH, name); during != "Charlie,Delta,Bravo,Alpha" {
+		t.Fatalf("Alpha held at the top: %s", during)
+	}
+	if order() != "Charlie,Delta,Bravo,Alpha" || savedOrder(t, u) != "Alpha,Charlie,Delta,Bravo" {
+		t.Fatalf("after the drop: %s, saved %s", order(), savedOrder(t, u))
+	}
+	// Opened again, it is back where it was.
+	if err := u.svc.ReopenTask(alpha.ID); err != nil {
+		t.Fatal(err)
+	}
+	p.refresh()
+	if order() != "Alpha,Charlie,Delta,Bravo" {
+		t.Fatalf("reopened: %s", order())
 	}
 }

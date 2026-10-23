@@ -48,7 +48,7 @@ func TestCalendarPage(t *testing.T) {
 		t.Fatalf("dialog %q", title)
 	}
 	var times []string
-	for _, e := range deepFind[*widget.Entry](top) {
+	for _, e := range deepFind[*keyEntry](top) {
 		if strings.Contains(e.Text, ":") {
 			times = append(times, e.Text)
 		}
@@ -276,8 +276,8 @@ func TestBlockDialogPickers(t *testing.T) {
 		}
 	}
 	top := u.w.Canvas().Overlays().Top()
-	var dates, times []*widget.Entry
-	for _, e := range deepFind[*widget.Entry](top) {
+	var dates, times []*keyEntry
+	for _, e := range deepFind[*keyEntry](top) {
 		if b, ok := e.ActionItem.(*widget.Button); ok {
 			if b.Icon == theme.CalendarIcon() {
 				dates = append(dates, e)

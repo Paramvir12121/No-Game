@@ -136,6 +136,12 @@ func eachEntry(o fyne.CanvasObject, f func(*widget.Entry)) {
 		f(&x.Entry)
 	case *widget.DateEntry:
 		f(&x.Entry)
+	case *keyEntry:
+		f(&x.Entry)
+	case *keySelectEntry:
+		f(&x.Entry)
+	case *keyDateEntry:
+		f(&x.Entry)
 	case *noPasteEntry:
 		f(&x.Entry)
 	case *fyne.Container:
@@ -160,7 +166,8 @@ func firstField(o fyne.CanvasObject) fyne.Focusable {
 			return
 		}
 		switch x := o.(type) {
-		case *widget.Entry, *widget.SelectEntry, *widget.DateEntry, *noPasteEntry:
+		case *widget.Entry, *widget.SelectEntry, *widget.DateEntry,
+			*keyEntry, *keySelectEntry, *keyDateEntry, *noPasteEntry:
 			if d, ok := o.(fyne.Disableable); ok && d.Disabled() {
 				return
 			}
@@ -235,7 +242,8 @@ func (m *modal) Hide() {
 }
 
 // typedKey answers the dialog from the keyboard. A text field with the
-// focus gets the keys itself (Enter there is set up in newModal).
+// focus gets the keys itself: it passes Esc on to here (see keyEntry),
+// and Enter there is set up in newModal.
 func (m *modal) typedKey(e *fyne.KeyEvent) {
 	switch e.Name {
 	case fyne.KeyEscape:

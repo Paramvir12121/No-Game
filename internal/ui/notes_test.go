@@ -264,6 +264,39 @@ func TestEmptyNotesAreNotKept(t *testing.T) {
 	}
 }
 
+// A note erased and then put in the trash is simply gone: no error, and
+// nothing in the trash to undo.
+func TestTrashingAnErasedNote(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	p := u.notes
+	u.showPage(pageNotes)
+	test.Tap(p.newBtn)
+	test.Type(p.body, "x")
+	id := p.ed.id
+	if id == 0 {
+		t.Fatal("written in: a note")
+	}
+	p.body.SetText("")
+	test.Tap(p.delBtn)
+	if top := u.w.Canvas().Overlays().Top(); top != nil {
+		var said []string
+		for _, l := range deepFind[*widget.Label](top) {
+			said = append(said, l.Text)
+		}
+		t.Fatalf("no dialog should show: %q", said)
+	}
+	if _, err := u.svc.Note(id); err == nil {
+		t.Fatal("the erased note should be gone")
+	}
+	if got := noteNames(t, u); len(got) != 0 || p.ed.id != 0 || p.editor.Visible() {
+		t.Fatalf("left: %v, open %d", got, p.ed.id)
+	}
+	if len(u.toast.pending) != 0 {
+		t.Fatalf("nothing to undo: %q", u.toast.msg.Text)
+	}
+}
+
 // The editor's line: "Edited …" for how long ago, the dates in full in
 // its tooltip; "Saved" fades a moment after saving.
 func TestNoteMetaAndStatus(t *testing.T) {
