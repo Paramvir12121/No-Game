@@ -49,7 +49,8 @@ func TestChallenge(t *testing.T) {
 		t.Fatalf("quit: %d characters, want twice as many", len(q.Text))
 	}
 	ch := e.s.NewChallenge(ActPause)
-	if _, err := e.s.Unlock(ActPause, "", ch.Text[:19]+"#", "", ""); !errors.Is(err, ErrMistyped) {
+	// The last character typed wrong: 0 is never in a set (a look-alike).
+	if _, err := e.s.Unlock(ActPause, "", ch.Text[:19]+"0", "", ""); !errors.Is(err, ErrMistyped) {
 		t.Fatalf("mistyped: %v", err)
 	}
 	if _, err := e.s.Unlock(ActPause, "", ch.Text, "", ""); !errors.Is(err, ErrMistyped) {
