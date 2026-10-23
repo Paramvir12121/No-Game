@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 )
 
@@ -34,11 +35,18 @@ var (
 // refused while the file was open, a save that failed after the file was
 // written). It is careful: only files the app names itself, in those
 // folders, none younger than leftoverMinAge, no links. While the library
-// is empty its songs are left alone: the database may have been replaced,
-// and the files are then all that is left of them.
+// is empty its songs are left alone, and while the settings name no
+// background the backgrounds are: the database may have been replaced,
+// and the files are then all that is left of them. So are both while a
+// damaged database is set aside (store.SetAside), which still refers to
+// them: only songs being copied in go then.
 func (s *Service) cleanLeftovers(ctx context.Context) {
 	if s.dataDir == "" {
 		return
+	}
+	aside := setAsideDB(s.dataDir)
+	if aside != "" {
+		s.log.Info("cleaning up: songs and backgrounds are kept while a damaged database is set aside", "database", aside)
 	}
 	tracks, err := s.st.MusicTracks()
 	if err != nil {
@@ -53,16 +61,36 @@ func (s *Service) cleanLeftovers(ctx context.Context) {
 		}
 	}
 	s.removeLeftovers(ctx, s.MusicDir(), func(name string) bool {
-		return musicTempName.MatchString(name) || (len(tracks) > 0 && musicFileName.MatchString(name) && !songs[name])
+		return musicTempName.MatchString(name) ||
+			(aside == "" && len(tracks) > 0 && musicFileName.MatchString(name) && !songs[name])
 	})
 
+	used := backgroundFiles(s.Settings())
+	if aside != "" || len(used) == 0 {
+		return
+	}
 	inUse := map[string]bool{}
-	for _, p := range backgroundFiles(s.Settings()) {
+	for _, p := range used {
 		inUse[filepath.Base(p)] = true
 	}
 	s.removeLeftovers(ctx, filepath.Join(s.dataDir, "backgrounds"), func(name string) bool {
 		return backgroundName.MatchString(name) && !inUse[name]
 	})
+}
+
+// setAsideDB returns the name of a damaged database set aside in the data
+// folder (nogame.db.damaged-…), "" if there is none.
+func setAsideDB(dataDir string) string {
+	entries, err := os.ReadDir(dataDir)
+	if err != nil {
+		return ""
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), backupDB+".damaged-") {
+			return e.Name()
+		}
+	}
+	return ""
 }
 
 // removeLeftovers deletes the plain files directly in dir that leftover

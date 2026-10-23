@@ -56,6 +56,11 @@ const (
 	// VPN's, set since ours was there first): it is put back when blocking
 	// ends.
 	replacedValue = "WebBlockReplaced"
+	// restoredValue is the script put back when blocking last ended (the
+	// one replacedValue held), for Restored: finding it in the setting at
+	// the next start isn't tampering. Dropped once ours is there again, or
+	// another script is.
+	restoredValue = "WebBlockRestored"
 )
 
 func (winProxy) InstalledBefore() bool {
@@ -111,12 +116,13 @@ func (winProxy) install(pacURL string, reclaim bool) (Upstream, error) {
 	if err := k.SetStringValue("AutoConfigURL", pacURL); err != nil {
 		return Upstream{}, err
 	}
+	forgetRestored() // ours is there now
 	rememberInstalled()
 	notify()
 	return up, nil
 }
 
-func (winProxy) Uninstall() error {
+func (p winProxy) Uninstall() error {
 	k, err := registry.OpenKey(registry.CURRENT_USER, internetSettings, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return err
@@ -125,16 +131,23 @@ func (winProxy) Uninstall() error {
 	cur, _, err := k.GetStringValue("AutoConfigURL")
 	if err != nil || !ours(cur) {
 		forgetReplaced() // another script is there now: the one ours replaced is out of date
-		return nil       // nothing of ours to remove
+		if err != nil || cur != p.Restored() {
+			forgetRestored() // and so is the one put back, unless it is still there
+		}
+		return nil // nothing of ours to remove
 	}
 	// The script ours replaced comes back; with none, the setting goes.
-	if prev := takeReplaced(); prev != "" {
+	prev := takeReplaced()
+	if prev != "" {
 		err = k.SetStringValue("AutoConfigURL", prev)
 	} else {
 		err = k.DeleteValue("AutoConfigURL")
 	}
 	if err != nil {
 		return err
+	}
+	if prev != "" {
+		rememberRestored(prev)
 	}
 	notify()
 	return nil
@@ -176,6 +189,40 @@ func forgetReplaced() {
 	}
 	defer k.Close()
 	k.DeleteValue(replacedValue)
+}
+
+// Restored returns the script Uninstall last put back, "" if none.
+func (winProxy) Restored() string {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appKey, registry.QUERY_VALUE)
+	if err != nil {
+		return ""
+	}
+	defer k.Close()
+	v, _, err := k.GetStringValue(restoredValue)
+	if err != nil {
+		return ""
+	}
+	return v
+}
+
+// rememberRestored keeps the script Uninstall put back.
+func rememberRestored(url string) {
+	k, _, err := registry.CreateKey(registry.CURRENT_USER, appKey, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	k.SetStringValue(restoredValue, url)
+}
+
+// forgetRestored drops the script Uninstall put back.
+func forgetRestored() {
+	k, err := registry.OpenKey(registry.CURRENT_USER, appKey, registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer k.Close()
+	k.DeleteValue(restoredValue)
 }
 
 // notify tells running programs that the proxy settings changed.
