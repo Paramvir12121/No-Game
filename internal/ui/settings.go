@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -67,8 +68,9 @@ type settingsPage struct {
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
 
-	saveBtn *saveButton // orange while the form has unsaved changes
-	loading bool        // refresh is filling the form in
+	saveBtn *saveButton    // orange while the form has unsaved changes
+	base    model.Settings // the settings the form was filled in from
+	loading bool           // refresh is filling the form in
 
 	// App and Website tracking cards (activity.go)
 	sites, skipPriv, countPriv *widget.Check
@@ -113,7 +115,7 @@ var themeLabels = map[string]string{model.ThemeSystem: "Follow Windows", model.T
 var categoryLabels = map[model.Category]string{model.CategoryProductive: "Productive", model.CategoryNeutral: "Neutral", model.CategoryDistracting: "Distracting"}
 
 func newSettingsPage(u *UI) *settingsPage {
-	p := &settingsPage{u: u}
+	p := &settingsPage{u: u, base: u.svc.Settings()}
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
@@ -379,6 +381,7 @@ func (p *settingsPage) reload() {
 		p.checkDirty() // filled in from the saved settings: nothing to save
 	}()
 	st := p.u.svc.Settings()
+	p.base = st
 	set := func(e *widget.Entry, v int) { e.SetText(fmt.Sprint(v)) }
 	set(p.focus, st.FocusMin)
 	set(p.short, st.ShortBreakMin)
@@ -440,9 +443,40 @@ func (p *settingsPage) reload() {
 	p.refreshActivity()
 }
 
-// collect is the settings as the form shows them.
+// collect is the settings with the form's changes: those it shows
+// differently from when it was filled in (base), on the settings as they
+// are now. A setting changed meanwhile (a change that waited coming due,
+// the timer's arrows) is kept unless the form changed it too.
 func (p *settingsPage) collect() model.Settings {
-	st := p.u.svc.Settings()
+	return withEdits(p.u.svc.Settings(), p.base, p.formOnto(p.base))
+}
+
+// withEdits is cur with each setting that form has differently from base.
+func withEdits(cur, base, form model.Settings) model.Settings {
+	m := func(st model.Settings) map[string]json.RawMessage {
+		var out map[string]json.RawMessage
+		b, _ := json.Marshal(st)
+		json.Unmarshal(b, &out)
+		return out
+	}
+	c, b, f := m(cur), m(base), m(form)
+	for k, v := range f {
+		if string(v) != string(b[k]) {
+			c[k] = v
+		}
+	}
+	out := cur
+	if raw, err := json.Marshal(c); err == nil {
+		var merged model.Settings
+		if json.Unmarshal(raw, &merged) == nil {
+			out = merged
+		}
+	}
+	return out
+}
+
+// formOnto is st with the values the form shows.
+func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusMin = atoi(p.focus.Text, st.FocusMin)
 	st.ShortBreakMin = atoi(p.short.Text, st.ShortBreakMin)
 	st.LongBreakMin = atoi(p.long.Text, st.LongBreakMin)

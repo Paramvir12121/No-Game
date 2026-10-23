@@ -214,3 +214,33 @@ func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
 		t.Fatalf("after Cancel: %q", long.value.Text)
 	}
 }
+
+// Saving the settings form keeps a change made meanwhile (a waited change
+// coming due) to a setting the form didn't change.
+func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.showPage(pageSettings)
+	p := u.settings
+	p.reload()
+	p.goal.SetText("150") // an edit of its own
+	if !p.saveBtn.dirty {
+		t.Fatal("dirty")
+	}
+	st := u.svc.Settings() // meanwhile, elsewhere
+	st.MaxOverrideMin = 29
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p.maxOv.Text == "29" {
+		t.Skip("the form took the change: nothing to test")
+	}
+	p.save()
+	got := u.svc.Settings()
+	if got.DailyGoalMin != 150 || got.MaxOverrideMin != 29 {
+		t.Fatalf("goal %d (want 150), longest pause %d (want 29, kept)", got.DailyGoalMin, got.MaxOverrideMin)
+	}
+	if p.saveBtn.dirty {
+		t.Fatal("saved: not dirty")
+	}
+}

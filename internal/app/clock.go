@@ -1,9 +1,11 @@
 package app
 
 import (
+	"os"
 	"sync"
 	"time"
 
+	"nogame/internal/store"
 	"nogame/internal/system"
 )
 
@@ -130,4 +132,35 @@ func (s *Service) saveClock() {
 	if err := s.st.SetJSON(kvClock, s.clock.state()); err != nil {
 		s.log.Error("save clock", "err", err)
 	}
+}
+
+// GuardedNow is the time as the running app counts it, for code that runs
+// outside it (the uninstall check, finishing a restore at start-up): the
+// clock with any jump taken out, from the clock guard's record in the
+// database at path (and a jump since). Without the record, or with the
+// guard off, it is the clock.
+func GuardedNow(path string) time.Time {
+	return guardedNow(path, newClockGuard())
+}
+
+func guardedNow(path string, c *clockGuard) time.Time {
+	if _, err := os.Stat(path); err != nil {
+		return c.wallNow()
+	}
+	st, err := store.Open(path)
+	if err != nil {
+		return c.wallNow()
+	}
+	defer st.Close()
+	set, err := st.Settings()
+	if err != nil || !set.ClockGuard {
+		return c.wallNow()
+	}
+	var cs clockState
+	if ok, err := st.GetJSON(kvClock, &cs); err != nil || !ok {
+		return c.wallNow()
+	}
+	c.resume(cs, true)
+	c.check() // a jump since the record was saved
+	return c.now()
 }

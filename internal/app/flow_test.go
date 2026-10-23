@@ -179,3 +179,33 @@ func TestFlowPausesWhileAway(t *testing.T) {
 		t.Fatal("paused during a full-screen film")
 	}
 }
+
+// A break taken from a blocking Flow session needs nothing, but stopping
+// that break ends the session's blocking: it needs an unlock, as stopping
+// the focus would. Going back to focus doesn't.
+func TestStoppingAFlowBreakNeedsAnUnlock(t *testing.T) {
+	e := newEnv(t)
+	e.s.SetTimerMode(model.TimerFlow)
+	tune(t, e, func(st *model.Settings) { st.ChallengeLen, st.FlowMinFocusMin = 10, 1 })
+	if e.s.Settings().FocusBlockListID == 0 {
+		t.Skip("no focus list")
+	}
+	e.s.FocusStart(0)
+	e.run(20 * time.Minute)
+	if !e.s.FocusTakeBreak(false) || !e.s.Focus().Phase.IsBreak() {
+		t.Fatal("a break should start")
+	}
+	if err := e.s.FocusStop("", ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("stopping the break: %v", err)
+	}
+	if !e.s.Focus().Active() {
+		t.Fatal("stopped without an unlock")
+	}
+	e.s.FocusEndBreak() // back to focus: free
+	if e.s.Focus().Phase != model.PhaseFocus {
+		t.Fatal("back to focus")
+	}
+	if err := e.s.FocusStop("", e.unlockFor(t, ActStopFocus)); err != nil || e.s.Focus().Active() {
+		t.Fatalf("with an unlock: %v", err)
+	}
+}

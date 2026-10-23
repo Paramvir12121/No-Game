@@ -49,13 +49,28 @@ func (s *Service) FocusSkip(token string) error {
 }
 
 // FocusStop stops with an interruption reason. Stopping a phase that is
-// blocking needs an unlock, as stopping "Focus now" does.
+// blocking needs an unlock, as stopping "Focus now" does; so does stopping
+// a Flow break when Flow's focus blocks: it ends the session, and taking
+// the break needed nothing.
 func (s *Service) FocusStop(reason, token string) error {
 	if err := s.guardFocus(token); err != nil {
 		return err
 	}
+	if s.flowBreakOfBlocking() {
+		if err := s.proof(token, ActStopFocus); err != nil {
+			return err
+		}
+	}
 	s.timer.Stop(reason)
 	return nil
+}
+
+// flowBreakOfBlocking reports whether the timer is on a Flow break of a
+// session whose focus blocks: going back to focus blocks again, stopping
+// doesn't.
+func (s *Service) flowBreakOfBlocking() bool {
+	fs := s.timer.State()
+	return fs.Mode == focus.ModeFlow && fs.Active() && fs.Phase.IsBreak() && s.Settings().FocusBlockListID != 0
 }
 
 // guardFocus asks for an unlock when the timer's phase is blocking.
@@ -98,15 +113,6 @@ func (s *Service) SetTimerMode(mode string) error {
 	}
 	st.TimerMode = mode
 	return s.SaveSettings(st, "")
-}
-
-// flowLooser reports whether st makes Flow's breaks easier to come by than
-// old does. While a Flow session blocks (and breaks don't), that weakens
-// blocking, as a shorter focus list would.
-func flowLooser(old, st model.Settings) bool {
-	return st.FlowMaxBreakMin > old.FlowMaxBreakMin || st.FlowEarnEveryMin < old.FlowEarnEveryMin ||
-		st.FlowMinFocusMin < old.FlowMinFocusMin || st.FlowLongBreakMin > old.FlowLongBreakMin ||
-		st.FlowLongAfterMin < old.FlowLongAfterMin || st.FlowKeepHours > old.FlowKeepHours
 }
 
 // watchAway pauses a running Flow session once no input (keyboard, mouse
