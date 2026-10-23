@@ -308,7 +308,7 @@ func daysText(mask uint8) string {
 
 func (p *schedPage) editDialog(sc model.Schedule) {
 	svc := p.u.svc
-	title := widget.NewEntry()
+	title := newEntry()
 	title.SetText(sc.Title)
 	title.SetPlaceHolder("e.g. Study French")
 	colorSel := newColorPicker(nil)
@@ -347,7 +347,7 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	until := newDateField(p.u.w, "YYYY-MM-DD (optional)", nil)
 	until.SetText(sc.ValidUntil)
 	// Picking a day adds it to the dates to skip.
-	skips := newDateField(p.u.w, "Dates to skip, comma separated", func(e *widget.Entry, d time.Time) {
+	skips := newDateField(p.u.w, "Dates to skip, comma separated", func(e *keyEntry, d time.Time) {
 		day := d.Format(stats.DayLayout)
 		if strings.Contains(e.Text, day) {
 			return

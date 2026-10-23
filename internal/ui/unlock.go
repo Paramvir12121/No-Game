@@ -50,6 +50,14 @@ func (e *noPasteEntry) TypedShortcut(s fyne.Shortcut) {
 // TappedSecondary shows no menu: its Paste would get round the above.
 func (e *noPasteEntry) TappedSecondary(*fyne.PointEvent) {}
 
+// TypedKey passes the window's keys on (see keyEntry): Esc closes the
+// dialog.
+func (e *noPasteEntry) TypedKey(k *fyne.KeyEvent) {
+	if !passWindowKey(e, k) {
+		e.Entry.TypedKey(k)
+	}
+}
+
 // withUnlock runs fn with no token and, when the service answers that an
 // unlock is needed, asks for one and runs fn again with its token. A
 // change that then waits is said so; another error is shown.
@@ -94,7 +102,7 @@ type unlockDialog struct {
 	typed     *noPasteEntry
 	progress  *widget.Label
 	pw        *noPasteEntry
-	reason    *widget.Entry
+	reason    *keyEntry
 	m         *modal
 	resetting bool
 }
@@ -139,7 +147,7 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 		form = append(form, widget.NewFormItem("Password", d.pw))
 	}
 	if d.ch.Reason {
-		d.reason = widget.NewEntry()
+		d.reason = newEntry()
 		d.reason.SetPlaceHolder(fmt.Sprintf("Why? At least %d words", d.ch.MinWords))
 		form = append(form, widget.NewFormItem("Why", d.reason))
 	}

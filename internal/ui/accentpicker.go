@@ -20,7 +20,7 @@ import (
 type accentPicker struct {
 	hsl             colors.HSL // kept as such: a grey keeps the hue it had
 	hue, sat, light *hslBar
-	code            *widget.Entry
+	code            *keyEntry
 	newFill         *canvas.Rectangle
 	newText         *canvas.Text
 	typing          bool // the code is being typed: don't rewrite it
@@ -37,7 +37,7 @@ func showAccentPicker(w fyne.Window, now color.NRGBA, done func(code string)) *a
 		func(f float64) { p.hsl.S = f; p.changed() })
 	p.light = newHSLBar(func(f float64) color.Color { return colors.HSL{H: p.hsl.H, S: p.hsl.S, L: f}.NRGBA(0xff) },
 		func(f float64) { p.hsl.L = f; p.changed() })
-	p.code = widget.NewEntry()
+	p.code = newEntry()
 	p.code.Validator = func(s string) error {
 		if _, ok := colors.Parse(s); !ok {
 			return errors.New("a colour code is like #0e7c7b")

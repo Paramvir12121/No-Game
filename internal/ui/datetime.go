@@ -20,11 +20,11 @@ import (
 
 // newDateField is an entry for a date (YYYY-MM-DD). Picking a day in its
 // calendar calls pick, which by default puts the date in the entry.
-func newDateField(w fyne.Window, placeholder string, pick func(e *widget.Entry, d time.Time)) *widget.Entry {
-	e := widget.NewEntry()
+func newDateField(w fyne.Window, placeholder string, pick func(e *keyEntry, d time.Time)) *keyEntry {
+	e := newEntry()
 	e.SetPlaceHolder(placeholder)
 	if pick == nil {
-		pick = func(e *widget.Entry, d time.Time) { e.SetText(d.Format(stats.DayLayout)) }
+		pick = func(e *keyEntry, d time.Time) { e.SetText(d.Format(stats.DayLayout)) }
 	}
 	var pop *widget.PopUp
 	e.ActionItem = widget.NewButtonWithIcon("", theme.CalendarIcon(), func() {
@@ -46,8 +46,8 @@ func newDateField(w fyne.Window, placeholder string, pick func(e *widget.Entry, 
 
 // newTimeField is an entry for a time of day (HH:MM) with a picker of the
 // hours and of the minutes in steps of five.
-func newTimeField(w fyne.Window) *widget.Entry {
-	e := widget.NewEntry()
+func newTimeField(w fyne.Window) *keyEntry {
+	e := newEntry()
 	e.SetPlaceHolder("HH:MM")
 	var pop *widget.PopUp
 	e.ActionItem = widget.NewButtonWithIcon("", theme.HistoryIcon(), func() {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -155,7 +156,7 @@ func TestDialogKeys(t *testing.T) {
 		t.Fatal("Enter closes a message")
 	}
 
-	name, note := widget.NewEntry(), widget.NewEntry()
+	name, note := newEntry(), newEntry()
 	showForm("Rename", "Save", "Cancel", []*widget.FormItem{widget.NewFormItem("Name", name), widget.NewFormItem("Note", note)}, answer, u.w)
 	if c.Focused() != name {
 		t.Fatalf("the first field should have the focus, not %v", c.Focused())
@@ -166,7 +167,7 @@ func TestDialogKeys(t *testing.T) {
 	}
 
 	// A field that uses Enter itself keeps it.
-	step := widget.NewEntry()
+	step := newEntry()
 	added := false
 	step.OnSubmitted = func(string) { added = true }
 	showForm("Edit to-do", "Save", "Cancel", []*widget.FormItem{widget.NewFormItem("Step", step)}, answer, u.w)
@@ -174,10 +175,12 @@ func TestDialogKeys(t *testing.T) {
 	if !added || len(got) != 3 || c.Overlays().Top() == nil {
 		t.Fatalf("Enter in the step field adds a step, the dialog stays: added=%v %v", added, got)
 	}
-	c.Unfocus()
+	if c.Focused() != step {
+		t.Fatalf("the step field should still have the focus, not %v", c.Focused())
+	}
 	pressKey(c, fyne.KeyEscape)
 	if len(got) != 4 || got[3] || c.Overlays().Top() != nil {
-		t.Fatalf("Esc cancels: %v", got)
+		t.Fatalf("Esc in the field cancels: %v", got)
 	}
 
 	// With no dialog, the window's own keys still work.
@@ -185,6 +188,66 @@ func TestDialogKeys(t *testing.T) {
 	pressKey(c, fyne.KeyEscape)
 	if u.w.FullScreen() {
 		t.Error("Esc leaves full screen when no dialog is open")
+	}
+}
+
+// Esc closes a dialog while its first field has the focus, whatever kind
+// of field it is: Fyne gives the key to the field, not the window.
+func TestEscClosesDialogsFromTheirFields(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	c := u.w.Canvas()
+	escCloses := func(what string) {
+		t.Helper()
+		if c.Overlays().Top() == nil {
+			t.Fatalf("%s: no dialog", what)
+		}
+		if c.Focused() == nil {
+			t.Fatalf("%s: no field has the focus", what)
+		}
+		pressKey(c, fyne.KeyEscape)
+		if c.Overlays().Top() != nil {
+			t.Fatalf("%s: Esc in %T should close the dialog", what, c.Focused())
+		}
+	}
+
+	// A form's fields: the answer is No.
+	var got []bool
+	answer := func(ok bool) { got = append(got, ok) }
+	for _, f := range []fyne.CanvasObject{newEntry(), newKeySelectEntry([]string{"Interrupted"}), newKeyDateEntry(), newNoPasteEntry()} {
+		showForm("Edit", "Save", "Cancel", []*widget.FormItem{widget.NewFormItem("Field", f)}, answer, u.w)
+		if c.Focused() != f.(fyne.Focusable) {
+			t.Fatalf("%T should have the focus, not %v", f, c.Focused())
+		}
+		escCloses(fmt.Sprintf("%T", f))
+		if len(got) == 0 || got[len(got)-1] {
+			t.Fatalf("Esc in %T answers Cancel: %v", f, got)
+		}
+	}
+
+	// Enter in a multi-line field still starts a new line.
+	notes := newMultiLineEntry()
+	showForm("Edit", "Save", "Cancel", []*widget.FormItem{widget.NewFormItem("Notes", notes)}, answer, u.w)
+	n := len(got)
+	test.Type(notes, "one")
+	pressKey(c, fyne.KeyReturn)
+	test.Type(notes, "two")
+	if notes.Text != "one\ntwo" || len(got) != n || c.Overlays().Top() == nil {
+		t.Fatalf("Enter in notes starts a line, the dialog stays: %q %v", notes.Text, got)
+	}
+	escCloses("notes")
+
+	// The app's own dialogs.
+	u.dash.focusNowDialog()
+	escCloses("Focus now")
+	st := u.svc.Settings()
+	st.ChallengeLen = 10
+	u.svc.SaveSettings(st, "")
+	unlocked := false
+	showUnlock(u.w, u.svc, app.ActChange, "Change a block", func(string) { unlocked = true })
+	escCloses("unlock")
+	if unlocked {
+		t.Error("Esc must not unlock")
 	}
 }
 

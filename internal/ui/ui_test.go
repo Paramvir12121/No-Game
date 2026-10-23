@@ -1177,7 +1177,7 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 			test.Type(e, set)
 		}
 	}
-	for _, e := range deepFind[*widget.Entry](top) {
+	for _, e := range deepFind[*keyEntry](top) {
 		if strings.HasPrefix(e.PlaceHolder, "Why") {
 			e.SetText("a reason that is long enough")
 		}

@@ -266,7 +266,7 @@ func TestEditDialogKeepsOrderAndReminder(t *testing.T) {
 	}
 	save(alpha, nil) // the copy from before the move
 	save(bravo, func(top fyne.CanvasObject) {
-		for _, e := range deepFind[*widget.Entry](top) {
+		for _, e := range deepFind[*keyEntry](top) {
 			if e.Text == "Bravo" {
 				e.SetText("Bravo 2")
 			}
@@ -300,8 +300,8 @@ func TestEditDialogKeepsInputOnError(t *testing.T) {
 	}
 	u.tasks.editDialog(task)
 	top := u.w.Canvas().Overlays().Top()
-	var title, tm *widget.Entry
-	for _, e := range deepFind[*widget.Entry](top) {
+	var title, tm *keyEntry
+	for _, e := range deepFind[*keyEntry](top) {
 		switch e.Text {
 		case "Essay":
 			title = e

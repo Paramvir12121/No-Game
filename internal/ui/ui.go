@@ -821,13 +821,13 @@ func (u *UI) openTasks() []model.Task {
 // open task with that title, or creates a new one (quick-add syntax such
 // as "~2 tomorrow" works).
 type taskEntry struct {
-	e   *widget.Entry
+	e   *keyEntry
 	w   fyne.Window
 	svc *app.Service
 }
 
 func newTaskEntry(w fyne.Window, svc *app.Service, placeholder string) *taskEntry {
-	e := widget.NewEntry()
+	e := newEntry()
 	e.SetPlaceHolder(placeholder)
 	return &taskEntry{e: e, w: w, svc: svc}
 }

@@ -177,8 +177,8 @@ func plural(n int, one string) string {
 
 func spacer() fyne.CanvasObject { return layout.NewSpacer() }
 
-func intEntry(v int) *widget.Entry {
-	e := widget.NewEntry()
+func intEntry(v int) *keyEntry {
+	e := newEntry()
 	e.SetText(strconv.Itoa(v))
 	return e
 }
@@ -192,13 +192,15 @@ func atoi(s string, def int) int {
 }
 
 // keyEntry is a text field that passes the window's own keys on: F11
-// (full screen) and Esc (leave it) still work while typing. Fyne gives
-// keys to the window only when nothing has the focus, and a plain Entry
-// ignores these two.
+// (full screen) and Esc (leave it, or close the dialog on top) still work
+// while typing. Fyne gives keys to the window only when nothing has the
+// focus, and a plain Entry ignores these two. The app's text fields are
+// all of this kind (or keySelectEntry, keyDateEntry, noPasteEntry), so
+// Esc closes a dialog whichever field has the focus.
 type keyEntry struct {
 	widget.Entry
-	onKey  func(*fyne.KeyEvent)
-	onSave func() // Ctrl+S, if set
+	onKey  func(*fyne.KeyEvent) // nil: the window's own key handler
+	onSave func()               // Ctrl+S, if set
 }
 
 // TypedShortcut takes Ctrl+S for onSave; the rest goes to the entry.
@@ -224,15 +226,83 @@ func newKeyMultiLineEntry(onKey func(*fyne.KeyEvent)) *keyEntry {
 	return e
 }
 
+// newEntry is the app's plain text field, in place of widget.NewEntry.
+func newEntry() *keyEntry {
+	e := newKeyEntry(nil)
+	e.Wrapping = fyne.TextWrap(fyne.TextTruncateClip) // as widget.NewEntry
+	return e
+}
+
+// newMultiLineEntry is newEntry for several lines; Enter starts a new one.
+func newMultiLineEntry() *keyEntry {
+	e := newEntry()
+	e.MultiLine = true
+	return e
+}
+
 func (e *keyEntry) TypedKey(k *fyne.KeyEvent) {
-	switch k.Name {
-	case fyne.KeyF11, fyne.KeyEscape:
-		if e.onKey != nil {
-			e.onKey(k)
-		}
+	if e.onKey != nil && isWindowKey(k) {
+		e.onKey(k)
 		return
 	}
-	e.Entry.TypedKey(k)
+	if !passWindowKey(e, k) {
+		e.Entry.TypedKey(k)
+	}
+}
+
+// keySelectEntry is a widget.SelectEntry that passes the window's keys on
+// (see keyEntry).
+type keySelectEntry struct{ widget.SelectEntry }
+
+func newKeySelectEntry(options []string) *keySelectEntry {
+	e := &keySelectEntry{}
+	e.ExtendBaseWidget(e)
+	e.Wrapping = fyne.TextWrap(fyne.TextTruncateClip) // as widget.NewSelectEntry
+	e.SetOptions(options)
+	return e
+}
+
+func (e *keySelectEntry) TypedKey(k *fyne.KeyEvent) {
+	if !passWindowKey(e, k) {
+		e.SelectEntry.TypedKey(k)
+	}
+}
+
+// keyDateEntry is a widget.DateEntry that passes the window's keys on
+// (see keyEntry).
+type keyDateEntry struct{ widget.DateEntry }
+
+func newKeyDateEntry() *keyDateEntry {
+	e := &keyDateEntry{}
+	e.ExtendBaseWidget(e)
+	e.Wrapping = fyne.TextWrap(fyne.TextTruncateClip) // as widget.NewDateEntry
+	return e
+}
+
+func (e *keyDateEntry) TypedKey(k *fyne.KeyEvent) {
+	if !passWindowKey(e, k) {
+		e.DateEntry.TypedKey(k)
+	}
+}
+
+// isWindowKey is a key the window handles itself: F11 and Esc.
+func isWindowKey(k *fyne.KeyEvent) bool {
+	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyEscape
+}
+
+// passWindowKey gives a window key typed in text field o to the window's
+// own key handler, which sends it to the dialog on top if one is open
+// (see modalKeys). It reports whether k was such a key.
+func passWindowKey(o fyne.CanvasObject, k *fyne.KeyEvent) bool {
+	if !isWindowKey(k) {
+		return false
+	}
+	if c := fyne.CurrentApp().Driver().CanvasForObject(o); c != nil {
+		if h := c.OnTypedKey(); h != nil {
+			h(k)
+		}
+	}
+	return true
 }
 
 // strictCloses shows, while strict is ticked, that a strict block always

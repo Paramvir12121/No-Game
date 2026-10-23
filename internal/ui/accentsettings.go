@@ -37,7 +37,7 @@ type accentSettings struct {
 	u        *UI
 	obj      fyne.CanvasObject
 	swatches []*colorSwatch
-	code     *widget.Entry
+	code     *keyEntry
 	name     *widget.Label
 	match    *widget.Button
 	showing  bool // refresh is filling in the code: not typing
@@ -72,7 +72,7 @@ func newAccentSettings(u *UI) *accentSettings {
 		a.swatches = append(a.swatches, s)
 		row.Add(s)
 	}
-	a.code = widget.NewEntry()
+	a.code = newEntry()
 	a.code.SetPlaceHolder("#7653bf")
 	a.code.Validator = func(s string) error {
 		if _, ok := colors.Parse(s); !ok {

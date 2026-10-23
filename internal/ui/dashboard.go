@@ -1025,7 +1025,7 @@ func (p *dashPage) focusNowDialog() {
 	svc := p.u.svc
 	lists := newListPicker("")
 	lists.load(svc.BlockLists(), svc.Settings().FocusBlockListID)
-	mins := widget.NewSelectEntry([]string{"25", "50", "90", "120"})
+	mins := newKeySelectEntry([]string{"25", "50", "90", "120"})
 	mins.SetText("50")
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
@@ -1051,7 +1051,7 @@ func (p *dashPage) pauseDialog() {
 		showErr(p.u.w, fmt.Errorf("nothing is being blocked right now"))
 		return
 	}
-	mins := widget.NewSelectEntry([]string{"5", "10", "15", "30"})
+	mins := newKeySelectEntry([]string{"5", "10", "15", "30"})
 	mins.SetText(fmt.Sprint(min(10, st.MaxOverrideMin)))
 	items := []*widget.FormItem{widget.NewFormItem("Minutes", mins)}
 	budget := "unlimited"

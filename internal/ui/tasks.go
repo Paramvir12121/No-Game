@@ -50,6 +50,7 @@ type tasksPage struct {
 	showDone *widget.Check // To-dos: list the completed ones too
 
 	shown     []model.Task
+	open      int              // how many of shown are open; the completed ones follow
 	doneToday map[int64]bool   // daily tasks ticked off today
 	week      map[int64][2]int // daily tasks: days done / days on, over the last 7 days
 	steps     map[int64][2]int // done/total steps per task
@@ -81,8 +82,11 @@ func newTasksPage(u *UI) *tasksPage {
 
 	p.rows = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
-		showErr(u.w, u.svc.MoveTaskTo(keys, id, to))
+		// Only the open ones are reordered (see dropRange): the completed
+		// ones keep their places in the saved order.
+		showErr(u.w, u.svc.MoveTaskTo(keys[:min(p.open, len(keys))], id, to))
 	})
+	p.sort.limit = p.dropRange
 	p.history = container.NewVBox()
 	p.histView = container.NewVScroll(container.NewPadded(p.history))
 	p.footer = widget.NewLabel("")
@@ -200,7 +204,7 @@ func (p *tasksPage) refresh() {
 			done = append(done, t)
 		}
 	}
-	open := len(p.shown)
+	p.open = len(p.shown)
 	sort.SliceStable(done, func(i, j int) bool { return done[i].CompletedAt.After(done[j].CompletedAt) })
 	p.shown = append(p.shown, done...)
 
@@ -236,7 +240,7 @@ func (p *tasksPage) refresh() {
 		if len(p.shown) == 0 {
 			p.footer.SetText("No to-dos. Add one above.")
 		} else {
-			p.footer.SetText(plural(open, "open to-do"))
+			p.footer.SetText(plural(p.open, "open to-do"))
 		}
 	}
 }
@@ -276,6 +280,18 @@ func (p *tasksPage) lastWeek(all []model.Task, now time.Time) map[int64][2]int {
 
 // canReorder: daily tasks and to-dos keep your own order.
 func (p *tasksPage) canReorder() bool { return p.view.Selected != viewHistory }
+
+// dropRange is where a held task may go: an open one among the open ones.
+// The completed to-dos (with "Show completed") follow them, latest first
+// whatever the saved order, so one of those stays where it is.
+func (p *tasksPage) dropRange(id int64) (first, last int) {
+	for i, t := range p.shown {
+		if t.ID == id && i >= p.open {
+			return i, i
+		}
+	}
+	return 0, max(p.open-1, 0)
+}
 
 // rowSig is everything a task row shows, so unchanged rows are reused.
 // The date and whether the task is overdue are part of it: "Tomorrow"
@@ -442,9 +458,9 @@ func (p *tasksPage) refreshHistory() {
 var weekOrderMonFirst = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
 func (p *tasksPage) editDialog(t model.Task) {
-	title := widget.NewEntry()
+	title := newEntry()
 	title.SetText(t.Title)
-	notes := widget.NewMultiLineEntry()
+	notes := newMultiLineEntry()
 	notes.SetText(t.Notes)
 	notes.SetMinRowsVisible(3)
 	est := intEntry(t.EstimatePomos)
@@ -456,8 +472,8 @@ func (p *tasksPage) editDialog(t model.Task) {
 	// A daily task picks its days; a to-do its priority and due date.
 	var dayChecks []*widget.Check
 	prio := widget.NewSelect([]string{"None", "Low", "Medium", "High"}, nil)
-	date := widget.NewDateEntry()
-	tm := widget.NewEntry()
+	date := newKeyDateEntry()
+	tm := newEntry()
 	if t.Daily() {
 		days, _ := tasks.Days(t.Recurrence)
 		row := container.NewHBox()
@@ -544,7 +560,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 // a field to add one. Changes are saved straight away.
 func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	box := container.NewVBox()
-	entry := widget.NewEntry()
+	entry := newEntry()
 	entry.SetPlaceHolder("Add a step and press Enter")
 	var fill func()
 	fill = func() {

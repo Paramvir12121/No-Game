@@ -38,7 +38,7 @@ type listsPage struct {
 	sideList *widget.List
 
 	editor   *fyne.Container
-	name     *widget.Entry
+	name     *keyEntry
 	color    *colorPicker
 	rules    []model.BlockRule
 	progBox  *fyne.Container // program rules
@@ -102,7 +102,7 @@ func newListsPage(u *UI) *listsPage {
 		}
 	})
 
-	p.name = widget.NewEntry()
+	p.name = newEntry()
 	p.name.OnChanged = func(string) { p.checkDirty() }
 	p.color = newColorPicker(func(string) { p.checkDirty() })
 	p.progBox = container.NewVBox()
@@ -112,9 +112,9 @@ func newListsPage(u *UI) *listsPage {
 	p.usedBy.Wrapping = fyne.TextWrapWord
 
 	// Programs tab.
-	value := widget.NewEntry()
+	value := newEntry()
 	value.SetPlaceHolder("steam.exe")
-	var site *widget.Entry // the Websites tab's field, made below
+	var site *keyEntry // the Websites tab's field, made below
 	var kind *widget.Select
 	kind = widget.NewSelect([]string{ruleKindLabels[model.RuleExeName], ruleKindLabels[model.RuleExePath], ruleKindLabels[model.RuleGlob], ruleKindLabels[model.RuleWebsite]}, func(sel string) {
 		if sel == ruleKindLabels[model.RuleWebsite] {
@@ -166,7 +166,7 @@ func newListsPage(u *UI) *listsPage {
 	)
 
 	// Websites tab.
-	site = widget.NewEntry()
+	site = newEntry()
 	site.SetPlaceHolder("youtube.com, or paste a link")
 	addSite := func() {
 		if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: site.Text}); err != nil {
@@ -647,7 +647,7 @@ func (p *listsPage) pickRunning() {
 		showErr(p.u.w, err)
 		return
 	}
-	filter := widget.NewEntry()
+	filter := newEntry()
 	filter.SetPlaceHolder("Filter")
 	shown := apps
 	list := widget.NewList(func() int { return len(shown) },
