@@ -222,21 +222,23 @@ func (b *rowsBody) CreateRenderer() fyne.WidgetRenderer {
 	return &rowsRenderer{b: b, layout: layout.NewVBoxLayout()}
 }
 
+// The renderer keeps no size of its own: Fyne drops the renderers of
+// widgets not drawn for a minute (the window hidden, another page) and
+// makes new ones, which would lay the rows out at width 0 until the list
+// changed size.
 type rowsRenderer struct {
 	b      *rowsBody
 	layout fyne.Layout
-	size   fyne.Size
 }
 
 func (r *rowsRenderer) Layout(size fyne.Size) {
-	r.size = size
 	r.layout.Layout(r.b.Objects, size)
 }
 func (r *rowsRenderer) MinSize() fyne.Size           { return r.layout.MinSize(r.b.Objects) }
 func (r *rowsRenderer) Objects() []fyne.CanvasObject { return r.b.Objects }
 func (r *rowsRenderer) Destroy()                     {}
 func (r *rowsRenderer) Refresh() {
-	r.layout.Layout(r.b.Objects, r.size)
+	r.layout.Layout(r.b.Objects, r.b.Size())
 	canvas.Refresh(r.b)
 }
 
