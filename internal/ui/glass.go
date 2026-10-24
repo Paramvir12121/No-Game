@@ -302,6 +302,7 @@ func (r *navRenderer) MinSize() fyne.Size {
 }
 
 func (r *navRenderer) Refresh() {
+	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	switch {
 	case r.b.selected:
 		r.circle.FillColor = theme.Color(theme.ColorNamePrimary)

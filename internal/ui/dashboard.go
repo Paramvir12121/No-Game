@@ -1160,6 +1160,7 @@ func (r *chevRenderer) Layout(size fyne.Size) {
 func (r *chevRenderer) MinSize() fyne.Size { return fyne.NewSize(chevIcon+10, chevIcon+3) }
 
 func (r *chevRenderer) Refresh() {
+	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	if r.b.hovered {
 		r.bg.FillColor = theme.Color(theme.ColorNameHover)
 	} else {

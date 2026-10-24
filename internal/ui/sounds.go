@@ -238,6 +238,7 @@ func (r *soundButtonRenderer) Layout(size fyne.Size) {
 func (r *soundButtonRenderer) MinSize() fyne.Size { return fyne.NewSize(soundBtnD+6, soundBtnD+6) }
 
 func (r *soundButtonRenderer) Refresh() {
+	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	ink := cInk()
 	switch {
 	case r.b.on:
