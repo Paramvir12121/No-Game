@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
@@ -1192,5 +1193,36 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 				break
 			}
 		}
+	}
+}
+
+// Settings isn't one of the pages: a plain gear at the foot of the rail,
+// named by a tooltip, apart from the pages above.
+func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
+	u := newTestUI(t)
+	u.w.Resize(fyne.NewSize(1200, 800))
+	set, stats := u.navs[pageSettings], u.navs[pageStats]
+	if !set.plain || set.label != "" || stats.plain {
+		t.Fatal("only Settings is plain, with no caption")
+	}
+	setAt := fyne.CurrentApp().Driver().AbsolutePositionForObject(set)
+	statsAt := fyne.CurrentApp().Driver().AbsolutePositionForObject(stats)
+	if setAt.Y < statsAt.Y+stats.Size().Height+200 {
+		t.Fatalf("Settings at %v, right under Stats at %v", setAt, statsAt)
+	}
+	if bottom := setAt.Y + set.Size().Height; bottom < 800-2*theme.Padding()-4 {
+		t.Fatalf("Settings ends at %v, not at the foot of the window", bottom)
+	}
+	set.MouseIn(&desktop.MouseEvent{})
+	if !u.tips.txt.Visible() || u.tips.txt.Text != "Settings" {
+		t.Fatalf("tooltip %q", u.tips.txt.Text)
+	}
+	test.Tap(set)
+	if u.current != pageSettings || u.tips.txt.Visible() {
+		t.Fatal("tapping it opens Settings, without the tooltip")
+	}
+	r := test.WidgetRenderer(set).(*navRenderer)
+	if res, ok := r.img.Resource.(*theme.ThemedResource); !ok || res.ColorName != theme.ColorNamePrimary {
+		t.Fatalf("chosen, the gear takes the accent colour: %#v", r.img.Resource)
 	}
 }

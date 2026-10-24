@@ -37,6 +37,8 @@ func (t appTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color 
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
+	case colorNameRailInk:
+		return railInk
 	}
 	return theme.DefaultTheme().Color(n, v)
 }

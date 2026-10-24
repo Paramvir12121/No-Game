@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -136,10 +137,17 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
+	// Settings isn't one of the pages you work in: a plain gear at the
+	// foot of the rail, apart from them.
 	rail := container.NewVBox()
 	for i := range u.pages {
 		i := i
-		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
+		show := func() { u.showPage(i) }
+		nb := newNavButton(icons[i], names[i], show)
+		if i == pageSettings {
+			nb = newPlainNavButton(icons[i], u.tips, names[i], show)
+			rail.Add(layout.NewSpacer())
+		}
 		nb.onHover = func() {
 			if u.dash != nil {
 				u.dash.board.clearHot()

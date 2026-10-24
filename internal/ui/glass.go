@@ -230,7 +230,23 @@ type navButton struct {
 	hovered  bool
 	onTap    func()
 	onHover  func() // optional, called when the pointer enters
+	// plain is a quieter button for what isn't one of the pages (Settings,
+	// at the foot of the rail): an icon alone, a faint circle on hover,
+	// the accent colour when chosen, its name as a tooltip.
+	plain bool
+	tips  *tipLayer
+	tip   string
 }
+
+// railInk is the rail's captions and plain icons: light, as the backdrop
+// under the rail is darkened in both themes.
+var railInk = color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0}
+
+// colorNameRailInk is railInk as a theme colour, to tint icons with.
+const colorNameRailInk fyne.ThemeColorName = "nogameRailInk"
+
+// navPlainD is a plain button's hover circle.
+const navPlainD = 32
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 	b := &navButton{icon: icon, label: label, onTap: onTap, d: navD}
@@ -238,16 +254,34 @@ func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 	return b
 }
 
-func (b *navButton) Tapped(*fyne.PointEvent) { b.onTap() }
+// newPlainNavButton is a plain rail button named tip.
+func newPlainNavButton(icon fyne.Resource, tips *tipLayer, tip string, onTap func()) *navButton {
+	b := &navButton{icon: icon, onTap: onTap, d: navPlainD, plain: true, tips: tips, tip: tip}
+	b.ExtendBaseWidget(b)
+	return b
+}
+
+func (b *navButton) Tapped(*fyne.PointEvent) {
+	if b.tips != nil {
+		b.tips.hide(b)
+	}
+	b.onTap()
+}
 func (b *navButton) MouseIn(*desktop.MouseEvent) {
 	if b.onHover != nil {
 		b.onHover()
+	}
+	if b.tips != nil {
+		b.tips.showFor(b, b.tip)
 	}
 	b.hovered = true
 	b.Refresh()
 }
 func (b *navButton) MouseMoved(*desktop.MouseEvent) {}
 func (b *navButton) MouseOut() {
+	if b.tips != nil {
+		b.tips.hide(b)
+	}
 	b.hovered = false
 	b.Refresh()
 }
@@ -265,7 +299,7 @@ func (b *navButton) CreateRenderer() fyne.WidgetRenderer {
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
-	lbl := canvas.NewText(b.label, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0})
+	lbl := canvas.NewText(b.label, railInk)
 	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
 	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl}
@@ -286,6 +320,9 @@ func (r *navRenderer) Layout(size fyne.Size) {
 	d := r.b.d
 	x := (size.Width - d) / 2
 	pad := d * 0.27
+	if r.b.plain { // no circle to fill: a bigger icon
+		pad = d * 0.2
+	}
 	r.circle.Move(fyne.NewPos(x, 2))
 	r.circle.Resize(fyne.NewSize(d, d))
 	r.img.Move(fyne.NewPos(x+pad, 2+pad))
@@ -304,6 +341,17 @@ func (r *navRenderer) MinSize() fyne.Size {
 func (r *navRenderer) Refresh() {
 	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	switch {
+	case r.b.plain:
+		r.circle.StrokeColor = color.Transparent
+		r.circle.FillColor = color.Transparent
+		if r.b.hovered {
+			r.circle.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x24}
+		}
+		ink := colorNameRailInk
+		if r.b.selected {
+			ink = theme.ColorNamePrimary
+		}
+		r.img.Resource = theme.NewColoredResource(r.b.icon, ink)
 	case r.b.selected:
 		r.circle.FillColor = theme.Color(theme.ColorNamePrimary)
 		r.circle.StrokeColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x55}
