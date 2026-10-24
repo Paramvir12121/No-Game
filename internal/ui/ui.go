@@ -136,11 +136,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
-	// Settings isn't one of the pages you work in: it sits apart at the
-	// foot of the rail, level with the dock buttons on Home, named by a
-	// tooltip. The rail is padded, so its foot is that much above the
-	// page area's bottom.
-	rail := container.New(railLayout{footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
+	// Block and Settings aren't pages you work in: they sit apart at the
+	// foot of the rail, Settings level with the dock buttons on Home and
+	// named by a tooltip. The rail is padded, so its foot is that much
+	// above the page area's bottom.
+	rail := container.New(railLayout{feet: 2, footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
 	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
@@ -153,8 +153,14 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 			}
 		}
 		u.navs = append(u.navs, nb)
-		rail.Add(nb)
 	}
+	for i, nb := range u.navs {
+		if i != pageLists && i != pageSettings {
+			rail.Add(nb)
+		}
+	}
+	rail.Add(u.navs[pageLists])
+	rail.Add(u.navs[pageSettings])
 	// Only the page shown is in the window: a theme change (the accent
 	// colour, light or dark) redraws every widget in it, so a page left
 	// out costs nothing until it is shown (see showPage).

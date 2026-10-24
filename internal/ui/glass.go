@@ -296,26 +296,43 @@ type navRenderer struct {
 const navD = 40
 
 // railLayout stacks the page buttons from the top, as a VBox does, and
-// puts the last one (Settings, which isn't a page you work in) apart at
-// the foot: its middle footMid() above the bottom, level with the dock
-// buttons on Home.
-type railLayout struct{ footMid func() float32 }
+// puts the last feet of them apart at the foot: Block and Settings, which
+// aren't pages you work in. The last one's middle is footMid() above the
+// bottom, level with the dock buttons on Home; the others stack above it.
+type railLayout struct {
+	feet    int
+	footMid func() float32
+}
 
 func (l railLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	if len(objs) == 0 {
 		return
 	}
+	feet := min(l.feet, len(objs))
+	top, foot := objs[:len(objs)-feet], objs[len(objs)-feet:]
 	y := float32(0)
-	for _, o := range objs[:len(objs)-1] {
+	for _, o := range top {
 		h := o.MinSize().Height
 		o.Move(fyne.NewPos(0, y))
 		o.Resize(fyne.NewSize(size.Width, h))
 		y += h + theme.Padding()
 	}
-	foot := objs[len(objs)-1]
-	h := foot.MinSize().Height
-	foot.Move(fyne.NewPos(0, max(y, size.Height-l.footMid()-h/2)))
-	foot.Resize(fyne.NewSize(size.Width, h))
+	// From the last one up; on a short window they keep below the pages.
+	at := make([]float32, len(foot))
+	bottom := size.Height - l.footMid()
+	for i := len(foot) - 1; i >= 0; i-- {
+		h := foot[i].MinSize().Height
+		if i == len(foot)-1 {
+			at[i] = bottom - h/2
+		} else {
+			at[i] = at[i+1] - theme.Padding() - h
+		}
+	}
+	shift := max(y-at[0], 0)
+	for i, o := range foot {
+		o.Move(fyne.NewPos(0, at[i]+shift))
+		o.Resize(fyne.NewSize(size.Width, o.MinSize().Height))
+	}
 }
 
 func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
