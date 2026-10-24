@@ -111,6 +111,7 @@ func (r *musicButtonRenderer) Layout(size fyne.Size) {
 func (r *musicButtonRenderer) MinSize() fyne.Size { return fyne.NewSize(r.b.d, r.b.d) }
 
 func (r *musicButtonRenderer) Refresh() {
+	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	b := r.b
 	ink := theme.ColorNameForeground
 	switch {

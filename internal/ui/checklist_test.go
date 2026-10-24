@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
@@ -892,5 +893,31 @@ func TestTasksPageDragKeepsCompletedApart(t *testing.T) {
 	p.refresh()
 	if order() != "Alpha,Charlie,Delta,Bravo" {
 		t.Fatalf("reopened: %s", order())
+	}
+}
+
+// Fyne drops the renderers of widgets not drawn for a minute (the window
+// hidden while signed out, another page) and makes new ones. A refresh
+// then must lay the rows out at the list's width and show titles whole,
+// not one letter and "…" each.
+func TestTaskRowsAfterTheirRenderersAreRemade(t *testing.T) {
+	test.NewTempApp(t)
+	txt := newStrikeText()
+	txt.set("Laundry", false)
+	row := container.NewStack(txt)
+	b := newRowsBody()
+	b.Objects = []fyne.CanvasObject{row}
+	b.Resize(fyne.NewSize(300, 40))
+	txt.Resize(fyne.NewSize(260, 30))
+
+	rows := b.CreateRenderer() // as Fyne makes it again
+	rows.Refresh()
+	if w := row.Size().Width; w != 300 {
+		t.Fatalf("a row is %v wide, want the list's 300", w)
+	}
+	r := txt.CreateRenderer()
+	r.Refresh()
+	if got := r.Objects()[0].(*canvas.Text).Text; got != "Laundry" {
+		t.Fatalf("the title shows %q", got)
 	}
 }

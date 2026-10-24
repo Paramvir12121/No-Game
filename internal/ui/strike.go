@@ -36,31 +36,30 @@ func (s *strikeText) CreateRenderer() fyne.WidgetRenderer {
 	return r
 }
 
+// The renderer keeps no size of its own (see rowsRenderer): a new one
+// would show one letter and "…" until the text changed size.
 type strikeRenderer struct {
 	s    *strikeText
 	txt  *canvas.Text
 	line *canvas.Line
-	size fyne.Size
 }
 
-func (r *strikeRenderer) Layout(size fyne.Size) {
-	r.size = size
-	r.fit()
-}
+func (r *strikeRenderer) Layout(fyne.Size) { r.fit() }
 
 // fit ellipsizes the text to the width and places the strike line.
 func (r *strikeRenderer) fit() {
+	size := r.s.Size()
 	ts := theme.TextSize()
 	r.txt.TextSize = ts
 	full := []rune(r.s.text)
 	shown := r.s.text
-	for n := len(full); n > 1 && fyne.MeasureText(shown, ts, r.txt.TextStyle).Width > r.size.Width; n-- {
+	for n := len(full); n > 1 && fyne.MeasureText(shown, ts, r.txt.TextStyle).Width > size.Width; n-- {
 		shown = string(full[:n-1]) + "…"
 	}
 	r.txt.Text = shown
 	w := fyne.MeasureText(shown, ts, r.txt.TextStyle).Width
 	h := fyne.MeasureText("Hg", ts, r.txt.TextStyle).Height
-	y := (r.size.Height - h) / 2
+	y := (size.Height - h) / 2
 	r.txt.Move(fyne.NewPos(0, y))
 	r.txt.Resize(fyne.NewSize(w, h))
 	mid := y + h*0.55
