@@ -24,17 +24,18 @@ import (
 // the right, today's status top-left and a big clock bottom-left.
 
 type dashPage struct {
-	u      *UI
-	root   *fyne.Container
-	board  *board
-	panels []*dockPanel
-	notes  *keyEntry // the Home note's text (dashnotes.go)
-	noteEd *noteEditor
-	pick   *widget.Button // the Home note's name: a menu of the notes
-	sounds *soundsPanel
-	music  *musicBar
-	lock   *navButton
-	full   *navButton // full screen on and off
+	u       *UI
+	root    *fyne.Container
+	board   *board
+	panels  []*dockPanel
+	notes   *keyEntry // the Home note's text (dashnotes.go)
+	noteEd  *noteEditor
+	pick    *widget.Button // the Home note's name: a menu of the notes
+	sounds  *soundsPanel
+	music   *musicBar
+	lock    *navButton
+	full    *navButton      // full screen on and off
+	dockRow *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -166,13 +167,25 @@ func newDashPage(u *UI) *dashPage {
 	}
 
 	// A 10px margin to the window edge.
-	dockRow := container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0),
+	p.dockRow = container.New(layout.NewCustomPaddedLayout(dockGap, 0, 0, 0),
 		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(container.NewCenter(p.lock),
 			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full)),
 			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
 	p.root = container.NewStack(p.board.catcher,
-		container.New(layout.NewCustomPaddedLayout(10, 10, 10, 10), container.NewBorder(nil, dockRow, nil, nil, p.board.obj)))
+		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
+			container.NewBorder(nil, p.dockRow, nil, nil, p.board.obj)))
 	return p
+}
+
+// dashMargin is Home's margin to the window edge; dockGap is the room
+// above the dock row.
+const dashMargin, dockGap = 10, 8
+
+// dockMid is how far the middle of the dock buttons (centred in the dock
+// row) is above the bottom of the page area, on any page: the rail puts
+// Settings level with them.
+func (p *dashPage) dockMid() float32 {
+	return dashMargin + (p.dockRow.MinSize().Height-dockGap)/2
 }
 
 // dashPlace is where a panel goes until it is dragged somewhere else.

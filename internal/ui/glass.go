@@ -229,34 +229,13 @@ type navButton struct {
 	selected bool
 	hovered  bool
 	onTap    func()
-	onHover  func() // optional, called when the pointer enters
-	// plain is a quieter button for what isn't one of the pages (Settings,
-	// at the foot of the rail): an icon alone, a faint circle on hover,
-	// the accent colour when chosen, its name as a tooltip.
-	plain bool
-	tips  *tipLayer
-	tip   string
+	onHover  func()    // optional, called when the pointer enters
+	tips     *tipLayer // optional, with tip: a tooltip for a button with no caption
+	tip      string
 }
-
-// railInk is the rail's captions and plain icons: light, as the backdrop
-// under the rail is darkened in both themes.
-var railInk = color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0}
-
-// colorNameRailInk is railInk as a theme colour, to tint icons with.
-const colorNameRailInk fyne.ThemeColorName = "nogameRailInk"
-
-// navPlainD is a plain button's hover circle.
-const navPlainD = 32
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 	b := &navButton{icon: icon, label: label, onTap: onTap, d: navD}
-	b.ExtendBaseWidget(b)
-	return b
-}
-
-// newPlainNavButton is a plain rail button named tip.
-func newPlainNavButton(icon fyne.Resource, tips *tipLayer, tip string, onTap func()) *navButton {
-	b := &navButton{icon: icon, onTap: onTap, d: navPlainD, plain: true, tips: tips, tip: tip}
 	b.ExtendBaseWidget(b)
 	return b
 }
@@ -299,7 +278,7 @@ func (b *navButton) CreateRenderer() fyne.WidgetRenderer {
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
-	lbl := canvas.NewText(b.label, railInk)
+	lbl := canvas.NewText(b.label, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0})
 	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
 	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl}
@@ -316,13 +295,46 @@ type navRenderer struct {
 
 const navD = 40
 
+// railLayout stacks the page buttons from the top, as a VBox does, and
+// puts the last one (Settings, which isn't a page you work in) apart at
+// the foot: its middle footMid() above the bottom, level with the dock
+// buttons on Home.
+type railLayout struct{ footMid func() float32 }
+
+func (l railLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) == 0 {
+		return
+	}
+	y := float32(0)
+	for _, o := range objs[:len(objs)-1] {
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos(0, y))
+		o.Resize(fyne.NewSize(size.Width, h))
+		y += h + theme.Padding()
+	}
+	foot := objs[len(objs)-1]
+	h := foot.MinSize().Height
+	foot.Move(fyne.NewPos(0, max(y, size.Height-l.footMid()-h/2)))
+	foot.Resize(fyne.NewSize(size.Width, h))
+}
+
+func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for i, o := range objs {
+		m := o.MinSize()
+		s.Width = max(s.Width, m.Width)
+		s.Height += m.Height
+		if i > 0 {
+			s.Height += theme.Padding()
+		}
+	}
+	return s
+}
+
 func (r *navRenderer) Layout(size fyne.Size) {
 	d := r.b.d
 	x := (size.Width - d) / 2
 	pad := d * 0.27
-	if r.b.plain { // no circle to fill: a bigger icon
-		pad = d * 0.2
-	}
 	r.circle.Move(fyne.NewPos(x, 2))
 	r.circle.Resize(fyne.NewSize(d, d))
 	r.img.Move(fyne.NewPos(x+pad, 2+pad))
@@ -341,17 +353,6 @@ func (r *navRenderer) MinSize() fyne.Size {
 func (r *navRenderer) Refresh() {
 	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
 	switch {
-	case r.b.plain:
-		r.circle.StrokeColor = color.Transparent
-		r.circle.FillColor = color.Transparent
-		if r.b.hovered {
-			r.circle.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x24}
-		}
-		ink := colorNameRailInk
-		if r.b.selected {
-			ink = theme.ColorNamePrimary
-		}
-		r.img.Resource = theme.NewColoredResource(r.b.icon, ink)
 	case r.b.selected:
 		r.circle.FillColor = theme.Color(theme.ColorNamePrimary)
 		r.circle.StrokeColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x55}

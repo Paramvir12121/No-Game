@@ -24,6 +24,7 @@ type tipLayer struct {
 	txt   *canvas.Text
 	owner fyne.CanvasObject // what the tooltip is for, or will be
 	at    fyne.Position     // where it goes (window coordinates)
+	top   float32           // the top of what it is for: with no room under it, it goes above
 	gen   int               // bumps on each show and hide: a late timer does nothing
 	after func(time.Duration, func())
 }
@@ -53,7 +54,7 @@ func (t *tipLayer) showFor(o fyne.CanvasObject, text string) {
 			return
 		}
 		pos := fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
-		t.at = pos.AddXY(0, o.Size().Height+4)
+		t.at, t.top = pos.AddXY(0, o.Size().Height+4), pos.Y
 		t.txt.Text = text
 		t.txt.Color = theme.Color(theme.ColorNameForeground)
 		t.bg.FillColor = theme.Color(theme.ColorNameOverlayBackground)
@@ -96,7 +97,7 @@ func (l *tipLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 		x = size.Width - 4 - w
 	}
 	if y+h > size.Height-4 { // no room under it: above
-		y = t.at.Y - h - 8
+		y = t.top - h - 4
 	}
 	x, y = max(x, 4), max(y, 4)
 	t.bg.Move(fyne.NewPos(x, y))
