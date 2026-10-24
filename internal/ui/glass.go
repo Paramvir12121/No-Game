@@ -229,7 +229,9 @@ type navButton struct {
 	selected bool
 	hovered  bool
 	onTap    func()
-	onHover  func() // optional, called when the pointer enters
+	onHover  func()    // optional, called when the pointer enters
+	tips     *tipLayer // optional, with tip: a tooltip for a button with no caption
+	tip      string
 }
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
@@ -238,16 +240,27 @@ func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 	return b
 }
 
-func (b *navButton) Tapped(*fyne.PointEvent) { b.onTap() }
+func (b *navButton) Tapped(*fyne.PointEvent) {
+	if b.tips != nil {
+		b.tips.hide(b)
+	}
+	b.onTap()
+}
 func (b *navButton) MouseIn(*desktop.MouseEvent) {
 	if b.onHover != nil {
 		b.onHover()
+	}
+	if b.tips != nil {
+		b.tips.showFor(b, b.tip)
 	}
 	b.hovered = true
 	b.Refresh()
 }
 func (b *navButton) MouseMoved(*desktop.MouseEvent) {}
 func (b *navButton) MouseOut() {
+	if b.tips != nil {
+		b.tips.hide(b)
+	}
 	b.hovered = false
 	b.Refresh()
 }
@@ -281,6 +294,42 @@ type navRenderer struct {
 }
 
 const navD = 40
+
+// railLayout stacks the page buttons from the top, as a VBox does, and
+// puts the last one (Settings, which isn't a page you work in) apart at
+// the foot: its middle footMid() above the bottom, level with the dock
+// buttons on Home.
+type railLayout struct{ footMid func() float32 }
+
+func (l railLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) == 0 {
+		return
+	}
+	y := float32(0)
+	for _, o := range objs[:len(objs)-1] {
+		h := o.MinSize().Height
+		o.Move(fyne.NewPos(0, y))
+		o.Resize(fyne.NewSize(size.Width, h))
+		y += h + theme.Padding()
+	}
+	foot := objs[len(objs)-1]
+	h := foot.MinSize().Height
+	foot.Move(fyne.NewPos(0, max(y, size.Height-l.footMid()-h/2)))
+	foot.Resize(fyne.NewSize(size.Width, h))
+}
+
+func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	for i, o := range objs {
+		m := o.MinSize()
+		s.Width = max(s.Width, m.Width)
+		s.Height += m.Height
+		if i > 0 {
+			s.Height += theme.Padding()
+		}
+	}
+	return s
+}
 
 func (r *navRenderer) Layout(size fyne.Size) {
 	d := r.b.d

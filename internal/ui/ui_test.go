@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
@@ -1192,5 +1193,49 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 				break
 			}
 		}
+	}
+}
+
+// Settings isn't one of the pages: it sits apart at the foot of the rail,
+// the same round button as the pages', level with the dock buttons on Home
+// whatever the window's height, and named by a tooltip.
+func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
+	u := newTestUI(t)
+	set, stats := u.navs[pageSettings], u.navs[pageStats]
+	if set.d != stats.d || set.label != "" {
+		t.Fatalf("Settings: a %v circle with caption %q", set.d, set.label)
+	}
+	mid := func(b *navButton) float32 {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + 2 + b.d/2 // the circle's middle
+	}
+	for _, h := range []float32{800, 560} {
+		u.w.Resize(fyne.NewSize(1200, h))
+		for _, dp := range u.dash.panels {
+			if got, want := mid(set), mid(dp.btn); got != want {
+				t.Fatalf("window %v high: Settings' middle at %v, the %s dock button's at %v", h, got, dp.key, want)
+			}
+		}
+		if mid(set) < mid(stats)+150 {
+			t.Fatalf("window %v high: Settings right under Stats", h)
+		}
+	}
+	set.MouseIn(&desktop.MouseEvent{})
+	if !u.tips.txt.Visible() || u.tips.txt.Text != "Settings" {
+		t.Fatalf("tooltip %q", u.tips.txt.Text)
+	}
+	// No room under it: the tooltip goes above, clear of the button.
+	u.tips.obj.Resize(u.w.Canvas().Size())
+	if tipEnd, top := u.tips.bg.Position().Y+u.tips.bg.Size().Height, fyne.CurrentApp().Driver().AbsolutePositionForObject(set).Y; tipEnd > top {
+		t.Fatalf("the tooltip ends at %v, over the button at %v", tipEnd, top)
+	}
+	test.Tap(set)
+	if u.current != pageSettings || u.tips.txt.Visible() || !set.selected {
+		t.Fatal("tapping it opens Settings, without the tooltip")
+	}
+	// The same on another page, where the dock isn't shown.
+	u.w.Resize(fyne.NewSize(1200, 700))
+	area := fyne.CurrentApp().Driver().AbsolutePositionForObject(u.pageArea).Y + u.pageArea.Size().Height
+	if got, want := mid(set), area-u.dash.dockMid(); got != want {
+		t.Fatalf("on Settings: middle at %v, want %v", got, want)
 	}
 }

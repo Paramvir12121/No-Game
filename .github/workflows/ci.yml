@@ -51,10 +51,17 @@ jobs:
         run: |
           $env:Path += ";C:\Program Files (x86)\NSIS"
           .\build.ps1 -SkipTests -Installer -Version ${{ steps.ver.outputs.version }}
+      # Pull requests only check that the app and installer build. A push
+      # keeps its build briefly (each is ~40 MB, against the account's
+      # storage quota): long enough to download, or for a tag's release
+      # job. Only a tag's upload must work: the release needs it.
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push'
+        continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: NoGame-windows
           path: dist/*
+          retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 7 || 3 }}
 
   release:
     name: Publish release
