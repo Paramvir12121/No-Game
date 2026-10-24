@@ -25,9 +25,9 @@ func dialogError(u *UI) string {
 }
 
 // entryWith is the dialog's text field that shows text.
-func entryWith(t *testing.T, u *UI, text string) *widget.Entry {
+func entryWith(t *testing.T, u *UI, text string) *keyEntry {
 	t.Helper()
-	for _, e := range deepFind[*widget.Entry](u.w.Canvas().Overlays().Top()) {
+	for _, e := range deepFind[*keyEntry](u.w.Canvas().Overlays().Top()) {
 		if e.Text == text {
 			return e
 		}

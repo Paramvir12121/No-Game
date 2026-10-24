@@ -304,24 +304,73 @@ func TestStrengtheningFocusBlockingNeedsNoPassword(t *testing.T) {
 	}
 }
 
-func TestSpanCovers(t *testing.T) {
-	at := func(from, to int) model.Schedule { return model.Schedule{StartMin: from * 60, EndMin: to * 60} }
+func TestWindowsCover(t *testing.T) {
+	now := time.Date(2026, 10, 6, 12, 0, 0, 0, time.Local) // a Tuesday
+	at := func(days uint8, from, to int) model.Schedule {
+		return model.Schedule{Enabled: true, DaysMask: days, StartMin: from * 60, EndMin: to * 60}
+	}
+	wed := uint8(1 << time.Wednesday)
 	for _, c := range []struct {
-		a, b model.Schedule
-		want bool
+		name    string
+		sc, old model.Schedule
+		want    bool
 	}{
-		{at(9, 11), at(9, 11), true},
-		{at(8, 12), at(9, 11), true},
-		{at(9, 10), at(9, 11), false},
-		{at(10, 11), at(9, 11), false},
-		{at(22, 6), at(23, 2), true},
-		{at(22, 2), at(22, 6), false},
-		{at(9, 9), at(22, 2), true}, // a full day from 09:00
-		{at(0, 0), at(22, 2), false},
-		{at(9, 11), at(9, 9), false},
+		{"same", at(model.AllDays, 9, 11), at(model.AllDays, 9, 11), true},
+		{"longer", at(model.AllDays, 8, 12), at(model.AllDays, 9, 11), true},
+		{"shorter", at(model.AllDays, 9, 10), at(model.AllDays, 9, 11), false},
+		{"overnight, wider", at(model.AllDays, 22, 6), at(model.AllDays, 23, 2), true},
+		{"a full day", at(model.AllDays, 9, 9), at(model.AllDays, 22, 2), true},
+		{"started the evening before, every day", at(model.AllDays, 23, 6), at(model.AllDays, 0, 6), true},
+		// Wed 00:30 moved to "Wed 23:00": a day later, not earlier.
+		{"moved across midnight", at(wed, 23, 6), model.Schedule{Enabled: true, DaysMask: wed, StartMin: 30, EndMin: 6 * 60}, false},
+		{"off", model.Schedule{}, at(model.AllDays, 9, 11), false},
 	} {
-		if got := spanCovers(c.a, c.b); got != c.want {
-			t.Errorf("spanCovers(%v, %v) = %v", c.a, c.b, got)
+		if got := windowsCover(c.sc, c.old, now); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+// A block moved across midnight onto the evening before isn't the same
+// block: it is weakening, so it waits (and a strict one is refused).
+func TestMovedAcrossMidnight(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin, st.CoolOffMin = 60, 15 })
+	e.now = time.Date(2026, 10, 6, 23, 50, 0, 0, time.Local) // Tue, 40 min before
+	for _, strict := range []bool{false, true} {
+		sc, err := e.s.SaveSchedule(model.Schedule{Title: "Night", DaysMask: 1 << time.Wednesday, StartMin: 30, EndMin: 6 * 60,
+			BlockListID: e.games(t).ID, Enabled: true, Strict: strict}, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		earlier := sc
+		earlier.StartMin = 23 * 60
+		_, err = e.s.SaveSchedule(earlier, "")
+		if want := map[bool]error{false: ErrQueued, true: ErrStrict}[strict]; !errors.Is(err, want) {
+			t.Fatalf("strict=%v: %v, want %v", strict, err, want)
+		}
+		if got, _ := e.s.schedule(sc.ID); got.StartMin != 30 {
+			t.Fatal("made at once")
+		}
+	}
+}
+
+// A block paused while on is still on: cutting it short waits too.
+func TestPausedBlockCutShort(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.CoolOffMin = 15 })
+	e.now = time.Date(2026, 10, 7, 1, 0, 0, 0, time.Local) // Wed 01:00, in Tuesday's 23:00–06:00
+	sc, err := e.s.SaveSchedule(model.Schedule{Title: "Night", DaysMask: model.AllDays, StartMin: 23 * 60, EndMin: 6 * 60,
+		BlockListID: e.games(t).ID, Enabled: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.PauseAll(10, ""); err != nil {
+		t.Fatal(err)
+	}
+	from := sc
+	from.ValidFrom = "2026-10-07" // drops what is left of Tuesday's night
+	if _, err := e.s.SaveSchedule(from, ""); !errors.Is(err, ErrQueued) {
+		t.Fatalf("cutting a paused block short: %v", err)
 	}
 }

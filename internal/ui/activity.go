@@ -71,7 +71,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	p.countPriv = widget.NewCheck("Still count private windows as browser time (without the site)", nil)
 
 	p.neverBox = container.NewVBox()
-	p.neverEntry = widget.NewEntry()
+	p.neverEntry = newEntry()
 	p.neverEntry.SetPlaceHolder("e.g. mybank.com, or paste a link")
 	addNever := func() {
 		d, err := policy.NormalizeDomain(p.neverEntry.Text)

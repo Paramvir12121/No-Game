@@ -126,12 +126,12 @@ func (l *workLog) toggleStopwatch() {
 func (l *workLog) addTimeDialog() {
 	task := newTaskEntry(l.u.w, l.u.svc, "Task (optional)")
 	task.e.SetText(l.swTask.e.Text)
-	date := widget.NewDateEntry()
+	date := newKeyDateEntry()
 	day, at := addTimeDefaults(time.Now())
 	date.SetDate(&day)
-	start := widget.NewEntry()
+	start := newEntry()
 	start.SetText(at)
-	mins := widget.NewEntry()
+	mins := newEntry()
 	mins.SetText("30")
 	// A mistake is said in the dialog, which keeps what was typed.
 	newCheckedForm("Add time", "Add", []*widget.FormItem{
@@ -179,7 +179,7 @@ func (u *UI) stopFocusDialog() {
 		stop("")
 		return
 	}
-	reason := widget.NewSelectEntry(interruptReasons)
+	reason := newKeySelectEntry(interruptReasons)
 	reason.SetPlaceHolder("Optional")
 	showForm("Stop focus session", "Stop", "Keep going", []*widget.FormItem{
 		widget.NewFormItem("Why did you stop?", reason),

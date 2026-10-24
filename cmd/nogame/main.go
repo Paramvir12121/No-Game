@@ -190,7 +190,9 @@ func run(minimized bool, restartAfter int) error {
 	}
 	// A backup chosen in Settings → Data is swapped in before the
 	// database opens.
-	restored, err := app.FinishRestore(filepath.Dir(dbPath), time.Now())
+	// On the clock as the app counts it: a staged restore was stamped with
+	// it, and a strict block is judged by it.
+	restored, err := app.FinishRestore(filepath.Dir(dbPath), app.GuardedNow(dbPath))
 	var skipped *app.RestoreSkipped
 	switch {
 	case errors.As(err, &skipped):
@@ -292,7 +294,9 @@ func uninstallCheck() int {
 		return refuse(err)
 	}
 	defer st.Close()
-	strict, err := app.StrictActive(st, time.Now())
+	// The clock as the app counts it: setting Windows' clock past a strict
+	// block doesn't end it for the app, nor for this check.
+	strict, err := app.StrictActive(st, app.GuardedNow(path))
 	if err != nil {
 		return refuse(err)
 	}

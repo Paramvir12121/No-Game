@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -29,12 +30,12 @@ type settingsPage struct {
 	u    *UI
 	root fyne.CanvasObject
 
-	focus, short, long, every    *widget.Entry
-	flowMaxFocus, flowMaxBreak   *widget.Entry
-	flowEarn, flowMinFocus       *widget.Entry
-	flowLong, flowLongAfter      *widget.Entry
-	flowKeep, flowAway           *widget.Entry
-	flowWait                     *widget.Entry // seconds a Flow change counts down
+	focus, short, long, every    *keyEntry
+	flowMaxFocus, flowMaxBreak   *keyEntry
+	flowEarn, flowMinFocus       *keyEntry
+	flowLong, flowLongAfter      *keyEntry
+	flowKeep, flowAway           *keyEntry
+	flowWait                     *keyEntry // seconds a Flow change counts down
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
 	musicTimer                   *widget.Check
@@ -47,18 +48,18 @@ type settingsPage struct {
 	focusList                    *listPicker
 	focusAction                  *widget.Select
 	breaks                       *widget.Check
-	goal, streak                 *widget.Entry
+	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
 	removePw                     *widget.Button
 	requirePw, allowOv           *widget.Check
-	maxOv, budget                *widget.Entry
+	maxOv, budget                *keyEntry
 	// The protection's tuning, changed freely for now to try it out.
-	lead, coolOff, strictCoolOff       *widget.Entry
-	challengeLen, challengeMax, words  *widget.Entry
+	lead, coolOff, strictCoolOff       *keyEntry
+	challengeLen, challengeMax, words  *keyEntry
 	reason, nextDay, clockGuard        *widget.Check
 	pending                            *fyne.Container // changes waiting, each with Cancel
 	autostart, watchdog, track, checkU *widget.Check
-	idle, poll                         *widget.Entry
+	idle, poll                         *keyEntry
 	themeSel                           *widget.Select
 	bgName                             *widget.Label
 	dim                                *widget.Slider
@@ -67,15 +68,16 @@ type settingsPage struct {
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
 
-	saveBtn *saveButton // orange while the form has unsaved changes
-	loading bool        // refresh is filling the form in
+	saveBtn *saveButton    // orange while the form has unsaved changes
+	base    model.Settings // the settings the form was filled in from
+	loading bool           // refresh is filling the form in
 
 	// App and Website tracking cards (activity.go)
 	sites, skipPriv, countPriv *widget.Check
 	siteRows                   *fyne.Container // the top websites
 	never                      []string        // sites never recorded, until saved
 	neverBox                   *fyne.Container
-	neverEntry                 *widget.Entry
+	neverEntry                 *keyEntry
 }
 
 // musicWhenLabels name the "Music plays" choices, in order.
@@ -113,7 +115,7 @@ var themeLabels = map[string]string{model.ThemeSystem: "Follow Windows", model.T
 var categoryLabels = map[model.Category]string{model.CategoryProductive: "Productive", model.CategoryNeutral: "Neutral", model.CategoryDistracting: "Distracting"}
 
 func newSettingsPage(u *UI) *settingsPage {
-	p := &settingsPage{u: u}
+	p := &settingsPage{u: u, base: u.svc.Settings()}
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
@@ -188,7 +190,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview()),
 		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp),
 		fi("", p.videoTimer), fi("Video plays", p.videoWhen), fi("", videoHelp)))
-	unit := func(e *widget.Entry, text string) fyne.CanvasObject {
+	unit := func(e *keyEntry, text string) fyne.CanvasObject {
 		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), e), widget.NewLabel(text))
 	}
 	flowHelp := widget.NewLabel("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
@@ -379,7 +381,8 @@ func (p *settingsPage) reload() {
 		p.checkDirty() // filled in from the saved settings: nothing to save
 	}()
 	st := p.u.svc.Settings()
-	set := func(e *widget.Entry, v int) { e.SetText(fmt.Sprint(v)) }
+	p.base = st
+	set := func(e *keyEntry, v int) { e.SetText(fmt.Sprint(v)) }
 	set(p.focus, st.FocusMin)
 	set(p.short, st.ShortBreakMin)
 	set(p.long, st.LongBreakMin)
@@ -440,9 +443,40 @@ func (p *settingsPage) reload() {
 	p.refreshActivity()
 }
 
-// collect is the settings as the form shows them.
+// collect is the settings with the form's changes: those it shows
+// differently from when it was filled in (base), on the settings as they
+// are now. A setting changed meanwhile (a change that waited coming due,
+// the timer's arrows) is kept unless the form changed it too.
 func (p *settingsPage) collect() model.Settings {
-	st := p.u.svc.Settings()
+	return withEdits(p.u.svc.Settings(), p.base, p.formOnto(p.base))
+}
+
+// withEdits is cur with each setting that form has differently from base.
+func withEdits(cur, base, form model.Settings) model.Settings {
+	m := func(st model.Settings) map[string]json.RawMessage {
+		var out map[string]json.RawMessage
+		b, _ := json.Marshal(st)
+		json.Unmarshal(b, &out)
+		return out
+	}
+	c, b, f := m(cur), m(base), m(form)
+	for k, v := range f {
+		if string(v) != string(b[k]) {
+			c[k] = v
+		}
+	}
+	out := cur
+	if raw, err := json.Marshal(c); err == nil {
+		var merged model.Settings
+		if json.Unmarshal(raw, &merged) == nil {
+			out = merged
+		}
+	}
+	return out
+}
+
+// formOnto is st with the values the form shows.
+func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusMin = atoi(p.focus.Text, st.FocusMin)
 	st.ShortBreakMin = atoi(p.short.Text, st.ShortBreakMin)
 	st.LongBreakMin = atoi(p.long.Text, st.LongBreakMin)
@@ -507,9 +541,13 @@ func (p *settingsPage) collect() model.Settings {
 // watchForChanges makes every field that waits for Save settings check
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
-	for _, e := range []*widget.Entry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
-		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, &p.password.Entry, p.maxOv, p.budget,
+	fields := []*widget.Entry{&p.password.Entry}
+	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
+		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, p.maxOv, p.budget,
 		p.idle, p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
+		fields = append(fields, &e.Entry)
+	}
+	for _, e := range fields {
 		e := e
 		prev := e.OnChanged
 		e.OnChanged = func(s string) {
@@ -559,7 +597,7 @@ func (p *settingsPage) checkDirty() {
 // numberField is a number on the form, with its name and the values
 // model.Settings.Sanitize keeps.
 type numberField struct {
-	e      *widget.Entry
+	e      *keyEntry
 	name   string
 	lo, hi int
 }
@@ -605,7 +643,7 @@ func (p *settingsPage) saveThen(then func()) {
 	}
 	// A change to Flow's timer counts down first (and asks nothing else).
 	if model.FlowChanged(p.collect(), p.u.svc.Settings()) {
-		p.u.flowChange("Change the Flow timer", func() { p.saveNow(then) })
+		p.u.flowChange("Change the Flow timer", "", func() { p.saveNow(then) }, nil)
 		return
 	}
 	p.saveNow(then)

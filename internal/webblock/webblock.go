@@ -60,6 +60,10 @@ type Reclaimer interface {
 	InstalledBefore() bool
 	// Reclaim points the system at pacURL whatever script is set now.
 	Reclaim(pacURL string) (Upstream, error)
+	// Restored returns the script No-Game put back in the setting when
+	// blocking last ended (the one ours had replaced), while it may still
+	// be the one set; "" if none.
+	Restored() string
 }
 
 // Upstream is the manual proxy the user had before blocking, in the form
@@ -233,9 +237,10 @@ func (b *Blocker) update(sites map[string]bool) (tell func()) {
 	if errors.Is(err, ErrConflict) {
 		if r, ok := b.sys.(Reclaimer); ok && (b.owned || r.InstalledBefore()) {
 			if !tampered {
-				// Put there while the app wasn't running.
+				// Put there while the app wasn't running, unless it is the
+				// one No-Game itself put back when blocking last ended.
 				found, _ = b.sys.Current()
-				tampered = true
+				tampered = found == "" || found != r.Restored()
 			}
 			up, err = r.Reclaim(want)
 		}

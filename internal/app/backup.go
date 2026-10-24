@@ -608,6 +608,7 @@ func swapIn(dataDir string) error {
 		return err
 	}
 	j := &swapJournal{}
+	saved := false // every move waits for the journal to be saved first
 	err := func() error {
 		for _, it := range restoreItems {
 			if !exists(filepath.Join(dataDir, it)) {
@@ -617,6 +618,7 @@ func swapIn(dataDir string) error {
 			if err := j.save(dataDir); err != nil {
 				return err
 			}
+			saved = true
 			if err := rename(filepath.Join(dataDir, it), filepath.Join(before, it)); err != nil {
 				return err
 			}
@@ -629,6 +631,7 @@ func swapIn(dataDir string) error {
 			if err := j.save(dataDir); err != nil {
 				return err
 			}
+			saved = true
 			if err := rename(filepath.Join(stage, it), filepath.Join(dataDir, it)); err != nil {
 				return err
 			}
@@ -637,6 +640,12 @@ func swapIn(dataDir string) error {
 	}()
 	if err == nil {
 		return nil
+	}
+	if !saved {
+		// The first journal couldn't be written (the disk is full, say):
+		// nothing was moved, so there is nothing to undo, and no journal
+		// to undo it from.
+		return err
 	}
 	if rerr := rollbackSwap(dataDir); rerr != nil {
 		return interruptedError(dataDir, rerr)

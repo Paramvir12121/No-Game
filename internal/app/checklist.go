@@ -67,8 +67,9 @@ type ChecklistItem struct {
 }
 
 // Checklist is the Home page task list in display order: today's daily
-// tasks (those scheduled on today's weekday), the open to-dos, and the
-// to-dos ticked off today.
+// tasks (those scheduled on today's weekday), then the to-dos: the open
+// ones and those ticked off today, together in the saved order (a to-do
+// ticked off stays where it is, struck through).
 func (s *Service) Checklist() ([]ChecklistItem, error) {
 	all, err := s.Tasks() // not those being deleted
 	if err != nil {

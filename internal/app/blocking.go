@@ -340,7 +340,8 @@ func (s *Service) SaveSchedule(sc model.Schedule, token string) (model.Schedule,
 			sc.SkippedAt = skipped
 		}
 	}
-	weaker := s.weakensPlan(old, sc) || (s.activeSchedule(sc.ID) && s.weakensSchedule(old, sc, now))
+	// "On now" counts a paused block too: its pause ends, and it blocks again.
+	weaker := s.weakensPlan(old, sc) || (schedule.IsActive(old, now) && s.weakensSchedule(old, sc, now))
 	if wait, later, err := s.scheduleWait(old, weaker, token); err != nil {
 		return sc, err
 	} else if later {
@@ -402,13 +403,13 @@ func (s *Service) weakensPlan(old, sc model.Schedule) bool {
 	if old.Enabled && !sc.Enabled {
 		return true
 	}
-	if old.DaysMask&^sc.DaysMask != 0 || !spanCovers(sc, old) {
+	now := s.now()
+	if old.DaysMask&^sc.DaysMask != 0 || !windowsCover(sc, old, now) {
 		return true
 	}
 	if sc.ValidUntil != "" && (old.ValidUntil == "" || sc.ValidUntil < old.ValidUntil) {
 		return true
 	}
-	now := s.now()
 	if sc.ValidFrom > old.ValidFrom && sc.ValidFrom > now.Format(stats.DayLayout) {
 		return true // days to come are dropped (a later start of days gone by changes nothing)
 	}
@@ -454,7 +455,7 @@ func (s *Service) weakensSchedule(old, sc model.Schedule, now time.Time) bool {
 	if wn, ok := schedule.ActiveWindow(sc, now); !ok || wn.End.Before(wo.End) {
 		return true
 	}
-	if old.DaysMask&^sc.DaysMask != 0 || !spanCovers(sc, old) {
+	if old.DaysMask&^sc.DaysMask != 0 || !windowsCover(sc, old, now) {
 		return true
 	}
 	if sc.ValidUntil != "" && (old.ValidUntil == "" || sc.ValidUntil < old.ValidUntil) {
@@ -479,20 +480,40 @@ func skipsWindow(old, sc model.Schedule, w schedule.Window) bool {
 	return !slices.Contains(old.Exceptions, date) && slices.Contains(sc.Exceptions, date)
 }
 
-// span is a schedule's daily window as a start and a length in minutes.
-func span(sc model.Schedule) (start, length int) {
-	length = (sc.EndMin - sc.StartMin + 24*60) % (24 * 60)
-	if length == 0 {
-		length = 24 * 60 // EndMin == StartMin: a full day
-	}
-	return sc.StartMin, length
-}
+// coverDays is how far ahead windowsCover looks: a week and a day, so
+// every weekday's block, and one running past midnight into the next week,
+// is compared.
+const coverDays = 8
 
-// spanCovers reports whether a's daily window holds all of b's.
-func spanCovers(a, b model.Schedule) bool {
-	as, al := span(a)
-	bs, bl := span(b)
-	return (bs-as+24*60)%(24*60)+bl <= al
+// windowsCover reports whether sc blocks at least whenever old would from
+// now on, over the next coverDays: each of old's blocks (what is left of
+// it, for one on now) lies within sc's. The real dates are compared, so a
+// block moved across midnight onto the day before doesn't count as the
+// same one. The skip dates are left out (old's are used for both): adding
+// one is judged on its own (see weakensPlan).
+func windowsCover(sc, old model.Schedule, now time.Time) bool {
+	sc.Exceptions = old.Exceptions
+	until := now.AddDate(0, 0, coverDays)
+	have := schedule.Windows(sc, now.AddDate(0, 0, -2), until.AddDate(0, 0, 2))
+	for _, w := range schedule.Windows(old, now, until) {
+		at := w.Start
+		if at.Before(now) {
+			at = now
+		}
+		for at.Before(w.End) { // walk along w through sc's blocks
+			next := at
+			for _, h := range have {
+				if !h.Start.After(at) && h.End.After(next) {
+					next = h.End
+				}
+			}
+			if !next.After(at) {
+				return false // at isn't blocked by sc
+			}
+			at = next
+		}
+	}
+	return true
 }
 
 // listCovers reports whether list a blocks everything list b does: it is

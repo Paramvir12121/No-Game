@@ -1,8 +1,10 @@
 package ui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -156,5 +158,89 @@ func TestListChangeThatWaits(t *testing.T) {
 	p.save()
 	if p.saveBtn.dirty || len(p.rules) != before || len(u.svc.PendingChanges()) != 1 {
 		t.Fatalf("dirty %v, rules shown %d (want %d), pending %d", p.saveBtn.dirty, len(p.rules), before, len(u.svc.PendingChanges()))
+	}
+}
+
+// The Flow arrows change the numbers shown at once, with no question; once
+// they rest, one question covers every change made. Cancel puts the
+// numbers back.
+func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	st := u.svc.Settings()
+	st.TimerMode = model.TimerFlow
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	var rests []func()
+	u.dash.flow.after = func(_ time.Duration, f func()) { rests = append(rests, f) }
+	f := &u.dash.flow
+	long, earn := f.steppers[0], f.steppers[2]
+	was := u.svc.Settings()
+	for i := 0; i < 3; i++ {
+		test.Tap(long.up) // 15 → 30 min
+	}
+	test.Tap(earn.down) // 5 → 4 min
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("no question while the arrows are used")
+	}
+	if long.value.Text != fmt.Sprint(was.FlowLongBreakMin+15) || earn.value.Text != fmt.Sprint(was.FlowEarnEveryMin-1) {
+		t.Fatalf("shown: %q %q", long.value.Text, earn.value.Text)
+	}
+	if u.svc.Settings().FlowLongBreakMin != was.FlowLongBreakMin {
+		t.Fatal("made before it was asked about")
+	}
+	for _, r := range rests[:len(rests)-1] {
+		r() // the rests between clicks: cut short by the next click
+	}
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("asked before the arrows rested")
+	}
+	rests[len(rests)-1]()
+	top := u.w.Canvas().Overlays().Top()
+	if top == nil || !strings.Contains(labelsText(top), "Long break: 15 → 30 min") ||
+		!strings.Contains(labelsText(top), "1 min break per: 5 → 4 min focus") {
+		t.Fatalf("one question for both: %q", labelsText(top))
+	}
+	test.Tap(dialogButton(t, u, "Make the change"))
+	if got := u.svc.Settings(); got.FlowLongBreakMin != was.FlowLongBreakMin+15 || got.FlowEarnEveryMin != was.FlowEarnEveryMin-1 {
+		t.Fatalf("made: %d %d", got.FlowLongBreakMin, got.FlowEarnEveryMin)
+	}
+	// Cancel: the numbers go back.
+	test.Tap(long.up)
+	rests[len(rests)-1]()
+	test.Tap(dialogButton(t, u, "Cancel"))
+	if long.value.Text != fmt.Sprint(was.FlowLongBreakMin+15) || long.pending != nil {
+		t.Fatalf("after Cancel: %q", long.value.Text)
+	}
+}
+
+// Saving the settings form keeps a change made meanwhile (a waited change
+// coming due) to a setting the form didn't change.
+func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.showPage(pageSettings)
+	p := u.settings
+	p.reload()
+	p.goal.SetText("150") // an edit of its own
+	if !p.saveBtn.dirty {
+		t.Fatal("dirty")
+	}
+	st := u.svc.Settings() // meanwhile, elsewhere
+	st.MaxOverrideMin = 29
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if p.maxOv.Text == "29" {
+		t.Skip("the form took the change: nothing to test")
+	}
+	p.save()
+	got := u.svc.Settings()
+	if got.DailyGoalMin != 150 || got.MaxOverrideMin != 29 {
+		t.Fatalf("goal %d (want 150), longest pause %d (want 29, kept)", got.DailyGoalMin, got.MaxOverrideMin)
+	}
+	if p.saveBtn.dirty {
+		t.Fatal("saved: not dirty")
 	}
 }

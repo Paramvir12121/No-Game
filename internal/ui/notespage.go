@@ -23,7 +23,7 @@ type notesPage struct {
 	u    *UI
 	root fyne.CanvasObject
 
-	search   *widget.Entry
+	search   *keyEntry
 	list     *widget.List
 	shown    []model.Note
 	trash    bool // the trash is listed
@@ -49,7 +49,7 @@ type notesPage struct {
 
 func newNotesPage(u *UI) *notesPage {
 	p := &notesPage{u: u}
-	p.search = widget.NewEntry()
+	p.search = newEntry()
 	p.search.SetPlaceHolder("Search notes")
 	p.search.OnChanged = func(string) { p.refresh() }
 
@@ -330,7 +330,9 @@ func (p *notesPage) togglePin() {
 	showErr(p.u.w, p.u.svc.PinNote(n.ID, !n.Pinned))
 }
 
-// trashOpen puts the open note in the trash, with Undo.
+// trashOpen puts the open note in the trash, with Undo. A note with
+// everything erased isn't kept: closing it drops it for good (see
+// noteEditor.leave), with nothing to undo.
 func (p *notesPage) trashOpen() {
 	p.ed.flush()
 	n, err := p.u.svc.Note(p.ed.id)
@@ -339,7 +341,9 @@ func (p *notesPage) trashOpen() {
 		return
 	}
 	p.showNote(model.Note{})
-	p.u.trashNote(n, nil)
+	if !n.Empty() {
+		p.u.trashNote(n, nil)
+	}
 }
 
 func (p *notesPage) restoreOpen() {

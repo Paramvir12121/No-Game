@@ -423,6 +423,39 @@ func TestFinishRestoreFailingMidwayKeepsTheData(t *testing.T) {
 	}
 }
 
+// When the first journal can't be written (the disk is full), nothing has
+// been moved: the backup isn't restored, the data stays as it was, and the
+// next start is a normal one.
+func TestFinishRestoreWhenTheJournalCantBeWritten(t *testing.T) {
+	e := stagedEnv(t)
+	tmp := filepath.Join(e.dir, restoreJournal+".tmp")
+	if err := os.Mkdir(tmp, 0o755); err != nil { // so it can't be created
+		t.Fatal(err)
+	}
+	done, err := FinishRestore(e.dir, backupNow.Add(time.Minute))
+	var hard *swapError
+	if done || err == nil || errors.As(err, &hard) || !strings.Contains(err.Error(), "couldn't be restored") {
+		t.Fatalf("finish: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("the database in place: %v", got)
+	}
+	if _, err := os.Stat(filepath.Join(e.dir, "music", "old.mp3")); err != nil {
+		t.Fatal("the music should stay")
+	}
+	for _, p := range []string{restoreDir, restoreJournal} {
+		if _, err := os.Stat(filepath.Join(e.dir, p)); err == nil {
+			t.Errorf("%s should be gone, so the next start doesn't try again", p)
+		}
+	}
+	if done, err := FinishRestore(e.dir, backupNow.Add(2*time.Minute)); done || err != nil {
+		t.Fatalf("next start: %v, %v", done, err)
+	}
+	if got := taskTitles(t, filepath.Join(e.dir, backupDB)); len(got) != 1 || got[0] != "Current" {
+		t.Fatalf("after the next start: %v", got)
+	}
+}
+
 // A swap cut short (power lost) is undone at the next start, which then
 // restores the backup properly.
 func TestFinishRestoreAfterAnInterruptedSwap(t *testing.T) {

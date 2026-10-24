@@ -2,12 +2,14 @@ package app
 
 import (
 	"errors"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nogame/internal/model"
+	"nogame/internal/store"
 )
 
 // tune sets the protection's tuning (the env starts with all of it off).
@@ -47,7 +49,8 @@ func TestChallenge(t *testing.T) {
 		t.Fatalf("quit: %d characters, want twice as many", len(q.Text))
 	}
 	ch := e.s.NewChallenge(ActPause)
-	if _, err := e.s.Unlock(ActPause, "", ch.Text[:19]+"#", "", ""); !errors.Is(err, ErrMistyped) {
+	// The last character typed wrong: 0 is never in a set (a look-alike).
+	if _, err := e.s.Unlock(ActPause, "", ch.Text[:19]+"0", "", ""); !errors.Is(err, ErrMistyped) {
 		t.Fatalf("mistyped: %v", err)
 	}
 	if _, err := e.s.Unlock(ActPause, "", ch.Text, "", ""); !errors.Is(err, ErrMistyped) {
@@ -485,5 +488,41 @@ func TestClockGuardNewBoot(t *testing.T) {
 	}
 	if c2.state().Boot != 8 {
 		t.Fatal("the boot ID isn't saved")
+	}
+}
+
+// Outside the running app (the uninstall check, a restore at start-up) the
+// time is the clock guard's too: a jump of the clock is taken out.
+func TestGuardedNowOutsideTheApp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "n.db")
+	st, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wall := time.Date(2026, 10, 6, 18, 0, 0, 0, time.Local) // set 3 h forward at 15:00 (real)
+	saved := clockState{Wall: wall.Add(-time.Hour), Up: 5 * time.Hour, Skew: 3 * time.Hour, Boot: 7}
+	if err := st.SetJSON(kvClock, saved); err != nil {
+		t.Fatal(err)
+	}
+	st.Close()
+	guard := func() *clockGuard {
+		return &clockGuard{wall: func() time.Time { return wall }, uptime: func() time.Duration { return 6 * time.Hour },
+			boot: func() (uint32, bool) { return 7, true }}
+	}
+	if got := guardedNow(path, guard()); !got.Equal(wall.Add(-3 * time.Hour)) {
+		t.Fatalf("guarded: %v, want %v", got, wall.Add(-3*time.Hour))
+	}
+	// The guard off: the clock.
+	st, _ = store.Open(path)
+	set, _ := st.Settings()
+	set.ClockGuard = false
+	st.SaveSettings(set)
+	st.Close()
+	if got := guardedNow(path, guard()); !got.Equal(wall) {
+		t.Fatalf("guard off: %v", got)
+	}
+	// No database: the clock.
+	if got := guardedNow(filepath.Join(t.TempDir(), "none.db"), guard()); !got.Equal(wall) {
+		t.Fatalf("no database: %v", got)
 	}
 }
