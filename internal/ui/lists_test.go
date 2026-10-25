@@ -191,4 +191,10 @@ func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
 	if p.statusNow.Text != "Not blocking now." || p.statusChange.Text != "Changes apply as soon as you save." || card().state.obj.Visible() {
 		t.Fatalf("after the block: %q / %q", p.statusNow.Text, p.statusChange.Text)
 	}
+	// Time passing alone, with no event, shows too: the next day's block.
+	now = now.Add(23*time.Hour - 10*time.Minute)
+	u.everyMinute()
+	if p.statusNow.Text != "Blocking now: Study until 11:00." || !card().state.obj.Visible() {
+		t.Fatalf("the next day: %q", p.statusNow.Text)
+	}
 }

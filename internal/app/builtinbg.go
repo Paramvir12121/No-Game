@@ -46,6 +46,9 @@ const kvBuiltinBackgrounds = "backgrounds.builtin"
 // else keeps theirs, with the photos added after their own recent images
 // while there is room.
 func (s *Service) offerBuiltinBackgrounds(newUser bool) error {
+	if s.dataDir == "" {
+		return nil // no folder to copy them to (not the working directory's)
+	}
 	if _, ok, err := s.st.GetKV(kvBuiltinBackgrounds); err != nil || ok {
 		return err
 	}

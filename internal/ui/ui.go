@@ -609,6 +609,8 @@ func (u *UI) everyMinute() {
 		u.sched.refresh() // the line at the current time, the running focus time
 	case pageNotes:
 		u.notes.refreshMeta() // "Edited 5 min ago"
+	case pageLists:
+		u.lists.refreshStatus() // a block soon to start, which no event tells
 	}
 }
 

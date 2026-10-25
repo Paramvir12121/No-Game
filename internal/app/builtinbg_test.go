@@ -90,3 +90,34 @@ func TestBuiltinBackgroundsForAnExistingUser(t *testing.T) {
 		t.Fatalf("background %q, recent %v", got.BackgroundImage, got.RecentBackgrounds)
 	}
 }
+
+// With no data folder known, the photos aren't copied anywhere (not into
+// the working directory), and are offered once there is one.
+func TestBuiltinBackgroundsWithNoDataFolder(t *testing.T) {
+	st, _ := store.Open(":memory:")
+	defer st.Close()
+	s, err := New(Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	noPhotos(t, s)
+	st.DeleteKV(kvBuiltinBackgrounds)
+	t.Chdir(t.TempDir())
+	s.dataDir = "" // as when the data folder can't be found
+	if err := s.offerBuiltinBackgrounds(false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat("backgrounds"); !os.IsNotExist(err) {
+		t.Fatal("photos copied into the working directory")
+	}
+	if got := s.Settings(); len(got.RecentBackgrounds) != 0 {
+		t.Fatalf("recent %v", got.RecentBackgrounds)
+	}
+	s.dataDir = t.TempDir()
+	if err := s.offerBuiltinBackgrounds(false); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Settings(); len(got.RecentBackgrounds) != len(BuiltinBackgrounds) {
+		t.Fatalf("offered once there is a folder: %v", got.RecentBackgrounds)
+	}
+}
