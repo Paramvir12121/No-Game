@@ -29,6 +29,7 @@ func backupUI(t *testing.T) (*UI, *int) {
 
 func settingsButton(t *testing.T, u *UI, text string) *widget.Button {
 	t.Helper()
+	u.settings.tabs.SelectIndex(tabTracking) // with the Data card
 	for _, b := range deepFind[*widget.Button](u.settings.root) {
 		if b.Text == text {
 			return b

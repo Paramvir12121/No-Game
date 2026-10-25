@@ -73,6 +73,9 @@ func testTimers(t *testing.T, u *UI) {
 	now := func(_ time.Duration, f func()) { f() }
 	u.dash.noteEd.after, u.notes.ed.after, u.tips.after = now, now, now
 	u.dash.flow.after = now // the Flow arrows' changes are asked about at once
+	u.settings.after = now  // a number typed in the Tracking tab saves at once
+	// "Saved" stays: its real timer would fire in a later test.
+	u.settings.saved.after = func(time.Duration, func()) {}
 	oldTick := confirmTick
 	confirmTick = func(f func()) { f() } // countdowns (the password's 10 s, Flow's wait) at once
 	t.Cleanup(func() { confirmTick = oldTick })

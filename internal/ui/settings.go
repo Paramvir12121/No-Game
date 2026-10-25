@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"reflect"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -68,8 +67,17 @@ type settingsPage struct {
 	apps                               *fyne.Container
 
 	saveBtn *saveButton    // orange while the form has unsaved changes
+	revert  *widget.Button // with Save, shown on Timers & blocking only
 	base    model.Settings // the settings the form was filled in from
 	loading bool           // refresh is filling the form in
+	tabs    *container.AppTabs
+	marks   []fieldMark // the Timers & blocking fields, coloured while changed
+	saved   *savedNote  // "Saved" on the tabs that save as they change
+	// after waits for typing in a Tracking field to rest before saving it;
+	// tests run it at once.
+	after   func(time.Duration, func())
+	idleGen int // bumps on each key in "Idle after": a late save does nothing
+	idleErr *widget.Label
 
 	// App and Website tracking cards (activity.go)
 	sites, skipPriv, countPriv *widget.Check
@@ -157,6 +165,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.saveBtn = newSaveButton("Save settings", p.save)
 	save := p.saveBtn.obj
 	revert := widget.NewButton("Revert", p.reload)
+	p.revert = revert
 
 	cueHelp := widget.NewLabel("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
 		"of a focus session, then a brighter chime as it ends. A soft wooden sound when a short break ends. On a long break, " +
@@ -177,14 +186,17 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
+	mk := p.mark
 	pomodoro := card("Pomodoro", form(
-		fi("Focus (minutes)", p.focus), fi("Short break", p.short), fi("Long break", p.long),
-		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.every), widget.NewLabel("focus sessions"))),
-		fi("", p.autoBreaks), fi("", p.autoFocus), fi("", p.sound), fi("", cueHelp), fi("", p.cuePreview()),
-		fi("", p.musicTimer), fi("Music plays", p.musicWhen), fi("", musicHelp),
-		fi("", p.videoTimer), fi("Video plays", p.videoWhen), fi("", videoHelp)))
-	unit := func(e *keyEntry, text string) fyne.CanvasObject {
-		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), e), widget.NewLabel(text))
+		fi("Focus (minutes)", mk(p.focus, "focus_min")), fi("Short break", mk(p.short, "short_break_min")),
+		fi("Long break", mk(p.long, "long_break_min")),
+		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(p.every, "long_break_every")), widget.NewLabel("focus sessions"))),
+		fi("", mk(p.autoBreaks, "auto_start_breaks")), fi("", mk(p.autoFocus, "auto_start_focus")), fi("", mk(p.sound, "sound")),
+		fi("", cueHelp), fi("", p.cuePreview()),
+		fi("", mk(p.musicTimer, "music_with_timer")), fi("Music plays", mk(p.musicWhen, "music_when")), fi("", musicHelp),
+		fi("", mk(p.videoTimer, "video_with_timer")), fi("Video plays", mk(p.videoWhen, "video_when")), fi("", videoHelp)))
+	unit := func(e *keyEntry, key, text string) fyne.CanvasObject {
+		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(e, key)), widget.NewLabel(text))
 	}
 	flowHelp := widget.NewLabel("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
 		"session has run long enough; it lasts as long as the break time saved up, and ending it early keeps the rest " +
@@ -194,19 +206,20 @@ func newSettingsPage(u *UI) *settingsPage {
 	flowHelp.Wrapping = fyne.TextWrapWord
 	flowHelp.Importance = widget.LowImportance
 	flow := card("Flow", form(
-		fi("Longest session", unit(p.flowMaxFocus, "minutes")),
-		fi("Longest break", unit(p.flowMaxBreak, "minutes (the most break time saved up)")),
-		fi("1 min of break per", unit(p.flowEarn, "minutes of focus")),
-		fi("Breaks after", unit(p.flowMinFocus, "minutes of focus in a session")),
-		fi("Long break", unit(p.flowLong, "minutes")),
-		fi("Long break after", unit(p.flowLongAfter, "minutes of focus")),
-		fi("Keep break time for", unit(p.flowKeep, "hours")),
-		fi("Pause when away for", unit(p.flowAway, "minutes (0 = never)")),
-		fi("Wait before a change", unit(p.flowWait, fmt.Sprintf("seconds (0–%d): a change to Flow counts down first", model.FlowChangeWaitMax))),
-		fi("Schedule blocks start", p.schedTimer),
+		fi("Longest session", unit(p.flowMaxFocus, "flow_max_focus_min", "minutes")),
+		fi("Longest break", unit(p.flowMaxBreak, "flow_max_break_min", "minutes (the most break time saved up)")),
+		fi("1 min of break per", unit(p.flowEarn, "flow_earn_every_min", "minutes of focus")),
+		fi("Breaks after", unit(p.flowMinFocus, "flow_min_focus_min", "minutes of focus in a session")),
+		fi("Long break", unit(p.flowLong, "flow_long_break_min", "minutes")),
+		fi("Long break after", unit(p.flowLongAfter, "flow_long_after_min", "minutes of focus")),
+		fi("Keep break time for", unit(p.flowKeep, "flow_keep_hours", "hours")),
+		fi("Pause when away for", unit(p.flowAway, "flow_away_min", "minutes (0 = never)")),
+		fi("Wait before a change", unit(p.flowWait, "flow_change_wait_sec", fmt.Sprintf("seconds (0–%d): a change to Flow counts down first", model.FlowChangeWaitMax))),
+		fi("Schedule blocks start", mk(p.schedTimer, "schedule_timer")),
 		fi("", flowHelp)))
-	focusBlock := card("Focus blocking", form(fi("Block list", p.focusList.sel), fi("When opened", p.focusAction), fi("", p.breaks)))
-	goals := card("Goals", form(fi("Daily focus goal (min)", p.goal), fi("Streak day needs (min)", p.streak)))
+	focusBlock := card("Focus blocking", form(fi("Block list", mk(p.focusList.sel, "focus_block_list_id")),
+		fi("When opened", mk(p.focusAction, "focus_action")), fi("", mk(p.breaks, "block_during_breaks"))))
+	goals := card("Goals", form(fi("Daily focus goal (min)", mk(p.goal, "daily_goal_min")), fi("Streak day needs (min)", mk(p.streak, "streak_min_min"))))
 	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
 		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
 	pwHelp.Wrapping = fyne.TextWrapWord
@@ -223,19 +236,21 @@ func newSettingsPage(u *UI) *settingsPage {
 	tuningHelp.Importance = widget.LowImportance
 	pendingHead := widget.NewLabelWithStyle("Waiting to take effect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	protection := card("Protection", container.NewVBox(form(
-		fi("Password", container.NewBorder(nil, nil, nil, p.removePw, p.password)), fi("", p.requirePw), fi("", pwHelp),
-		fi("", p.allowOv), fi("Longest pause (min)", p.maxOv), fi("Pauses per day (0 = no limit)", p.budget),
+		fi("Password", container.NewBorder(nil, nil, nil, p.removePw, mk(p.password, "password"))), fi("", mk(p.requirePw, "require_password")), fi("", pwHelp),
+		fi("", mk(p.allowOv, "allow_overrides")), fi("Longest pause (min)", mk(p.maxOv, "max_override_min")),
+		fi("Pauses per day (0 = no limit)", mk(p.budget, "daily_override_budget")),
 		fi("", unlockHelp),
-		fi("Protect blocks starting within", unit(p.lead, "minutes")),
-		fi("Weakening a protected block waits", unit(p.coolOff, "minutes")),
-		fi("Strict blocks and protection wait", unit(p.strictCoolOff, "minutes")),
-		fi("", p.nextDay),
-		fi("Characters to type", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), p.challengeLen),
-			widget.NewLabel("at first, up to"), container.NewGridWrap(fyne.NewSize(80, 36), p.challengeMax), widget.NewLabel("(0 = none)"))),
-		fi("", container.NewHBox(p.reason, container.NewGridWrap(fyne.NewSize(80, 36), p.words), widget.NewLabel("words"))),
-		fi("", p.clockGuard), fi("", tuningHelp)),
+		fi("Protect blocks starting within", unit(p.lead, "protect_lead_min", "minutes")),
+		fi("Weakening a protected block waits", unit(p.coolOff, "cool_off_min", "minutes")),
+		fi("Strict blocks and protection wait", unit(p.strictCoolOff, "strict_cool_off_min", "minutes")),
+		fi("", mk(p.nextDay, "limits_next_day")),
+		fi("Characters to type", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeLen, "challenge_len")),
+			widget.NewLabel("at first, up to"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeMax, "challenge_max_len")), widget.NewLabel("(0 = none)"))),
+		fi("", container.NewHBox(mk(p.reason, "require_reason"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.words, "reason_min_words")), widget.NewLabel("words"))),
+		fi("", mk(p.clockGuard, "clock_guard")), fi("", tuningHelp)),
 		pendingHead, p.pending))
-	sys := card("System", form(fi("", p.autostart), fi("", p.watchdog), fi("", p.checkU), fi("Check apps every (s)", p.poll)))
+	sys := card("System", form(fi("", mk(p.autostart, "autostart")), fi("", mk(p.watchdog, "watchdog")),
+		fi("Check apps every (s)", mk(p.poll, "poll_seconds"))))
 
 	// Appearance changes apply immediately (no need to press Save).
 	p.bgName = widget.NewLabel("")
@@ -300,13 +315,54 @@ func newSettingsPage(u *UI) *settingsPage {
 	backupHelp.Wrapping = fyne.TextWrapWord
 	backupHelp.Importance = widget.LowImportance
 	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
-		container.NewHBox(importBtn, updBtn), ver))
+		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
-	cards := container.NewVBox(appearance, volume, pomodoro, flow, focusBlock, goals, protection, sys, appTrack, webTrack, data)
-	p.bgs.relayout = cards.Refresh // the background rows can change height
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(revert, save), scrollGutter(cards))
+	looks := container.NewVBox(appearance, volume)
+	p.bgs.relayout = looks.Refresh // the background rows can change height
+	p.tabs = container.NewAppTabs(
+		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
+		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(),
+			scrollGutter(container.NewVBox(pomodoro, flow, focusBlock, goals, protection, sys))),
+		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
+	)
+	var tab int
+	u.svc.LoadPref("settings.tab", &tab)
+	if tab >= 0 && tab < len(p.tabs.Items) {
+		p.tabs.SelectIndex(tab)
+	}
+	p.tabs.OnSelected = func(*container.TabItem) {
+		p.showActions()
+		showErr(u.w, u.svc.SavePref("settings.tab", p.tabs.SelectedIndex()))
+	}
+	p.saved = newSavedNote()
+	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
+	p.root = u.newPageFrame("Settings", "", p.saved.row, p.tabs)
+	p.showActions()
 	p.watchForChanges()
+	p.watchTracking()
 	return p
+}
+
+// showActions shows Save and Revert on Timers & blocking, the only tab
+// that waits for them.
+func (p *settingsPage) showActions() {
+	on := p.tabs.SelectedIndex() == tabTimers
+	for _, o := range []fyne.CanvasObject{p.revert, p.saveBtn.obj} {
+		if on {
+			o.Show()
+		} else {
+			o.Hide()
+		}
+	}
+	p.saved.set(false) // laid out again: the header's buttons changed
+}
+
+// settingsSaved shows "Saved" when a change on a tab that saves as it
+// changes is saved.
+func (p *settingsPage) settingsSaved() {
+	if p.tabs.SelectedIndex() != tabTimers {
+		p.saved.show()
+	}
 }
 
 func (p *settingsPage) content() fyne.CanvasObject { return p.root }
@@ -351,7 +407,8 @@ func (p *settingsPage) refresh() {
 	p.focusList.load(p.u.svc.BlockLists(), p.focusList.selected()) // lists may have been added or renamed
 	p.refreshAppearance()
 	p.refreshPending()
-	p.renderUsage()
+	p.refreshActivity() // saved as they change
+	p.checkDirty()      // a change made elsewhere may match the form now
 }
 
 // reload fills the form in from the saved settings, dropping any changes.
@@ -416,9 +473,6 @@ func (p *settingsPage) reload() {
 	set(p.budget, st.DailyOverrideBudget)
 	p.autostart.SetChecked(st.Autostart)
 	p.watchdog.SetChecked(st.Watchdog)
-	p.track.SetChecked(st.TrackActivity)
-	p.checkU.SetChecked(st.CheckUpdates)
-	set(p.idle, st.IdleMin)
 	set(p.poll, st.PollSeconds)
 	p.refreshAppearance()
 	p.refreshActivity()
@@ -506,10 +560,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.RequireReason, st.LimitsNextDay, st.ClockGuard = p.reason.Checked, p.nextDay.Checked, p.clockGuard.Checked
 	st.MaxOverrideMin = atoi(p.maxOv.Text, st.MaxOverrideMin)
 	st.DailyOverrideBudget = atoi(p.budget.Text, st.DailyOverrideBudget)
-	st.Autostart, st.Watchdog, st.TrackActivity, st.CheckUpdates = p.autostart.Checked, p.watchdog.Checked, p.track.Checked, p.checkU.Checked
-	st.IdleMin = atoi(p.idle.Text, st.IdleMin)
-	st.TrackSites, st.SkipPrivate, st.CountPrivate = p.sites.Checked, p.skipPriv.Checked, p.countPriv.Checked
-	st.NeverSites = append([]string(nil), p.never...)
+	st.Autostart, st.Watchdog = p.autostart.Checked, p.watchdog.Checked
 	st.PollSeconds = atoi(p.poll.Text, st.PollSeconds)
 	return st
 }
@@ -520,7 +571,7 @@ func (p *settingsPage) watchForChanges() {
 	fields := []*widget.Entry{&p.password.Entry}
 	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
 		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, p.maxOv, p.budget,
-		p.idle, p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
+		p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
 		fields = append(fields, &e.Entry)
 	}
 	for _, e := range fields {
@@ -534,7 +585,7 @@ func (p *settingsPage) watchForChanges() {
 		}
 	}
 	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
-		p.autostart, p.watchdog, p.track, p.checkU, p.sites, p.skipPriv, p.countPriv, p.reason, p.nextDay, p.clockGuard} {
+		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged
 		c.OnChanged = func(on bool) {
@@ -565,9 +616,8 @@ func (p *settingsPage) checkDirty() {
 		return
 	}
 	form, saved := p.collect(), p.u.svc.Settings()
-	form.NeverSites = append([]string(nil), form.NeverSites...)
-	sort.Strings(form.NeverSites)
 	p.saveBtn.setDirty(!reflect.DeepEqual(form, saved) || p.validate() != nil)
+	p.showChanges()
 }
 
 // numberField is a number on the form, with its name and the values
@@ -589,7 +639,7 @@ func (p *settingsPage) numberFields() []numberField {
 		{p.flowWait, "Wait before a Flow change", 0, model.FlowChangeWaitMax},
 		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
-		{p.budget, "Pauses per day", 0, 100}, {p.idle, "Idle after (min)", 1, 60}, {p.poll, "Check apps every (s)", 1, 10},
+		{p.budget, "Pauses per day", 0, 100}, {p.poll, "Check apps every (s)", 1, 10},
 		{p.lead, "Protect blocks starting within", 0, 24 * 60}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60},
 		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60},
 		{p.challengeLen, "Characters to type", 0, 200}, {p.challengeMax, "Characters to type, up to", 0, 300},
@@ -680,11 +730,7 @@ func (p *settingsPage) importPython() {
 }
 
 // saveAppearance saves one appearance change right away.
-func (p *settingsPage) saveAppearance(change func(*model.Settings)) {
-	st := p.u.svc.Settings()
-	change(&st)
-	showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
-}
+func (p *settingsPage) saveAppearance(change func(*model.Settings)) { p.saveField(change) }
 
 // checkUpdates queries GitHub; quiet suppresses "up to date" messages.
 func (p *settingsPage) checkUpdates(loud bool) {

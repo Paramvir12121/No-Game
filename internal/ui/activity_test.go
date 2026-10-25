@@ -18,6 +18,7 @@ func TestActivitySettingsForWebsites(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.showPage(pageSettings)
 	p := u.settings
+	p.tabs.SelectIndex(tabTracking)
 	if !p.sites.Checked || !p.skipPriv.Checked || !p.countPriv.Checked {
 		t.Fatal("websites are tracked and private windows skipped by default")
 	}
@@ -38,7 +39,7 @@ func TestActivitySettingsForWebsites(t *testing.T) {
 		test.Type(p.neverEntry, s)
 		p.neverEntry.OnSubmitted(p.neverEntry.Text)
 	}
-	if strings.Join(p.never, ",") != "mybank.com,mail.example.org" {
+	if strings.Join(p.never, ",") != "mail.example.org,mybank.com" {
 		t.Fatalf("never %v", p.never)
 	}
 	var rm []*widget.Button
@@ -47,11 +48,10 @@ func TestActivitySettingsForWebsites(t *testing.T) {
 	}
 	test.Tap(rm[1])
 	p.countPriv.SetChecked(false)
-	u.toast.after = func(time.Duration, func()) {}
-	p.save()
+	// Saved as they change: nothing waits for Save.
 	st := u.svc.Settings()
-	if strings.Join(st.NeverSites, ",") != "mybank.com" || st.CountPrivate || !st.TrackSites {
-		t.Fatalf("saved %+v", st)
+	if strings.Join(st.NeverSites, ",") != "mail.example.org" || st.CountPrivate || !st.TrackSites || p.saveBtn.dirty {
+		t.Fatalf("saved %+v (dirty %v)", st, p.saveBtn.dirty)
 	}
 }
 
@@ -69,6 +69,7 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	st.AddSiteUsage(day, sites)
 	u.showPage(pageSettings)
 	p := u.settings
+	p.tabs.SelectIndex(tabTracking)
 	appRows := func() []fyne.CanvasObject { return p.apps.Objects[0].(*fyne.Container).Objects }
 	siteRows := func() []fyne.CanvasObject { return p.siteRows.Objects[0].(*fyne.Container).Objects }
 	if n, m := len(appRows()), len(siteRows()); n != topUsage || m != topUsage {
@@ -159,6 +160,7 @@ func TestSiteCategoryFromParent(t *testing.T) {
 	u.svc.SetSiteCategory("youtube.com", "distracting")
 	u.showPage(pageSettings)
 	p := u.settings
+	p.tabs.SelectIndex(tabTracking)
 	row := func(i int) fyne.CanvasObject { return p.siteRows.Objects[0].(*fyne.Container).Objects[i] }
 	hint := func(o fyne.CanvasObject) string {
 		for _, t := range deepFind[*canvas.Text](o) {

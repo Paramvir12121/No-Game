@@ -17,6 +17,7 @@ func TestSettingsSaveButtonShowsUnsavedChanges(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.showPage(pageSettings)
 	p := u.settings
+	p.tabs.SelectIndex(tabTimers)
 	b := p.saveBtn
 	if b.dirty || b.Importance != widget.HighImportance {
 		t.Fatal("nothing to save after opening the page")
@@ -31,16 +32,16 @@ func TestSettingsSaveButtonShowsUnsavedChanges(t *testing.T) {
 	if b.dirty {
 		t.Fatal("back to the saved value: nothing to save")
 	}
-	// …checks and the never-record list count too…
+	// …checks count too…
 	p.autoFocus.SetChecked(!p.autoFocus.Checked)
 	if !b.dirty {
 		t.Fatal("a ticked box is a change")
 	}
-	p.autoFocus.SetChecked(!p.autoFocus.Checked)
+	// …but not tracking, which saves as it changes.
 	test.Type(p.neverEntry, "bank.com")
 	p.neverEntry.OnSubmitted(p.neverEntry.Text)
-	if !b.dirty {
-		t.Fatal("a site added to never record is a change")
+	if got := u.svc.Settings().NeverSites; len(got) != 1 || got[0] != "bank.com" {
+		t.Fatalf("a site never to record is saved at once: %v", got)
 	}
 	// …and saving clears it.
 	u.toast.after = func(time.Duration, func()) {}
