@@ -407,3 +407,32 @@ func TestTickingOffTheCurrentTaskMovesOnToTheNext(t *testing.T) {
 		t.Fatalf("with moving on off, nothing takes over: %+v, %d", c, e.s.Focus().WorkTask())
 	}
 }
+
+// Should the timer's state be lost (a crash), the time after the current
+// task was ticked off still goes to no task when the session is closed.
+func TestLostSessionAfterTickingOffGivesTheRestToNoTask(t *testing.T) {
+	e := newEnv(t)
+	set := e.s.Settings()
+	set.NextTaskOnDone = false
+	if err := e.s.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := e.s.QuickAdd("Essay")
+	e.s.FocusStart(task.ID)
+	e.run(10 * time.Minute)
+	e.s.CompleteTaskUndoable(task.ID)
+	e.run(5 * time.Minute) // heartbeats meanwhile
+	e.s.st.DeleteKV(kvFocusState)
+	s, err := New(Options{Store: e.st, Controller: e.fake, Notifier: e.n, Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTask := map[int64]int{}
+	entries, _ := s.EntriesOn(e.now)
+	for _, en := range entries {
+		byTask[en.TaskID] += en.Seconds
+	}
+	if byTask[task.ID] != 600 || byTask[0] < 4*60 {
+		t.Fatalf("10 min to the task, the rest to none: %+v", byTask)
+	}
+}

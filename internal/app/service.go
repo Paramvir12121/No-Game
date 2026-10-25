@@ -657,7 +657,11 @@ func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 	if tr != nil && tr.To == model.PhaseFocus && st.TaskID == 0 && s.Settings().FocusTakesTopTask {
 		if id := s.TopTask(); id != 0 {
 			s.timer.SetTask(id)
-			st = s.timer.State()
+			now := s.timer.State()
+			if now.SessionID == 0 { // its row may not be written yet: st has its ID
+				now.SessionID = st.SessionID
+			}
+			st = now
 		}
 	}
 	if tr != nil {

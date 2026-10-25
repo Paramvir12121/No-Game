@@ -483,7 +483,9 @@ func (t *Timer) resume(now time.Time) {
 // beat writes a heartbeat at now. Caller holds the lock.
 func (t *Timer) beat(now time.Time) {
 	t.lastBeat = now
-	ref, task := t.sess, t.st.TaskID
+	// The task time goes to now: should the state be lost, the phase's
+	// time from the last stretch goes to it (none once it is ticked off).
+	ref, task := t.sess, t.st.WorkTask()
 	t.write(func() {
 		if err := t.store.HeartbeatFocusSession(ref.id.Load(), now, task); err != nil {
 			t.log.Error("heartbeat", "err", err)
