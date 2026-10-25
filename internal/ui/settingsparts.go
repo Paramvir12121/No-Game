@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -207,4 +208,66 @@ func (n *savedNote) set(on bool) {
 	if n.row != nil {
 		n.row.Refresh()
 	}
+}
+
+// pageTabs is a row of tabs on a frosted panel, like the cards under it,
+// over the chosen tab's content: the chosen tab is filled with the accent.
+// It has the parts of container.AppTabs that Settings uses.
+type pageTabs struct {
+	Items      []*container.TabItem
+	OnSelected func(*container.TabItem)
+	obj        fyne.CanvasObject
+	btns       []*widget.Button
+	body       *fyne.Container // the chosen tab's content
+	sel        int
+}
+
+func newPageTabs(items ...*container.TabItem) *pageTabs {
+	t := &pageTabs{Items: items, body: container.NewStack()}
+	row := container.NewHBox()
+	for i, it := range items {
+		i := i
+		b := widget.NewButtonWithIcon(it.Text, it.Icon, func() { t.SelectIndex(i) })
+		t.btns = append(t.btns, b)
+		row.Add(b)
+	}
+	bar := container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+	t.obj = container.NewBorder(bar, nil, nil, nil, t.body)
+	t.show()
+	return t
+}
+
+// SelectIndex shows tab i, telling OnSelected if it is another.
+func (t *pageTabs) SelectIndex(i int) {
+	if i < 0 || i >= len(t.Items) || i == t.sel {
+		return
+	}
+	t.sel = i
+	t.show()
+	if t.OnSelected != nil {
+		t.OnSelected(t.Items[i])
+	}
+}
+
+func (t *pageTabs) SelectedIndex() int { return t.sel }
+
+// Refresh shows the tabs' names as they are now.
+func (t *pageTabs) Refresh() {
+	for i, b := range t.btns {
+		if b.Text != t.Items[i].Text {
+			b.SetText(t.Items[i].Text)
+		}
+	}
+}
+
+func (t *pageTabs) show() {
+	for i, b := range t.btns {
+		b.Importance = widget.LowImportance
+		if i == t.sel {
+			b.Importance = widget.HighImportance
+		}
+		b.Refresh()
+	}
+	t.body.Objects = []fyne.CanvasObject{t.Items[t.sel].Content}
+	t.body.Refresh()
 }

@@ -70,7 +70,7 @@ type settingsPage struct {
 	revert  *widget.Button // with Save, shown on Timers & blocking only
 	base    model.Settings // the settings the form was filled in from
 	loading bool           // refresh is filling the form in
-	tabs    *container.AppTabs
+	tabs    *pageTabs
 	marks   []fieldMark // the Timers & blocking fields, coloured while changed
 	saved   *savedNote  // "Saved" on the tabs that save as they change
 	// after waits for typing in a Tracking field to rest before saving it;
@@ -319,7 +319,7 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	looks := container.NewVBox(appearance, volume)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
-	p.tabs = container.NewAppTabs(
+	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
 		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(),
 			scrollGutter(container.NewVBox(pomodoro, flow, focusBlock, goals, protection, sys))),
@@ -336,7 +336,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
-	p.root = u.newPageFrame("Settings", "", p.saved.row, p.tabs)
+	p.root = u.newPageFrame("Settings", "", p.saved.row, p.tabs.obj)
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()
