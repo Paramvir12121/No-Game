@@ -262,9 +262,9 @@ func TestHiddenTasks(t *testing.T) {
 	}
 }
 
-// Ticking off the timer's task during a session stops its time then: the
-// rest of the session goes to no task. The session (a Pomodoro) stays the
-// task's.
+// Ticking off the timer's task during a session stops its time then: with
+// no task left to move on to, the rest of the session goes to none. The
+// session (a Pomodoro) stays the task's.
 func TestCompletingCurrentTaskStopsItsFocusTime(t *testing.T) {
 	e := newEnv(t)
 	task, _ := e.s.QuickAdd("Essay")
@@ -352,5 +352,58 @@ func TestFocusWithNoTaskWorksOnTheTopTask(t *testing.T) {
 	e.s.FocusStartNow(top)
 	if id := e.s.Focus().TaskID; id != top {
 		t.Fatalf("the task given is kept: %d", id)
+	}
+}
+
+// Ticking off the current task moves the timer on to the next task still
+// to do, whose time starts then; Undo puts the ticked-off one back. With
+// the settings off, the timer neither moves on nor takes the top task.
+func TestTickingOffTheCurrentTaskMovesOnToTheNext(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.s.QuickAdd("Essay")
+	b, _ := e.s.QuickAdd("Maths")
+	items, _ := e.s.Checklist()
+	first, second := items[0].Task.ID, items[1].Task.ID
+	if !(first == a.ID && second == b.ID || first == b.ID && second == a.ID) {
+		t.Fatalf("%+v", items)
+	}
+	e.s.FocusStart(first)
+	e.run(10 * time.Minute)
+	c, err := e.s.CompleteTaskUndoable(first)
+	if err != nil || c.Next != second || e.s.Focus().TaskID != second || e.s.Focus().WorkTask() != second {
+		t.Fatalf("moved on to %d (%+v, %v), want %d", e.s.Focus().TaskID, c, err, second)
+	}
+	e.run(5 * time.Minute)
+	if err := e.s.UndoComplete(c); err != nil {
+		t.Fatal(err)
+	}
+	if e.s.Focus().TaskID != first {
+		t.Fatalf("Undo puts the ticked-off task back: %d", e.s.Focus().TaskID)
+	}
+	e.run(3 * time.Minute)
+	e.s.FocusStop("", "")
+	byTask := map[int64]int{}
+	entries, _ := e.s.EntriesOn(e.now)
+	for _, en := range entries {
+		byTask[en.TaskID] += en.Seconds
+	}
+	if byTask[first] != 13*60 || byTask[second] != 5*60 {
+		t.Fatalf("10+3 min to the first, 5 to the next: %+v", byTask)
+	}
+
+	// Both off: the done task's time stops, and nothing takes over.
+	set := e.s.Settings()
+	set.FocusTakesTopTask, set.NextTaskOnDone = false, false
+	if err := e.s.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.s.FocusSetTask(0)
+	e.s.FocusStart(0)
+	if id := e.s.Focus().TaskID; id != 0 {
+		t.Fatalf("with the top task off, none is taken: %d", id)
+	}
+	e.s.FocusSetTask(first)
+	if c, _ := e.s.CompleteTaskUndoable(first); c.Next != 0 || e.s.Focus().WorkTask() != 0 {
+		t.Fatalf("with moving on off, nothing takes over: %+v, %d", c, e.s.Focus().WorkTask())
 	}
 }

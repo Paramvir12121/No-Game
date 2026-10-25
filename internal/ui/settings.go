@@ -37,6 +37,7 @@ type settingsPage struct {
 	flowWait                     *keyEntry // seconds a Flow change counts down
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
+	topTask, nextTask            *widget.Check // the timer's task (FocusTakesTopTask, NextTaskOnDone)
 	musicTimer                   *widget.Check
 	musicWhen                    *widget.Select
 	videoTimer                   *widget.Check
@@ -131,6 +132,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
+	p.topTask = widget.NewCheck("Focus started with no task works on the top task", nil)
+	p.nextTask = widget.NewCheck("When the current task is ticked off, move on to the next one", nil)
 	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
 	p.musicTimer = widget.NewCheck("Play music with the timer", func(on bool) { setEnabled(p.musicWhen, on) })
 	p.videoWhen = widget.NewSelect(videoWhenOptions(), nil)
@@ -218,6 +221,13 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Wait before a change", unit(p.flowWait, "flow_change_wait_sec", fmt.Sprintf("seconds (0–%d): a change to Flow counts down first", model.FlowChangeWaitMax))),
 		fi("Schedule blocks start", mk(p.schedTimer, "schedule_timer")),
 		fi("", flowHelp)))
+	taskHelp := widget.NewLabel("A task gets time only while it is the current task and a Pomodoro or Flow focus " +
+		"session runs. The top task is the first on the Home page list still to do. The manual timer on the Stats page " +
+		"times a task of its own.")
+	taskHelp.Wrapping = fyne.TextWrapWord
+	taskHelp.Importance = widget.LowImportance
+	current := card("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
+		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := card("Focus blocking", form(fi("Block list", mk(p.focusList.sel, "focus_block_list_id")),
 		fi("When opened", mk(p.focusAction, "focus_action")), fi("", mk(p.breaks, "block_during_breaks"))))
 	goals := card("Goals", form(fi("Daily focus goal (min)", mk(p.goal, "daily_goal_min")), fi("Streak day needs (min)", mk(p.streak, "streak_min_min"))))
@@ -330,7 +340,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
 		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(),
-			scrollGutter(container.NewVBox(pomodoro, flow, focusBlock, goals, protection, sys))),
+			scrollGutter(container.NewVBox(pomodoro, flow, current, focusBlock, goals, protection, sys))),
 		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
 		container.NewTabItemWithIcon("Attributions", theme.InfoIcon(), scrollGutter(buildAttributions())),
 	)
@@ -453,6 +463,8 @@ func (p *settingsPage) reload() {
 	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
+	p.topTask.SetChecked(st.FocusTakesTopTask)
+	p.nextTask.SetChecked(st.NextTaskOnDone)
 	p.sound.SetChecked(st.Sound)
 	p.musicTimer.SetChecked(st.MusicWithTimer)
 	p.musicWhen.SetSelected(musicWhenLabels[st.MusicWhen])
@@ -546,6 +558,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 		st.ScheduleTimer = model.TimerFlow
 	}
 	st.AutoStartBreaks, st.AutoStartFocus, st.Sound = p.autoBreaks.Checked, p.autoFocus.Checked, p.sound.Checked
+	st.FocusTakesTopTask, st.NextTaskOnDone = p.topTask.Checked, p.nextTask.Checked
 	st.MusicWithTimer = p.musicTimer.Checked
 	st.VideoWithTimer = p.videoTimer.Checked
 	for k, l := range videoWhenLabels {
@@ -600,7 +613,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged

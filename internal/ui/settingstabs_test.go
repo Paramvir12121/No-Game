@@ -181,3 +181,25 @@ func TestAttributions(t *testing.T) {
 		}
 	}
 }
+
+// The current task's two settings are on Timers & blocking, on by
+// default: changed, they show in the accent colour and wait for Save.
+func TestCurrentTaskSettings(t *testing.T) {
+	u, p := settingsUI(t)
+	p.tabs.SelectIndex(tabTimers)
+	if !p.topTask.Checked || !p.nextTask.Checked {
+		t.Fatal("both on by default")
+	}
+	p.topTask.SetChecked(false)
+	p.nextTask.SetChecked(false)
+	if got := strings.Join(p.changed(), ","); got != "focus_takes_top_task,next_task_on_done" {
+		t.Fatalf("changed %s", got)
+	}
+	if st := u.svc.Settings(); !st.FocusTakesTopTask || !st.NextTaskOnDone {
+		t.Fatal("not saved before Save")
+	}
+	p.save()
+	if st := u.svc.Settings(); st.FocusTakesTopTask || st.NextTaskOnDone || len(p.changed()) != 0 {
+		t.Fatalf("saved: %v %v, changed %v", st.FocusTakesTopTask, st.NextTaskOnDone, p.changed())
+	}
+}
