@@ -534,6 +534,14 @@ func (u *UI) onEvent(e app.Event) {
 			u.stats.refreshSoon()
 		}
 	}
+	// The Block page says which lists are blocking now: blocks start and
+	// end, pause, and change.
+	switch e.Kind {
+	case app.EvPolicy, app.EvFocus, app.EvSchedules, app.EvSettings, app.EvPending:
+		if u.current == pageLists {
+			u.lists.refreshStatus()
+		}
+	}
 	switch e.Kind {
 	case app.EvFocus:
 		u.stats.log.refresh()

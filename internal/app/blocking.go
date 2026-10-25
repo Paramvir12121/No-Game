@@ -132,6 +132,66 @@ func (s *Service) listWait(id int64, token string) (time.Duration, bool, error) 
 	return s.coolOff(!prot), true, nil
 }
 
+// ListStatus is what a block list is doing now, for its editor and the
+// list of lists.
+type ListStatus struct {
+	On     []policy.Source // blocks using it that are blocking now
+	Paused []policy.Source // ones that would, but are paused
+	// Soon are its schedules starting within the protected lead, with
+	// their starts.
+	Soon []SoonBlock
+	// Taking rules off is refused while a strict block using it is
+	// protected; otherwise it waits Wait (0: at once), after an unlock if
+	// Unlock. Adding rules always applies at once.
+	Refused bool
+	Wait    time.Duration
+	Unlock  bool
+}
+
+// SoonBlock is a schedule about to start.
+type SoonBlock struct {
+	Title string
+	Start time.Time
+}
+
+// ListStatus says what list id is doing now and what taking rules off it
+// would take (as SaveBlockList decides).
+func (s *Service) ListStatus(id int64) ListStatus {
+	var st ListStatus
+	pol := s.Policy()
+	for _, src := range pol.Active {
+		if src.ListID == id {
+			st.On = append(st.On, src)
+		}
+	}
+	for _, src := range pol.Overridden {
+		if src.ListID == id {
+			st.Paused = append(st.Paused, src)
+		}
+	}
+	now := s.now()
+	lead := max(time.Duration(s.Settings().ProtectLeadMin)*time.Minute, 0)
+	for _, sc := range s.Schedules() {
+		if sc.BlockListID != id || !sc.Enabled {
+			continue
+		}
+		for _, w := range schedule.Windows(sc, now, now.Add(lead)) {
+			if w.Start.After(now) {
+				st.Soon = append(st.Soon, SoonBlock{Title: sc.Title, Start: w.Start})
+				break
+			}
+		}
+	}
+	prot, strict := s.listProtection(id)
+	switch {
+	case prot && strict:
+		st.Refused = true
+	case prot || s.listOfStrictSchedule(id):
+		st.Wait, st.Unlock = s.coolOff(!prot), s.FrictionOn()
+	}
+	return st
+}
+
 // DeleteBlockList removes a list: as taking all of its rules off, a list a
 // protected or strict block uses is deleted only after a wait.
 func (s *Service) DeleteBlockList(id int64, token string) error {

@@ -116,7 +116,7 @@ func TestBlockListUndoneChangeIsNotUnsaved(t *testing.T) {
 	if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: "zzz.exe"}); err != nil {
 		t.Fatal(err)
 	}
-	rms := deepFind[*widget.Button](p.progBox)
+	rms := deepFind[*removeX](p.progBox)
 	test.Tap(rms[len(rms)-1])
 	if len(p.rules) != n || p.saveBtn.dirty {
 		t.Fatalf("the rule added and removed: dirty=%v", p.saveBtn.dirty)

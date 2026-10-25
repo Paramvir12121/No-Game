@@ -272,3 +272,48 @@ func TestSkippingAnActiveScheduleIsAPause(t *testing.T) {
 		t.Fatalf("skipping a later block with overrides off: %v", err)
 	}
 }
+
+// A list's status says which blocks use it now and what taking rules off
+// it would take, as saving it decides.
+func TestListStatus(t *testing.T) {
+	e := newEnv(t) // Tuesday 09:59
+	protect(t, e)
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin, st.CoolOffMin, st.StrictCoolOffMin = 45, 15, 60 })
+	g := e.games(t)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Other", Rules: []model.BlockRule{{Value: "x.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := e.s.ListStatus(other.ID); len(st.On)+len(st.Paused)+len(st.Soon) != 0 || st.Wait != 0 || st.Unlock || st.Refused {
+		t.Fatalf("a list nothing uses: %+v", st)
+	}
+
+	e.upcoming(t, false) // Work, 10:30 to 12:00
+	st := e.s.ListStatus(g.ID)
+	if len(st.On) != 0 || len(st.Soon) != 1 || st.Soon[0].Title != "Work" || st.Soon[0].Start.Hour() != 10 || st.Soon[0].Start.Minute() != 30 {
+		t.Fatalf("starting soon: %+v", st)
+	}
+	if st.Wait != 15*time.Minute || !st.Unlock || st.Refused {
+		t.Fatalf("protected before it starts: %+v", st)
+	}
+
+	e.now = e.now.Add(35 * time.Minute) // 10:34
+	st = e.s.ListStatus(g.ID)
+	if len(st.On) != 1 || st.On[0].Title != "Work" || st.On[0].Until.Hour() != 12 || len(st.Soon) != 0 {
+		t.Fatalf("on: %+v", st)
+	}
+	// As saving decides: taking a rule off waits.
+	g.Rules = g.Rules[1:]
+	if _, err := e.s.SaveBlockList(g, e.unlockFor(t, ActChange)); !errors.Is(err, ErrQueued) {
+		t.Fatalf("taking a rule off should wait: %v", err)
+	}
+
+	sc, err := e.s.SaveSchedule(model.Schedule{Title: "Exam", DaysMask: model.AllDays, StartMin: 10 * 60, EndMin: 11 * 60,
+		BlockListID: other.ID, Enabled: true, Strict: true}, "")
+	if err != nil || !sc.Strict {
+		t.Fatal(err)
+	}
+	if st := e.s.ListStatus(other.ID); !st.Refused || len(st.On) != 1 {
+		t.Fatalf("a strict block on: %+v", st)
+	}
+}

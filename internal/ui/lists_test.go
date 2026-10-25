@@ -1,16 +1,23 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/assets"
+	"nogame/internal/app"
 	"nogame/internal/model"
+	"nogame/internal/platform"
+	"nogame/internal/store"
 )
 
 // A rule that can't block anything says why under it in the editor, and its
@@ -86,4 +93,102 @@ func ruleValues(l model.BlockList) string {
 		out = append(out, r.Value)
 	}
 	return strings.Join(out, ",")
+}
+
+// The Block page shows a list's contents first and what it is doing now:
+// its card says it is blocking, the editor says until when and what taking
+// items off would take, and both follow as the block ends. Rows name known
+// apps, with a ✕ while the pointer is on them.
+func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
+	a := test.NewTempApp(t)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	now := time.Date(2026, 10, 6, 10, 15, 0, 0, time.Local)
+	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir(), Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	relaxProtection(t, svc)
+	set := svc.Settings()
+	set.Password, set.RequirePassword, set.CoolOffMin = "1234", true, 15
+	if err := svc.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+	var games model.BlockList
+	for _, l := range svc.BlockLists() {
+		if l.Name == "Games" {
+			games = l
+		}
+	}
+	if _, err := svc.SaveSchedule(model.Schedule{Title: "Study", DaysMask: model.AllDays, StartMin: 10 * 60, EndMin: 11 * 60,
+		BlockListID: games.ID, Enabled: true}, ""); err != nil {
+		t.Fatal(err)
+	}
+	u := New(a, svc, assets.Icon, "test", nil)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageLists)
+	p := u.lists
+
+	if p.statusNow.Text != "Blocking now: Study until 11:00." || !strings.Contains(p.statusChange.Text, "needs an unlock, then waits 15 min") {
+		t.Fatalf("status %q / %q", p.statusNow.Text, p.statusChange.Text)
+	}
+	card := func() *listCard {
+		for _, c := range deepFind[*listCard](p.sideList) {
+			if c.name.text == "Games" {
+				return c
+			}
+		}
+		t.Fatal("no card for Games")
+		return nil
+	}
+	c := card()
+	programs, _ := ruleCounts(games.Rules)
+	if !c.state.obj.Visible() || c.state.txt.Text != "Blocking now" || c.holds.text != fmt.Sprintf("%d programs", programs) ||
+		!strings.HasPrefix(c.where.text, "Used by Study") {
+		t.Fatalf("card: %q, %q, %q (%v)", c.state.txt.Text, c.holds.text, c.where.text, c.state.obj.Visible())
+	}
+	if p.progAdd.Items[0].Open || !p.siteAdd.Items[0].Open {
+		t.Fatal("the ways to add are folded away for programs (it has some), open for websites (none)")
+	}
+	// Opened by hand, they stay open as the list is saved and loaded again.
+	p.progAdd.Open(0)
+	test.Tap(p.quick["youtube.com"])
+	p.save()
+	u.onEvent(app.Event{Kind: app.EvLists}) // as saving tells the UI
+	if !p.progAdd.Items[0].Open || !p.siteAdd.Items[0].Open || p.saveBtn.dirty {
+		t.Fatal("saving the list folded the ways to add away")
+	}
+
+	// Rows name the apps the quick-add buttons know, over their files.
+	var steam *ruleRow
+	for _, r := range deepFind[*ruleRow](p.progBox) {
+		texts := deepFind[*lineText](r)
+		if len(texts) == 2 && texts[0].text == "Steam" && texts[1].text == "steam.exe" {
+			steam = r
+		}
+	}
+	if steam == nil {
+		t.Fatal("no row for Steam over steam.exe")
+	}
+	if steam.x.shown() {
+		t.Fatal("the ✕ shows only while the pointer is on the row")
+	}
+	steam.MouseIn(nil)
+	steam.MouseOut()
+	steam.x.MouseIn(nil) // onto the ✕: it stays
+	if !steam.x.shown() {
+		t.Fatal("the ✕ stays while the pointer is on it")
+	}
+	steam.x.MouseOut()
+
+	// The block ends: the card and the editor follow.
+	now = now.Add(time.Hour)
+	u.onEvent(app.Event{Kind: app.EvPolicy})
+	if p.statusNow.Text != "Not blocking now." || p.statusChange.Text != "Changes apply as soon as you save." || card().state.obj.Visible() {
+		t.Fatalf("after the block: %q / %q", p.statusNow.Text, p.statusChange.Text)
+	}
 }
