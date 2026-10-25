@@ -61,6 +61,7 @@ type listsPage struct {
 	siteTab  *fyne.Container    // the same for websites
 	// What the list being edited is doing now, and what taking rules off
 	// it takes.
+	actions      *blockActions // Focus now and Pause blocking, on the header
 	statusBg     *canvas.Rectangle
 	statusNow    *widget.Label
 	statusChange *widget.Label
@@ -248,7 +249,8 @@ func newListsPage(u *UI) *listsPage {
 	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
 	split := container.NewHSplit(card("Lists", side), card("", container.NewVScroll(container.NewPadded(p.editor))))
 	split.Offset = 0.28
-	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.", nil, split)
+	p.actions = newBlockActions(u)
+	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.", p.actions.obj, split)
 	return p
 }
 
@@ -413,6 +415,9 @@ func (p *listsPage) whereUsed(id int64) string {
 // where it is used, whether it is blocking now) and shows it, with the
 // status of the list being edited. It runs as blocks start and end.
 func (p *listsPage) refreshStatus() {
+	if p.actions != nil {
+		p.actions.refresh()
+	}
 	p.info = map[int64]listInfo{}
 	for _, l := range p.lists {
 		programs, sites := ruleCounts(l.Rules)

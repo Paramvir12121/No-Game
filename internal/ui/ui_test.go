@@ -625,10 +625,11 @@ func TestGripDotsShowOnlyOnHover(t *testing.T) {
 	if !shown("today") || shown("timer") {
 		t.Fatal("hovering a panel shows only its grip")
 	}
-	// Over a button inside the panel the grip stays.
-	test.MoveMouse(u.w.Canvas(), abs(d.focusNowBtn).AddXY(5, 5))
+	// Over something inside the panel that takes the mouse (a tile with a
+	// tooltip) the grip stays.
+	test.MoveMouse(u.w.Canvas(), abs(d.stats[0].obj).AddXY(5, 5))
 	if !shown("today") {
-		t.Fatal("grip should stay while over a button in the panel")
+		t.Fatal("grip should stay while over a tile in the panel")
 	}
 	// Another panel takes over; empty space hides them all.
 	test.MoveMouse(u.w.Canvas(), abs(d.board.item("timer").obj).AddXY(4, 4))

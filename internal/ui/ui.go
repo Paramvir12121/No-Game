@@ -77,13 +77,14 @@ type UI struct {
 	stats    *statsPage
 	settings *settingsPage
 
-	trayMenu   *fyne.Menu
-	trayStatus *fyne.MenuItem
-	trayFocus  *fyne.MenuItem
-	trayPause  *fyne.MenuItem
-	trayMusic  *fyne.MenuItem
-	trayNext   *fyne.MenuItem
-	trayBreak  *fyne.MenuItem // Flow: take a break (only in the menu during a Flow session)
+	trayMenu     *fyne.Menu
+	trayStatus   *fyne.MenuItem
+	trayFocus    *fyne.MenuItem
+	trayPause    *fyne.MenuItem
+	trayFocusNow *fyne.MenuItem // Focus now…, or Stop focus now
+	trayMusic    *fyne.MenuItem
+	trayNext     *fyne.MenuItem
+	trayBreak    *fyne.MenuItem // Flow: take a break (only in the menu during a Flow session)
 
 	awayPending bool // welcomeBack waits for the window to be opened
 	trayItems   []*fyne.MenuItem
@@ -647,9 +648,14 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 	u.trayStatus = fyne.NewMenuItem("Nothing blocked", nil)
 	u.trayStatus.Disabled = true
 	u.trayFocus = fyne.NewMenuItem("Start focus", u.trayFocusAction)
+	// Each asks in a dialog (or for the unlock): the window comes first.
+	u.trayFocusNow = fyne.NewMenuItem("Focus now…", func() {
+		u.Show()
+		u.focusNowAction()
+	})
 	u.trayPause = fyne.NewMenuItem("Pause blocking…", func() {
 		u.Show()
-		u.dash.pauseDialog()
+		u.pauseAction()
 	})
 	// Music plays on with the window closed; it can be paused from here.
 	u.trayMusic = fyne.NewMenuItem("Play music", func() { u.music.toggle() })
@@ -663,6 +669,7 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 		u.trayStatus,
 		u.trayFocus,
 		u.trayBreak,
+		u.trayFocusNow,
 		u.trayPause,
 		fyne.NewMenuItemSeparator(),
 		u.trayMusic,
@@ -745,10 +752,13 @@ func (u *UI) updateTray() {
 			breakLabel = "Take a break (after " + mins(v.BreakIn) + " more focus)"
 		}
 	}
+	nowLabel, pauseLabel, pauseOff := u.blockingNow().trayLabels()
 	if u.trayStatus.Label == status && u.trayFocus.Label == focusLabel && u.trayMusic.Label == musicLabel && u.trayMusic.Disabled == noMusic &&
-		len(items) == len(u.trayMenu.Items) && u.trayBreak.Label == breakLabel && u.trayBreak.Disabled == breakOff {
+		len(items) == len(u.trayMenu.Items) && u.trayBreak.Label == breakLabel && u.trayBreak.Disabled == breakOff &&
+		u.trayFocusNow.Label == nowLabel && u.trayPause.Label == pauseLabel && u.trayPause.Disabled == pauseOff {
 		return
 	}
+	u.trayFocusNow.Label, u.trayPause.Label, u.trayPause.Disabled = nowLabel, pauseLabel, pauseOff
 	u.trayStatus.Label, u.trayFocus.Label, u.trayMusic.Label = status, focusLabel, musicLabel
 	u.trayMusic.Disabled, u.trayNext.Disabled = noMusic, noMusic
 	u.trayBreak.Label, u.trayBreak.Disabled = breakLabel, breakOff

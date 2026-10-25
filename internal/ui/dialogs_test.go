@@ -238,7 +238,7 @@ func TestEscClosesDialogsFromTheirFields(t *testing.T) {
 	escCloses("notes")
 
 	// The app's own dialogs.
-	u.dash.focusNowDialog()
+	u.focusNowDialog()
 	escCloses("Focus now")
 	st := u.svc.Settings()
 	st.ChallengeLen = 10
