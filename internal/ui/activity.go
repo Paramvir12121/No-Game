@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -51,9 +52,12 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
 	idleHelp.Wrapping = fyne.TextWrapWord
 	idleHelp.Importance = widget.LowImportance
+	p.idleErr = widget.NewLabel("")
+	p.idleErr.Importance = widget.DangerImportance
+	p.idleErr.Hide()
 	fi := widget.NewFormItem
 	return container.NewVBox(
-		activityForm(fi("", p.track), fi("Idle after (min)", p.idle), fi("", idleHelp)),
+		activityForm(fi("", p.track), fi("Idle after (min)", container.NewVBox(p.idle, p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
 		caption("The category is used in Stats. The bin deletes an app's recorded time."),
 		p.apps,
@@ -94,7 +98,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 
 	siteHelp := widget.NewLabel("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
 		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
-		"no site is recorded. Changes here apply when you press Save settings.")
+		"no site is recorded.")
 	siteHelp.Wrapping = fyne.TextWrapWord
 	siteHelp.Importance = widget.LowImportance
 	check := widget.NewButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
@@ -137,7 +141,8 @@ func (p *settingsPage) syncSiteChecks() {
 	}
 }
 
-// renderNever lists the sites never recorded, each with a remove button.
+// renderNever lists the sites never recorded, each with a remove button,
+// and saves the list (nothing to save if it is as saved).
 func (p *settingsPage) renderNever() {
 	p.neverBox.RemoveAll()
 	for i, s := range p.never {
@@ -152,19 +157,88 @@ func (p *settingsPage) renderNever() {
 	if len(p.never) == 0 {
 		p.neverBox.Add(caption("None: every site is recorded."))
 	}
-	p.checkDirty()
+	never := append([]string(nil), p.never...)
+	p.saveField(func(st *model.Settings) { st.NeverSites = never })
 }
 
+// refreshActivity shows the tracking settings as saved (they save as they
+// change), and the recorded apps and websites.
 func (p *settingsPage) refreshActivity() {
 	st := p.u.svc.Settings()
+	was := p.loading
+	p.loading = true // shown, not changed: nothing to save
+	p.track.SetChecked(st.TrackActivity)
+	p.checkU.SetChecked(st.CheckUpdates)
+	// Not under the typing: a number being typed stays as it is.
+	if p.u.w.Canvas().Focused() != p.idle && atoi(p.idle.Text, -1) != st.IdleMin {
+		p.idle.SetText(fmt.Sprint(st.IdleMin))
+		p.idleErr.Hide()
+	}
 	p.sites.SetChecked(st.TrackSites)
 	p.skipPriv.SetChecked(st.SkipPrivate)
 	p.countPriv.SetChecked(st.CountPrivate)
 	p.never = append([]string(nil), st.NeverSites...)
 	p.renderNever()
+	p.loading = was
 	p.syncSiteChecks()
 	p.renderUsage()
 }
+
+// idleMin bounds "Idle after", as model.Settings.Sanitize does.
+const idleMinLo, idleMinHi = 1, 60
+
+// watchTracking saves each tracking setting, and the update check, as it
+// changes. "Idle after" saves once typing rests (or on Enter), if it is in
+// range: otherwise it says what is.
+func (p *settingsPage) watchTracking() {
+	if p.after == nil {
+		p.after = func(d time.Duration, f func()) { settingsLater(d, f) }
+	}
+	check := func(c *widget.Check, set func(*model.Settings, bool)) {
+		prev := c.OnChanged
+		c.OnChanged = func(on bool) {
+			if prev != nil {
+				prev(on)
+			}
+			p.saveField(func(st *model.Settings) { set(st, on) })
+		}
+	}
+	check(p.track, func(st *model.Settings, on bool) { st.TrackActivity = on })
+	check(p.sites, func(st *model.Settings, on bool) { st.TrackSites = on })
+	check(p.skipPriv, func(st *model.Settings, on bool) { st.SkipPrivate = on })
+	check(p.countPriv, func(st *model.Settings, on bool) { st.CountPrivate = on })
+	check(p.checkU, func(st *model.Settings, on bool) { st.CheckUpdates = on })
+
+	saveIdle := func() {
+		v, err := strconv.Atoi(strings.TrimSpace(p.idle.Text))
+		if err != nil || v < idleMinLo || v > idleMinHi {
+			p.idleErr.SetText(fmt.Sprintf("A whole number from %d to %d", idleMinLo, idleMinHi))
+			p.idleErr.Show()
+			return
+		}
+		p.idleErr.Hide()
+		p.saveField(func(st *model.Settings) { st.IdleMin = v })
+	}
+	p.idle.OnChanged = func(string) {
+		if p.loading {
+			return
+		}
+		p.idleGen++
+		gen := p.idleGen
+		p.after(idleRest, func() {
+			if gen == p.idleGen {
+				saveIdle()
+			}
+		})
+	}
+	p.idle.OnSubmitted = func(string) {
+		p.idleGen++ // no save left waiting
+		saveIdle()
+	}
+}
+
+// idleRest is how long typing in "Idle after" rests before it is saved.
+const idleRest = 800 * time.Millisecond
 
 // renderUsage lists the top apps (with their category) and websites, each
 // with a button that deletes its recorded time.

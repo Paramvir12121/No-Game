@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Builds the ambient sound loops in this folder (see CREDITS.md).
 
-Every sound is free of copyright: public-domain or CC0 recordings, or made
-here from nothing but random numbers. All loops are 44.1 kHz stereo Ogg
+Every sound is a public-domain, CC0 or CC BY recording (CC BY ones are
+credited in the app, Settings > Attributions), or made here from nothing
+but random numbers (the noises). All loops are 44.1 kHz stereo Ogg
 Vorbis that join end to start without a click.
 
     python3 make_sounds.py SOURCE_DIR
@@ -21,7 +22,7 @@ import numpy as np
 SR = 44100
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# name: (source file, seconds to keep, loudness in dB RMS)
+# name: (source file, seconds to keep, loudness in dB RMS[, start second])
 RECORDINGS = {
     "fire": ("fireplace.ogg", 26, -24),
     "birds": ("birds.ogg", 75, -27),
@@ -29,6 +30,8 @@ RECORDINGS = {
     "wind": ("wind.ogg", 15, -25),
     "night": ("summer-night.ogg", 50, -27),
     "cafe": ("coffee-shop.ogg", 17, -25),
+    # From a lull to a lull: the loop's crossfade falls between waves.
+    "waves": ("Oceanwavescrushing.ogg", 73, -25, 25.5),
 }
 
 
@@ -185,8 +188,9 @@ def main():
     src = sys.argv[1]
     rng = np.random.default_rng(20261014)
 
-    for name, (file, keep, db) in RECORDINGS.items():
-        x = load(os.path.join(src, file))[: int((keep + 1) * SR)]
+    for name, (file, keep, db, *start) in RECORDINGS.items():
+        at = int(start[0] * SR) if start else 0
+        x = load(os.path.join(src, file))[at: at + int((keep + 1) * SR)]
         save(name, level(loop(x), db))
 
     # Rain: grains of a 6-second CC0 recording of heavy rain.

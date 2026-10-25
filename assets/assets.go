@@ -43,8 +43,8 @@ var (
 	MonoSemiBold        = fyne.NewStaticResource("JetBrainsMono-SemiBold.ttf", monoSemiBold)
 )
 
-// Sounds holds the ambient sound loops (sounds/NAME.ogg), all free of
-// copyright; see sounds/CREDITS.md.
+// Sounds holds the ambient sound loops (sounds/NAME.ogg): public domain,
+// CC0 or CC BY (credited in Settings > Attributions); see sounds/CREDITS.md.
 //
 //go:embed sounds/*.ogg
 var Sounds embed.FS

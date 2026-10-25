@@ -13,6 +13,7 @@ var Catalog = []Info{
 	{"birds", "Birds"},
 	{"night", "Night"},
 	{"cafe", "Café"},
+	{"waves", "Ocean waves"},
 	{"white-noise", "White noise"},
 	{"pink-noise", "Pink noise"},
 	{"brown-noise", "Brown noise"},

@@ -147,6 +147,7 @@ func TestSettingsKeepUnsavedChanges(t *testing.T) {
 	p.neverEntry.OnSubmitted(p.neverEntry.Text)
 
 	u.Show() // the tray's Open, a second launch, "Check a browser window…"
+	p.tabs.SelectIndex(tabTracking)
 	for _, b := range deepFind[*widget.Button](p.root) {
 		if b.Text == "Delete all app history" {
 			test.Tap(b)

@@ -498,10 +498,11 @@ func (u *UI) onEvent(e app.Event) {
 		u.applyVolume(u.svc.Settings())
 		u.settings.refreshAppearance()
 		// Settings saved elsewhere (an import, the timer's steppers…): show
-		// them, unless the form has edits of its own, so a later Save can't
-		// put back what they replaced.
-		if !u.settings.saveBtn.dirty {
-			u.settings.refresh()
+		// them, keeping the form's own edits, so a later Save can't put back
+		// what they replaced.
+		u.settings.refresh()
+		if u.current == pageSettings {
+			u.settings.settingsSaved()
 		}
 	}
 	if !u.visible {

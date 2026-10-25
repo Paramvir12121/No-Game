@@ -1,0 +1,176 @@
+package ui
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/sound"
+)
+
+// The Settings page's timers never fire in tests: one left from a test
+// would run in a later one. Tests that need them replace them.
+func init() { settingsLater = func(time.Duration, func()) {} }
+
+func settingsUI(t *testing.T) (*UI, *settingsPage) {
+	t.Helper()
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSettings)
+	u.settings.saved.after = func(time.Duration, func()) {} // "Saved" stays to be seen
+	return u, u.settings
+}
+
+// Settings is in three tabs: Save and Revert are on Timers & blocking
+// only, and the tab last used is opened again.
+func TestSettingsTabs(t *testing.T) {
+	u, p := settingsUI(t)
+	var titles []string
+	for _, it := range p.tabs.Items {
+		titles = append(titles, it.Text)
+	}
+	if strings.Join(titles, ", ") != "Appearance, Timers & blocking, Tracking & data, Attributions" {
+		t.Fatalf("tabs %v", titles)
+	}
+	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabTracking: false, tabAttributions: false} {
+		p.tabs.SelectIndex(tab)
+		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
+			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)
+		}
+	}
+	p.tabs.SelectIndex(tabTimers)
+	p.tabs.SelectIndex(tabTracking)
+	var saved int
+	u.svc.LoadPref("settings.tab", &saved)
+	if saved != tabTracking {
+		t.Fatalf("the tab used is remembered: %d", saved)
+	}
+}
+
+// A field of Timers & blocking that differs from what is saved shows in
+// the accent colour, and the tab says it has changes, until they are
+// saved or reverted.
+func TestSettingsChangedFieldsInTheAccent(t *testing.T) {
+	_, p := settingsUI(t)
+	p.tabs.SelectIndex(tabTimers)
+	if len(p.changed()) != 0 || p.tabs.Items[tabTimers].Text != timersTitle {
+		t.Fatalf("nothing changed yet: %v", p.changed())
+	}
+	p.focus.SetText("50")
+	p.breaks.SetChecked(!p.breaks.Checked)
+	p.password.SetText("secret")
+	p.goal.SetText("9999") // out of range: still a change
+	got := strings.Join(p.changed(), ",")
+	if got != "focus_min,block_during_breaks,daily_goal_min,password" {
+		t.Fatalf("changed %s", got)
+	}
+	if p.tabs.Items[tabTimers].Text != timersTitle+" •" || !p.saveBtn.dirty {
+		t.Fatalf("tab %q", p.tabs.Items[tabTimers].Text)
+	}
+	for _, m := range p.marks {
+		if m.key == "focus_min" && m.look.Theme.Color("foreground", 0) != accent() {
+			t.Fatal("a changed field is drawn in the accent colour")
+		}
+	}
+	// Back to the saved value: not a change.
+	p.focus.SetText("25")
+	if strings.Contains(strings.Join(p.changed(), ","), "focus_min") {
+		t.Fatal("focus is as saved again")
+	}
+	test.Tap(p.revert)
+	if len(p.changed()) != 0 || p.tabs.Items[tabTimers].Text != timersTitle || p.saveBtn.dirty {
+		t.Fatalf("reverted: %v", p.changed())
+	}
+}
+
+// Tracking saves as it changes, on the settings as they are: Timers &
+// blocking's unsaved changes stay as they are, unsaved. "Idle after"
+// saves a number in range and says what range otherwise.
+func TestTrackingSavesAsItChanges(t *testing.T) {
+	u, p := settingsUI(t)
+	p.tabs.SelectIndex(tabTimers)
+	p.focus.SetText("50") // not saved
+	p.tabs.SelectIndex(tabTracking)
+
+	was := u.svc.Settings().TrackActivity
+	p.track.SetChecked(!was)
+	st := u.svc.Settings()
+	if st.TrackActivity == was || st.FocusMin == 50 {
+		t.Fatalf("tracking saved (%v), focus not (%d)", st.TrackActivity, st.FocusMin)
+	}
+	if p.focus.Text != "50" || !p.saveBtn.dirty {
+		t.Fatal("the unsaved focus change stays")
+	}
+	if !p.saved.obj.Visible() {
+		t.Fatal("Saved shows on the tab")
+	}
+
+	p.idle.SetText("")
+	test.Type(p.idle, "50")
+	if u.svc.Settings().IdleMin != 50 {
+		t.Fatalf("idle %d", u.svc.Settings().IdleMin)
+	}
+	p.idle.SetText("99")
+	if u.svc.Settings().IdleMin != 50 || !p.idleErr.Visible() {
+		t.Fatal("out of range: not saved, and it says so")
+	}
+	p.idle.SetText("7")
+	if u.svc.Settings().IdleMin != 7 || p.idleErr.Visible() {
+		t.Fatal("back in range: saved")
+	}
+
+	p.checkU.SetChecked(!p.checkU.Checked)
+	if u.svc.Settings().CheckUpdates != p.checkU.Checked {
+		t.Fatal("the update check saves at once")
+	}
+	for _, b := range deepFind[*widget.Button](p.root) {
+		if b.Text == "Back up…" {
+			return // the Data card is on this tab
+		}
+	}
+	t.Fatal("the Data card belongs to Tracking & data")
+}
+
+// Appearance changes say "Saved" too, and never wait for Save.
+func TestAppearanceSaysSaved(t *testing.T) {
+	u, p := settingsUI(t)
+	p.tabs.SelectIndex(tabAppearance)
+	p.clock12.SetChecked(!p.clock12.Checked)
+	if !p.saved.obj.Visible() || p.saveBtn.dirty || u.svc.Settings().Clock12h != p.clock12.Checked {
+		t.Fatal("saved at once, and says so")
+	}
+}
+
+// Every ambient sound is credited under Settings > Attributions; the ocean
+// waves, CC BY, with its author, license and source.
+func TestAttributions(t *testing.T) {
+	for _, s := range sound.Catalog {
+		if soundCredits[s.ID] == "" {
+			t.Errorf("no credit for the sound %q", s.ID)
+		}
+	}
+	w := soundCredits["waves"]
+	for _, must := range []string{"Luftrum", "https://creativecommons.org/licenses/by/3.0/", "Wikimedia Commons",
+		"https://commons.wikimedia.org/wiki/File:Oceanwavescrushing.ogg"} {
+		if !strings.Contains(w, must) {
+			t.Errorf("the waves' credit lacks %q", must)
+		}
+	}
+	_, p := settingsUI(t)
+	p.tabs.SelectIndex(tabAttributions)
+	var text []string
+	for _, r := range deepFind[*widget.RichText](p.root) {
+		text = append(text, r.String())
+	}
+	all := strings.Join(text, "\n")
+	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "Inter", "JetBrains Mono", "Fyne", "regional_weather"} {
+		if !strings.Contains(all, must) {
+			t.Errorf("the tab doesn't show %q", must)
+		}
+	}
+}
