@@ -25,6 +25,7 @@ const (
 	tabAppearance = iota
 	tabTimers
 	tabTracking
+	tabAttributions
 )
 
 const timersTitle = "Timers & blocking"

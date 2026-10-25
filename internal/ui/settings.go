@@ -324,6 +324,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(),
 			scrollGutter(container.NewVBox(pomodoro, flow, focusBlock, goals, protection, sys))),
 		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
+		container.NewTabItemWithIcon("Attributions", theme.InfoIcon(), scrollGutter(buildAttributions())),
 	)
 	var tab int
 	u.svc.LoadPref("settings.tab", &tab)

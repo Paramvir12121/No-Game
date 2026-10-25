@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Builds the ambient sound loops in this folder (see CREDITS.md).
 
-Every sound is free of copyright: public-domain or CC0 recordings, or made
-here from nothing but random numbers (the noises and the waves). All loops are 44.1 kHz stereo Ogg
+Every sound is a public-domain, CC0 or CC BY recording (CC BY ones are
+credited in the app, Settings > Attributions), or made here from nothing
+but random numbers (the noises). All loops are 44.1 kHz stereo Ogg
 Vorbis that join end to start without a click.
 
     python3 make_sounds.py SOURCE_DIR
@@ -21,7 +22,7 @@ import numpy as np
 SR = 44100
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# name: (source file, seconds to keep, loudness in dB RMS)
+# name: (source file, seconds to keep, loudness in dB RMS[, start second])
 RECORDINGS = {
     "fire": ("fireplace.ogg", 26, -24),
     "birds": ("birds.ogg", 75, -27),
@@ -29,6 +30,8 @@ RECORDINGS = {
     "wind": ("wind.ogg", 15, -25),
     "night": ("summer-night.ogg", 50, -27),
     "cafe": ("coffee-shop.ogg", 17, -25),
+    # From a lull to a lull: the loop's crossfade falls between waves.
+    "waves": ("Oceanwavescrushing.ogg", 73, -25, 25.5),
 }
 
 
@@ -179,88 +182,15 @@ def thunder(seconds, rng, rumble, crack):
     return out
 
 
-def wave(rng, seconds=11.0, crest=(1.8, 3.0), slow=1.0, size=(0.35, 1.0)):
-    """One wave breaking on a beach, made from noise: it swells (a low
-    rumble rising), breaks (a burst across the band) and washes up and back:
-    its hiss fades from the top down and crackles with foam, which fizzes
-    again as the water runs back. Placed a little to one side, as waves
-    break along a beach. slow scales how long it takes (small waves are
-    quicker)."""
-    m = int(seconds * SR)
-    t = np.arange(m) / SR
-    top = rng.uniform(*crest)  # when it breaks
-    back = top + slow * rng.uniform(2.2, 3.2)  # when the water runs back
-
-    def env(rise, tau):
-        """Rises over rise seconds to the crest, then dies away (tau)."""
-        rise, tau = rise * slow, tau * slow
-        up = np.sin(np.clip((t - (top - rise)) / rise, 0, 1) * np.pi / 2) ** 2
-        return up * np.where(t > top, np.exp(-(t - top) / tau), 1)
-
-    fizz = np.exp(-0.5 * ((t - back) / (0.9 * slow)) ** 2)
-    # Foam: the hiss flickers a few dozen times a second.
-    foam = bandpass(colored(m, rng, 0), 6, 40)
-    foam = np.clip(1 + 0.7 * foam / np.sqrt(np.mean(foam ** 2)), 0, None)
-    x = stereo_noise(m, rng, 1, width=0.7)
-    out = np.zeros_like(x)
-    for ch in range(2):
-        nz = x[:, ch]
-        out[:, ch] = (0.22 * lowpass(nz, 350) * env(min(top, 2.5), 2.8)
-                      + 1.1 * bandpass(nz, 350, 1800) * env(0.9, 1.8)
-                      + 0.65 * bandpass(nz, 1800, 9000) * foam * (env(0.6, 1.0) + 0.35 * fizz))
-    out *= np.clip((m - np.arange(m)) / SR, 0, 1)[:, None]  # no click at the end
-    pan = rng.uniform(-0.4, 0.4)
-    return rng.uniform(*size) * out * [1 - max(pan, 0) * 0.6, 1 + min(pan, 0) * 0.6]
-
-
-def waves(seconds, rng):
-    """Surf on a beach, made from noise (so free of copyright like the
-    noises): a wave breaking every 5 to 14 seconds, unevenly and of all
-    sizes, smaller waves and washes in between, over the steady roar and
-    hiss of the surf, which wander slowly. It loops seamlessly: the waves
-    wrap round the end, and the roar and its wandering repeat exactly."""
-    n = int(seconds * SR)
-
-    def wander(depth):
-        """A slow, uneven swell (about a cycle in 10 s) that loops."""
-        w = lowpass(colored(n, rng, 2), 0.3)
-        return np.clip(1 + depth * w / np.sqrt(np.mean(w ** 2)), 0.2, None)
-
-    def bed(lo, hi, level, depth):
-        x = stereo_noise(n, rng, 1, width=0.6)
-        for ch in range(2):
-            x[:, ch] = bandpass(x[:, ch], lo, hi)
-        return level * x / np.sqrt(np.mean(x ** 2)) * wander(depth)[:, None]
-
-    out = bed(200, 2500, 0.22, 0.5) + bed(1500, 9000, 0.1, 0.6)
-
-    def spread(gap, make):
-        """Places waves from make every gap() seconds, filling the loop
-        exactly (the last wraps round to the start)."""
-        gaps = []
-        while sum(gaps) < seconds:
-            gaps.append(gap())
-        at = 0.0
-        for g in np.array(gaps) * seconds / sum(gaps):
-            w = make()
-            place(out, w, int(at * SR))
-            at += g
-
-    unit = lambda w: w / np.sqrt(np.mean(w ** 2))
-    spread(lambda: rng.uniform(5, 14), lambda: unit(wave(rng)) * rng.uniform(0.5, 1.0))
-    spread(lambda: rng.uniform(1.2, 4.0),
-           lambda: unit(wave(rng, 5.0, crest=(0.5, 1.0), slow=0.45)) * rng.uniform(0.25, 0.6))
-    return np.stack([lowpass(out[:, ch], 10000) for ch in range(2)], axis=1)
-
-
 def main():
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     src = sys.argv[1]
     rng = np.random.default_rng(20261014)
 
-    for name, (file, keep, db) in RECORDINGS.items():
-        x = load(os.path.join(src, file))[: int((keep + 1) * SR)]
+    for name, (file, keep, db, *start) in RECORDINGS.items():
+        at = int(start[0] * SR) if start else 0
+        x = load(os.path.join(src, file))[at: at + int((keep + 1) * SR)]
         save(name, level(loop(x), db))
 
     # Rain: grains of a 6-second CC0 recording of heavy rain.
@@ -272,10 +202,6 @@ def main():
     rumble = load(os.path.join(src, "thunder.wav"))[:, 0]
     crack = load(os.path.join(src, "lightning.wav"))[:, 0]
     save("thunder", level(thunder(90, np.random.default_rng(1), rumble, crack), -28, peak_db=-2))
-
-    # Waves: made from noise, with a random generator of their own so the
-    # sounds before and after them come out as they did.
-    save("waves", level(waves(90, np.random.default_rng(20261025)), -25))
 
     n = 30 * SR
     save("white-noise", level(stereo_noise(n, rng, 0), -30))

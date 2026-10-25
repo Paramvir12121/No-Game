@@ -8,6 +8,8 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/sound"
 )
 
 // The Settings page's timers never fire in tests: one left from a test
@@ -32,10 +34,10 @@ func TestSettingsTabs(t *testing.T) {
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "Appearance, Timers & blocking, Tracking & data" {
+	if strings.Join(titles, ", ") != "Appearance, Timers & blocking, Tracking & data, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
-	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabTracking: false} {
+	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabTracking: false, tabAttributions: false} {
 		p.tabs.SelectIndex(tab)
 		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
 			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)
@@ -141,5 +143,34 @@ func TestAppearanceSaysSaved(t *testing.T) {
 	p.clock12.SetChecked(!p.clock12.Checked)
 	if !p.saved.obj.Visible() || p.saveBtn.dirty || u.svc.Settings().Clock12h != p.clock12.Checked {
 		t.Fatal("saved at once, and says so")
+	}
+}
+
+// Every ambient sound is credited under Settings > Attributions; the ocean
+// waves, CC BY, with its author, license and source.
+func TestAttributions(t *testing.T) {
+	for _, s := range sound.Catalog {
+		if soundCredits[s.ID] == "" {
+			t.Errorf("no credit for the sound %q", s.ID)
+		}
+	}
+	w := soundCredits["waves"]
+	for _, must := range []string{"Luftrum", "https://creativecommons.org/licenses/by/3.0/", "Wikimedia Commons",
+		"https://commons.wikimedia.org/wiki/File:Oceanwavescrushing.ogg"} {
+		if !strings.Contains(w, must) {
+			t.Errorf("the waves' credit lacks %q", must)
+		}
+	}
+	_, p := settingsUI(t)
+	p.tabs.SelectIndex(tabAttributions)
+	var text []string
+	for _, r := range deepFind[*widget.RichText](p.root) {
+		text = append(text, r.String())
+	}
+	all := strings.Join(text, "\n")
+	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "Inter", "JetBrains Mono", "Fyne", "regional_weather"} {
+		if !strings.Contains(all, must) {
+			t.Errorf("the tab doesn't show %q", must)
+		}
 	}
 }
