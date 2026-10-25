@@ -47,6 +47,21 @@ func (s *Service) ResolveTask(text string) (int64, error) {
 	return t.ID, err
 }
 
+// TopTask is the first task still to do on the Home page list (0: none):
+// the one a timer started with no task works on.
+func (s *Service) TopTask() int64 {
+	items, err := s.Checklist()
+	if err != nil {
+		return 0
+	}
+	for _, it := range items {
+		if !it.Done {
+			return it.Task.ID
+		}
+	}
+	return 0
+}
+
 // TaskTitle returns the title of a task, or "" when id is 0 or unknown.
 func (s *Service) TaskTitle(id int64) string {
 	if id == 0 {

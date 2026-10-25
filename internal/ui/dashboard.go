@@ -953,7 +953,7 @@ func (p *dashPage) tick(now time.Time) {
 		p.ampm.Hide()
 	}
 	// Under the clock: the current task, if one is chosen.
-	task := svc.TaskTitle(fs.TaskID)
+	task := svc.TaskTitle(fs.WorkTask()) // not one ticked off
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
 	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs

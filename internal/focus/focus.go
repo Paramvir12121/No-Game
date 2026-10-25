@@ -64,8 +64,9 @@ type State struct {
 	Planned  time.Duration `json:"planned"`
 	Cycle    int           `json:"cycle"` // focus phases completed since the last long break
 	TaskID   int64         `json:"task_id"`
-	// DetachTask: TaskID was ticked off during this phase. It stays
-	// attached until the phase ends, so the phase's time goes to it.
+	// DetachTask: TaskID was ticked off during this phase. The phase stays
+	// its (a Pomodoro of it), but its time stopped then: the stretches
+	// after go to no task (see WorkTask). It is detached when the phase ends.
 	DetachTask bool  `json:"detach_task,omitempty"`
 	SessionID  int64 `json:"session_id"`
 	// Mode is the timer of the phase, or when idle of the next one.
@@ -76,6 +77,15 @@ type State struct {
 
 // Running reports whether a phase is counting down.
 func (s State) Running() bool { return s.Phase != model.PhaseIdle && s.Phase != "" && !s.Paused }
+
+// WorkTask is the task the time worked now goes to: the timer's task, or
+// none once that is ticked off.
+func (s State) WorkTask() int64 {
+	if s.DetachTask {
+		return 0
+	}
+	return s.TaskID
+}
 
 // Active reports whether a phase is in progress (running or paused).
 func (s State) Active() bool { return s.Phase != model.PhaseIdle && s.Phase != "" }
@@ -496,7 +506,7 @@ func (t *Timer) recordStretch(st State, at time.Time, worked time.Duration) time
 	if e := start.Add(worked); e.Before(end) {
 		end = e // credited time was capped (e.g. slept past the end)
 	}
-	e, ref := model.TimeEntry{TaskID: st.TaskID, Source: model.EntryPomodoro, Start: start, End: end, Seconds: int(worked.Seconds())}, t.sess
+	e, ref := model.TimeEntry{TaskID: st.WorkTask(), Source: model.EntryPomodoro, Start: start, End: end, Seconds: int(worked.Seconds())}, t.sess
 	t.write(func() {
 		e.SourceID = ref.id.Load()
 		if _, err := t.store.StartTimeEntry(e); err != nil {
@@ -659,16 +669,20 @@ func (t *Timer) SetTask(id int64) {
 }
 
 // ReleaseTask detaches task id, which is done, and reports whether it was
-// the current task. During a phase it stays attached until the phase ends:
-// the time worked on it in this phase is its time.
+// the current task. Its time stops now: the stretch worked on it so far is
+// recorded, and the rest of the phase goes to no task. The phase stays its
+// (a Pomodoro of it) until the phase ends.
 func (t *Timer) ReleaseTask(id int64) bool {
 	was := false
-	t.do(func(time.Time) *Transition {
-		if id == 0 || t.st.TaskID != id {
+	t.do(func(now time.Time) *Transition {
+		if id == 0 || t.st.TaskID != id || t.st.DetachTask {
 			return nil
 		}
 		was = true
 		if t.st.Active() {
+			if t.st.Running() && t.st.Phase == model.PhaseFocus {
+				t.endStretch(now)
+			}
 			t.st.DetachTask = true
 		} else {
 			t.st.TaskID = 0

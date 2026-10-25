@@ -300,8 +300,8 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 		Status: model.LogDone, At: now}); err != nil {
 		return c, err
 	}
-	// The timer's task is detached when the phase ends, not now, so the
-	// time already worked on it in this phase is credited to it.
+	// The timer's task: its time stops now (the phase stays its until it
+	// ends, a Pomodoro of it).
 	c.WasCurrent = s.timer.ReleaseTask(id)
 	s.emit(Event{Kind: EvTasks})
 	return c, nil
@@ -551,7 +551,7 @@ func (s *Service) liveEntries() []model.TimeEntry {
 	if worked <= 0 {
 		return nil
 	}
-	return []model.TimeEntry{{TaskID: fs.TaskID, Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
+	return []model.TimeEntry{{TaskID: fs.WorkTask(), Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
 }
 
 // Report computes stats for local days [from, to). Its daily averages
