@@ -7,6 +7,7 @@ import (
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/sound"
 )
 
@@ -48,6 +49,15 @@ var soundCredits = map[string]string{
 	"brown-noise": "Made by No-Game from random numbers, " + licPD,
 }
 
+// imageCredits are the photos No-Game comes with (assets/backgrounds),
+// as app.BuiltinBackgrounds lists them.
+var imageCredits = map[string]string{
+	"dusk-sky.jpg": "**Dusk sky** (the default background): photo by [freezydreamin](https://unsplash.com/@freezydreamin) on " +
+		"[Unsplash](https://unsplash.com/photos/quS7YOKdiXA), [Unsplash License](https://unsplash.com/license)",
+	"autumn-lake.jpg": "**Autumn lake**: photo by Shogun on [Pixabay](https://pixabay.com/photos/nature-landscape-fall-9277957/), " +
+		"[Pixabay Content License](https://pixabay.com/service/license-summary/)",
+}
+
 // fontCredits and libraryCredits are "name: who, licence" lines.
 var fontCredits = []string{
 	"**Inter** (body text): The Inter Project Authors, [github.com/rsms/inter](https://github.com/rsms/inter), " + licOFL,
@@ -85,7 +95,7 @@ func creditLine(md string) fyne.CanvasObject {
 // buildAttributions is the Attributions tab.
 func buildAttributions() fyne.CanvasObject {
 	intro := caption("No-Game includes work by others, with thanks. Sounds marked CC BY are used under that license, " +
-		"which asks for this credit; the others are free of copyright.")
+		"which asks for this credit; the others are free of copyright. The photos are used under their sites' licenses.")
 	sounds := container.NewVBox()
 	for _, s := range sound.Catalog {
 		sounds.Add(creditLine("**" + s.Name + "**: " + soundCredits[s.ID]))
@@ -97,6 +107,10 @@ func buildAttributions() fyne.CanvasObject {
 		}
 		return box
 	}
-	return container.NewVBox(intro, card("Sounds", sounds), card("Fonts", lines(fontCredits)),
+	images := container.NewVBox()
+	for _, b := range app.BuiltinBackgrounds {
+		images.Add(creditLine(imageCredits[b.File]))
+	}
+	return container.NewVBox(intro, card("Sounds", sounds), card("Images", images), card("Fonts", lines(fontCredits)),
 		card("Libraries", container.NewVBox(lines(libraryCredits), caption("…and the libraries they use, under their own licenses."))))
 }

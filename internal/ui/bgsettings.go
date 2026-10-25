@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
 	"os"
@@ -128,10 +129,13 @@ func (b *bgSettings) refresh() {
 		current := p == st.BackgroundImage && st.BackgroundShow != model.BackgroundShowVideo
 		objs = append(objs, b.recentThumb(p, current))
 	}
+	// Up to 16 thumbnails, as many to a row as fit.
+	b.recent.Layout = layout.NewGridWrapLayout(fyne.NewSize(thumbW, thumbH))
 	if len(objs) == 0 {
-		none := widget.NewLabel("Images you use show here, to pick again (the last 6).")
+		none := widget.NewLabel(fmt.Sprintf("Images you use show here, to pick again (the last %d).", model.MaxRecentBackgrounds))
 		none.Importance = widget.LowImportance
 		objs = append(objs, none)
+		b.recent.Layout = layout.NewVBoxLayout()
 	}
 	b.recent.Objects = objs
 	b.recent.Refresh()

@@ -139,7 +139,7 @@ const (
 
 // MaxRecentBackgrounds is how many images used before are kept to pick
 // again.
-const MaxRecentBackgrounds = 6
+const MaxRecentBackgrounds = 16
 
 // Dashboard clock sizes (percent of the default).
 const (

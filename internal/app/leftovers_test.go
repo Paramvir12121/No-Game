@@ -20,6 +20,7 @@ import (
 // recent, other people's files and links stay.
 func TestCleanLeftovers(t *testing.T) {
 	s := musicService(t)
+	noPhotos(t, s)
 	src := t.TempDir()
 	res := s.ImportMusic([]string{copyTestSong(t, "with-cover.mp3", src, "a.mp3")}, nil)
 	if len(res.Added) != 1 || res.Added[0].Cover == "" {
@@ -167,6 +168,7 @@ func TestCleanLeftoversKeepsWhatASetAsideDatabaseUses(t *testing.T) {
 // the songs of an empty library are: the database may have been replaced.
 func TestCleanLeftoversWithNoBackgroundSet(t *testing.T) {
 	s := musicService(t)
+	noPhotos(t, s)
 	bgs := filepath.Join(s.dataDir, "backgrounds")
 	os.MkdirAll(bgs, 0o755)
 	old := time.Now().Add(-time.Hour)

@@ -174,7 +174,8 @@ func New(o Options) (*Service, error) {
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
 		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock}
 
-	if err := s.seed(); err != nil {
+	fresh, err := s.seed()
+	if err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
 	}
 	s.FirstUse() // saved now on first run, worked out once for older databases
@@ -244,6 +245,10 @@ func New(o Options) (*Service, error) {
 	s.trk = tracker.New(s.ctl, s.st, s.now)
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
 	s.configureSites(s.settings)
+	// After the timer: saving the settings asks the blocking policy.
+	if err := s.offerBuiltinBackgrounds(fresh); err != nil {
+		s.log.Warn("offering the built-in backgrounds", "err", err)
+	}
 	return s, nil
 }
 
@@ -282,24 +287,24 @@ func (s *Service) closeOrphanSession(f model.FocusSession) {
 }
 
 // seed creates the default "Games" list on first run and points focus
-// blocking at it.
-func (s *Service) seed() error {
+// blocking at it. It reports whether this is the first run (a new user).
+func (s *Service) seed() (bool, error) {
 	if _, ok, err := s.st.GetKV(kvSeeded); err != nil || ok {
-		return err
+		return false, err
 	}
 	l, err := s.st.SaveBlockList(importer.DefaultGames())
 	if err != nil {
-		return err
+		return false, err
 	}
 	st, err := s.st.Settings()
 	if err != nil {
-		return err
+		return false, err
 	}
 	st.FocusBlockListID = l.ID
 	if err := s.st.SaveSettings(st); err != nil {
-		return err
+		return false, err
 	}
-	return s.st.SetKV(kvSeeded, "1")
+	return true, s.st.SetKV(kvSeeded, "1")
 }
 
 // reload refreshes the in-memory copies used by the resolver.

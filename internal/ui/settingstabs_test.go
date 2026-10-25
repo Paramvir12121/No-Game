@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/sound"
 )
 
@@ -168,7 +169,13 @@ func TestAttributions(t *testing.T) {
 		text = append(text, r.String())
 	}
 	all := strings.Join(text, "\n")
-	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "Inter", "JetBrains Mono", "Fyne", "regional_weather"} {
+	for _, b := range app.BuiltinBackgrounds {
+		if imageCredits[b.File] == "" {
+			t.Errorf("no credit for the photo %q", b.File)
+		}
+	}
+	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "Inter", "JetBrains Mono", "Fyne", "regional_weather",
+		"Dusk sky", "freezydreamin", "Unsplash", "Autumn lake", "Pixabay"} {
 		if !strings.Contains(all, must) {
 			t.Errorf("the tab doesn't show %q", must)
 		}

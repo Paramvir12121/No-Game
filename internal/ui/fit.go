@@ -133,10 +133,3 @@ func (b *fitButton) Resize(size fyne.Size) {
 		b.Refresh()
 	}
 }
-
-// truncLabel is a label shortened with "…" to its width.
-func truncLabel(s string) *widget.Label {
-	l := widget.NewLabel(s)
-	l.Truncation = fyne.TextTruncateEllipsis
-	return l
-}

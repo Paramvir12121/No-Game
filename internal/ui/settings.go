@@ -256,7 +256,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.bgName = widget.NewLabel("")
 	p.bgName.Truncation = fyne.TextTruncateEllipsis
 	pickBg := widget.NewButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
-	resetBg := widget.NewButton("Use default", func() { showErr(u.w, u.svc.ClearBackground()) })
+	resetBg := widget.NewButton("Use gradient", func() { showErr(u.w, u.svc.ClearBackground()) })
 	p.dim = widget.NewSlider(0, 80)
 	p.dim.Step = 5
 	p.dim.OnChanged = func(v float64) { // live preview
@@ -372,9 +372,12 @@ func (p *settingsPage) content() fyne.CanvasObject { return p.root }
 // settings change, since appearance applies without pressing Save.
 func (p *settingsPage) refreshAppearance() {
 	st := p.u.svc.Settings()
-	if st.BackgroundImage == "" {
+	switch name := p.u.svc.BuiltinBackgroundName(st.BackgroundImage); {
+	case st.BackgroundImage == "":
 		p.bgName.SetText("Built-in gradient")
-	} else {
+	case name != "":
+		p.bgName.SetText(name + " (comes with No-Game)")
+	default:
 		p.bgName.SetText("Your image")
 	}
 	p.bgs.refresh()

@@ -471,6 +471,7 @@ func TestBackgroundIsCopiedAndCleaned(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	noPhotos(t, s)
 	src := filepath.Join(t.TempDir(), "Room.PNG") // upper-case extension
 	writePNG(t, src, 64, 40)
 	if err := s.SetBackground(filepath.Join(dir, "x.txt")); err == nil {
