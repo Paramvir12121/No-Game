@@ -436,3 +436,29 @@ func TestLostSessionAfterTickingOffGivesTheRestToNoTask(t *testing.T) {
 		t.Fatalf("10 min to the task, the rest to none: %+v", byTask)
 	}
 }
+
+// Today's tasks: the daily tasks on today and the to-dos due today make the
+// total; any to-do ticked off today counts as done, even past the total.
+func TestTasksToday(t *testing.T) {
+	e := newEnv(t) // a Tuesday, 9:59
+	daily, _ := e.s.QuickAddDaily("Stretch")
+	if _, err := e.s.QuickAdd("Essay today 5pm"); err != nil {
+		t.Fatal(err)
+	}
+	noDue, _ := e.s.QuickAdd("Read a book")
+	later, _ := e.s.QuickAdd("Taxes tomorrow")
+	if _, err := e.s.QuickAdd("Old one yesterday"); err != nil { // overdue: not today's
+		t.Fatal(err)
+	}
+	if done, total, err := e.s.TasksToday(); err != nil || done != 0 || total != 2 {
+		t.Fatalf("%d/%d %v: want 0/2", done, total, err)
+	}
+	for _, id := range []int64{daily.ID, noDue.ID, later.ID} {
+		if _, err := e.s.CompleteTaskUndoable(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done, total, _ := e.s.TasksToday(); done != 3 || total != 2 {
+		t.Fatalf("%d/%d: want 3/2 (to-dos ticked off today count, past the total)", done, total)
+	}
+}

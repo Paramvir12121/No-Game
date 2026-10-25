@@ -55,11 +55,39 @@ func TestTodayPanel(t *testing.T) {
 	if d.blockRows.Visible() || d.next.Visible() {
 		t.Fatalf("nothing blocked, no block today: nothing but the numbers (%q, %q)", texts(), d.next.Text)
 	}
-	if f := d.stats[0]; f.label.Text != "of 2h goal" || !f.bar.obj.Visible() || !strings.Contains(f.tip, "daily goal of 2h") {
-		t.Fatalf("focus today: %q, tip %q", f.label.Text, f.tip)
+	if f := d.stats[0]; f.label.Text != "of 2h goal" || f.fill.frac != 0 || f.fill.fill.Visible() || !strings.Contains(f.tip, "daily goal of 2h") {
+		t.Fatalf("focus today: %q, tip %q, fill %v", f.label.Text, f.tip, f.fill.frac)
 	}
 	if d.stats[0].value.Color != cMuted() {
 		t.Fatal("nothing focused yet: the number is muted")
+	}
+	if s := d.stats[2]; s.value.Text != "0" || s.label.Text != "streak · 25m to go" {
+		t.Fatalf("streak: %q %q", s.value.Text, s.label.Text)
+	}
+	// Tasks: a to-do due today, one with no date; both ticked off.
+	due, _ := svc.QuickAdd("Essay today 5pm")
+	other, _ := svc.QuickAdd("Read a book")
+	u.onEvent(app.Event{Kind: app.EvTasks})
+	if v := d.stats[3]; v.value.Text != "0/1" || v.label.Text != "tasks done" || v.value.Color != cMuted() {
+		t.Fatalf("tasks: %q %q", v.value.Text, v.label.Text)
+	}
+	svc.CompleteTaskUndoable(due.ID)
+	svc.CompleteTaskUndoable(other.ID)
+	u.onEvent(app.Event{Kind: app.EvTasks})
+	if v := d.stats[3]; v.value.Text != "2/1" {
+		t.Fatalf("tasks after ticking off: %q", v.value.Text)
+	}
+	// Half the goal focused: the tile is half filled; today in the streak.
+	if err := svc.AddManualEntry(0, now.Add(-70*time.Minute), time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	u.onEvent(app.Event{Kind: app.EvTime})
+	u.onEvent(app.Event{Kind: app.EvSettings})
+	if f := d.stats[0]; f.value.Text != "1h" || f.fill.frac != 0.5 || !f.fill.fill.Visible() || f.fill.fill.Size().Width < 10 {
+		t.Fatalf("an hour of two: %q, fill %v (%v)", f.value.Text, f.fill.frac, f.fill.fill.Size())
+	}
+	if s := d.stats[2]; s.value.Text != "1" || s.label.Text != "streak incl. today" {
+		t.Fatalf("streak with today: %q %q", s.value.Text, s.label.Text)
 	}
 
 	// A block on now and one later today.

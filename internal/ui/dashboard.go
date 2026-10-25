@@ -70,7 +70,7 @@ type dashPage struct {
 	clockScale                                     float32
 
 	// Status panel: today's numbers, what blocks now, the next block today
-	stats     []*miniStat // focus today, pomodoros, day streak, blocked
+	stats     []*miniStat // focus today, pomodoros, day streak, tasks done
 	statGrid  *fyne.Container
 	statCols  int // the tiles shown: three with Flow on Home
 	blockRows *fyne.Container
@@ -633,19 +633,29 @@ func cycleDraw(n int, fs focusView) drawFunc {
 // narrower than the inner corners' rounding, it is shortened to stay inside
 // them (as if the tile clipped it), so it grows smoothly from nothing.
 func progressFill(progress, w, h float32) *canvas.Rectangle {
+	x, y, fw, fh, r, ok := progressRect(progress, w, h)
+	if !ok {
+		return nil
+	}
+	fill := canvas.NewRectangle(accentA(0x88))
+	fill.CornerRadius = r
+	return place(fill, x, y, fw, fh).(*canvas.Rectangle)
+}
+
+// progressRect is where progress fills a w×h tile: from its left, inside
+// its outline, rounded as its corners are (ok false: too little to draw).
+func progressRect(progress, w, h float32) (x, y, fw, fh, radius float32, ok bool) {
 	const inset, r = 2, 6 // r: the rounding inside the tile's outline
 	iw, ih := w-2*inset, h-2*inset
-	fw := min(iw*progress, iw)
+	fw = min(iw*progress, iw)
 	if fw < 0.5 {
-		return nil
+		return 0, 0, 0, 0, 0, false
 	}
 	dy := float32(0)
 	if mid := fw / 2; mid < r { // the corner arc's height at the fill's middle
 		dy = r - float32(math.Sqrt(float64(r*r-(r-mid)*(r-mid))))
 	}
-	fill := canvas.NewRectangle(accentA(0x88))
-	fill.CornerRadius = min(r, fw/2, (ih-2*dy)/2)
-	return place(fill, inset, inset+dy, fw, ih-2*dy).(*canvas.Rectangle)
+	return inset, inset + dy, fw, ih - 2*dy, min(r, fw/2, (ih-2*dy)/2), true
 }
 
 // cycleKey is what the cycle shows: the steps, which are done and running,
@@ -803,27 +813,26 @@ func fitText(s string, size float32, bold bool, w float32) string {
 // ---------------------------------------------------------------- Status
 
 // miniStat is a number of today's on a tile, with what it counts under it
-// and, on hovering, a sentence about it. Focus today's tile also has a bar
-// filling toward the daily goal.
+// and, on hovering, a sentence about it. Focus today's tile fills toward
+// the daily goal, as the timer's steps fill.
 type miniStat struct {
 	value *canvas.Text
 	label *canvas.Text
-	bar   *goalBar // nil but on focus today
+	fill  *fillTile // nil but on focus today
 	tip   string
 	obj   fyne.CanvasObject
 }
 
-func newMiniStat(tips *tipLayer, label string, bar bool) *miniStat {
+func newMiniStat(tips *tipLayer, label string, fill bool) *miniStat {
 	m := &miniStat{value: canvas.NewText("–", theme.Color(theme.ColorNameForeground)), label: canvas.NewText(label, cMuted())}
 	m.value.TextSize = theme.TextSize() * 1.55
 	m.value.TextStyle = headingStyle
 	m.label.TextSize = theme.CaptionTextSize() + 1
-	t := tile(container.NewVBox(m.value, m.label))
-	if bar {
-		// In the tile's bottom padding: the tile is as tall as the others.
-		m.bar = newGoalBar()
-		t = container.NewStack(t, container.NewBorder(nil,
-			container.New(layout.NewCustomPaddedLayout(0, 2, 7, 7), m.bar.obj), nil, nil))
+	content := container.NewVBox(m.value, m.label)
+	t := tile(content)
+	if fill {
+		m.fill = newFillTile(content)
+		t = m.fill.obj
 	}
 	m.obj = newTipArea(tips, t, func() string { return m.tip })
 	return m
@@ -841,38 +850,43 @@ func (m *miniStat) set(v, label string, none bool) {
 	m.label.Refresh()
 }
 
-// goalBar is a thin line filled in the accent colour as far as frac.
-type goalBar struct {
-	track, fill *canvas.Rectangle
-	frac        float32
-	obj         *fyne.Container
+// fillTile is a tile filled from the left in the accent colour as far as
+// frac, under its content: a progress bar the size of the tile.
+type fillTile struct {
+	bg, fill *canvas.Rectangle
+	frac     float32
+	obj      *fyne.Container
 }
 
-func newGoalBar() *goalBar {
-	b := &goalBar{track: canvas.NewRectangle(color.Transparent), fill: canvas.NewRectangle(color.Transparent)}
-	b.track.CornerRadius, b.fill.CornerRadius = 1.5, 1.5
-	b.obj = container.New(goalBarLayout{b}, b.track, b.fill)
-	return b
+func newFillTile(content fyne.CanvasObject) *fillTile {
+	f := &fillTile{bg: canvas.NewRectangle(tileFill()), fill: canvas.NewRectangle(color.Transparent)}
+	f.bg.CornerRadius = 8
+	tileFills = append(tileFills, f.bg) // recoloured with the other tiles
+	f.obj = container.NewStack(f.bg, container.New(fillTileLayout{f}, f.fill),
+		container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
+	return f
 }
 
-func (b *goalBar) set(frac float32) {
-	b.frac = min(max(frac, 0), 1)
-	b.track.FillColor, b.fill.FillColor = withAlpha(cInk(), 0x22), accent()
-	b.track.Refresh()
-	b.obj.Refresh() // laid out again: the fill's width
+func (f *fillTile) set(frac float32) {
+	f.frac = min(max(frac, 0), 1)
+	f.fill.FillColor = accentA(0x88)
+	f.obj.Refresh() // laid out again: the fill's width
 }
 
-type goalBarLayout struct{ b *goalBar }
+type fillTileLayout struct{ f *fillTile }
 
-func (l goalBarLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
-	l.b.track.Move(fyne.Position{})
-	l.b.track.Resize(size)
-	l.b.fill.Move(fyne.Position{})
-	l.b.fill.Resize(fyne.NewSize(size.Width*l.b.frac, size.Height))
-	l.b.fill.Refresh()
+// Layout fills as the timer's steps do (progressFill), inside the tile's
+// rounded corners.
+func (l fillTileLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
+	x, y, w, h, r, ok := progressRect(l.f.frac, size.Width, size.Height)
+	l.f.fill.Hidden = !ok
+	l.f.fill.CornerRadius = r
+	l.f.fill.Move(fyne.NewPos(x, y))
+	l.f.fill.Resize(fyne.NewSize(w, h))
+	l.f.fill.Refresh()
 }
 
-func (goalBarLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(0, 3) }
+func (fillTileLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // buildStatus is the Today panel: the day's numbers, what is blocked now
 // and the next block today; nothing to press (Focus now and Pause
@@ -880,7 +894,7 @@ func (goalBarLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSiz
 func (p *dashPage) buildStatus() fyne.CanvasObject {
 	tips := p.u.tips
 	p.stats = []*miniStat{newMiniStat(tips, "focus today", true), newMiniStat(tips, "pomodoros", false),
-		newMiniStat(tips, "day streak", false), newMiniStat(tips, "blocked", false)}
+		newMiniStat(tips, "day streak", false), newMiniStat(tips, "tasks done", false)}
 	p.statCols = len(p.stats)
 	p.statGrid = container.NewGridWithColumns(p.statCols)
 	for _, m := range p.stats {
@@ -939,18 +953,31 @@ func (p *dashPage) showToday(t app.Today, st model.Settings) {
 	}
 	focus.set(shortDur(t.FocusSec), label, t.FocusSec == 0)
 	focus.tip = tip
-	focus.bar.obj.Hidden = t.GoalSec <= 0
-	focus.bar.set(frac)
+	focus.fill.set(frac)
 
 	pomos := p.stats[1]
 	pomos.set(fmt.Sprint(t.Pomodoros), "pomodoros", t.Pomodoros == 0)
 	pomos.tip = "Pomodoros completed today."
-	streak := p.stats[2]
-	streak.set(fmt.Sprint(t.Streak), "day streak", t.Streak == 0)
-	streak.tip = fmt.Sprintf("Days in a row with at least %d min of focus. Longest: %s.", st.StreakMinMin, plural(t.LongestStreak, "day"))
-	blocked := p.stats[3]
-	blocked.set(fmt.Sprint(t.Blocks), "blocked", t.Blocks == 0)
-	blocked.tip = "Times today a blocked program or website was stopped."
+
+	// Today counts toward the streak once it has the focus a day needs.
+	streak, need := p.stats[2], st.StreakMinMin*60
+	left := need - t.FocusSec
+	label = "streak incl. today"
+	tip = fmt.Sprintf("Days in a row with at least %d min of focus, today included. Longest: %s.", st.StreakMinMin, plural(t.LongestStreak, "day"))
+	if left > 0 {
+		label = "streak · " + shortDur(max(left, 60)) + " to go"
+		tip = fmt.Sprintf("Days in a row with at least %d min of focus, up to yesterday. Today counts after %s more. Longest: %s.",
+			st.StreakMinMin, shortDur(max(left, 60)), plural(t.LongestStreak, "day"))
+	}
+	streak.set(fmt.Sprint(t.Streak), label, t.Streak == 0)
+	streak.tip = tip
+
+	// Tasks ticked off today, of those to do today.
+	tasks := p.stats[3]
+	done, total, _ := p.u.svc.TasksToday()
+	tasks.set(fmt.Sprintf("%d/%d", done, total), "tasks done", done == 0)
+	tasks.tip = fmt.Sprintf("%d ticked off today, of %d to do today: today's daily tasks and the to-dos due today. "+
+		"Any to-do ticked off today counts.", done, total)
 
 	cols := len(p.stats)
 	if st.TimerMode == model.TimerFlow {
