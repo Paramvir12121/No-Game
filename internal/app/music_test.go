@@ -173,6 +173,18 @@ func writeTone(t *testing.T, path string, freq float64) {
 	}
 }
 
+// Of a song given twice in one import, the earlier copy is kept, whichever
+// is prepared first: a later one prepared first doesn't keep it out.
+func TestImportBatchKeepsTheEarlierCopy(t *testing.T) {
+	b := &importBatch{seen: map[string]int{}}
+	if !b.first("h", 10) || !b.first("h", 2) {
+		t.Fatal("the later copy, prepared first, keeps out the earlier one")
+	}
+	if b.first("h", 10) || b.first("h", 5) || !b.first("other", 5) {
+		t.Fatal("after the earlier copy, the later ones are duplicates")
+	}
+}
+
 // Songs are prepared several at once but added in the order given (an
 // album keeps its order), progress is reported, and a song given twice in
 // one go is added once.
