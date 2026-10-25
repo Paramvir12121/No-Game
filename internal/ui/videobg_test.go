@@ -41,6 +41,7 @@ func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
+	keepAccent(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())

@@ -62,6 +62,7 @@ type settingsPage struct {
 	bgName                             *widget.Label
 	dim                                *widget.Slider
 	blur                               *widget.Check
+	followBg                           *widget.Check // the accent follows the background
 	clock12                            *widget.Check
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
@@ -275,6 +276,12 @@ func newSettingsPage(u *UI) *settingsPage {
 			}
 		}
 	})
+	p.followBg = widget.NewCheck("Match the background whenever it changes", func(on bool) {
+		p.saveAppearance(func(st *model.Settings) { st.AccentFollowsBackground = on })
+		if on && !p.loading {
+			p.accent.follow() // the background now, too
+		}
+	})
 	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
@@ -290,6 +297,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	layoutHelp.Importance = widget.LowImportance
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Accent colour", p.accent.obj),
+		fi("", p.followBg),
 		fi("", p.accent.help()),
 		fi("Image", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
 		fi("", bgHelp)}, append(p.bgs.items(),
@@ -393,6 +401,10 @@ func (p *settingsPage) refreshAppearance() {
 	p.clock12.OnChanged = nil
 	p.clock12.SetChecked(st.Clock12h)
 	p.clock12.OnChanged = ccb
+	fcb := p.followBg.OnChanged
+	p.followBg.OnChanged = nil
+	p.followBg.SetChecked(st.AccentFollowsBackground)
+	p.followBg.OnChanged = fcb
 	scb := p.clockSize.OnChanged
 	p.clockSize.OnChanged = nil
 	p.clockSize.SetSelected(clockSizes[st.ClockSize])

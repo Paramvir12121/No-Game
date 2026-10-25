@@ -13,6 +13,7 @@ import (
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
+	"nogame/internal/app"
 	"nogame/internal/colors"
 	"nogame/internal/model"
 )
@@ -145,6 +146,96 @@ func TestAccentMatchesBackground(t *testing.T) {
 	}
 	if u.settings.accent.name.Text != "Your colour" {
 		t.Fatalf("name %q", u.settings.accent.name.Text)
+	}
+}
+
+// With "Match the background whenever it changes" on (the default), each
+// background change takes the new background's colour: of quick changes,
+// the last one's. A grey background leaves it, quietly. Turned off, the
+// accent stays as it is.
+func TestAccentFollowsBackground(t *testing.T) {
+	if !model.DefaultSettings().AccentFollowsBackground {
+		t.Fatal("on by default")
+	}
+	u := newAccentUI(t)
+	p := u.settings
+	// Slow work waits, as off the UI thread: the background is changed (and
+	// its lock let go) before it is matched.
+	var work []func()
+	u.background = func(f func()) { work = append(work, f) }
+	run := func() {
+		for len(work) > 0 {
+			f := work[0]
+			work = work[1:]
+			f()
+		}
+	}
+	picture := func(name string, r, g, b uint8) string {
+		img := image.NewNRGBA(image.Rect(0, 0, 60, 40))
+		for i := 0; i < len(img.Pix); i += 4 {
+			img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = r, g, b, 0xff
+		}
+		path := filepath.Join(t.TempDir(), name+".png")
+		f, _ := os.Create(path)
+		png.Encode(f, img)
+		f.Close()
+		return path
+	}
+	setBg := func(path string) {
+		t.Helper()
+		if err := u.svc.SetBackground(path); err != nil {
+			t.Fatal(err)
+		}
+		u.onEvent(app.Event{Kind: app.EvSettings})
+	}
+	hue := func() float64 {
+		c, _ := colors.Parse(u.svc.Settings().AccentColor)
+		return colors.ToHSL(c).H
+	}
+	forest, sea, grey := picture("forest", 0x2a, 0x9d, 0x55), picture("sea", 0x1f, 0x5f, 0xd1), picture("grey", 0x80, 0x80, 0x80)
+
+	p.followBg.SetChecked(true)
+	run()
+	if !u.svc.Settings().AccentFollowsBackground {
+		t.Fatal("the setting saves at once")
+	}
+	if want, _ := u.svc.BackgroundAccent(); u.svc.Settings().AccentColor != want || want == model.DefaultAccent {
+		t.Fatalf("turned on: the background now (the dusk sky) is matched: %s", u.svc.Settings().AccentColor)
+	}
+	setBg(forest)
+	run()
+	if h := hue(); h < 125 || h > 160 {
+		t.Fatalf("after the forest: hue %v", h)
+	}
+	if theme.Color(theme.ColorNamePrimary) != parseHex(u.svc.Settings().AccentColor) {
+		t.Fatal("the UI is redrawn in it")
+	}
+
+	// Changed again before the first is matched: the last one's colour.
+	setBg(grey)
+	setBg(sea)
+	run()
+	if h := hue(); h < 200 || h > 235 {
+		t.Fatalf("after the sea: hue %v", h)
+	}
+	was := u.svc.Settings().AccentColor
+	setBg(grey)
+	run()
+	if u.svc.Settings().AccentColor != was {
+		t.Fatal("a grey background leaves the accent")
+	}
+
+	p.followBg.SetChecked(false)
+	setBg(forest)
+	run()
+	if u.svc.Settings().AccentColor != was {
+		t.Fatal("turned off, the accent stays")
+	}
+	// Turned on again: the background now is matched at once.
+	p.followBg.SetChecked(true)
+	run()
+	if h := hue(); h < 125 || h > 160 {
+		t.Fatalf("turned on again: hue %v", h)
 	}
 }
 

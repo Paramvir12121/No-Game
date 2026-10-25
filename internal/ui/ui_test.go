@@ -52,6 +52,7 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
+	keepAccent(t, svc)
 	if _, err := svc.QuickAdd("Read chapter 4 #french !2 ~3 today 9pm"); err != nil {
 		t.Fatal(err)
 	}
@@ -1154,6 +1155,18 @@ func relaxProtection(t *testing.T, svc *app.Service) {
 	st := svc.Settings()
 	st.ChallengeLen, st.RequireReason, st.ProtectLeadMin, st.CoolOffMin, st.StrictCoolOffMin = 0, false, 0, 0, 0
 	st.LimitsNextDay = false
+	if err := svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keepAccent makes a background a test changes leave the accent as it is:
+// its matching works off the UI thread. TestAccentFollowsBackground turns
+// it on again.
+func keepAccent(t *testing.T, svc *app.Service) {
+	t.Helper()
+	st := svc.Settings()
+	st.AccentFollowsBackground = false
 	if err := svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}

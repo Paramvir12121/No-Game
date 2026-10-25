@@ -99,6 +99,11 @@ type Settings struct {
 	// the panels and the built-in background: #rrggbb.
 	AccentColor     string `json:"accent_color"`
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
+
+	// The accent colour changes to match the background each time the
+	// background changes (as Match background does).
+	AccentFollowsBackground bool `json:"accent_follows_background"`
+
 	// Images used before, newest first (the current one included), to
 	// pick again in Settings: up to MaxRecentBackgrounds.
 	RecentBackgrounds []string `json:"recent_backgrounds"`
@@ -205,6 +210,8 @@ func DefaultSettings() Settings {
 		ClockSize:           ClockMedium,
 		PollSeconds:         1,
 		CheckUpdates:        true,
+
+		AccentFollowsBackground: true,
 	}
 }
 

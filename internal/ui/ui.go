@@ -45,6 +45,7 @@ type UI struct {
 	onQuit  func()
 
 	background func(func()) // runs slow work off the UI thread
+	bgShown    string       // what the background shows (shownBackground), to tell when it changes
 
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
@@ -100,7 +101,7 @@ func (n Notifier) Notify(title, body string) {
 
 // New builds the window and tray. onQuit runs before the app exits.
 func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQuit func()) *UI {
-	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit}
+	u := &UI{a: a, svc: svc, version: version, onQuit: onQuit, bgShown: shownBackground(svc.Settings())}
 	u.applyTheme()
 	u.toast = newToast()
 	u.tips = newTipLayer()
@@ -362,6 +363,22 @@ func (u *UI) applyAppearance() {
 		u.video.update()
 	}
 	restyleGlass(st.GlassBlur)
+	// Another background: the accent colour follows it, if it should.
+	if shown := shownBackground(st); shown != u.bgShown {
+		u.bgShown = shown
+		if st.AccentFollowsBackground && u.settings != nil {
+			u.settings.accent.follow()
+		}
+	}
+}
+
+// shownBackground names what the background shows: the video, the image
+// or the built-in gradient.
+func shownBackground(st model.Settings) string {
+	if v := st.BackgroundVideo; st.BackgroundShow == model.BackgroundShowVideo && v != "" {
+		return "video " + v
+	}
+	return "image " + st.BackgroundImage
 }
 
 // setFullScreen fills the screen with the window, with no title bar or
