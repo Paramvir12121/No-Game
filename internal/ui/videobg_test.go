@@ -394,6 +394,11 @@ func TestVideoButtonBesideTheMusicPlayer(t *testing.T) {
 func TestBackgroundSettings(t *testing.T) {
 	u, _ := newVideoUI(t)
 	b := u.settings.bgs
+	// From the gradient, without the photos No-Game comes with.
+	for _, p := range u.svc.Settings().RecentBackgrounds {
+		u.svc.ForgetRecentBackground(p)
+	}
+	u.svc.ClearBackground()
 	for i := 0; i < 3; i++ {
 		u.svc.SetBackground(testPhoto(t, 30+i))
 	}
@@ -424,5 +429,30 @@ func TestBackgroundSettings(t *testing.T) {
 	b.battery.SetChecked(false)
 	if !u.svc.Settings().VideoOnBattery {
 		t.Fatal("battery setting")
+	}
+}
+
+// Up to 16 images can be picked again; their thumbnails wrap onto rows.
+func TestSixteenRecentBackgroundsWrap(t *testing.T) {
+	u, _ := newVideoUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabAppearance)
+	for i := 0; i < model.MaxRecentBackgrounds+2; i++ {
+		u.svc.SetBackground(testPhoto(t, 30+i))
+	}
+	b := u.settings.bgs
+	b.refresh()
+	thumbs := b.recent.Objects
+	if len(thumbs) != 16 {
+		t.Fatalf("%d thumbnails", len(thumbs))
+	}
+	first, last := thumbs[0].Position(), thumbs[15].Position()
+	if last.Y <= first.Y {
+		t.Fatal("16 thumbnails wrap onto more than one row")
+	}
+	if right := last.X + thumbs[15].Size().Width; right > b.recent.Size().Width {
+		t.Fatalf("a thumbnail sticks out: %v of %v", right, b.recent.Size().Width)
 	}
 }

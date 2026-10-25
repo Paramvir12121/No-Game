@@ -48,3 +48,9 @@ var (
 //
 //go:embed sounds/*.ogg
 var Sounds embed.FS
+
+// Backgrounds holds the photos No-Game comes with (backgrounds/NAME.jpg),
+// credited in Settings > Attributions; see backgrounds/CREDITS.md.
+//
+//go:embed backgrounds/*.jpg
+var Backgrounds embed.FS

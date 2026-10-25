@@ -30,6 +30,7 @@ func bgService(t *testing.T) (*Service, string, *time.Time) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	noPhotos(t, s)
 	return s, dir, &now
 }
 
@@ -49,13 +50,28 @@ func writeTestGIF(t *testing.T, path string, frames int) {
 	f.Close()
 }
 
+// noPhotos puts s as it was before the photos No-Game comes with: the
+// gradient, no images to pick again, and no copies.
+func noPhotos(t *testing.T, s *Service) {
+	t.Helper()
+	st := s.Settings()
+	st.BackgroundImage, st.RecentBackgrounds = "", nil
+	if err := s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, b := range BuiltinBackgrounds {
+		os.Remove(filepath.Join(s.dataDir, "backgrounds", b.Copy))
+	}
+}
+
 // Images used are kept to pick again, the newest first and no more than
-// six; one pushed off the end is deleted, the one shown never is.
+// 16; one pushed off the end is deleted, the one shown never is.
 func TestRecentBackgrounds(t *testing.T) {
 	s, _, now := bgService(t)
 	src := t.TempDir()
 	var copies []string
-	for i := 0; i < 8; i++ {
+	n := model.MaxRecentBackgrounds + 2
+	for i := 0; i < n; i++ {
 		p := filepath.Join(src, "photo.png")
 		writePNG(t, p, 20+i, 10)
 		*now = now.Add(time.Second)
@@ -65,8 +81,11 @@ func TestRecentBackgrounds(t *testing.T) {
 		copies = append(copies, s.Settings().BackgroundImage)
 	}
 	st := s.Settings()
-	want := []string{copies[7], copies[6], copies[5], copies[4], copies[3], copies[2]}
-	if !slices.Equal(st.RecentBackgrounds, want) {
+	var want []string
+	for i := n - 1; i >= 2; i-- {
+		want = append(want, copies[i])
+	}
+	if model.MaxRecentBackgrounds != 16 || !slices.Equal(st.RecentBackgrounds, want) {
 		t.Fatalf("recent %v\nwant %v", st.RecentBackgrounds, want)
 	}
 	for i, p := range copies {
@@ -80,7 +99,7 @@ func TestRecentBackgrounds(t *testing.T) {
 		t.Fatal(err)
 	}
 	st = s.Settings()
-	if st.BackgroundImage != copies[3] || st.RecentBackgrounds[0] != copies[3] || len(st.RecentBackgrounds) != 6 {
+	if st.BackgroundImage != copies[3] || st.RecentBackgrounds[0] != copies[3] || len(st.RecentBackgrounds) != model.MaxRecentBackgrounds {
 		t.Fatalf("applied %+v", st.RecentBackgrounds)
 	}
 	if err := s.ApplyRecentBackground(copies[0]); err == nil {
