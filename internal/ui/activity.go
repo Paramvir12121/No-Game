@@ -192,7 +192,7 @@ const idleMinLo, idleMinHi = 1, 60
 // range: otherwise it says what is.
 func (p *settingsPage) watchTracking() {
 	if p.after == nil {
-		p.after = func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }
+		p.after = func(d time.Duration, f func()) { settingsLater(d, f) }
 	}
 	check := func(c *widget.Check, set func(*model.Settings, bool)) {
 		prev := c.OnChanged

@@ -147,7 +147,7 @@ func newSavedNote() *savedNote {
 	l := widget.NewLabel("Saved")
 	l.Importance = widget.LowImportance
 	n := &savedNote{obj: container.NewHBox(widget.NewIcon(theme.ConfirmIcon()), l),
-		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
+		after: func(d time.Duration, f func()) { settingsLater(d, f) }}
 	n.obj.Hide()
 	return n
 }
@@ -184,6 +184,11 @@ func (keepRow) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 		x -= theme.Padding()
 	}
 }
+
+// settingsLater runs f on the UI thread after d: "Saved" hiding, a typed
+// number saving. The tests make it do nothing, so no real timer of theirs
+// fires in a later test.
+var settingsLater = func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }
 
 // savedFor is how long "Saved" shows.
 const savedFor = 1500 * time.Millisecond

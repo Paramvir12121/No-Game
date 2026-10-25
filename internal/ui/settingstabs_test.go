@@ -10,6 +10,10 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
+// The Settings page's timers never fire in tests: one left from a test
+// would run in a later one. Tests that need them replace them.
+func init() { settingsLater = func(time.Duration, func()) {} }
+
 func settingsUI(t *testing.T) (*UI, *settingsPage) {
 	t.Helper()
 	u := newTestUI(t)
