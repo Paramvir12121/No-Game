@@ -30,15 +30,15 @@ var (
 )
 
 func panelFill() color.Color {
-	return pick(variant(), tint(color.NRGBA{R: 250, G: 248, B: 252, A: 0xc8}), tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}))
+	return tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc})
 }
 
 func panelStroke() color.Color {
-	return pick(variant(), color.NRGBA{A: 0x1a}, color.NRGBA{R: 255, G: 255, B: 255, A: 0x1e})
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 0x1e}
 }
 
 func tileFill() color.Color {
-	return pick(variant(), tint(color.NRGBA{R: 60, G: 40, B: 90, A: 0x10}), color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e})
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e}
 }
 
 // glass wraps content in a frosted panel.
@@ -375,7 +375,7 @@ func (r *navRenderer) Refresh() {
 		r.circle.StrokeColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x55}
 		r.img.Resource = theme.NewColoredResource(r.b.icon, theme.ColorNameForegroundOnPrimary)
 	case r.b.hovered:
-		r.circle.FillColor = pick(variant(), color.NRGBA{R: 255, G: 255, B: 255, A: 0xe8}, tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8}))
+		r.circle.FillColor = tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8})
 		r.circle.StrokeColor = panelStroke()
 		r.img.Resource = r.b.icon
 	default:

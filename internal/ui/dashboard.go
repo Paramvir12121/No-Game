@@ -721,7 +721,7 @@ func barLine(frac float64) drawFunc {
 		track.CornerRadius = h / 2
 		objs := []fyne.CanvasObject{place(track, 0, y, size.Width, h)}
 		if frac > 0 {
-			f := canvas.NewRectangle(pick(variant(), accent(), tint(color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff})))
+			f := canvas.NewRectangle(tint(color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff}))
 			f.CornerRadius = h / 2
 			objs = append(objs, place(f, 0, y, size.Width*float32(frac), h))
 		}

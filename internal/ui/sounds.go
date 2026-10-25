@@ -247,7 +247,7 @@ func (r *soundButtonRenderer) Refresh() {
 		r.glow.StrokeColor = tint(color.NRGBA{R: 0xb4, G: 0x8c, B: 0xff, A: 0xb0})
 		ink = theme.Color(theme.ColorNameForegroundOnPrimary)
 	case r.b.hovered:
-		r.circle.FillColor = pick(variant(), color.NRGBA{R: 255, G: 255, B: 255, A: 0xe8}, tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8}))
+		r.circle.FillColor = tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8})
 		r.circle.StrokeColor = panelStroke()
 		r.glow.StrokeColor = color.Transparent
 	default:

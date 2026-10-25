@@ -123,7 +123,7 @@ func (r *musicButtonRenderer) Refresh() {
 	r.img.Resource = theme.NewColoredResource(b.icon, ink)
 	r.hover.FillColor = color.Transparent
 	if b.hovered && !b.disabled {
-		r.hover.FillColor = pick(variant(), color.NRGBA{A: 0x14}, color.NRGBA{R: 255, G: 255, B: 255, A: 0x18})
+		r.hover.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x18}
 	}
 	r.ring.StrokeColor = color.Transparent
 	if b.ring {

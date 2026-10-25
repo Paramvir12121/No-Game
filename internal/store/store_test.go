@@ -42,7 +42,7 @@ func TestSettingsDefaultsAndRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.FocusMin != 25 || st.Theme != model.ThemeSystem {
+	if st.FocusMin != 25 {
 		t.Fatalf("unexpected defaults %+v", st)
 	}
 	st.Password = "1234"

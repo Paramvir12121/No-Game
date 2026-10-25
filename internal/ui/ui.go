@@ -61,13 +61,11 @@ type UI struct {
 	navs        []*navButton
 	current     int
 	visible     bool
-	theme       string
-	accent      string            // the accent colour setting applied
-	variant     fyne.ThemeVariant // light or dark, as last drawn
-	drawnAccent color.NRGBA       // the accent, as last drawn
-	pageArea    *fyne.Container   // holds the page shown
-	accentSave  accentSaver       // saves the accent colour chosen
-	pageLook    []look            // each page's look when last drawn
+	accent      string          // the accent colour setting applied
+	drawnAccent color.NRGBA     // the accent, as last drawn
+	pageArea    *fyne.Container // holds the page shown
+	accentSave  accentSaver     // saves the accent colour chosen
+	pageLook    []look          // each page's look when last drawn
 	bg          *backdrop
 
 	dash     *dashPage
@@ -161,9 +159,9 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	}
 	rail.Add(u.navs[pageLists])
 	rail.Add(u.navs[pageSettings])
-	// Only the page shown is in the window: a theme change (the accent
-	// colour, light or dark) redraws every widget in it, so a page left
-	// out costs nothing until it is shown (see showPage).
+	// Only the page shown is in the window: a new accent colour redraws
+	// every widget in it, so a page left out costs nothing until it is
+	// shown (see showPage).
 	u.pageArea = container.NewStack(u.pages[0].content())
 	u.pageLook = make([]look, len(u.pages))
 	for i := range u.pageLook {
@@ -189,15 +187,6 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
 
 	u.setupTray()
-	// Following Windows, light and dark change with no setting of ours
-	// changing: Fyne only tells its settings' listeners.
-	a.Settings().AddListener(func(fyne.Settings) {
-		fyne.Do(func() {
-			if u.restyle() && u.visible {
-				u.dash.refresh()
-			}
-		})
-	})
 	svc.Subscribe(u.serviceEvent)
 	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
@@ -271,19 +260,16 @@ func (u *UI) showPage(i int) {
 	// The theme changed while the page was out of the window: draw it
 	// anew (only the window's widgets are redrawn, now with this page).
 	if u.pageLook[i] != currentLook() {
-		u.a.Settings().SetTheme(appTheme{mode: u.theme})
+		u.a.Settings().SetTheme(appTheme{})
 		u.pageLook[i] = currentLook()
 	}
 	u.pages[i].refresh()
 }
 
-// look is what a theme change draws: light or dark, and the accent.
-type look struct {
-	variant fyne.ThemeVariant
-	accent  color.NRGBA
-}
+// look is what a theme change draws: the accent (the look is always dark).
+type look struct{ accent color.NRGBA }
 
-func currentLook() look { return look{variant(), chosenAccent} }
+func currentLook() look { return look{chosenAccent} }
 
 // chooseBackground lets the user pick a background image. It opens in the
 // Pictures folder and lists every format the app can read.
@@ -447,27 +433,25 @@ func (u *UI) applyTheme() {
 	if u.accentSave.busy() { // a newer choice, shown already, is being saved
 		accent = u.accent
 	}
-	if st.Theme != u.theme || accent != u.accent {
-		u.theme, u.accent = st.Theme, accent
+	if accent != u.accent {
+		u.accent = accent
 		setAccent(accent)
-		u.a.Settings().SetTheme(appTheme{mode: st.Theme}) // every widget redraws
+		u.a.Settings().SetTheme(appTheme{}) // every widget redraws
 	}
 	u.restyle()
 }
 
 // restyle redraws what keeps its colours once built (glass panels, tiles,
-// reused task rows, the rail, the built-in background) if light or dark,
-// or the accent colour, changed since it was last drawn, and reports
-// whether it did.
+// reused task rows, the rail, the built-in background) if the accent
+// colour changed since it was last drawn, and reports whether it did.
 func (u *UI) restyle() bool {
 	if u.pageLook != nil {
 		u.pageLook[u.current] = currentLook() // drawn with the window
 	}
-	v := variant()
-	if v == u.variant && chosenAccent == u.drawnAccent {
+	if chosenAccent == u.drawnAccent {
 		return false
 	}
-	u.variant, u.drawnAccent = v, chosenAccent
+	u.drawnAccent = chosenAccent
 	if u.dash != nil { // reused task rows keep their colours: build them anew
 		u.dash.rowCache = newRowCache()
 		u.tasks.rows = newRowCache()

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"math"
@@ -1049,24 +1050,24 @@ func TestFullScreenKeysWhileTyping(t *testing.T) {
 	}
 }
 
-// With "Follow Windows", Windows switching between light and dark while
-// the app runs recolours the glass panels and rebuilds the task rows.
-func TestFollowWindowsThemeSwitch(t *testing.T) {
-	u, d := newChecklistUI(t)
-	if u.svc.Settings().Theme != model.ThemeSystem {
-		t.Fatal("setup: follows Windows")
+// The app is always dark, whatever Windows uses, and Settings offers no
+// theme to choose.
+func TestAlwaysDark(t *testing.T) {
+	u := newTestUI(t)
+	for _, n := range []fyne.ThemeColorName{theme.ColorNameBackground, theme.ColorNameForeground, theme.ColorNameInputBackground} {
+		if got, want := (appTheme{}).Color(n, theme.VariantLight), theme.DefaultTheme().Color(n, theme.VariantDark); got != want {
+			t.Errorf("%s with Windows light: %v, want the dark %v", n, got, want)
+		}
 	}
-	fill := d.board.item("tasks").content.(*fyne.Container).Objects[1].(*canvas.Rectangle)
-	row := d.sort.rows.Objects[0]
-	light := fill.FillColor
-	// What Fyne does when Windows goes dark: the variant changes under the
-	// same (following) theme and the settings' listeners are told.
-	u.a.Settings().SetTheme(appTheme{mode: model.ThemeDark})
-	if fill.FillColor == light || fill.FillColor != panelFill() {
-		t.Fatalf("glass panel still %v after the switch to dark", fill.FillColor)
+	if got := panelFill(); got != tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}) {
+		t.Fatalf("glass %v, not the dark glass", got)
 	}
-	if d.sort.rows.Objects[0] == row {
-		t.Fatal("task rows keep their colours: they should be rebuilt")
+	for _, f := range deepFind[*widget.Form](u.settings.root) {
+		for _, it := range f.Items {
+			if it.Text == "Theme" {
+				t.Fatal("Settings still offers a theme")
+			}
+		}
 	}
 }
 
