@@ -50,7 +50,7 @@ func TestAccentDefaultIsTheDesign(t *testing.T) {
 	if u.svc.Settings().AccentColor != model.DefaultAccent {
 		t.Fatal("default")
 	}
-	u.a.Settings().SetTheme(appTheme{mode: model.ThemeDark})
+	u.a.Settings().SetTheme(appTheme{})
 	if got := panelFill(); got != (color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}) {
 		t.Fatalf("dark glass %v", got)
 	}
@@ -105,14 +105,12 @@ func TestAccentCode(t *testing.T) {
 	if u.svc.Settings().AccentColor != "#f5c518" {
 		t.Fatalf("saved %q", u.svc.Settings().AccentColor)
 	}
-	u.a.Settings().SetTheme(appTheme{mode: model.ThemeDark})
+	u.a.Settings().SetTheme(appTheme{})
 	if got := theme.Color(theme.ColorNameForegroundOnPrimary); got != colors.Ink {
 		t.Fatalf("text on yellow: %v", got)
 	}
-	// On light glass the yellow is deepened to stand out.
-	u.a.Settings().SetTheme(appTheme{mode: model.ThemeLight})
-	if cr := colors.Contrast(theme.Color(theme.ColorNamePrimary), surfaceLight); cr < 3 {
-		t.Fatalf("yellow on light glass %.2f", cr)
+	if cr := colors.Contrast(theme.Color(theme.ColorNamePrimary), surface); cr < 3 {
+		t.Fatalf("yellow on the glass %.2f", cr)
 	}
 	e.SetText("#0cf")
 	e.OnSubmitted(e.Text)

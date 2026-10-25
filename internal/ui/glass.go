@@ -30,15 +30,15 @@ var (
 )
 
 func panelFill() color.Color {
-	return pick(variant(), tint(color.NRGBA{R: 250, G: 248, B: 252, A: 0xc8}), tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}))
+	return tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc})
 }
 
 func panelStroke() color.Color {
-	return pick(variant(), color.NRGBA{A: 0x1a}, color.NRGBA{R: 255, G: 255, B: 255, A: 0x1e})
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 0x1e}
 }
 
 func tileFill() color.Color {
-	return pick(variant(), tint(color.NRGBA{R: 60, G: 40, B: 90, A: 0x10}), color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e})
+	return color.NRGBA{R: 255, G: 255, B: 255, A: 0x0e}
 }
 
 // glass wraps content in a frosted panel.
@@ -296,26 +296,43 @@ type navRenderer struct {
 const navD = 40
 
 // railLayout stacks the page buttons from the top, as a VBox does, and
-// puts the last one (Settings, which isn't a page you work in) apart at
-// the foot: its middle footMid() above the bottom, level with the dock
-// buttons on Home.
-type railLayout struct{ footMid func() float32 }
+// puts the last feet of them apart at the foot: Block and Settings, which
+// aren't pages you work in. The last one's middle is footMid() above the
+// bottom, level with the dock buttons on Home; the others stack above it.
+type railLayout struct {
+	feet    int
+	footMid func() float32
+}
 
 func (l railLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	if len(objs) == 0 {
 		return
 	}
+	feet := min(l.feet, len(objs))
+	top, foot := objs[:len(objs)-feet], objs[len(objs)-feet:]
 	y := float32(0)
-	for _, o := range objs[:len(objs)-1] {
+	for _, o := range top {
 		h := o.MinSize().Height
 		o.Move(fyne.NewPos(0, y))
 		o.Resize(fyne.NewSize(size.Width, h))
 		y += h + theme.Padding()
 	}
-	foot := objs[len(objs)-1]
-	h := foot.MinSize().Height
-	foot.Move(fyne.NewPos(0, max(y, size.Height-l.footMid()-h/2)))
-	foot.Resize(fyne.NewSize(size.Width, h))
+	// From the last one up; on a short window they keep below the pages.
+	at := make([]float32, len(foot))
+	bottom := size.Height - l.footMid()
+	for i := len(foot) - 1; i >= 0; i-- {
+		h := foot[i].MinSize().Height
+		if i == len(foot)-1 {
+			at[i] = bottom - h/2
+		} else {
+			at[i] = at[i+1] - theme.Padding() - h
+		}
+	}
+	shift := max(y-at[0], 0)
+	for i, o := range foot {
+		o.Move(fyne.NewPos(0, at[i]+shift))
+		o.Resize(fyne.NewSize(size.Width, o.MinSize().Height))
+	}
 }
 
 func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
@@ -358,7 +375,7 @@ func (r *navRenderer) Refresh() {
 		r.circle.StrokeColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x55}
 		r.img.Resource = theme.NewColoredResource(r.b.icon, theme.ColorNameForegroundOnPrimary)
 	case r.b.hovered:
-		r.circle.FillColor = pick(variant(), color.NRGBA{R: 255, G: 255, B: 255, A: 0xe8}, tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8}))
+		r.circle.FillColor = tint(color.NRGBA{R: 60, G: 44, B: 82, A: 0xd8})
 		r.circle.StrokeColor = panelStroke()
 		r.img.Resource = r.b.icon
 	default:

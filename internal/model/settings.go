@@ -6,13 +6,6 @@ import (
 	"nogame/internal/colors"
 )
 
-// Theme choices for the UI.
-const (
-	ThemeSystem = "system"
-	ThemeLight  = "light"
-	ThemeDark   = "dark"
-)
-
 // DefaultAccent is the UI's own colour, a soft violet (AccentColor).
 const DefaultAccent = "#7653bf"
 
@@ -98,7 +91,6 @@ type Settings struct {
 	SkipPrivate  bool     `json:"skip_private"`
 	CountPrivate bool     `json:"count_private"` // private windows still count as browser time
 	NeverSites   []string `json:"never_sites"`
-	Theme        string   `json:"theme"`
 	PollSeconds  int      `json:"poll_seconds"`
 	CheckUpdates bool     `json:"check_updates"`
 
@@ -198,7 +190,6 @@ func DefaultSettings() Settings {
 		TrackSites:          true,
 		SkipPrivate:         true,
 		CountPrivate:        true,
-		Theme:               ThemeSystem,
 		AccentColor:         DefaultAccent,
 		ProtectLeadMin:      60,
 		CoolOffMin:          15,
@@ -286,11 +277,6 @@ func (s *Settings) Sanitize() {
 	case MusicWhenFocus, MusicWhenFocusBreaks, MusicWhenAlways:
 	default:
 		s.MusicWhen = MusicWhenFocus
-	}
-	switch s.Theme {
-	case ThemeSystem, ThemeLight, ThemeDark:
-	default:
-		s.Theme = ThemeSystem
 	}
 	if c, ok := colors.Normalize(s.AccentColor); ok {
 		s.AccentColor = c

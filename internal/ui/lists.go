@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"fmt"
+	"image/color"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -51,30 +53,31 @@ type listsPage struct {
 	siteMost *fyne.Container       // the most-visited websites' buttons
 	mostSite map[string]*fitButton // the same, by site
 	usedBy   *widget.Label
-	dirty    bool
-	loading  bool        // loadEditor is filling the editor in
-	saveBtn  *saveButton // orange while the list has unsaved changes
+	info     map[int64]listInfo // what each list's card says
+	progAdd  *widget.Accordion  // the ways to add programs, folded once there are some
+	siteAdd  *widget.Accordion  // the same for websites
+	loaded   int64              // the list last loaded into the editor
+	progTab  *fyne.Container    // the Programs tab: the ways to add, then the rules
+	siteTab  *fyne.Container    // the same for websites
+	// What the list being edited is doing now, and what taking rules off
+	// it takes.
+	statusBg     *canvas.Rectangle
+	statusNow    *widget.Label
+	statusChange *widget.Label
+	dirty        bool
+	loading      bool        // loadEditor is filling the editor in
+	saveBtn      *saveButton // orange while the list has unsaved changes
 }
 
 func newListsPage(u *UI) *listsPage {
 	p := &listsPage{u: u}
+	p.info = map[int64]listInfo{}
 	p.sideList = widget.NewList(func() int { return len(p.lists) },
-		func() fyne.CanvasObject {
-			sw := canvas.NewRectangle(mutedInk)
-			sw.CornerRadius = 3
-			sw.SetMinSize(fyne.NewSize(12, 12))
-			return container.NewBorder(nil, nil, container.NewCenter(sw), widget.NewIcon(theme.WarningIcon()), widget.NewLabel(""))
-		},
+		func() fyne.CanvasObject { return newListCard() },
 		func(i widget.ListItemID, o fyne.CanvasObject) {
-			c := o.(*fyne.Container)
 			l := p.lists[i]
-			c.Objects[0].(*widget.Label).SetText(fmt.Sprintf("%s (%d)", l.Name, len(l.Rules)))
-			sw := c.Objects[1].(*fyne.Container).Objects[0].(*canvas.Rectangle)
-			sw.FillColor = parseHex(l.Color)
-			sw.Refresh()
-			// Marks a list with a rule that can't block anything.
-			c.Objects[2].(*widget.Icon).Hidden = !p.warned[l.ID]
-			c.Objects[2].Refresh()
+			// The warning marks a list with a rule that can't block anything.
+			o.(*listCard).show(l, p.info[l.ID], p.warned[l.ID])
 		})
 	p.sideList.OnSelected = func(i widget.ListItemID) {
 		if i >= len(p.lists) || p.lists[i].ID == p.selected {
@@ -122,6 +125,8 @@ func newListsPage(u *UI) *listsPage {
 			kind.Selected = ruleKindLabels[model.RuleExeName]
 			kind.Refresh()
 			p.tabs.SelectIndex(1)
+			p.siteAdd.Open(0)
+			p.siteTab.Refresh()
 			u.w.Canvas().Focus(site)
 			return
 		}
@@ -153,17 +158,19 @@ func newListsPage(u *UI) *listsPage {
 	help.Wrapping = fyne.TextWrapWord
 	help.Importance = widget.LowImportance
 	p.mostBox = container.NewVBox()
-	programs := container.NewVBox(
+	// What the list holds comes first; the ways to add more fold away
+	// once it holds some.
+	p.progAdd = widget.NewAccordion(widget.NewAccordionItem("Add programs", container.NewVBox(
 		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
 		container.NewHBox(pick, browse),
-		widget.NewLabel("Quick add:"),
+		caption("Quick add: tap again to take one off"),
 		p.quickGroup("Game launchers", quickLaunchers),
 		p.quickGroup("Distracting apps", quickApps),
 		caption("Your most-used apps (last 30 days)"),
 		p.mostBox,
-		p.progBox,
 		help,
-	)
+	)))
+	p.progTab = container.NewVBox(p.progAdd, caption("Blocked in this list"), p.progBox)
 
 	// Websites tab.
 	site = newEntry()
@@ -182,7 +189,7 @@ func newListsPage(u *UI) *listsPage {
 	quickRow := container.NewGridWithColumns(4)
 	for _, q := range quickSites {
 		q := q
-		b := newFitButton(q.name, func() { showErr(u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: q.domain})) })
+		b := newFitButton(q.name, func() { p.toggleSite(q.domain) })
 		p.quick[q.domain] = b
 		quickRow.Add(b)
 	}
@@ -191,18 +198,18 @@ func newListsPage(u *UI) *listsPage {
 	siteHelp.Wrapping = fyne.TextWrapWord
 	siteHelp.Importance = widget.LowImportance
 	p.siteMost = container.NewVBox()
-	websites := container.NewVBox(
+	p.siteAdd = widget.NewAccordion(widget.NewAccordionItem("Add websites", container.NewVBox(
 		container.NewBorder(nil, nil, nil, addSiteBtn, site),
-		widget.NewLabel("Quick add:"),
+		caption("Quick add: tap again to take one off"),
 		quickRow,
 		caption("Your most-visited websites (last 30 days)"),
 		p.siteMost,
-		p.siteBox,
 		siteHelp,
-	)
+	)))
+	p.siteTab = container.NewVBox(p.siteAdd, caption("Blocked in this list"), p.siteBox)
 	p.tabs = container.NewAppTabs(
-		container.NewTabItemWithIcon("Programs", theme.ComputerIcon(), programs),
-		container.NewTabItemWithIcon("Websites", iconGlobe, websites),
+		container.NewTabItemWithIcon("Programs", theme.ComputerIcon(), p.progTab),
+		container.NewTabItemWithIcon("Websites", iconGlobe, p.siteTab),
 	)
 
 	p.saveBtn = newSaveButton("Save", p.save)
@@ -222,10 +229,19 @@ func newListsPage(u *UI) *listsPage {
 	del.Importance = widget.DangerImportance
 
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color.obj))
+	p.statusBg = canvas.NewRectangle(color.Transparent)
+	p.statusBg.CornerRadius = 8
+	p.statusBg.StrokeWidth = 1
+	p.statusNow = widget.NewLabel("")
+	p.statusNow.Wrapping = fyne.TextWrapWord
+	p.statusChange = widget.NewLabel("")
+	p.statusChange.Wrapping = fyne.TextWrapWord
+	status := container.NewStack(p.statusBg, container.New(layout.NewCustomPaddedLayout(2, 2, 4, 4),
+		container.NewVBox(p.statusNow, p.statusChange, p.usedBy)))
 	// Save sits at the top so it is in view whichever tab is open.
 	p.editor = container.NewVBox(
 		container.NewBorder(nil, nil, nil, container.NewVBox(save, del), form),
-		p.usedBy,
+		status,
 		p.tabs,
 	)
 
@@ -253,7 +269,7 @@ func (p *listsPage) refresh() {
 			}
 		}
 	}
-	p.sideList.Refresh()
+	p.refreshStatus()
 	idx := -1
 	for i, l := range p.lists {
 		if l.ID == p.selected {
@@ -339,7 +355,92 @@ func (p *listsPage) loadEditor(l model.BlockList) {
 	} else {
 		p.usedBy.SetText("Used by " + strings.Join(used, ", ") + ".")
 	}
+	// The ways to add are open while the list holds none of that kind, as
+	// it is opened: the same list loaded again (saved, changed elsewhere)
+	// keeps them as they are.
+	if l.ID != p.loaded {
+		p.loaded = l.ID
+		programs, sites := ruleCounts(l.Rules)
+		for _, a := range []struct {
+			acc  *widget.Accordion
+			none bool
+		}{{p.progAdd, programs == 0}, {p.siteAdd, sites == 0}} {
+			if a.none {
+				a.acc.Open(0)
+			} else {
+				a.acc.Close(0)
+			}
+		}
+		// What follows moves with them.
+		p.progTab.Refresh()
+		p.siteTab.Refresh()
+	}
+	p.showStatus()
 	p.setDirty(false)
+}
+
+// ruleCounts counts a list's programs (names, paths, patterns) and
+// websites.
+func ruleCounts(rules []model.BlockRule) (programs, sites int) {
+	for _, r := range rules {
+		if r.Kind == model.RuleWebsite {
+			sites++
+		} else {
+			programs++
+		}
+	}
+	return programs, sites
+}
+
+// whereUsed says briefly where list id is used: "Study, focus sessions".
+func (p *listsPage) whereUsed(id int64) string {
+	var used []string
+	for _, sc := range p.u.svc.Schedules() {
+		if sc.BlockListID == id {
+			used = append(used, sc.Title)
+		}
+	}
+	if p.u.svc.Settings().FocusBlockListID == id {
+		used = append(used, "focus sessions")
+	}
+	if len(used) == 0 {
+		return "Not used yet"
+	}
+	return "Used by " + strings.Join(used, ", ")
+}
+
+// refreshStatus works out what every list's card says (what it holds,
+// where it is used, whether it is blocking now) and shows it, with the
+// status of the list being edited. It runs as blocks start and end.
+func (p *listsPage) refreshStatus() {
+	p.info = map[int64]listInfo{}
+	for _, l := range p.lists {
+		programs, sites := ruleCounts(l.Rules)
+		p.info[l.ID] = listInfo{programs: programs, sites: sites, where: p.whereUsed(l.ID), status: p.u.svc.ListStatus(l.ID)}
+	}
+	p.sideList.Refresh()
+	p.showStatus()
+}
+
+// showStatus shows what the list being edited is doing now: tinted while
+// it is blocking.
+func (p *listsPage) showStatus() {
+	if p.statusNow == nil {
+		return
+	}
+	st := p.u.svc.ListStatus(p.selected)
+	now, change := listStatusText(st, p.u.svc.Settings().Clock12h)
+	p.statusNow.SetText(now)
+	p.statusChange.SetText(change)
+	p.statusNow.TextStyle.Bold = len(st.On) > 0
+	p.statusChange.Importance = widget.LowImportance
+	p.statusBg.FillColor, p.statusBg.StrokeColor = tileFill(), color.Transparent
+	if len(st.On) > 0 {
+		p.statusBg.FillColor, p.statusBg.StrokeColor = accentA(0x2a), accentA(0x80)
+	}
+	p.statusNow.Refresh()
+	p.statusChange.Refresh()
+	p.statusBg.Refresh()
 }
 
 // checkDirty turns Save orange when the editor differs from the saved list
@@ -432,8 +533,14 @@ func (p *listsPage) quickGroup(title string, apps []quickApp) fyne.CanvasObject 
 	return container.NewVBox(caption(title), grid)
 }
 
+// appButton adds an app's program names, or takes them off again when the
+// list holds them all.
 func (p *listsPage) appButton(name string, exes []string) appButton {
 	b := newFitButton(name, func() {
+		if p.holdsAll(exes) {
+			p.takeOff(func(r model.BlockRule) bool { return r.Kind == model.RuleExeName && contains(exes, r.Value) })
+			return
+		}
 		for _, x := range exes {
 			if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: x}); err != nil {
 				showErr(p.u.w, err)
@@ -442,6 +549,55 @@ func (p *listsPage) appButton(name string, exes []string) appButton {
 		}
 	})
 	return appButton{exes: exes, b: b}
+}
+
+// toggleSite adds a website, or takes it off again.
+func (p *listsPage) toggleSite(domain string) {
+	for _, r := range p.rules {
+		if r.Kind == model.RuleWebsite && strings.EqualFold(r.Value, domain) {
+			p.takeOff(func(r model.BlockRule) bool { return r.Kind == model.RuleWebsite && strings.EqualFold(r.Value, domain) })
+			return
+		}
+	}
+	showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: domain}))
+}
+
+// holdsAll says whether the list holds every one of the program names.
+func (p *listsPage) holdsAll(exes []string) bool {
+	for _, x := range exes {
+		found := false
+		for _, r := range p.rules {
+			found = found || (r.Kind == model.RuleExeName && strings.EqualFold(r.Value, x))
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+// takeOff takes the rules off that match (saved with Save, as any edit).
+func (p *listsPage) takeOff(match func(model.BlockRule) bool) {
+	kept := p.rules[:0:0]
+	for _, r := range p.rules {
+		if !match(r) {
+			kept = append(kept, r)
+		}
+	}
+	p.rules = kept
+	p.checkDirty()
+	p.renderRules()
+}
+
+// setChip shows whether a quick-add button's app or site is in the list:
+// ticked and in the accent colour.
+func setChip(b *fitButton, in bool) {
+	b.Icon, b.Importance = nil, widget.MediumImportance
+	if in {
+		b.Icon, b.Importance = theme.ConfirmIcon(), widget.HighImportance
+	}
+	b.Resize(b.Size()) // the name may need shortening for the tick
+	b.Refresh()
 }
 
 // refreshMostUsed shows the six apps used most lately that aren't already
@@ -501,7 +657,7 @@ func (p *listsPage) refreshMostUsed() {
 			continue
 		}
 		s := s
-		b := newFitButton(s, func() { showErr(p.u.w, p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: s})) })
+		b := newFitButton(s, func() { p.toggleSite(s) })
 		p.mostSite[s] = b
 		siteGrid.Add(b)
 	}
@@ -524,32 +680,20 @@ func (p *listsPage) renderRules() {
 	have := map[string]bool{}
 	for i, r := range p.rules {
 		i := i
-		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
+		row := newRuleRow(r, p.u.tips, func() {
 			p.rules = append(p.rules[:i:i], p.rules[i+1:]...)
 			p.checkDirty()
 			p.renderRules()
 		})
-		rm.Importance = widget.LowImportance
 		if r.Kind == model.RuleWebsite {
 			nSite++
-			have[r.Value] = true
-			p.siteBox.Add(container.NewBorder(nil, nil, widget.NewIcon(iconGlobe), rm, truncLabel(r.Value)))
+			have[strings.ToLower(r.Value)] = true
+			p.siteBox.Add(row)
 			continue
 		}
 		nProg++
 		if r.Kind == model.RuleExeName {
 			have["exe:"+strings.ToLower(r.Value)] = true
-		}
-		k := widget.NewLabel(ruleKindLabels[r.Kind])
-		k.Importance = widget.LowImportance
-		var row fyne.CanvasObject = container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(120, 36), k), rm, truncLabel(r.Value))
-		// A rule that can't block anything says why, under it; it is
-		// still saved.
-		if w := policy.RuleWarning(r.Kind, r.Value); w != "" {
-			warn := widget.NewLabel(w)
-			warn.Wrapping = fyne.TextWrapWord
-			warn.Importance = widget.WarningImportance
-			row = container.NewVBox(row, container.NewBorder(nil, nil, widget.NewIcon(theme.WarningIcon()), nil, warn))
 		}
 		p.progBox.Add(row)
 	}
@@ -559,35 +703,25 @@ func (p *listsPage) renderRules() {
 		box.Add(l)
 	}
 	if nProg == 0 {
-		empty(p.progBox, "No programs in this list.")
+		empty(p.progBox, "No programs in this list yet. Add some above.")
 	}
 	if nSite == 0 {
-		empty(p.siteBox, "No websites in this list yet. Type one above or use Quick add.")
+		empty(p.siteBox, "No websites in this list yet. Add some above.")
 	}
+	// The quick-add buttons show what the list holds: ticked, and tapping
+	// one again takes it off.
 	for _, a := range append(append([]appButton{}, p.appBtns...), p.mostBtns...) {
 		all := true
 		for _, x := range a.exes {
 			all = all && have["exe:"+strings.ToLower(x)]
 		}
-		if all {
-			a.b.Disable()
-		} else {
-			a.b.Enable()
-		}
+		setChip(a.b, all)
 	}
 	for d, b := range p.mostSite {
-		if have[d] {
-			b.Disable()
-		} else {
-			b.Enable()
-		}
+		setChip(b, have[d])
 	}
 	for d, b := range p.quick {
-		if have[d] {
-			b.Disable()
-		} else {
-			b.Enable()
-		}
+		setChip(b, have[d])
 	}
 	p.tabs.Items[0].Text = fmt.Sprintf("Programs (%d)", nProg)
 	p.tabs.Items[1].Text = fmt.Sprintf("Websites (%d)", nSite)

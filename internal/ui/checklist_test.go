@@ -541,7 +541,7 @@ func TestBlockListWebsitesTab(t *testing.T) {
 		t.Fatalf("websites tab %q", p.tabs.Items[1].Text)
 	}
 	// "Website" in the Programs dropdown opens the Websites tab.
-	kinds := findAll[*widget.Select](p.tabs.Items[0].Content)
+	kinds := deepFind[*widget.Select](p.tabs.Items[0].Content)
 	if len(kinds) != 1 {
 		t.Fatal("the Programs tab has one rule-type dropdown")
 	}
@@ -549,10 +549,20 @@ func TestBlockListWebsitesTab(t *testing.T) {
 	if p.tabs.SelectedIndex() != 1 || kinds[0].Selected != "Program name" {
 		t.Fatalf("choosing Website should open the Websites tab (tab %d, dropdown %q)", p.tabs.SelectedIndex(), kinds[0].Selected)
 	}
-	test.Tap(p.quick["youtube.com"])
-	if p.tabs.Items[1].Text != "Websites (1)" || !p.quick["youtube.com"].Disabled() {
-		t.Fatal("quick add puts the site in the list once")
+	if !p.siteAdd.Items[0].Open {
+		t.Fatal("with no websites, the ways to add them are open")
 	}
+	yt := p.quick["youtube.com"]
+	test.Tap(yt)
+	if p.tabs.Items[1].Text != "Websites (1)" || yt.Icon == nil || yt.Importance != widget.HighImportance {
+		t.Fatal("quick add puts the site in the list, and the button shows it")
+	}
+	// Tapped again, it takes the site off.
+	test.Tap(yt)
+	if p.tabs.Items[1].Text != "Websites (0)" || yt.Icon != nil || p.saveBtn.dirty {
+		t.Fatal("tapped again, the site comes off: nothing left to save")
+	}
+	test.Tap(yt)
 	if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: "https://www.Reddit.com/r/golang/"}); err != nil {
 		t.Fatal(err)
 	}
@@ -594,13 +604,21 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 		t.Fatalf("no quick-add button %q", name)
 		return nil
 	}
-	if !btn(p.appBtns, "Steam").Disabled() || btn(p.appBtns, "Discord").Disabled() {
+	in := func(b *fitButton) bool {
+		return b.Icon != nil && b.Importance == widget.HighImportance && !b.Disabled()
+	}
+	if !in(btn(p.appBtns, "Steam")) || in(btn(p.appBtns, "Discord")) {
 		t.Fatal("Steam is already in Games; Discord isn't")
 	}
 	before := len(p.rules)
 	test.Tap(btn(p.appBtns, "WhatsApp"))
-	if len(p.rules) != before+2 || !btn(p.appBtns, "WhatsApp").Disabled() {
+	if len(p.rules) != before+2 || !in(btn(p.appBtns, "WhatsApp")) {
 		t.Fatal("WhatsApp adds both of its program names, once")
+	}
+	// Tapped again, both come off.
+	test.Tap(btn(p.appBtns, "WhatsApp"))
+	if len(p.rules) != before || in(btn(p.appBtns, "WhatsApp")) {
+		t.Fatal("WhatsApp taps off again")
 	}
 	// Most used: busiest first, minus system apps and apps offered above.
 	var most []string

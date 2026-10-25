@@ -212,7 +212,7 @@ func (u *UI) showAccent(code string) {
 	}
 	u.accent = code
 	setAccent(code)
-	u.a.Settings().SetTheme(appTheme{mode: u.theme}) // every widget in the window redraws
+	u.a.Settings().SetTheme(appTheme{}) // every widget in the window redraws
 	u.restyle()
 }
 

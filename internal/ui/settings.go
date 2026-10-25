@@ -60,7 +60,6 @@ type settingsPage struct {
 	pending                            *fyne.Container // changes waiting, each with Cancel
 	autostart, watchdog, track, checkU *widget.Check
 	idle, poll                         *keyEntry
-	themeSel                           *widget.Select
 	bgName                             *widget.Label
 	dim                                *widget.Slider
 	blur                               *widget.Check
@@ -111,7 +110,6 @@ func setEnabled(s *widget.Select, on bool) {
 	}
 }
 
-var themeLabels = map[string]string{model.ThemeSystem: "Follow Windows", model.ThemeLight: "Light", model.ThemeDark: "Dark"}
 var categoryLabels = map[model.Category]string{model.CategoryProductive: "Productive", model.CategoryNeutral: "Neutral", model.CategoryDistracting: "Distracting"}
 
 func newSettingsPage(u *UI) *settingsPage {
@@ -154,11 +152,6 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.track = widget.NewCheck("Record which app is in the foreground (stays on this PC)", nil)
 	p.checkU = widget.NewCheck("Check for updates at startup", nil)
 	p.idle, p.poll = intEntry(0), intEntry(0)
-	var themeOpts []string
-	for _, k := range []string{model.ThemeSystem, model.ThemeLight, model.ThemeDark} {
-		themeOpts = append(themeOpts, themeLabels[k])
-	}
-	p.themeSel = widget.NewSelect(themeOpts, nil)
 	p.apps = container.NewVBox()
 
 	p.saveBtn = newSaveButton("Save settings", p.save)
@@ -270,13 +263,6 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
-	p.themeSel.OnChanged = func(sel string) {
-		for k, l := range themeLabels {
-			if l == sel && k != u.svc.Settings().Theme {
-				p.saveAppearance(func(st *model.Settings) { st.Theme = k })
-			}
-		}
-	}
 	bgHelp := widget.NewLabel("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")
 	bgHelp.Wrapping = fyne.TextWrapWord
 	bgHelp.Importance = widget.LowImportance
@@ -288,7 +274,6 @@ func newSettingsPage(u *UI) *settingsPage {
 	layoutHelp.Wrapping = fyne.TextWrapWord
 	layoutHelp.Importance = widget.LowImportance
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
-		fi("Theme", p.themeSel),
 		fi("Accent colour", p.accent.obj),
 		fi("", p.accent.help()),
 		fi("Image", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
@@ -326,14 +311,10 @@ func newSettingsPage(u *UI) *settingsPage {
 
 func (p *settingsPage) content() fyne.CanvasObject { return p.root }
 
-// refreshAppearance shows the current theme and background. It runs on
-// every settings change, since appearance applies without pressing Save.
+// refreshAppearance shows the current background. It runs on every
+// settings change, since appearance applies without pressing Save.
 func (p *settingsPage) refreshAppearance() {
 	st := p.u.svc.Settings()
-	cb := p.themeSel.OnChanged
-	p.themeSel.OnChanged = nil
-	p.themeSel.SetSelected(themeLabels[st.Theme])
-	p.themeSel.OnChanged = cb
 	if st.BackgroundImage == "" {
 		p.bgName.SetText("Built-in gradient")
 	} else {
@@ -530,11 +511,6 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.TrackSites, st.SkipPrivate, st.CountPrivate = p.sites.Checked, p.skipPriv.Checked, p.countPriv.Checked
 	st.NeverSites = append([]string(nil), p.never...)
 	st.PollSeconds = atoi(p.poll.Text, st.PollSeconds)
-	for k, l := range themeLabels {
-		if l == p.themeSel.Selected {
-			st.Theme = k
-		}
-	}
 	return st
 }
 

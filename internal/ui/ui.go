@@ -61,13 +61,11 @@ type UI struct {
 	navs        []*navButton
 	current     int
 	visible     bool
-	theme       string
-	accent      string            // the accent colour setting applied
-	variant     fyne.ThemeVariant // light or dark, as last drawn
-	drawnAccent color.NRGBA       // the accent, as last drawn
-	pageArea    *fyne.Container   // holds the page shown
-	accentSave  accentSaver       // saves the accent colour chosen
-	pageLook    []look            // each page's look when last drawn
+	accent      string          // the accent colour setting applied
+	drawnAccent color.NRGBA     // the accent, as last drawn
+	pageArea    *fyne.Container // holds the page shown
+	accentSave  accentSaver     // saves the accent colour chosen
+	pageLook    []look          // each page's look when last drawn
 	bg          *backdrop
 
 	dash     *dashPage
@@ -136,11 +134,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
-	// Settings isn't one of the pages you work in: it sits apart at the
-	// foot of the rail, level with the dock buttons on Home, named by a
-	// tooltip. The rail is padded, so its foot is that much above the
-	// page area's bottom.
-	rail := container.New(railLayout{footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
+	// Block and Settings aren't pages you work in: they sit apart at the
+	// foot of the rail, Settings level with the dock buttons on Home and
+	// named by a tooltip. The rail is padded, so its foot is that much
+	// above the page area's bottom.
+	rail := container.New(railLayout{feet: 2, footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
 	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
@@ -153,11 +151,17 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 			}
 		}
 		u.navs = append(u.navs, nb)
-		rail.Add(nb)
 	}
-	// Only the page shown is in the window: a theme change (the accent
-	// colour, light or dark) redraws every widget in it, so a page left
-	// out costs nothing until it is shown (see showPage).
+	for i, nb := range u.navs {
+		if i != pageLists && i != pageSettings {
+			rail.Add(nb)
+		}
+	}
+	rail.Add(u.navs[pageLists])
+	rail.Add(u.navs[pageSettings])
+	// Only the page shown is in the window: a new accent colour redraws
+	// every widget in it, so a page left out costs nothing until it is
+	// shown (see showPage).
 	u.pageArea = container.NewStack(u.pages[0].content())
 	u.pageLook = make([]look, len(u.pages))
 	for i := range u.pageLook {
@@ -183,15 +187,6 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
 
 	u.setupTray()
-	// Following Windows, light and dark change with no setting of ours
-	// changing: Fyne only tells its settings' listeners.
-	a.Settings().AddListener(func(fyne.Settings) {
-		fyne.Do(func() {
-			if u.restyle() && u.visible {
-				u.dash.refresh()
-			}
-		})
-	})
 	svc.Subscribe(u.serviceEvent)
 	u.cues.update(svc.Focus(), nil) // a phase still running from before a restart
 	return u
@@ -265,19 +260,16 @@ func (u *UI) showPage(i int) {
 	// The theme changed while the page was out of the window: draw it
 	// anew (only the window's widgets are redrawn, now with this page).
 	if u.pageLook[i] != currentLook() {
-		u.a.Settings().SetTheme(appTheme{mode: u.theme})
+		u.a.Settings().SetTheme(appTheme{})
 		u.pageLook[i] = currentLook()
 	}
 	u.pages[i].refresh()
 }
 
-// look is what a theme change draws: light or dark, and the accent.
-type look struct {
-	variant fyne.ThemeVariant
-	accent  color.NRGBA
-}
+// look is what a theme change draws: the accent (the look is always dark).
+type look struct{ accent color.NRGBA }
 
-func currentLook() look { return look{variant(), chosenAccent} }
+func currentLook() look { return look{chosenAccent} }
 
 // chooseBackground lets the user pick a background image. It opens in the
 // Pictures folder and lists every format the app can read.
@@ -441,27 +433,25 @@ func (u *UI) applyTheme() {
 	if u.accentSave.busy() { // a newer choice, shown already, is being saved
 		accent = u.accent
 	}
-	if st.Theme != u.theme || accent != u.accent {
-		u.theme, u.accent = st.Theme, accent
+	if accent != u.accent {
+		u.accent = accent
 		setAccent(accent)
-		u.a.Settings().SetTheme(appTheme{mode: st.Theme}) // every widget redraws
+		u.a.Settings().SetTheme(appTheme{}) // every widget redraws
 	}
 	u.restyle()
 }
 
 // restyle redraws what keeps its colours once built (glass panels, tiles,
-// reused task rows, the rail, the built-in background) if light or dark,
-// or the accent colour, changed since it was last drawn, and reports
-// whether it did.
+// reused task rows, the rail, the built-in background) if the accent
+// colour changed since it was last drawn, and reports whether it did.
 func (u *UI) restyle() bool {
 	if u.pageLook != nil {
 		u.pageLook[u.current] = currentLook() // drawn with the window
 	}
-	v := variant()
-	if v == u.variant && chosenAccent == u.drawnAccent {
+	if chosenAccent == u.drawnAccent {
 		return false
 	}
-	u.variant, u.drawnAccent = v, chosenAccent
+	u.drawnAccent = chosenAccent
 	if u.dash != nil { // reused task rows keep their colours: build them anew
 		u.dash.rowCache = newRowCache()
 		u.tasks.rows = newRowCache()
@@ -526,6 +516,14 @@ func (u *UI) onEvent(e app.Event) {
 		}
 		if u.current == pageStats { // the tiles and charts, not only Today's log
 			u.stats.refreshSoon()
+		}
+	}
+	// The Block page says which lists are blocking now: blocks start and
+	// end, pause, and change.
+	switch e.Kind {
+	case app.EvPolicy, app.EvFocus, app.EvSchedules, app.EvSettings, app.EvPending:
+		if u.current == pageLists {
+			u.lists.refreshStatus()
 		}
 	}
 	switch e.Kind {
