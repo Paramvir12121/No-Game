@@ -48,6 +48,11 @@ var soundIconPaths = map[string][]string{
 		"M16 11.5h1.2a2.3 2.3 0 0 1 0 4.6H16",
 		"M8.5 3.5c-.7.9.7 1.8 0 3", "M12 3.5c-.7.9.7 1.8 0 3",
 	},
+	// A wave curling over as it breaks, over the sea.
+	"waves": {
+		"M3 16c2.8 0 4.6-2.3 5.6-5.2C9.8 7.4 12.4 5 15.8 5c2.7 0 4.6 1.5 5.2 3.5-1.4-.9-3.5-.8-4.6.7-1.2 1.6-.5 3.9 1.6 4.3",
+		"M3 20c1.5-1.2 3-1.2 4.5 0s3 1.2 4.5 0 3-1.2 4.5 0 3 1.2 4.5 0",
+	},
 	// Noise: bars as tall as each band's loudness, flat for white noise
 	// and falling off towards the treble for pink and brown.
 	"white-noise": noiseBars([]float32{6, 7, 6, 7, 6, 7, 6}),
