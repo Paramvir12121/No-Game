@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
@@ -24,7 +25,10 @@ import (
 
 // noPasteEntry is a text field that can't be pasted into: what is asked
 // for must be typed.
-type noPasteEntry struct{ widget.Entry }
+type noPasteEntry struct {
+	widget.Entry
+	onEnter func() // Enter in a multi-line one: this instead of a new line
+}
 
 func newNoPasteEntry() *noPasteEntry {
 	e := &noPasteEntry{}
@@ -54,6 +58,10 @@ func (e *noPasteEntry) TappedSecondary(*fyne.PointEvent) {}
 // TypedKey passes the window's keys on (see keyEntry): Esc closes the
 // dialog.
 func (e *noPasteEntry) TypedKey(k *fyne.KeyEvent) {
+	if e.onEnter != nil && (k.Name == fyne.KeyReturn || k.Name == fyne.KeyEnter) {
+		e.onEnter()
+		return
+	}
 	if !passWindowKey(e, k) {
 		e.Entry.TypedKey(k)
 	}
@@ -121,6 +129,7 @@ type unlockDialog struct {
 	waitLeft  int           // its seconds left, as counted here (the service has the last word)
 	confirm   *widget.Button
 	onClose   func() // the unlock not given: dismissed, or not confirmed after the password
+	rows      int    // the rows the typing takes, the field as tall
 }
 
 // showUnlock asks for an unlock for action a (title says what it is for),
@@ -161,9 +170,18 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 	items = append(items, dialogText(intro))
 	if d.ch.Text != "" {
 		d.set = container.NewVBox()
+		// The field grows a row at a time as what is typed wraps, in the
+		// set's own type: no scroll bar to lose track of it in.
 		d.typed = newNoPasteEntry()
+		d.typed.MultiLine, d.typed.Wrapping = true, fyne.TextWrapBreak
+		d.typed.TextStyle = fyne.TextStyle{Monospace: true}
+		d.typed.SetMinRowsVisible(1)
+		d.rows = 1
 		d.typed.SetPlaceHolder("Type the characters here")
-		d.typed.OnChanged = d.typing
+		d.typed.OnChanged = func(s string) {
+			d.typing(s)
+			d.fitTyped()
+		}
 		d.progress = widget.NewLabel("")
 		d.progress.Importance = widget.LowImportance
 		d.showSet()
@@ -202,6 +220,9 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 		}
 	}, w)
 	d.confirm = d.m.buttons.Objects[len(d.m.buttons.Objects)-1].(*widget.Button)
+	if d.typed != nil {
+		d.typed.onEnter = func() { d.m.answer(true) } // Enter unlocks, as in a one-line field
+	}
 	d.m.check = func() error {
 		var typed, pw, reason string
 		if d.typed != nil {
@@ -374,7 +395,42 @@ func (d *unlockDialog) newSet() {
 	d.typed.SetText("")
 	d.resetting = false
 	d.showSet()
+	d.fitTyped()
 	d.m.relayout()
+}
+
+// fitTyped makes the typing field as many rows tall as what is typed
+// wraps onto.
+func (d *unlockDialog) fitTyped() {
+	th := d.typed.Theme()
+	w := d.typed.Size().Width - 2*th.Size(theme.SizeNameInnerPadding)
+	if n := wrappedRows(d.typed.Text, w, th.Size(theme.SizeNameText), d.typed.TextStyle); n != d.rows {
+		d.rows = n
+		d.typed.SetMinRowsVisible(n)
+		d.m.relayout()
+	}
+}
+
+// wrappedRows is how many rows text takes wrapped at any character in
+// width w, as Fyne wraps it: the most that fits on each row.
+func wrappedRows(text string, w, size float32, style fyne.TextStyle) int {
+	r := []rune(text)
+	rows := 1
+	for len(r) > 0 && w > 0 {
+		fits := 1 // at least one, as Fyne puts a character too wide on a row of its own
+		for lo, hi := 2, len(r); lo <= hi; {
+			mid := (lo + hi) / 2
+			if fyne.MeasureText(string(r[:mid]), size, style).Width <= w {
+				fits, lo = mid, mid+1
+			} else {
+				hi = mid - 1
+			}
+		}
+		if r = r[fits:]; len(r) > 0 {
+			rows++
+		}
+	}
+	return rows
 }
 
 // ordinal is 2nd, 3rd, 4th…

@@ -147,3 +147,37 @@ func TestAdvancedMakesCustom(t *testing.T) {
 		t.Fatal("the strip shows Custom")
 	}
 }
+
+// The field the characters are typed in grows a row each time what is
+// typed wraps (as many rows as Fyne wraps it onto: never a scroll bar),
+// starting one row tall, and Enter in it unlocks.
+func TestUnlockFieldGrowsAsTyped(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 820))
+	setLevel(t, u, model.LevelCustom, func(st *model.Settings) { st.ChallengeLen, st.ChallengeMaxLen = 100, 100 })
+	unlocked := false
+	d := showUnlock(u.w, u.svc, app.ActQuit, "Quit No-Game", func(string) { unlocked = true })
+	one := d.typed.MinSize().Height
+	if n := len(d.ch.Text); n != 100 {
+		t.Fatalf("%d characters", n)
+	}
+	grew := 0
+	for i, c := range d.ch.Text {
+		test.Type(d.typed, string(c))
+		if d.rows != d.typed.CursorRow+1 {
+			t.Fatalf("after %d characters: %d rows, Fyne wraps them onto %d", i+1, d.rows, d.typed.CursorRow+1)
+		}
+		if d.rows > 1 && d.typed.MinSize().Height <= one {
+			t.Fatalf("%d rows, the field still one row tall", d.rows)
+		}
+		grew = d.rows
+	}
+	if grew < 3 {
+		t.Fatalf("100 characters on %d rows", grew)
+	}
+	d.typed.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if !unlocked || strings.Contains(d.typed.Text, "\n") {
+		t.Fatalf("Enter: unlocked %v, %q", unlocked, d.typed.Text)
+	}
+}
