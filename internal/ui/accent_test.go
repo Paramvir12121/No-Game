@@ -303,12 +303,13 @@ func TestAccentMatchButton(t *testing.T) {
 // changed is redrawn when shown.
 func TestAccentPagesOutOfTheWindow(t *testing.T) {
 	u := newAccentUI(t)
-	u.showPage(pageSettings)
-	if len(u.pageArea.Objects) != 1 || u.pageArea.Objects[0] != u.settings.content() {
+	u.showPage(pageSettings) // over Home: both are in the window
+	if len(u.pageArea.Objects) != 1 || u.pageArea.Objects[0] != u.dash.content() ||
+		len(u.sheet.obj.Objects) != 2 || !u.sheet.obj.Visible() {
 		t.Fatal("other pages are in the window")
 	}
 	test.Tap(u.settings.accent.swatches[4])
-	if u.pageLook[pageTasks] == currentLook() || u.pageLook[pageSettings] != currentLook() {
+	if u.pageLook[pageTasks] == currentLook() || u.pageLook[pageSettings] != currentLook() || u.pageLook[pageDash] != currentLook() {
 		t.Fatal("which pages were drawn")
 	}
 	sets := 0

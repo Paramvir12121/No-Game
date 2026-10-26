@@ -250,7 +250,8 @@ func newListsPage(u *UI) *listsPage {
 	split := container.NewHSplit(card("Lists", side), card("", container.NewVScroll(container.NewPadded(p.editor))))
 	split.Offset = 0.28
 	p.actions = newBlockActions(u)
-	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.", p.actions.obj, split)
+	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.",
+		container.NewHBox(p.actions.obj, u.closeButton()), split)
 	return p
 }
 

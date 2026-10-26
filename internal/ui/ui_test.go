@@ -129,6 +129,9 @@ func TestAllPagesBuildAndFitTheWindow(t *testing.T) {
 		Value: `C:\Program Files (x86)\Steam\steamapps\common\Some Game With A Long Name\Binaries\Win64\SomeGame-Win64-Shipping.exe`}); err != nil {
 		t.Fatal(err)
 	}
+	// Saved, so the loop can leave the page (a list with changes not saved
+	// asks first, and the page would stay).
+	u.lists.save()
 
 	names := []string{"dashboard", "tasks", "notes", "schedule", "lists", "stats", "settings"}
 	for i, p := range u.pages {

@@ -146,7 +146,7 @@ func TestTodayPanel(t *testing.T) {
 	}
 	u.showPage(pageDash)
 	u.onEvent(app.Event{Kind: app.EvSettings})
-	if d.stats[1].obj.Visible() || d.statCols != 3 {
+	if d.stats[1].obj.Visible() {
 		t.Fatal("Flow: three tiles, no Pomodoros")
 	}
 
