@@ -355,7 +355,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
-	p.root = u.newPageFrame("Settings", "", p.saved.row, p.tabs.obj)
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj)
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()

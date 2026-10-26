@@ -70,9 +70,8 @@ type dashPage struct {
 	clockScale                                     float32
 
 	// Status panel: today's numbers, what blocks now, the next block today
-	stats     []*miniStat // focus today, pomodoros, day streak, tasks done
-	statGrid  *fyne.Container
-	statCols  int // the tiles shown: three with Flow on Home
+	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
+	statGrid  *fyne.Container // the tiles in a row (tileRow)
 	blockRows *fyne.Container
 	next      *widget.Label
 }
@@ -895,8 +894,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	tips := p.u.tips
 	p.stats = []*miniStat{newMiniStat(tips, "focus today", true), newMiniStat(tips, "pomodoros", false),
 		newMiniStat(tips, "day streak", false), newMiniStat(tips, "tasks done", false)}
-	p.statCols = len(p.stats)
-	p.statGrid = container.NewGridWithColumns(p.statCols)
+	p.statGrid = container.New(tileRow{})
 	for _, m := range p.stats {
 		p.statGrid.Add(m.obj)
 	}
@@ -987,18 +985,54 @@ func (p *dashPage) showToday(t app.Today, st model.Settings) {
 	tasks.tip = fmt.Sprintf("%d ticked off today, of %d to do today: today's daily tasks and the to-dos due today. "+
 		"Any to-do ticked off today counts.", done, total)
 
-	cols := len(p.stats)
 	if st.TimerMode == model.TimerFlow {
-		cols--
 		pomos.obj.Hide()
 	} else {
 		pomos.obj.Show()
 	}
-	if p.statCols != cols {
-		p.statCols = cols
-		p.statGrid.Layout = layout.NewGridLayoutWithColumns(cols)
-	}
 	p.statGrid.Refresh()
+}
+
+// tileRow lays the tiles shown out in a row: each as wide as it needs and
+// an equal share of the room left, so a long label widens its own tile,
+// not all of them (Home has to fit a 900 px window).
+type tileRow struct{}
+
+func (tileRow) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var s fyne.Size
+	n := 0
+	for _, o := range objs {
+		if o.Visible() {
+			m := o.MinSize()
+			s.Width += m.Width
+			s.Height = max(s.Height, m.Height)
+			n++
+		}
+	}
+	if n > 1 {
+		s.Width += float32(n-1) * theme.Padding()
+	}
+	return s
+}
+
+func (l tileRow) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	var shown []fyne.CanvasObject
+	for _, o := range objs {
+		if o.Visible() {
+			shown = append(shown, o)
+		}
+	}
+	if len(shown) == 0 {
+		return
+	}
+	share := (size.Width - l.MinSize(objs).Width) / float32(len(shown))
+	x := float32(0)
+	for _, o := range shown {
+		w := o.MinSize().Width + share
+		o.Move(fyne.NewPos(x, 0))
+		o.Resize(fyne.NewSize(w, size.Height))
+		x += w + theme.Padding()
+	}
 }
 
 // shortDur is a time in whole minutes, as short as it reads: "45m",

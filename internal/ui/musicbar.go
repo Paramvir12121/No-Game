@@ -354,13 +354,20 @@ func (b *musicBar) update() {
 
 // musicBarLayout places the bar's parts. The controls are centred when
 // there is room; on a narrow bar the slider goes first, then shuffle and
-// repeat, then the song's name.
+// repeat, then the song's name, then previous and next (Home in a 900 px
+// window).
 type musicBarLayout struct{ b *musicBar }
 
 // musicLevel is how much the bar shows: 0 everything, 1 no slider, 2 no
-// shuffle or repeat either, 3 no song name either.
+// shuffle or repeat either, 3 no song name either, 4 no previous or next
+// either.
+const musicLevelLeast = 4
+
 func musicBarWidths(level int) (ctrl, right float32) {
-	ctrl = 2*musicBtnD + musicPlayD + 2*musicGap
+	ctrl = musicPlayD
+	if level < 4 {
+		ctrl += 2 * (musicBtnD + musicGap)
+	}
 	if level < 2 {
 		ctrl += 2 * (musicBtnD + musicGap)
 	}
@@ -381,14 +388,14 @@ func musicBarNeed(level int) float32 {
 }
 
 func (l *musicBarLayout) MinSize([]fyne.CanvasObject) fyne.Size {
-	return fyne.NewSize(musicBarNeed(3), musicBarH)
+	return fyne.NewSize(musicBarNeed(musicLevelLeast), musicBarH)
 }
 
 func (l *musicBarLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 	b := l.b
 	W, H := size.Width, size.Height
 	level := 0
-	for level < 3 && W < musicBarNeed(level) {
+	for level < musicLevelLeast && W < musicBarNeed(level) {
 		level++
 	}
 	ctrlW, rightW := musicBarWidths(level)
@@ -425,9 +432,9 @@ func (l *musicBarLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 		x += w + musicGap
 	}
 	put(b.shuffle, musicBtnD, level < 2)
-	put(b.prev, musicBtnD, true)
+	put(b.prev, musicBtnD, level < 4)
 	put(b.play, musicPlayD, true)
-	put(b.next, musicBtnD, true)
+	put(b.next, musicBtnD, level < 4)
 	put(b.repeat, musicBtnD, level < 2)
 
 	x = rightX

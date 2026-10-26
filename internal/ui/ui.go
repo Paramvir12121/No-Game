@@ -61,6 +61,8 @@ type UI struct {
 	pages       []page
 	navs        []*navButton
 	current     int
+	under       int         // with Block or Settings open over a page (sheet.go), that page
+	sheet       *sheetLayer // Block or Settings over the page shown
 	visible     bool
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
@@ -172,7 +174,8 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.navs[0].setSelected(true)
 	u.bg = newBackdrop()
 	u.applyAppearance()
-	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
+	u.sheet = newSheetLayer(u.closeSheet)
+	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(u.pageArea, u.sheet.obj))
 	shield = newCursorShield()
 	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield))
 	u.w.SetOnDropped(u.onDropped)
@@ -239,13 +242,25 @@ const (
 
 // showPage switches the visible page.
 func (u *UI) showPage(i int) {
-	// A page with changes not saved asks first: Save, Discard or Cancel.
-	if g, ok := u.pages[u.current].(interface{ canLeave(then func()) bool }); ok && i != u.current &&
-		!g.canLeave(func() { u.showPage(i) }) {
-		return
-	}
 	if i == u.current {
 		u.pages[i].refresh()
+		return
+	}
+	// A page with changes not saved asks first: Save, Discard or Cancel.
+	if g, ok := u.pages[u.current].(interface{ canLeave(then func()) bool }); ok && !g.canLeave(func() { u.showPage(i) }) {
+		return
+	}
+	// Block and Settings open over the page shown (sheet.go); leaving one
+	// shows that page again first.
+	if u.sheetOpen() {
+		u.dropSheet()
+		if i != u.current {
+			u.showPage(i) // from the page under it, as from any page
+		}
+		return
+	}
+	if isSheet(i) {
+		u.openSheet(i)
 		return
 	}
 	// What had the keyboard is on the page being left: a selected Home
@@ -399,7 +414,11 @@ func (u *UI) typedKey(e *fyne.KeyEvent) {
 	case fyne.KeyF11:
 		u.toggleFullScreen()
 	case fyne.KeyEscape:
-		if u.w.FullScreen() && u.w.Canvas().Overlays().Top() == nil {
+		switch {
+		case u.w.Canvas().Overlays().Top() != nil: // a dialog's own
+		case u.sheetOpen(): // Block or Settings first, then full screen
+			u.closeSheet()
+		case u.w.FullScreen():
 			u.setFullScreen(false)
 		}
 	}
@@ -465,6 +484,9 @@ func (u *UI) applyTheme() {
 func (u *UI) restyle() bool {
 	if u.pageLook != nil {
 		u.pageLook[u.current] = currentLook() // drawn with the window
+		if u.sheetOpen() {
+			u.pageLook[u.under] = currentLook() // in the window too, under it
+		}
 	}
 	if chosenAccent == u.drawnAccent {
 		return false
@@ -618,7 +640,14 @@ func (u *UI) clock() {
 // midnight ("Tomorrow" becomes "Today") and tasks turn overdue when their
 // due time passes. Unchanged rows are reused, so this is cheap.
 func (u *UI) everyMinute() {
-	switch u.current {
+	u.minuteOf(u.current)
+	if u.sheetOpen() {
+		u.minuteOf(u.under) // in sight, under Block or Settings
+	}
+}
+
+func (u *UI) minuteOf(page int) {
+	switch page {
 	case pageTasks:
 		u.tasks.refresh()
 	case pageDash:

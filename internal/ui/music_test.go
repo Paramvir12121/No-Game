@@ -396,11 +396,16 @@ func TestMusicBarOnANarrowWindow(t *testing.T) {
 			}
 		}
 	}
-	// The narrowest Home keeps the controls; the name may go.
-	for _, o := range []*musicButton{b.prev, b.play, b.next, b.list} {
+	// The narrowest Home (a 900 px window) keeps play and the song list;
+	// previous and next come back with a little more room.
+	for _, o := range []*musicButton{b.play, b.list} {
 		if !o.Visible() {
-			t.Fatal("the narrowest Home keeps the controls and the song list")
+			t.Fatal("the narrowest Home keeps play and the song list")
 		}
+	}
+	u.w.Resize(fyne.NewSize(narrowest+2*(musicBtnD+musicGap)+20, 760))
+	if !b.prev.Visible() || !b.next.Visible() {
+		t.Fatal("previous and next come back with room for them")
 	}
 	// The default window keeps the name, shuffle and repeat; the speaker
 	// opens a volume slider.
