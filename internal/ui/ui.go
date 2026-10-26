@@ -623,6 +623,7 @@ func (u *UI) everyMinute() {
 		u.tasks.refresh()
 	case pageDash:
 		u.dash.refreshChecklist()
+		u.dash.refreshToday() // focus time running, a new day
 	case pageSched:
 		u.sched.refresh() // the line at the current time, the running focus time
 	case pageNotes:

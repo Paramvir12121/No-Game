@@ -917,13 +917,21 @@ func (p *dashPage) refresh() {
 	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.show(st)
 	}
-	if t, err := svc.Today(); err == nil {
-		p.showToday(t, st)
-	}
+	p.refreshToday()
 	p.refreshBlocking()
 	p.refreshChecklist()
 	p.tick(now)
+}
 
+// refreshToday shows today's numbers and the next block today. Besides
+// on events, it runs each minute: focus time grows while the timer runs,
+// and a new day starts at midnight, with nothing to tell.
+func (p *dashPage) refreshToday() {
+	svc := p.u.svc
+	st := svc.Settings()
+	if t, err := svc.Today(); err == nil {
+		p.showToday(t, st)
+	}
 	// The next block, if it starts later today (one on now shows above).
 	p.next.Hide()
 	if sc, w, ok := svc.NextBlock(); ok && dayNumber(w.Start) == dayNumber(svc.Now()) {

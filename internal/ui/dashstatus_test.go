@@ -149,4 +149,15 @@ func TestTodayPanel(t *testing.T) {
 	if d.stats[1].obj.Visible() || d.statCols != 3 {
 		t.Fatal("Flow: three tiles, no Pomodoros")
 	}
+
+	// A running session's time shows each minute, with no event.
+	u.dash.refresh()
+	before := d.stats[0].value.Text
+	svc.FocusStart(0)
+	u.onEvent(app.Event{Kind: app.EvFocus})
+	now = now.Add(30 * time.Minute)
+	u.everyMinute()
+	if after := d.stats[0].value.Text; after == before || d.stats[0].fill.frac <= 0.5 {
+		t.Fatalf("focus today while the timer runs: %s, then %s (fill %v)", before, after, d.stats[0].fill.frac)
+	}
 }
