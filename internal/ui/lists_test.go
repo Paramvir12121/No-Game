@@ -112,6 +112,7 @@ func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
+	testLook(t, svc)
 	set := svc.Settings()
 	set.Password, set.RequirePassword, set.CoolOffMin = "1234", true, 15
 	if err := svc.SaveSettings(set, ""); err != nil {

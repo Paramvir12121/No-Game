@@ -262,9 +262,10 @@ func TestHiddenTasks(t *testing.T) {
 	}
 }
 
-// Ticking off the timer's task during a session keeps it attached until
-// the session ends, so the session's time is the task's time.
-func TestCompletingCurrentTaskKeepsItsFocusTime(t *testing.T) {
+// Ticking off the timer's task during a session stops its time then: with
+// no task left to move on to, the rest of the session goes to none. The
+// session (a Pomodoro) stays the task's.
+func TestCompletingCurrentTaskStopsItsFocusTime(t *testing.T) {
 	e := newEnv(t)
 	task, _ := e.s.QuickAdd("Essay")
 	e.s.FocusStart(task.ID)
@@ -273,10 +274,21 @@ func TestCompletingCurrentTaskKeepsItsFocusTime(t *testing.T) {
 	if err != nil || !c.WasCurrent {
 		t.Fatalf("complete %+v %v", c, err)
 	}
+	if e.s.Focus().WorkTask() != 0 {
+		t.Fatal("no task's time runs once it is ticked off")
+	}
 	e.run(5 * time.Minute)
 	entries, _ := e.s.EntriesOn(e.now)
-	if len(entries) != 1 || entries[0].TaskID != task.ID || entries[0].Seconds != 1500 {
-		t.Fatalf("the session should be credited to the task: %+v", entries)
+	byTask := map[int64]int{}
+	for _, en := range entries {
+		byTask[en.TaskID] += en.Seconds
+	}
+	if byTask[task.ID] != 1200 || byTask[0] != 300 {
+		t.Fatalf("20 min to the task, then 5 to none: %+v", entries)
+	}
+	sessions, _ := e.s.TodaySessions()
+	if len(sessions) == 0 || sessions[0].TaskID != task.ID {
+		t.Fatalf("the session stays the task's: %+v", sessions)
 	}
 	if id := e.s.Focus().TaskID; id != 0 {
 		t.Fatalf("the done task should be detached after the session, got %d", id)
@@ -293,5 +305,160 @@ func TestCompletingCurrentTaskKeepsItsFocusTime(t *testing.T) {
 	e.s.timer.Tick()
 	if id := e.s.Focus().TaskID; id != other.ID {
 		t.Fatalf("an undone task stays current, got %d", id)
+	}
+}
+
+// Focus started with no task works on the top task of the Home page list,
+// in Pomodoro and in Flow; a task chosen is kept. With no task to do, it
+// works on none.
+func TestFocusWithNoTaskWorksOnTheTopTask(t *testing.T) {
+	e := newEnv(t)
+	e.s.FocusStart(0)
+	if id := e.s.Focus().TaskID; id != 0 {
+		t.Fatalf("no tasks: none, got %d", id)
+	}
+	e.s.FocusStop("", "")
+
+	first, _ := e.s.QuickAdd("Essay")
+	second, _ := e.s.QuickAdd("Maths")
+	items, _ := e.s.Checklist()
+	top, next := items[0].Task.ID, items[1].Task.ID
+	if top != e.s.TopTask() || !(top == first.ID || top == second.ID) {
+		t.Fatalf("top %d of %+v", e.s.TopTask(), items)
+	}
+	e.s.FocusStart(0)
+	if id := e.s.Focus().TaskID; id != top {
+		t.Fatalf("Pomodoro started with no task: %d, want the top one %d", id, top)
+	}
+	e.run(10 * time.Minute)
+	e.s.FocusStop("", "")
+	if entries, _ := e.s.EntriesOn(e.now); len(entries) != 1 || entries[0].TaskID != top || entries[0].Seconds != 600 {
+		t.Fatalf("its time is the top task's: %+v", entries)
+	}
+
+	// The top task ticked off: the next one is the top.
+	e.s.CompleteTaskUndoable(top)
+	if err := e.s.SetTimerMode(model.TimerFlow); err != nil {
+		t.Fatal(err)
+	}
+	e.s.FocusStart(-1)
+	if id := e.s.Focus().TaskID; id != next {
+		t.Fatalf("Flow started with no task: %d, want %d", id, next)
+	}
+	e.s.FocusStop("", "")
+
+	// A task chosen is kept.
+	e.s.FocusSetTask(0)
+	e.s.FocusStartNow(top)
+	if id := e.s.Focus().TaskID; id != top {
+		t.Fatalf("the task given is kept: %d", id)
+	}
+}
+
+// Ticking off the current task moves the timer on to the next task still
+// to do, whose time starts then; Undo puts the ticked-off one back. With
+// the settings off, the timer neither moves on nor takes the top task.
+func TestTickingOffTheCurrentTaskMovesOnToTheNext(t *testing.T) {
+	e := newEnv(t)
+	a, _ := e.s.QuickAdd("Essay")
+	b, _ := e.s.QuickAdd("Maths")
+	items, _ := e.s.Checklist()
+	first, second := items[0].Task.ID, items[1].Task.ID
+	if !(first == a.ID && second == b.ID || first == b.ID && second == a.ID) {
+		t.Fatalf("%+v", items)
+	}
+	e.s.FocusStart(first)
+	e.run(10 * time.Minute)
+	c, err := e.s.CompleteTaskUndoable(first)
+	if err != nil || c.Next != second || e.s.Focus().TaskID != second || e.s.Focus().WorkTask() != second {
+		t.Fatalf("moved on to %d (%+v, %v), want %d", e.s.Focus().TaskID, c, err, second)
+	}
+	e.run(5 * time.Minute)
+	if err := e.s.UndoComplete(c); err != nil {
+		t.Fatal(err)
+	}
+	if e.s.Focus().TaskID != first {
+		t.Fatalf("Undo puts the ticked-off task back: %d", e.s.Focus().TaskID)
+	}
+	e.run(3 * time.Minute)
+	e.s.FocusStop("", "")
+	byTask := map[int64]int{}
+	entries, _ := e.s.EntriesOn(e.now)
+	for _, en := range entries {
+		byTask[en.TaskID] += en.Seconds
+	}
+	if byTask[first] != 13*60 || byTask[second] != 5*60 {
+		t.Fatalf("10+3 min to the first, 5 to the next: %+v", byTask)
+	}
+
+	// Both off: the done task's time stops, and nothing takes over.
+	set := e.s.Settings()
+	set.FocusTakesTopTask, set.NextTaskOnDone = false, false
+	if err := e.s.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+	e.s.FocusSetTask(0)
+	e.s.FocusStart(0)
+	if id := e.s.Focus().TaskID; id != 0 {
+		t.Fatalf("with the top task off, none is taken: %d", id)
+	}
+	e.s.FocusSetTask(first)
+	if c, _ := e.s.CompleteTaskUndoable(first); c.Next != 0 || e.s.Focus().WorkTask() != 0 {
+		t.Fatalf("with moving on off, nothing takes over: %+v, %d", c, e.s.Focus().WorkTask())
+	}
+}
+
+// Should the timer's state be lost (a crash), the time after the current
+// task was ticked off still goes to no task when the session is closed.
+func TestLostSessionAfterTickingOffGivesTheRestToNoTask(t *testing.T) {
+	e := newEnv(t)
+	set := e.s.Settings()
+	set.NextTaskOnDone = false
+	if err := e.s.SaveSettings(set, ""); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := e.s.QuickAdd("Essay")
+	e.s.FocusStart(task.ID)
+	e.run(10 * time.Minute)
+	e.s.CompleteTaskUndoable(task.ID)
+	e.run(5 * time.Minute) // heartbeats meanwhile
+	e.s.st.DeleteKV(kvFocusState)
+	s, err := New(Options{Store: e.st, Controller: e.fake, Notifier: e.n, Now: func() time.Time { return e.now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	byTask := map[int64]int{}
+	entries, _ := s.EntriesOn(e.now)
+	for _, en := range entries {
+		byTask[en.TaskID] += en.Seconds
+	}
+	if byTask[task.ID] != 600 || byTask[0] < 4*60 {
+		t.Fatalf("10 min to the task, the rest to none: %+v", byTask)
+	}
+}
+
+// Today's tasks: the daily tasks on today and the to-dos due today make the
+// total; any to-do ticked off today counts as done, even past the total.
+func TestTasksToday(t *testing.T) {
+	e := newEnv(t) // a Tuesday, 9:59
+	daily, _ := e.s.QuickAddDaily("Stretch")
+	if _, err := e.s.QuickAdd("Essay today 5pm"); err != nil {
+		t.Fatal(err)
+	}
+	noDue, _ := e.s.QuickAdd("Read a book")
+	later, _ := e.s.QuickAdd("Taxes tomorrow")
+	if _, err := e.s.QuickAdd("Old one yesterday"); err != nil { // overdue: not today's
+		t.Fatal(err)
+	}
+	if done, total, err := e.s.TasksToday(); err != nil || done != 0 || total != 2 {
+		t.Fatalf("%d/%d %v: want 0/2", done, total, err)
+	}
+	for _, id := range []int64{daily.ID, noDue.ID, later.ID} {
+		if _, err := e.s.CompleteTaskUndoable(id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if done, total, _ := e.s.TasksToday(); done != 3 || total != 2 {
+		t.Fatalf("%d/%d: want 3/2 (to-dos ticked off today count, past the total)", done, total)
 	}
 }

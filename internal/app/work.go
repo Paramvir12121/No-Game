@@ -278,6 +278,7 @@ type Completion struct {
 	Daily      bool
 	Day        string // the day it was ticked off on
 	WasCurrent bool   // the task was the timer's current task
+	Next       int64  // the task that took over from it, if one did
 }
 
 // CompleteTaskUndoable ticks a task off and records it in the history. A
@@ -300,9 +301,16 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 		Status: model.LogDone, At: now}); err != nil {
 		return c, err
 	}
-	// The timer's task is detached when the phase ends, not now, so the
-	// time already worked on it in this phase is credited to it.
+	// The timer's task: its time stops now, and the next task still to do
+	// takes over (Settings: NextTaskOnDone). Without one, the phase stays
+	// the done task's until it ends, a Pomodoro of it.
 	c.WasCurrent = s.timer.ReleaseTask(id)
+	if c.WasCurrent && s.Settings().NextTaskOnDone {
+		if next := s.TopTask(); next != 0 {
+			s.timer.SetTask(next)
+			c.Next = next
+		}
+	}
 	s.emit(Event{Kind: EvTasks})
 	return c, nil
 }
@@ -313,8 +321,9 @@ func (s *Service) UndoComplete(c Completion) error {
 	if err := s.uncheck(c.TaskID, c.Day); err != nil {
 		return err
 	}
-	// Still attached (the phase hasn't ended) or nothing chosen since.
-	if cur := s.timer.State().TaskID; c.WasCurrent && (cur == 0 || cur == c.TaskID) {
+	// Still attached (the phase hasn't ended), the next task took over, or
+	// nothing chosen since.
+	if cur := s.timer.State().TaskID; c.WasCurrent && (cur == 0 || cur == c.TaskID || (c.Next != 0 && cur == c.Next)) {
 		s.timer.SetTask(c.TaskID)
 		// The event carries the timer's state like every timer event: the UI
 		// plans the session's sound cues from it.
@@ -551,7 +560,7 @@ func (s *Service) liveEntries() []model.TimeEntry {
 	if worked <= 0 {
 		return nil
 	}
-	return []model.TimeEntry{{TaskID: fs.TaskID, Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
+	return []model.TimeEntry{{TaskID: fs.WorkTask(), Source: model.EntryPomodoro, Start: start, End: now, Seconds: int(worked.Seconds())}}
 }
 
 // Report computes stats for local days [from, to). Its daily averages

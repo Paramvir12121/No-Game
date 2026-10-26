@@ -130,7 +130,7 @@ func (p *dashPage) refreshChecklist() {
 	}
 	now := svc.Now()
 	p.items = append(p.items[:0], all...)
-	current := svc.Focus().TaskID
+	current := svc.Focus().WorkTask() // not one ticked off
 	keys := make([]int64, 0, len(p.items))
 	objs := make([]fyne.CanvasObject, 0, len(p.items)+1)
 	done := 0

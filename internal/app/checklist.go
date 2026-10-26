@@ -47,6 +47,58 @@ func (s *Service) ResolveTask(text string) (int64, error) {
 	return t.ID, err
 }
 
+// TasksToday counts today's tasks for Home: total is what is to do today
+// (the daily tasks on today's weekday and the to-dos due today), done what
+// was ticked off today, any to-do included, so it can be more than total.
+func (s *Service) TasksToday() (done, total int, err error) {
+	all, err := s.Tasks() // not those being deleted
+	if err != nil {
+		return 0, 0, err
+	}
+	now := s.now()
+	dailyDone, err := s.DailyDone(now)
+	if err != nil {
+		return 0, 0, err
+	}
+	today := stats.StartOfDay(now)
+	tomorrow := stats.AddDays(today, 1)
+	for _, t := range all {
+		if t.Daily() {
+			if tasks.OnDay(t.Recurrence, now.Weekday()) {
+				total++
+				if dailyDone[t.ID] {
+					done++
+				}
+			}
+			continue
+		}
+		doneToday := t.Status == model.TaskDone && !t.CompletedAt.Before(today)
+		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
+		if dueToday := !t.DueAt.Before(today) && t.DueAt.Before(tomorrow); dueToday && (open || doneToday) {
+			total++
+		}
+		if doneToday {
+			done++
+		}
+	}
+	return done, total, nil
+}
+
+// TopTask is the first task still to do on the Home page list (0: none):
+// the one a timer started with no task works on.
+func (s *Service) TopTask() int64 {
+	items, err := s.Checklist()
+	if err != nil {
+		return 0
+	}
+	for _, it := range items {
+		if !it.Done {
+			return it.Task.ID
+		}
+	}
+	return 0
+}
+
 // TaskTitle returns the title of a task, or "" when id is 0 or unknown.
 func (s *Service) TaskTitle(id int64) string {
 	if id == 0 {

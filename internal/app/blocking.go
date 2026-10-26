@@ -778,15 +778,16 @@ func (s *Service) checkBudget() error {
 	return nil
 }
 
-// UpcomingBlock returns the next scheduled window (active or future) within a week.
-func (s *Service) UpcomingBlock() (model.Schedule, schedule.Window, bool) {
+// NextBlock returns the next scheduled window to start, within a week (one
+// on now is not next).
+func (s *Service) NextBlock() (model.Schedule, schedule.Window, bool) {
 	now := s.now()
 	var best model.Schedule
 	var bw schedule.Window
 	found := false
 	for _, sc := range s.Schedules() {
 		for _, w := range schedule.Windows(sc, now, now.AddDate(0, 0, 8)) {
-			if !w.End.After(now) {
+			if !w.Start.After(now) {
 				continue
 			}
 			if !found || w.Start.Before(bw.Start) {

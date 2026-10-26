@@ -38,6 +38,18 @@ func (s *Service) BuiltinBackgroundName(path string) string {
 	return ""
 }
 
+// BuiltinBackgroundThumb is the small copy of the photo No-Game comes with
+// at path (its copy), as JPEG data; ok is false for an image of the user's.
+func (s *Service) BuiltinBackgroundThumb(path string) (data []byte, ok bool) {
+	for _, b := range BuiltinBackgrounds {
+		if path == filepath.Join(s.dataDir, "backgrounds", b.Copy) {
+			data, err := assets.Backgrounds.ReadFile("backgrounds/thumbs/" + b.File)
+			return data, err == nil
+		}
+	}
+	return nil, false
+}
+
 const kvBuiltinBackgrounds = "backgrounds.builtin"
 
 // offerBuiltinBackgrounds copies the built-in photos into the backgrounds

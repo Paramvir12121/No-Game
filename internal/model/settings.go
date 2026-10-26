@@ -19,7 +19,9 @@ type Settings struct {
 	LongBreakEvery    int    `json:"long_break_every"`
 	AutoStartBreaks   bool   `json:"auto_start_breaks"`
 	AutoStartFocus    bool   `json:"auto_start_focus"`
-	FocusBlockListID  int64  `json:"focus_block_list_id"` // 0 = no blocking during focus
+	FocusTakesTopTask bool   `json:"focus_takes_top_task"` // focus started with no task works on the top one of Home's list
+	NextTaskOnDone    bool   `json:"next_task_on_done"`    // ticking off the timer's task moves it on to the next one
+	FocusBlockListID  int64  `json:"focus_block_list_id"`  // 0 = no blocking during focus
 	FocusAction       Action `json:"focus_action"`
 	BlockDuringBreaks bool   `json:"block_during_breaks"`
 	Sound             bool   `json:"sound"`
@@ -99,6 +101,11 @@ type Settings struct {
 	// the panels and the built-in background: #rrggbb.
 	AccentColor     string `json:"accent_color"`
 	BackgroundImage string `json:"background_image"` // file in the data dir; "" = built-in gradient
+
+	// The accent colour changes to match the background each time the
+	// background changes (as Match background does).
+	AccentFollowsBackground bool `json:"accent_follows_background"`
+
 	// Images used before, newest first (the current one included), to
 	// pick again in Settings: up to MaxRecentBackgrounds.
 	RecentBackgrounds []string `json:"recent_backgrounds"`
@@ -205,6 +212,10 @@ func DefaultSettings() Settings {
 		ClockSize:           ClockMedium,
 		PollSeconds:         1,
 		CheckUpdates:        true,
+
+		AccentFollowsBackground: true,
+		FocusTakesTopTask:       true,
+		NextTaskOnDone:          true,
 	}
 }
 

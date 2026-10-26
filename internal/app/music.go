@@ -161,7 +161,7 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 	results := make([]*result, len(files)) // filled in here only, as they come
 	ready := make(chan *result)
 	jobs := make(chan int)
-	b := &importBatch{seen: map[string]bool{}}
+	b := &importBatch{seen: map[string]int{}}
 	workers := min(max(runtime.NumCPU()-1, 1), musicImportWorkers, max(len(files), 1))
 	var wg sync.WaitGroup
 	for range workers {
@@ -169,7 +169,7 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 		go func() {
 			defer wg.Done()
 			for i := range jobs {
-				t, err := s.prepareSong(files[i], b)
+				t, err := s.prepareSong(files[i], i, b)
 				ready <- &result{i, t, err}
 			}
 		}()
@@ -226,17 +226,20 @@ const musicImportWorkers = 4
 // song given twice is added once.
 type importBatch struct {
 	mu   sync.Mutex
-	seen map[string]bool
+	seen map[string]int // the earliest of the files given with that hash
 }
 
-// first reports whether hash is new to the batch, and marks it.
-func (b *importBatch) first(hash string) bool {
+// first reports whether the file given at i is the earliest of the batch
+// with hash so far, and marks it. Songs are prepared several at once: a
+// later copy prepared first doesn't keep out the earlier one, which is
+// added (in order) while the later one is found a duplicate.
+func (b *importBatch) first(hash string, i int) bool {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.seen[hash] {
+	if j, ok := b.seen[hash]; ok && j < i {
 		return false
 	}
-	b.seen[hash] = true
+	b.seen[hash] = i
 	return true
 }
 
@@ -246,10 +249,10 @@ type song struct {
 	cover []byte
 }
 
-// prepareSong copies one file into the music folder, checks it and reads
-// its details, ready for addSong. It returns store.ErrDuplicate for a song
+// prepareSong copies one file (the i-th given) into the music folder,
+// checks it and reads its details, ready for addSong. It returns store.ErrDuplicate for a song
 // already in the library or in the batch.
-func (s *Service) prepareSong(src string, b *importBatch) (model.MusicTrack, error) {
+func (s *Service) prepareSong(src string, i int, b *importBatch) (model.MusicTrack, error) {
 	var t song
 	ext := strings.ToLower(filepath.Ext(src))
 	if kind, ok := otherAudio[ext]; ok {
@@ -290,7 +293,7 @@ func (s *Service) prepareSong(src string, b *importBatch) (model.MusicTrack, err
 		return t.MusicTrack, fmt.Errorf("copying: %w", err)
 	}
 	t.Hash = hex.EncodeToString(h.Sum(nil))
-	if !b.first(t.Hash) {
+	if !b.first(t.Hash, i) {
 		return t.MusicTrack, store.ErrDuplicate
 	}
 	if have, err := s.st.HasMusicHash(t.Hash); err != nil {

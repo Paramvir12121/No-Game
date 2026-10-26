@@ -52,6 +52,7 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
+	testLook(t, svc)
 	if _, err := svc.QuickAdd("Read chapter 4 #french !2 ~3 today 9pm"); err != nil {
 		t.Fatal(err)
 	}
@@ -624,10 +625,11 @@ func TestGripDotsShowOnlyOnHover(t *testing.T) {
 	if !shown("today") || shown("timer") {
 		t.Fatal("hovering a panel shows only its grip")
 	}
-	// Over a button inside the panel the grip stays.
-	test.MoveMouse(u.w.Canvas(), abs(d.focusNowBtn).AddXY(5, 5))
+	// Over something inside the panel that takes the mouse (a tile with a
+	// tooltip) the grip stays.
+	test.MoveMouse(u.w.Canvas(), abs(d.stats[0].obj).AddXY(5, 5))
 	if !shown("today") {
-		t.Fatal("grip should stay while over a button in the panel")
+		t.Fatal("grip should stay while over a tile in the panel")
 	}
 	// Another panel takes over; empty space hides them all.
 	test.MoveMouse(u.w.Canvas(), abs(d.board.item("timer").obj).AddXY(4, 4))
@@ -1154,6 +1156,21 @@ func relaxProtection(t *testing.T, svc *app.Service) {
 	st := svc.Settings()
 	st.ChallengeLen, st.RequireReason, st.ProtectLeadMin, st.CoolOffMin, st.StrictCoolOffMin = 0, false, 0, 0, 0
 	st.LimitsNextDay = false
+	if err := svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// testLook is how a test UI looks unless the test says otherwise: the
+// built-in gradient with no recent images (the photos No-Game comes with
+// are 2560 px: the race detector takes a while over each, in every test),
+// and a background the test changes leaves the accent as it is (its
+// matching works off the UI thread). Tests of those set them again.
+func testLook(t *testing.T, svc *app.Service) {
+	t.Helper()
+	st := svc.Settings()
+	st.AccentFollowsBackground = false
+	st.BackgroundImage, st.RecentBackgrounds = "", nil
 	if err := svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}

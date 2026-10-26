@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"bytes"
 	"fmt"
 	"image"
 	"image/color"
@@ -175,7 +176,7 @@ func (b *bgSettings) setThumb(img *canvas.Image, path string) {
 		return
 	}
 	b.later(func() {
-		t := makeThumb(path)
+		t := b.makeThumb(path)
 		if t == nil {
 			return
 		}
@@ -190,8 +191,14 @@ func (b *bgSettings) setThumb(img *canvas.Image, path string) {
 }
 
 // makeThumb is a small copy (twice the size shown, for sharp screens) of
-// one of our JPEGs.
-func makeThumb(path string) image.Image {
+// one of our JPEGs. A photo No-Game comes with has one made already: its
+// own is large (2560 px), and reading it takes a while.
+func (b *bgSettings) makeThumb(path string) image.Image {
+	if data, ok := b.u.svc.BuiltinBackgroundThumb(path); ok {
+		if t, _, err := image.Decode(bytes.NewReader(data)); err == nil {
+			return t
+		}
+	}
 	f, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return nil

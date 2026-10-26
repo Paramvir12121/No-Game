@@ -47,6 +47,8 @@ type accentSettings struct {
 	// drawn. Choices made before then are redrawn once, the last.
 	pending   string
 	scheduled bool
+
+	followed int // background changes followed: only the latest one's colour is taken
 }
 
 // Redrawing the whole UI in a new colour holds up the window for a moment
@@ -110,7 +112,8 @@ func newAccentSettings(u *UI) *accentSettings {
 func (a *accentSettings) help() fyne.CanvasObject {
 	l := widget.NewLabel("Buttons, highlights and selection take this colour, and the panels and built-in background a hint " +
 		"of it. Type a colour code (like #0e7c7b), pick any colour with Custom…, or take the main colour of your " +
-		"background image or video. Button text turns dark on a light colour, so it stays readable.")
+		"background image or video: once with Match background, or each time the background changes. " +
+		"Button text turns dark on a light colour, so it stays readable.")
 	l.Wrapping, l.Importance = fyne.TextWrapWord, widget.LowImportance
 	return l
 }
@@ -201,6 +204,24 @@ func (a *accentSettings) matchBackground() {
 				return
 			}
 			a.applyAfter(code, accentPress-time.Since(pressed))
+		})
+	})
+}
+
+// follow takes the background's main colour after the background changed
+// (Settings: the accent follows the background), as Match background does
+// but saying nothing: a background with no colour, or that can't be read,
+// leaves the accent as it is. Of quick changes, the last one's colour
+// stays.
+func (a *accentSettings) follow() {
+	a.followed++
+	n := a.followed
+	a.u.background(func() {
+		code, err := a.u.svc.BackgroundAccent()
+		fyne.Do(func() {
+			if err == nil && n == a.followed {
+				a.apply(code)
+			}
 		})
 	})
 }

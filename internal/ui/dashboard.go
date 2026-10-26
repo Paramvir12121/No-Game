@@ -18,6 +18,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/focus"
 	"nogame/internal/model"
+	"nogame/internal/policy"
 )
 
 // The dashboard floats on the backdrop: a Pomodoro panel and a checklist on
@@ -68,12 +69,12 @@ type dashPage struct {
 	ampm                                           fyne.CanvasObject
 	clockScale                                     float32
 
-	// Status panel
-	stats       []*miniStat
-	blockStatus *widget.Label
-	focusNowBtn *widget.Button
-	pauseBlkBtn *widget.Button
-	next        *widget.Label
+	// Status panel: today's numbers, what blocks now, the next block today
+	stats     []*miniStat // focus today, pomodoros, day streak, tasks done
+	statGrid  *fyne.Container
+	statCols  int // the tiles shown: three with Flow on Home
+	blockRows *fyne.Container
+	next      *widget.Label
 }
 
 // Default arrangement: timer and checklist in a 370px column on the right,
@@ -632,19 +633,29 @@ func cycleDraw(n int, fs focusView) drawFunc {
 // narrower than the inner corners' rounding, it is shortened to stay inside
 // them (as if the tile clipped it), so it grows smoothly from nothing.
 func progressFill(progress, w, h float32) *canvas.Rectangle {
+	x, y, fw, fh, r, ok := progressRect(progress, w, h)
+	if !ok {
+		return nil
+	}
+	fill := canvas.NewRectangle(accentA(0x88))
+	fill.CornerRadius = r
+	return place(fill, x, y, fw, fh).(*canvas.Rectangle)
+}
+
+// progressRect is where progress fills a w×h tile: from its left, inside
+// its outline, rounded as its corners are (ok false: too little to draw).
+func progressRect(progress, w, h float32) (x, y, fw, fh, radius float32, ok bool) {
 	const inset, r = 2, 6 // r: the rounding inside the tile's outline
 	iw, ih := w-2*inset, h-2*inset
-	fw := min(iw*progress, iw)
+	fw = min(iw*progress, iw)
 	if fw < 0.5 {
-		return nil
+		return 0, 0, 0, 0, 0, false
 	}
 	dy := float32(0)
 	if mid := fw / 2; mid < r { // the corner arc's height at the fill's middle
 		dy = r - float32(math.Sqrt(float64(r*r-(r-mid)*(r-mid))))
 	}
-	fill := canvas.NewRectangle(accentA(0x88))
-	fill.CornerRadius = min(r, fw/2, (ih-2*dy)/2)
-	return place(fill, inset, inset+dy, fw, ih-2*dy).(*canvas.Rectangle)
+	return inset, inset + dy, fw, ih - 2*dy, min(r, fw/2, (ih-2*dy)/2), true
 }
 
 // cycleKey is what the cycle shows: the steps, which are done and running,
@@ -801,49 +812,99 @@ func fitText(s string, size float32, bold bool, w float32) string {
 
 // ---------------------------------------------------------------- Status
 
+// miniStat is a number of today's on a tile, with what it counts under it
+// and, on hovering, a sentence about it. Focus today's tile fills toward
+// the daily goal, as the timer's steps fill.
 type miniStat struct {
 	value *canvas.Text
 	label *canvas.Text
+	fill  *fillTile // nil but on focus today
+	tip   string
 	obj   fyne.CanvasObject
 }
 
-func newMiniStat(label string) *miniStat {
+func newMiniStat(tips *tipLayer, label string, fill bool) *miniStat {
 	m := &miniStat{value: canvas.NewText("–", theme.Color(theme.ColorNameForeground)), label: canvas.NewText(label, cMuted())}
 	m.value.TextSize = theme.TextSize() * 1.55
 	m.value.TextStyle = headingStyle
 	m.label.TextSize = theme.CaptionTextSize() + 1
-	m.obj = tile(container.NewVBox(m.value, m.label))
+	content := container.NewVBox(m.value, m.label)
+	t := tile(content)
+	if fill {
+		m.fill = newFillTile(content)
+		t = m.fill.obj
+	}
+	m.obj = newTipArea(tips, t, func() string { return m.tip })
 	return m
 }
 
-func (m *miniStat) set(v string) {
-	m.value.Text = v
+// set shows v, muted when it is nothing yet, over label.
+func (m *miniStat) set(v, label string, none bool) {
+	m.value.Text, m.label.Text = v, label
 	m.value.Color = theme.Color(theme.ColorNameForeground)
+	if none {
+		m.value.Color = cMuted()
+	}
 	m.value.Refresh()
 	m.label.Color = cMuted()
 	m.label.Refresh()
 }
 
+// fillTile is a tile filled from the left in the accent colour as far as
+// frac, under its content: a progress bar the size of the tile.
+type fillTile struct {
+	bg, fill *canvas.Rectangle
+	frac     float32
+	obj      *fyne.Container
+}
+
+func newFillTile(content fyne.CanvasObject) *fillTile {
+	f := &fillTile{bg: canvas.NewRectangle(tileFill()), fill: canvas.NewRectangle(color.Transparent)}
+	f.bg.CornerRadius = 8
+	tileFills = append(tileFills, f.bg) // recoloured with the other tiles
+	f.obj = container.NewStack(f.bg, container.New(fillTileLayout{f}, f.fill),
+		container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
+	return f
+}
+
+func (f *fillTile) set(frac float32) {
+	f.frac = min(max(frac, 0), 1)
+	f.fill.FillColor = accentA(0x88)
+	f.obj.Refresh() // laid out again: the fill's width
+}
+
+type fillTileLayout struct{ f *fillTile }
+
+// Layout fills as the timer's steps do (progressFill), inside the tile's
+// rounded corners.
+func (l fillTileLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
+	x, y, w, h, r, ok := progressRect(l.f.frac, size.Width, size.Height)
+	l.f.fill.Hidden = !ok
+	l.f.fill.CornerRadius = r
+	l.f.fill.Move(fyne.NewPos(x, y))
+	l.f.fill.Resize(fyne.NewSize(w, h))
+	l.f.fill.Refresh()
+}
+
+func (fillTileLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+
+// buildStatus is the Today panel: the day's numbers, what is blocked now
+// and the next block today; nothing to press (Focus now and Pause
+// blocking are on the Block page and in the tray).
 func (p *dashPage) buildStatus() fyne.CanvasObject {
-	p.stats = []*miniStat{newMiniStat("focus today"), newMiniStat("pomodoros"), newMiniStat("day streak"), newMiniStat("blocked")}
-	tiles := make([]fyne.CanvasObject, len(p.stats))
-	for i, s := range p.stats {
-		tiles[i] = s.obj
+	tips := p.u.tips
+	p.stats = []*miniStat{newMiniStat(tips, "focus today", true), newMiniStat(tips, "pomodoros", false),
+		newMiniStat(tips, "day streak", false), newMiniStat(tips, "tasks done", false)}
+	p.statCols = len(p.stats)
+	p.statGrid = container.NewGridWithColumns(p.statCols)
+	for _, m := range p.stats {
+		p.statGrid.Add(m.obj)
 	}
-	p.blockStatus = widget.NewLabel("")
-	p.blockStatus.Wrapping = fyne.TextWrapWord
-	p.focusNowBtn = widget.NewButtonWithIcon("Focus now…", theme.VisibilityOffIcon(), p.focusNowDialog)
-	p.pauseBlkBtn = widget.NewButtonWithIcon("Pause blocking…", theme.MediaPauseIcon(), p.pauseDialog)
+	p.blockRows = container.NewVBox()
 	p.next = widget.NewLabel("")
 	p.next.Wrapping = fyne.TextWrapWord
 	p.next.Importance = widget.LowImportance
-	return glassTop(container.NewVBox(
-		container.NewGridWithColumns(4, tiles...),
-		p.blockStatus,
-		container.NewHBox(p.focusNowBtn, p.pauseBlkBtn, layout.NewSpacer(),
-			widget.NewButtonWithIcon("Background", theme.FileImageIcon(), p.u.chooseBackground)),
-		p.next,
-	), boardPadTop)
+	return glassTop(container.NewVBox(p.statGrid, p.blockRows, p.next), boardPadTop)
 }
 
 // ---------------------------------------------------------------- refresh
@@ -856,85 +917,170 @@ func (p *dashPage) refresh() {
 	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.show(st)
 	}
-	if t, err := svc.Today(); err == nil {
-		p.stats[0].set(fmtDur(t.FocusSec))
-		p.stats[1].set(fmt.Sprint(t.Pomodoros))
-		p.stats[2].set(fmt.Sprint(t.Streak))
-		p.stats[3].set(fmt.Sprint(t.Blocks))
-	}
+	p.refreshToday()
 	p.refreshBlocking()
 	p.refreshChecklist()
 	p.tick(now)
+}
 
-	if sc, w, ok := svc.UpcomingBlock(); ok {
-		h12 := svc.Settings().Clock12h
-		when := relDay(w.Start, now) + " " + hhmm(w.Start, h12) + "–" + hhmm(w.End, h12)
-		if !w.Start.After(now) {
-			when = "now, until " + hhmm(w.End, h12)
-		}
+// refreshToday shows today's numbers and the next block today. Besides
+// on events, it runs each minute: focus time grows while the timer runs,
+// and a new day starts at midnight, with nothing to tell.
+func (p *dashPage) refreshToday() {
+	svc := p.u.svc
+	st := svc.Settings()
+	if t, err := svc.Today(); err == nil {
+		p.showToday(t, st)
+	}
+	// The next block, if it starts later today (one on now shows above).
+	p.next.Hide()
+	if sc, w, ok := svc.NextBlock(); ok && dayNumber(w.Start) == dayNumber(svc.Now()) {
+		h12 := st.Clock12h
 		what := ""
 		if l, ok := svc.BlockList(sc.BlockListID); ok {
 			what = " · blocks " + l.Name
 		}
-		p.next.SetText(fmt.Sprintf("Next block: %s, %s%s", sc.Title, when, what))
-	} else {
-		p.next.SetText("No scheduled blocks yet.")
+		p.next.SetText(fmt.Sprintf("Next block: %s, %s–%s%s", sc.Title, hhmm(w.Start, h12), hhmm(w.End, h12), what))
+		p.next.Show()
 	}
 }
 
+// showToday shows today's numbers. Pomodoros are the Pomodoro timer's:
+// with Flow on Home, their tile goes.
+func (p *dashPage) showToday(t app.Today, st model.Settings) {
+	focus := p.stats[0]
+	label, tip := "focus today", "Time focused today."
+	frac := float32(0)
+	if t.GoalSec > 0 {
+		frac = float32(t.FocusSec) / float32(t.GoalSec)
+		label = "of " + shortDur(t.GoalSec) + " goal"
+		tip = fmt.Sprintf("%s of your daily goal of %s (%d%%).", shortDur(t.FocusSec), shortDur(t.GoalSec), int(min(frac, 1)*100))
+		if t.FocusSec >= t.GoalSec {
+			label, tip = "goal reached", fmt.Sprintf("Daily goal of %s reached: %s focused today.", shortDur(t.GoalSec), shortDur(t.FocusSec))
+		}
+	}
+	focus.set(shortDur(t.FocusSec), label, t.FocusSec == 0)
+	focus.tip = tip
+	focus.fill.set(frac)
+
+	pomos := p.stats[1]
+	pomos.set(fmt.Sprint(t.Pomodoros), "pomodoros", t.Pomodoros == 0)
+	pomos.tip = "Pomodoros completed today."
+
+	// Today counts toward the streak once it has the focus a day needs.
+	streak, need := p.stats[2], st.StreakMinMin*60
+	left := need - t.FocusSec
+	label = "streak incl. today"
+	tip = fmt.Sprintf("Days in a row with at least %d min of focus, today included. Longest: %s.", st.StreakMinMin, plural(t.LongestStreak, "day"))
+	if left > 0 {
+		label = "streak · " + shortDur(max(left, 60)) + " to go"
+		tip = fmt.Sprintf("Days in a row with at least %d min of focus, up to yesterday. Today counts after %s more. Longest: %s.",
+			st.StreakMinMin, shortDur(max(left, 60)), plural(t.LongestStreak, "day"))
+	}
+	streak.set(fmt.Sprint(t.Streak), label, t.Streak == 0)
+	streak.tip = tip
+
+	// Tasks ticked off today, of those to do today.
+	tasks := p.stats[3]
+	done, total, _ := p.u.svc.TasksToday()
+	tasks.set(fmt.Sprintf("%d/%d", done, total), "tasks done", done == 0)
+	tasks.tip = fmt.Sprintf("%d ticked off today, of %d to do today: today's daily tasks and the to-dos due today. "+
+		"Any to-do ticked off today counts.", done, total)
+
+	cols := len(p.stats)
+	if st.TimerMode == model.TimerFlow {
+		cols--
+		pomos.obj.Hide()
+	} else {
+		pomos.obj.Show()
+	}
+	if p.statCols != cols {
+		p.statCols = cols
+		p.statGrid.Layout = layout.NewGridLayoutWithColumns(cols)
+	}
+	p.statGrid.Refresh()
+}
+
+// shortDur is a time in whole minutes, as short as it reads: "45m",
+// "2h", "1h 5m".
+func shortDur(secs int) string {
+	m := secs / 60
+	switch {
+	case m < 60:
+		return fmt.Sprintf("%dm", m)
+	case m%60 == 0:
+		return fmt.Sprintf("%dh", m/60)
+	}
+	return fmt.Sprintf("%dh %dm", m/60, m%60)
+}
+
+// refreshBlocking shows what blocks now, a pill each: the list and until
+// when in the accent colour, with what started it beside; a paused one in
+// grey. Nothing blocked, nothing shows.
 func (p *dashPage) refreshBlocking() {
 	pol := p.u.svc.Policy()
 	h12 := p.u.svc.Settings().Clock12h
-	var lines []string
-	for _, src := range pol.Active {
-		name := src.Title
+	listName := func(src policy.Source) string {
 		if l, ok := p.u.svc.BlockList(src.ListID); ok {
-			name += ": " + l.Name
+			return l.Name
 		}
-		line := fmt.Sprintf("Blocking (%s) until %s", name, hhmm(src.Until, h12))
+		return src.Title
+	}
+	var rows []fyne.CanvasObject
+	for _, src := range pol.Active {
+		about := src.Title
 		if src.Strict {
-			line += " (strict)"
+			about += " · strict"
 		}
-		lines = append(lines, line)
+		rows = append(rows, blockRow(iconLock, listName(src)+" · until "+hhmm(src.Until, h12), true, about))
 	}
 	for _, src := range pol.Overridden {
-		lines = append(lines, src.Title+" is paused")
+		rows = append(rows, blockRow(theme.MediaPauseIcon(), listName(src)+" · paused", false, src.Title))
 	}
 	if web := p.u.svc.WebStatus(); web.Sites > 0 {
 		switch {
-		case web.Active:
-			lines = append(lines, fmt.Sprintf("Websites: %d blocked in every browser", web.Sites))
+		case web.Active && len(pol.Active) > 0:
+			rows = append(rows, smallGrey(fmt.Sprintf("Websites: %s blocked in every browser", plural(web.Sites, "site"))))
 		case web.Err != nil:
-			lines = append(lines, "Website blocking is off: "+web.Err.Error())
+			l := widget.NewLabel("Website blocking is off: " + web.Err.Error())
+			l.Wrapping, l.Importance = fyne.TextWrapWord, widget.WarningImportance
+			rows = append(rows, l)
 		}
 	}
-	if len(lines) == 0 {
-		lines = append(lines, "Nothing is blocked right now.")
+	p.blockRows.Objects = rows
+	p.blockRows.Hidden = len(rows) == 0
+	p.blockRows.Refresh()
+}
+
+// blockRow is a pill (icon and text; filled with the accent if on) and,
+// beside it, what it is about in grey.
+func blockRow(icon fyne.Resource, text string, on bool, about string) fyne.CanvasObject {
+	bg := canvas.NewRectangle(tileFill())
+	bg.CornerRadius = 10
+	ink := theme.ColorNameForeground
+	if on {
+		bg.FillColor, ink = accent(), theme.ColorNameForegroundOnPrimary
 	}
-	p.blockStatus.SetText(strings.Join(lines, "\n"))
-	if _, ok := p.u.svc.ManualFocus(); ok {
-		p.focusNowBtn.SetText("Stop focus now")
-		p.focusNowBtn.OnTapped = func() {
-			withUnlock(p.u.w, p.u.svc, "Stop focus now", p.u.svc.StopManualFocus)
-		}
-	} else {
-		p.focusNowBtn.SetText("Focus now…")
-		p.focusNowBtn.OnTapped = p.focusNowDialog
+	img := canvas.NewImageFromResource(theme.NewColoredResource(icon, ink))
+	img.SetMinSize(fyne.NewSize(14, 14))
+	img.FillMode = canvas.ImageFillContain
+	t := canvas.NewText(text, theme.Color(ink))
+	t.TextStyle.Bold = true
+	t.TextSize = theme.CaptionTextSize() + 1
+	pill := container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(3, 3, 8, 10),
+		container.NewHBox(container.NewCenter(img), t)))
+	row := container.NewHBox(pill)
+	if about != "" {
+		row.Add(container.NewCenter(smallGrey(about)))
 	}
-	if len(pol.Overridden) > 0 && len(pol.Active) == 0 {
-		p.pauseBlkBtn.SetText("Resume blocking")
-		p.pauseBlkBtn.SetIcon(theme.MediaPlayIcon())
-		p.pauseBlkBtn.OnTapped = p.u.svc.ResumeBlocking
-	} else {
-		p.pauseBlkBtn.SetText("Pause blocking…")
-		p.pauseBlkBtn.SetIcon(theme.MediaPauseIcon())
-		p.pauseBlkBtn.OnTapped = p.pauseDialog
-	}
-	if len(pol.Active) == 0 && len(pol.Overridden) == 0 {
-		p.pauseBlkBtn.Disable()
-	} else {
-		p.pauseBlkBtn.Enable()
-	}
+	return row
+}
+
+// smallGrey is a line of small grey text.
+func smallGrey(s string) *canvas.Text {
+	t := canvas.NewText(s, cMuted())
+	t.TextSize = theme.CaptionTextSize() + 1
+	return t
 }
 
 func (p *dashPage) tick(now time.Time) {
@@ -953,7 +1099,7 @@ func (p *dashPage) tick(now time.Time) {
 		p.ampm.Hide()
 	}
 	// Under the clock: the current task, if one is chosen.
-	task := svc.TaskTitle(fs.TaskID)
+	task := svc.TaskTitle(fs.WorkTask()) // not one ticked off
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
 	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs
@@ -1031,56 +1177,6 @@ func (p *dashPage) tick(now time.Time) {
 	}
 	p.tickFlow(fs, st, flow, now)
 	p.board.refit() // a panel's content may have grown or shrunk
-}
-
-// focusNowDialog starts a manual block ("Focus now for N minutes").
-func (p *dashPage) focusNowDialog() {
-	svc := p.u.svc
-	lists := newListPicker("")
-	lists.load(svc.BlockLists(), svc.Settings().FocusBlockListID)
-	mins := newKeySelectEntry([]string{"25", "50", "90", "120"})
-	mins.SetText("50")
-	action := widget.NewSelect(actionOptions(), nil)
-	action.SetSelected(actionLabels[model.ActionTerminate])
-	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
-	strictCloses(strict, action)
-	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
-		widget.NewFormItem("Block", lists.sel),
-		widget.NewFormItem("Minutes", mins),
-		widget.NewFormItem("When opened", action),
-		widget.NewFormItem("", strict),
-	}, func(ok bool) {
-		if ok {
-			showErr(p.u.w, svc.StartManualFocus(lists.selected(), atoi(mins.Text, 0), actionFromLabel(action.Selected), strict.Checked))
-		}
-	}, p.u.w)
-}
-
-// pauseDialog suspends all non-strict blocking for a while.
-func (p *dashPage) pauseDialog() {
-	svc := p.u.svc
-	st := svc.Settings()
-	if len(svc.Policy().Active) == 0 {
-		showErr(p.u.w, fmt.Errorf("nothing is being blocked right now"))
-		return
-	}
-	mins := newKeySelectEntry([]string{"5", "10", "15", "30"})
-	mins.SetText(fmt.Sprint(min(10, st.MaxOverrideMin)))
-	items := []*widget.FormItem{widget.NewFormItem("Minutes", mins)}
-	budget := "unlimited"
-	if st.DailyOverrideBudget > 0 {
-		budget = fmt.Sprintf("%d per day", st.DailyOverrideBudget)
-	}
-	hint := widget.NewLabel(fmt.Sprintf("Up to %d minutes. Pauses: %s.", st.MaxOverrideMin, budget))
-	hint.Importance = widget.LowImportance
-	items = append(items, widget.NewFormItem("", hint))
-	showForm("Pause blocking", "Pause", "Cancel", items, func(ok bool) {
-		if ok {
-			n := atoi(mins.Text, 0)
-			withUnlock(p.u.w, svc, fmt.Sprintf("Pause blocking for %d minutes", min(n, st.MaxOverrideMin)),
-				func(tok string) error { return svc.PauseAll(n, tok) })
-		}
-	}, p.u.w)
 }
 
 // vstack stacks objects at their minimum heights with a fixed gap, each as

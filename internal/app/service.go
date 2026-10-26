@@ -650,6 +650,20 @@ func (s *Service) remind(now time.Time) {
 }
 
 func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
+	// Focus started (by hand, by a schedule, after a break) with no task:
+	// it works on the top task of the Home page list (Settings:
+	// FocusTakesTopTask). Time only goes to the task chosen while the timer
+	// runs.
+	if tr != nil && tr.To == model.PhaseFocus && st.TaskID == 0 && s.Settings().FocusTakesTopTask {
+		if id := s.TopTask(); id != 0 {
+			s.timer.SetTask(id)
+			now := s.timer.State()
+			if now.SessionID == 0 { // its row may not be written yet: st has its ID
+				now.SessionID = st.SessionID
+			}
+			st = now
+		}
+	}
 	if tr != nil {
 		// A pause was for the phase that just ended, not the next one.
 		s.endSessionOverrides(model.SourceFocus)
