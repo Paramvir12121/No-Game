@@ -54,8 +54,16 @@ func (s *Store) SetJSON(key string, v any) error {
 // Settings returns the saved settings merged over the defaults.
 func (s *Store) Settings() (model.Settings, error) {
 	st := model.DefaultSettings()
-	if _, err := s.GetJSON(settingsKey, &st); err != nil {
+	// Settings saved before the levels have none: Sanitize finds the one
+	// they fit, those they lack being the defaults of then. A first run
+	// has the default.
+	st.ProtectionLevel, st.ChallengeLen, st.RequireReason = "", model.StrictChallengeLen, true
+	ok, err := s.GetJSON(settingsKey, &st)
+	if err != nil {
 		return model.DefaultSettings(), err
+	}
+	if !ok {
+		st = model.DefaultSettings()
 	}
 	st.Sanitize()
 	return st, nil

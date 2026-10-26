@@ -36,11 +36,11 @@ func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 	}
 	t.Cleanup(func() { st.Close() })
 	fake := platform.NewFake()
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: fake, DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}

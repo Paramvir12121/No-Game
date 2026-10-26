@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"time"
 
 	"nogame/internal/colors"
 )
@@ -69,8 +70,14 @@ type Settings struct {
 	MaxOverrideMin      int    `json:"max_override_min"`
 	DailyOverrideBudget int    `json:"daily_override_budget"` // 0 = unlimited
 
-	// How hard loosening is. For now these are changed freely in Settings,
-	// to try them out.
+	// ProtectionLevel is how hard loosening is: a preset of the settings
+	// below (and of RequirePassword), or LevelCustom for them as set.
+	ProtectionLevel string `json:"protection_level"`
+	// WaitSec counts down before an unlock can be confirmed: at LevelWait
+	// (WaitSecMin–WaitSecMax), and at LevelCustom (0 = none).
+	WaitSec int `json:"wait_sec"`
+
+	// How hard loosening is, in detail (the levels set them).
 	ProtectLeadMin   int  `json:"protect_lead_min"`    // a block is protected this long before it starts
 	CoolOffMin       int  `json:"cool_off_min"`        // weakening a protected block waits this long
 	StrictCoolOffMin int  `json:"strict_cool_off_min"` // weakening a strict block, or the protection itself, waits this long
@@ -119,6 +126,27 @@ type Settings struct {
 	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
 	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
+
+// How hard loosening is (ProtectionLevel).
+const (
+	LevelNone   = "none"   // No restriction: loosening needs nothing, and nothing waits
+	LevelWait   = "wait"   // a countdown before loosening (WaitSec), and the password if asked
+	LevelStrict = "strict" // characters to type and the password
+	LevelCustom = "custom" // the settings as set one by one
+)
+
+// The characters LevelStrict asks to type: this many at first, growing
+// with each unlock that day up to the most.
+const (
+	StrictChallengeLen    = 30
+	StrictChallengeMaxLen = 100
+)
+
+// The countdown at LevelWait: 5 s to 5 min.
+const (
+	WaitSecMin = 5
+	WaitSecMax = 300
+)
 
 // The timers (TimerMode, ScheduleTimer).
 const (
@@ -212,11 +240,13 @@ func DefaultSettings() Settings {
 		CoolOffMin:          15,
 		StrictCoolOffMin:    24 * 60,
 		LimitsNextDay:       true,
-		ChallengeLen:        30,
+		ChallengeLen:        0, // Wait asks for none (Strict sets StrictChallengeLen)
 		ChallengeMaxLen:     100,
-		RequireReason:       true,
+		RequireReason:       false,
 		ReasonMinWords:      3,
 		ClockGuard:          true,
+		ProtectionLevel:     LevelWait,
+		WaitSec:             30,
 		BackgroundDim:       25,
 		GlassBlur:           true,
 		ClockSize:           ClockMedium,
@@ -272,9 +302,10 @@ func (s *Settings) Sanitize() {
 	clamp(&s.ProtectLeadMin, 0, 24*60, d.ProtectLeadMin)
 	clamp(&s.CoolOffMin, 0, 24*60, d.CoolOffMin)
 	clamp(&s.StrictCoolOffMin, 0, 7*24*60, d.StrictCoolOffMin)
-	clamp(&s.ChallengeLen, 0, 200, d.ChallengeLen)
+	clamp(&s.ChallengeLen, 0, 200, StrictChallengeLen)   // out of range: not none
 	clamp(&s.ChallengeMaxLen, 0, 300, d.ChallengeMaxLen) // below ChallengeLen, that is the length
 	clamp(&s.ReasonMinWords, 1, 20, d.ReasonMinWords)
+	s.sanitizeLevel()
 	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
 		s.ClockSize = ClockMedium
 	}
@@ -322,4 +353,96 @@ func FlowChanged(a, b Settings) bool {
 		a.FlowEarnEveryMin != b.FlowEarnEveryMin || a.FlowMinFocusMin != b.FlowMinFocusMin ||
 		a.FlowLongBreakMin != b.FlowLongBreakMin || a.FlowLongAfterMin != b.FlowLongAfterMin ||
 		a.FlowKeepHours != b.FlowKeepHours || a.FlowAwayMin != b.FlowAwayMin
+}
+
+// sanitizeLevel finds the level of settings stored before there were
+// levels (the one they fit, else Custom with no countdown, so nothing
+// changes), keeps the countdown in range, and sets what the level does.
+func (s *Settings) sanitizeLevel() {
+	switch s.ProtectionLevel {
+	case LevelNone, LevelWait, LevelStrict, LevelCustom:
+	case "":
+		s.ProtectionLevel = LevelCustom
+		for _, l := range []string{LevelNone, LevelStrict} {
+			if s.Fits(l) {
+				s.ProtectionLevel = l
+			}
+		}
+		if s.ProtectionLevel == LevelCustom {
+			s.WaitSec = 0
+		}
+	default:
+		s.ProtectionLevel = LevelCustom
+	}
+	if s.ProtectionLevel == LevelCustom {
+		if s.WaitSec < 0 || s.WaitSec > WaitSecMax {
+			s.WaitSec = 0
+		}
+	} else if s.WaitSec < WaitSecMin || s.WaitSec > WaitSecMax {
+		s.WaitSec = DefaultSettings().WaitSec
+	}
+	s.applyLevel(s.ProtectionLevel)
+}
+
+// applyLevel sets what level l does (nothing for Custom). Wait leaves
+// asking for the password as it is: a choice of its own.
+func (s *Settings) applyLevel(l string) {
+	waits := func(on bool) {
+		s.ProtectLeadMin, s.CoolOffMin, s.StrictCoolOffMin, s.LimitsNextDay = 0, 0, 0, false
+		if on {
+			d := DefaultSettings()
+			s.ProtectLeadMin, s.CoolOffMin, s.StrictCoolOffMin, s.LimitsNextDay = d.ProtectLeadMin, d.CoolOffMin, d.StrictCoolOffMin, true
+		}
+	}
+	switch l {
+	case LevelNone:
+		s.ChallengeLen, s.RequireReason, s.RequirePassword = 0, false, false
+		waits(false)
+	case LevelWait:
+		s.ChallengeLen, s.RequireReason = 0, false
+		waits(true)
+	case LevelStrict:
+		s.ChallengeLen, s.ChallengeMaxLen, s.RequireReason, s.RequirePassword = StrictChallengeLen, StrictChallengeMaxLen, false, true
+		waits(true)
+	}
+}
+
+// LevelKeys are the settings level l sets (as their JSON keys).
+func LevelKeys(l string) []string {
+	waits := []string{"protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day"}
+	switch l {
+	case LevelNone:
+		return append([]string{"challenge_len", "require_reason", "require_password"}, waits...)
+	case LevelWait:
+		return append([]string{"challenge_len", "require_reason"}, waits...)
+	case LevelStrict:
+		return append([]string{"challenge_len", "challenge_max_len", "require_reason", "require_password"}, waits...)
+	}
+	return nil
+}
+
+// Fits reports whether s is set as level l would set it (Strict needs a
+// password too; any settings fit Custom).
+func (s Settings) Fits(l string) bool {
+	t := s
+	t.applyLevel(l)
+	same := t.ChallengeLen == s.ChallengeLen && t.ChallengeMaxLen == s.ChallengeMaxLen &&
+		t.RequireReason == s.RequireReason && t.ProtectLeadMin == s.ProtectLeadMin && t.CoolOffMin == s.CoolOffMin &&
+		t.StrictCoolOffMin == s.StrictCoolOffMin && t.LimitsNextDay == s.LimitsNextDay
+	switch l {
+	case LevelNone:
+		return same && !(s.RequirePassword && s.Password != "")
+	case LevelStrict:
+		return same && s.RequirePassword && s.Password != ""
+	}
+	return same
+}
+
+// UnlockWait is how long an unlock counts down before it can be
+// confirmed.
+func (s Settings) UnlockWait() time.Duration {
+	if s.ProtectionLevel == LevelWait || s.ProtectionLevel == LevelCustom {
+		return time.Duration(s.WaitSec) * time.Second
+	}
+	return 0
 }

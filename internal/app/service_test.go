@@ -57,14 +57,17 @@ func newEnv(t *testing.T) *env {
 }
 
 // relax sets the protection as it was before it could be tuned (no
-// characters to type, no reason, no waits): only the tests of those set
-// them.
+// countdown, no characters to type, no reason, no waits): only the tests
+// of those set them. It is a loosening: it is set as a restore would.
 func relax(t *testing.T, s *Service) {
 	t.Helper()
 	set := s.Settings()
+	set.ProtectionLevel, set.WaitSec = model.LevelCustom, 0
 	set.ChallengeLen, set.RequireReason, set.ProtectLeadMin, set.CoolOffMin, set.StrictCoolOffMin = 0, false, 0, 0, 0
 	set.LimitsNextDay = false
-	if err := s.SaveSettings(set, ""); err != nil {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
+	if err := s.applySettings(set); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -79,6 +82,11 @@ func (e *env) unlockFor(t *testing.T, a Action) string {
 func unlockService(t *testing.T, s *Service, a Action) string {
 	t.Helper()
 	ch := s.NewChallenge(a)
+	if ch.Wait > 0 { // the countdown over, as if waited for
+		s.unlock.mu.Lock()
+		s.unlock.started = s.unlock.started.Add(-ch.Wait)
+		s.unlock.mu.Unlock()
+	}
 	tok, err := s.Unlock(a, "", ch.Text, s.Settings().Password, "a good enough reason for it")
 	if err != nil {
 		t.Fatal(err)

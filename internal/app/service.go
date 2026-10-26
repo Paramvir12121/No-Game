@@ -736,8 +736,10 @@ func (s *Service) Settings() model.Settings {
 // loosens the protection or blocking needs an unlock and waits (a pending
 // change, see protection.go); the rest applies now, and a *Queued error
 // says what waits:
-//   - the password changed or removed, or no longer asked for:
-//     StrictCoolOffMin;
+//   - the password changed or removed, or no longer asked for, a lower
+//     level (ProtectionLevel), a shorter countdown, or a looser setting of
+//     the protection: StrictCoolOffMin (and the level and the protection's
+//     settings not at all while a strict block is protected);
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
@@ -748,17 +750,20 @@ func (s *Service) Settings() model.Settings {
 // Flow's timer changes at once: the UI counts FlowChangeWaitSec down
 // before it saves the change, and that is its only check.
 //
-// Setting a password for the first time turns on asking for it. The
-// tuning of all this (lead, waits, the set's length, the reason) changes
-// freely for now, to try it out.
+// Setting a password for the first time turns on asking for it. Strict
+// needs a password (ErrNeedPassword); going to it drops a password change
+// waiting.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
-	st.Sanitize()
-	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
 	if old.Password == "" && st.Password != "" {
 		st.RequirePassword = true
+	}
+	st.Sanitize()
+	st.NeverSites = normalizeSites(st.NeverSites)
+	if err := needPassword(old, st); err != nil {
+		return err
 	}
 	now := s.now()
 	// The waits are the ones in force when the change is asked for: a save
@@ -772,19 +777,28 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		key, label string
 		wait       time.Duration
 		action     Action
+		with       []string // settings kept as they are with it (what a level sets)
 	}
 	var loose []change
 	add := func(key, label string, wait time.Duration, a Action) {
-		loose = append(loose, change{key, label, wait, a})
+		loose = append(loose, change{key: key, label: label, wait: wait, action: a})
 	}
 	protect := time.Duration(old.StrictCoolOffMin) * time.Minute
+	strictNow := s.strictProtected()
+	prot, covered := looserProtection(old, st)
+	if len(prot) > 0 && strictNow {
+		return ErrStrict
+	}
+	for _, c := range prot {
+		loose = append(loose, change{key: c.key, label: c.label, wait: protect, action: ActProtection, with: c.with})
+	}
 	switch {
 	case old.Password != "" && st.Password == "":
 		add("password", "Remove the password", protect, ActProtection)
 	case old.Password != "" && st.Password != old.Password:
 		add("password", "Change the password", protect, ActProtection)
 	}
-	if old.RequirePassword && !st.RequirePassword && st.Password != "" {
+	if stopsAskingPassword(old, st) && !covered["require_password"] {
 		add("require_password", "Stop asking for the password", protect, ActProtection)
 	}
 	if !old.AllowOverrides && st.AllowOverrides {
@@ -802,7 +816,6 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	}
 	// Flow's timer isn't checked here: a change to it counts down first
 	// (Settings.FlowChangeWaitSec, in the UI), then applies at once.
-	strictNow := s.strictProtected()
 	system := []struct {
 		key, label string
 		looser     bool
@@ -860,9 +873,12 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		if c.wait <= 0 {
 			continue
 		}
-		var err error
-		if nowSt, err = withSetting(nowSt, c.key, oldMap[c.key]); err != nil {
-			return err
+		// A level first: what the old one sets comes back with it.
+		for _, k := range append([]string{c.key}, c.with...) {
+			var err error
+			if nowSt, err = withSetting(nowSt, k, oldMap[k]); err != nil {
+				return err
+			}
 		}
 		waiting = append(waiting, c)
 	}
@@ -871,6 +887,11 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		if string(newMap[key]) != string(oldMap[key]) {
 			s.dropPending(model.PendingSetting, 0, key)
 		}
+	}
+	// Strict asks for the password: a change waiting to take it away goes.
+	if st.ProtectionLevel == model.LevelStrict && old.ProtectionLevel != model.LevelStrict {
+		s.dropPending(model.PendingSetting, 0, "password")
+		s.dropPending(model.PendingSetting, 0, "require_password")
 	}
 	if err := s.applySettings(nowSt); err != nil {
 		return err

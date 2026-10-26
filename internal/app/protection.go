@@ -20,12 +20,14 @@ import (
 )
 
 // Loosening blocking takes effort, so that it is a decision rather than an
-// impulse:
+// impulse. How much is set by a level (Settings.ProtectionLevel: none,
+// Wait, Strict, or Custom for the settings one by one):
 //
-//   - An unlock: typing a random set of characters shown (no pasting), the
-//     password if one is asked for, and why. The set is longer for bigger
-//     steps and grows with each unlock that day; wrong passwords lock it
-//     for a while.
+//   - An unlock: a countdown (Settings.WaitSec, at Wait), typing a random
+//     set of characters shown (no pasting), the password if one is asked
+//     for, and why. The set is longer for bigger steps and grows with each
+//     unlock that day; wrong passwords lock it for a while. The countdown
+//     runs on the service's clock: the unlock is refused until it is over.
 //   - A protected window: a block is protected while it is on, paused, or
 //     about to start (Settings.ProtectLeadMin). Weakening a protected
 //     block, or the list it blocks, waits Settings.CoolOffMin: a pending
@@ -96,6 +98,18 @@ func (e *LockedError) Error() string {
 }
 func (e *LockedError) Is(target error) bool { return target == ErrLocked }
 
+// ErrTooSoon: an unlock was asked for before its countdown was over (a
+// *WaitError says until when).
+var ErrTooSoon = errors.New("the countdown isn't over yet")
+
+// WaitError says when an unlock's countdown is over.
+type WaitError struct{ Until time.Time }
+
+func (e *WaitError) Error() string {
+	return fmt.Sprintf("wait until the countdown is over (%s)", e.Until.Format("15:04:05"))
+}
+func (e *WaitError) Is(target error) bool { return target == ErrTooSoon }
+
 // ReasonError asks for a longer reason.
 type ReasonError struct{ MinWords int }
 
@@ -112,6 +126,10 @@ type Challenge struct {
 	MinWords    int
 	LockedUntil time.Time // wrong passwords: no unlocking until then
 	Today       int       // unlocks so far today (the set grows with them)
+	// Wait is the countdown before the unlock can be confirmed, over at
+	// Ready (the service's clock); 0 when there is none.
+	Wait  time.Duration
+	Ready time.Time
 }
 
 // challengeChars are what a set is made of: no look-alikes (0 O o, 1 l I).
@@ -131,6 +149,7 @@ type unlockState struct {
 	mu       sync.Mutex
 	text     string // the set shown
 	action   Action
+	started  time.Time // the countdown for action began (zero: none yet)
 	tokens   map[string]token
 	fails    int
 	lastFail time.Time
@@ -147,15 +166,21 @@ func passwordAsked(st model.Settings) bool { return st.RequirePassword && st.Pas
 
 // frictionOn reports whether loosening needs an unlock at all.
 func frictionOn(st model.Settings) bool {
-	return st.ChallengeLen > 0 || st.RequireReason || passwordAsked(st)
+	return st.ChallengeLen > 0 || st.RequireReason || passwordAsked(st) || st.UnlockWait() > 0
 }
 
 // FrictionOn reports whether loosening blocking needs an unlock.
 func (s *Service) FrictionOn() bool { return frictionOn(s.Settings()) }
 
-// NewChallenge makes a new set to type for action a (replacing one shown
-// before).
-func (s *Service) NewChallenge(a Action) Challenge {
+// NewChallenge starts an unlock for action a: its countdown, and a new set
+// to type (replacing one shown before).
+func (s *Service) NewChallenge(a Action) Challenge { return s.challenge(a, true) }
+
+// NewSet makes a new set to type for the unlock of a under way (a wrong
+// character was typed): its countdown goes on.
+func (s *Service) NewSet(a Action) Challenge { return s.challenge(a, false) }
+
+func (s *Service) challenge(a Action, restart bool) Challenge {
 	st := s.Settings()
 	n := s.unlocksToday()
 	c := Challenge{Action: a, Password: passwordAsked(st), Reason: st.RequireReason, MinWords: st.ReasonMinWords, Today: n}
@@ -169,7 +194,13 @@ func (s *Service) NewChallenge(a Action) Challenge {
 	}
 	u := &s.unlock
 	u.mu.Lock()
+	if restart || u.action != a || u.started.IsZero() {
+		u.started = s.now()
+	}
 	u.text, u.action = c.Text, a
+	if c.Wait = st.UnlockWait(); c.Wait > 0 {
+		c.Ready = u.started.Add(c.Wait)
+	}
 	c.LockedUntil = u.locked
 	u.mu.Unlock()
 	return c
@@ -188,10 +219,11 @@ func randomSet(n int) string {
 	return string(b)
 }
 
-// Unlock checks what was typed for the challenge last made for a (a new
-// set is made when it doesn't match), the password and the reason, and
-// returns a token that lets a be done for a couple of minutes. The unlock
-// is recorded, labelled label, with the reason.
+// Unlock checks that the countdown of the challenge last made for a is
+// over, what was typed for it (a new set is made when it doesn't match),
+// the password and the reason, and returns a token that lets a be done
+// for a couple of minutes. The unlock is recorded, labelled label, with
+// the reason.
 func (s *Service) Unlock(a Action, label, typed, password, reason string) (string, error) {
 	st := s.Settings()
 	now := s.now()
@@ -202,10 +234,18 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 		u.mu.Unlock()
 		return "", &LockedError{Until: until}
 	}
-	text, action := u.text, u.action
+	text, action, started := u.text, u.action, u.started
 	u.mu.Unlock()
+	if w := st.UnlockWait(); w > 0 {
+		if action != a || started.IsZero() { // no countdown for a yet
+			return "", &WaitError{Until: s.NewChallenge(a).Ready}
+		}
+		if ready := started.Add(w); now.Before(ready) {
+			return "", &WaitError{Until: ready}
+		}
+	}
 	if st.ChallengeLen > 0 && (action != a || text == "" || strings.Join(strings.Fields(typed), "") != text) {
-		s.NewChallenge(a)
+		s.NewSet(a)
 		return "", ErrMistyped
 	}
 	if passwordAsked(st) && password != st.Password {
@@ -232,7 +272,7 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 	rand.Read(tok)
 	id := hex.EncodeToString(tok)
 	u.mu.Lock()
-	u.fails, u.text = 0, ""
+	u.fails, u.text, u.started = 0, "", time.Time{}
 	if u.tokens == nil {
 		u.tokens = map[string]token{}
 	}
@@ -283,6 +323,197 @@ func (s *Service) unlocksToday() int {
 
 // Unlocks returns the unlocks since from, newest first.
 func (s *Service) Unlocks(from time.Time) ([]model.Unlock, error) { return s.st.UnlocksSince(from) }
+
+// ---------------------------------------------------------------- the level
+
+// ErrNeedPassword: Strict asks for the password, so it needs one set.
+var ErrNeedPassword = errors.New("Strict asks for the password, so one has to be set")
+
+// LevelLabel names a level, for people.
+func LevelLabel(l string) string {
+	switch l {
+	case model.LevelNone:
+		return "No restriction"
+	case model.LevelWait:
+		return "Wait"
+	case model.LevelStrict:
+		return "Strict"
+	}
+	return "Custom"
+}
+
+// levelRank orders the levels set by the slider: higher is harder.
+var levelRank = map[string]int{model.LevelNone: 0, model.LevelWait: 1, model.LevelStrict: 2}
+
+// protectionChange is a change that loosens the protection itself: it
+// needs an unlock and waits StrictCoolOffMin (see SaveSettings). with are
+// settings it brings with it, kept as they are until it is made: what its
+// level sets.
+type protectionChange struct {
+	key, label string
+	with       []string
+}
+
+// looserProtection says what in st loosens old's protection: a lower
+// level as one change (what it sets and its countdown going with it), and
+// each of its settings made looser on its own, the countdown included.
+// Asking for the password is SaveSettings' (it has its own label).
+// covered are the settings a new level brings: with it at once when it is
+// higher, with its change when lower.
+func looserProtection(old, st model.Settings) (out []protectionChange, covered map[string]bool) {
+	covered = map[string]bool{}
+	if l := st.ProtectionLevel; l != old.ProtectionLevel {
+		with := append(model.LevelKeys(l), "wait_sec")
+		for _, k := range with {
+			covered[k] = true
+		}
+		if levelDown(old, st) {
+			c := protectionChange{key: "protection_level", label: "Lower the restriction to " + LevelLabel(l), with: with}
+			if _, ok := levelRank[old.ProtectionLevel]; !ok {
+				c.label = "Set the restriction to " + LevelLabel(l)
+			}
+			out = append(out, c)
+		}
+	}
+	words := func(n int, one, many string) string {
+		if n == 1 {
+			return "1 " + one
+		}
+		return fmt.Sprintf("%d %s", n, many)
+	}
+	knobs := []struct {
+		key, label string
+		looser     bool
+	}{
+		{"challenge_len", "Unlocking: " + words(st.ChallengeLen, "character", "characters") + " to type at first",
+			st.ChallengeLen < old.ChallengeLen},
+		{"challenge_max_len", "Unlocking: up to " + words(st.ChallengeMaxLen, "character", "characters") + " to type",
+			st.ChallengeMaxLen < old.ChallengeMaxLen},
+		{"require_reason", "Unlocking: don't ask why", old.RequireReason && !st.RequireReason},
+		{"reason_min_words", "Unlocking: why in " + words(st.ReasonMinWords, "word", "words"),
+			st.RequireReason && st.ReasonMinWords < old.ReasonMinWords},
+		{"wait_sec", "Unlocking: " + countdownText(st.UnlockWait()), // a new level: levelDown's
+			st.ProtectionLevel == old.ProtectionLevel && st.UnlockWait() < old.UnlockWait()},
+		{"protect_lead_min", fmt.Sprintf("Protect blocks %d minutes before they start", st.ProtectLeadMin),
+			st.ProtectLeadMin < old.ProtectLeadMin},
+		{"cool_off_min", fmt.Sprintf("Weakening a protected block waits %d minutes", st.CoolOffMin), st.CoolOffMin < old.CoolOffMin},
+		{"strict_cool_off_min", fmt.Sprintf("Strict blocks and the protection wait %d minutes", st.StrictCoolOffMin),
+			st.StrictCoolOffMin < old.StrictCoolOffMin},
+		{"limits_next_day", "Looser limits apply at once", old.LimitsNextDay && !st.LimitsNextDay},
+		{"clock_guard", "Stop guarding against clock changes", old.ClockGuard && !st.ClockGuard},
+	}
+	for _, k := range knobs {
+		if k.looser && !covered[k.key] {
+			out = append(out, protectionChange{key: k.key, label: k.label})
+		}
+	}
+	return out, covered
+}
+
+// levelDown reports whether st's level is lower than old's: down the
+// slider, or (to or from Custom) setting something looser, the countdown
+// included (Strict has none: the characters and the password are more).
+func levelDown(old, st model.Settings) bool {
+	ro, okOld := levelRank[old.ProtectionLevel]
+	rn, okNew := levelRank[st.ProtectionLevel]
+	if okOld && okNew {
+		return rn < ro
+	}
+	if st.ProtectionLevel != model.LevelStrict && st.UnlockWait() < old.UnlockWait() {
+		return true
+	}
+	for _, k := range model.LevelKeys(st.ProtectionLevel) {
+		if keyLooser(k, old, st) {
+			return true
+		}
+	}
+	return false
+}
+
+// keyLooser reports whether st sets the level setting k looser than old.
+func keyLooser(k string, old, st model.Settings) bool {
+	switch k {
+	case "challenge_len":
+		return st.ChallengeLen < old.ChallengeLen
+	case "challenge_max_len":
+		return st.ChallengeMaxLen < old.ChallengeMaxLen
+	case "require_reason":
+		return old.RequireReason && !st.RequireReason
+	case "require_password":
+		return passwordAsked(old) && !passwordAsked(st)
+	case "protect_lead_min":
+		return st.ProtectLeadMin < old.ProtectLeadMin
+	case "cool_off_min":
+		return st.CoolOffMin < old.CoolOffMin
+	case "strict_cool_off_min":
+		return st.StrictCoolOffMin < old.StrictCoolOffMin
+	case "limits_next_day":
+		return old.LimitsNextDay && !st.LimitsNextDay
+	}
+	return false
+}
+
+// countdownText says how long an unlock counts down.
+func countdownText(d time.Duration) string {
+	switch {
+	case d <= 0:
+		return "no countdown"
+	case d < time.Minute:
+		return fmt.Sprintf("a countdown of %d s", int(d.Seconds()))
+	case d%time.Minute == 0:
+		return fmt.Sprintf("a countdown of %d min", int(d.Minutes()))
+	}
+	return fmt.Sprintf("a countdown of %d min %d s", int(d.Minutes()), int(d.Seconds())%60)
+}
+
+// ProtectionCost is what saving the protection st has would take now.
+type ProtectionCost struct {
+	Unlock bool      // an unlock first (of the protection there is now)
+	Due    time.Time // it waits until then; zero: it is made at once
+	Err    error     // it can't be made now (ErrStrict, ErrNeedPassword)
+}
+
+// CostOf says what saving st would take, as far as the protection goes
+// (the level, its countdown and settings, asking for the password), so
+// the UI can say so before it is asked for.
+func (s *Service) CostOf(st model.Settings) ProtectionCost {
+	old := s.Settings()
+	if old.Password == "" && st.Password != "" {
+		st.RequirePassword = true
+	}
+	st.Sanitize()
+	if err := needPassword(old, st); err != nil {
+		return ProtectionCost{Err: err}
+	}
+	prot, covered := looserProtection(old, st)
+	if len(prot) == 0 && !(stopsAskingPassword(old, st) && !covered["require_password"]) {
+		return ProtectionCost{}
+	}
+	if len(prot) > 0 && s.strictProtected() {
+		return ProtectionCost{Err: ErrStrict}
+	}
+	c := ProtectionCost{Unlock: frictionOn(old)}
+	if d := time.Duration(old.StrictCoolOffMin) * time.Minute; d > 0 {
+		c.Due = s.now().Add(d)
+	}
+	return c
+}
+
+// needPassword refuses Strict with no password: going to it, or taking
+// the password away at it.
+func needPassword(old, st model.Settings) error {
+	if st.ProtectionLevel == model.LevelStrict && st.Password == "" &&
+		(old.ProtectionLevel != model.LevelStrict || old.Password != "") {
+		return ErrNeedPassword
+	}
+	return nil
+}
+
+// stopsAskingPassword reports whether st no longer asks for the password
+// old asks for (it is still set).
+func stopsAskingPassword(old, st model.Settings) bool {
+	return old.RequirePassword && !st.RequirePassword && st.Password != ""
+}
 
 // ---------------------------------------------------------------- the protected window
 
@@ -544,6 +775,9 @@ func (s *Service) heldByStrict(p model.PendingChange) bool {
 var heldSettings = map[string]bool{
 	"autostart": true, "watchdog": true, "poll_seconds": true,
 	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true,
+	"protection_level": true, "wait_sec": true, "challenge_len": true, "challenge_max_len": true,
+	"require_reason": true, "reason_min_words": true, "protect_lead_min": true, "cool_off_min": true,
+	"strict_cool_off_min": true, "limits_next_day": true, "clock_guard": true,
 }
 
 // applyPending makes a change, with no more checks: they were made when it

@@ -17,9 +17,10 @@ import (
 )
 
 // Loosening blocking asks for an unlock (see internal/app/protection.go):
-// the characters shown typed in (no pasting), the password if one is
-// asked for, and why. The service checks it all and returns a token for
-// the action, which is then done again with it.
+// a countdown (Wait), the characters shown typed in (no pasting), the
+// password if one is asked for, and why, as the restriction level says.
+// The service checks it all, the countdown on its own clock, and returns a
+// token for the action, which is then done again with it.
 
 // noPasteEntry is a text field that can't be pasted into: what is asked
 // for must be typed.
@@ -62,13 +63,24 @@ func (e *noPasteEntry) TypedKey(k *fyne.KeyEvent) {
 // unlock is needed, asks for one and runs fn again with its token. A
 // change that then waits is said so; another error is shown.
 func withUnlock(w fyne.Window, svc *app.Service, title string, fn func(token string) error) {
+	withUnlockThen(w, svc, title, fn, func() {})
+}
+
+// withUnlockThen is withUnlock, calling after once it is over: done,
+// refused, or the unlock not given.
+func withUnlockThen(w fyne.Window, svc *app.Service, title string, fn func(token string) error, after func()) {
 	err := fn("")
 	var need *app.NeedUnlock
 	if !errors.As(err, &need) {
 		showErr(w, err)
+		after()
 		return
 	}
-	showUnlock(w, svc, need.Action, title, func(tok string) { showErr(w, fn(tok)) })
+	d := showUnlock(w, svc, need.Action, title, func(tok string) {
+		showErr(w, fn(tok))
+		after()
+	})
+	d.onClose = after
 }
 
 // errKeepOpen keeps a checked form open, saying nothing: an unlock is
@@ -105,6 +117,10 @@ type unlockDialog struct {
 	reason    *keyEntry
 	m         *modal
 	resetting bool
+	wait      *widget.Label // the countdown, at Wait
+	waitLeft  int           // its seconds left, as counted here (the service has the last word)
+	confirm   *widget.Button
+	onClose   func() // the unlock not given: dismissed, or not confirmed after the password
 }
 
 // showUnlock asks for an unlock for action a (title says what it is for),
@@ -112,14 +128,29 @@ type unlockDialog struct {
 func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, done func(tok string)) *unlockDialog {
 	d := &unlockDialog{svc: svc, action: a}
 	d.ch = svc.NewChallenge(a)
-	if d.ch.Password {
+	closed := func() {
+		if d.onClose != nil {
+			d.onClose()
+		}
+	}
+	if d.ch.Password && d.ch.Wait == 0 {
 		// With the password given, a moment to think it over: asked again
-		// after confirmWait, and nothing happens unless it is confirmed.
+		// after confirmWait, and nothing happens unless it is confirmed. A
+		// countdown has given it already.
 		goOn := done
-		done = func(tok string) { confirmAfterWait(w, title, func() { goOn(tok) }) }
+		done = func(tok string) { confirmAfterWait(w, title, func() { goOn(tok) }, closed) }
 	}
 	var items []fyne.CanvasObject
 	intro := "This loosens blocking. "
+	if d.ch.Wait > 0 {
+		intro += "Take a moment over it: you can confirm once the countdown is over."
+		if d.ch.Password {
+			intro += " Then give the password."
+		}
+		if d.ch.Text != "" {
+			intro += " "
+		}
+	}
 	if d.ch.Text != "" {
 		intro += "Type the characters below to go on (the spaces don't matter). Pasting is off, and a wrong " +
 			"character brings a new set."
@@ -154,12 +185,23 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 	if len(form) > 0 {
 		items = append(items, widget.NewForm(form...))
 	}
+	if d.ch.Wait > 0 {
+		d.wait = widget.NewLabelWithStyle("", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
+		items = append(items, d.wait)
+	}
 	var tok string
-	d.m = newModal(title, "Unlock", "Cancel", container.NewVBox(items...), func(ok bool) {
+	confirm := "Unlock"
+	if d.ch.Text == "" && d.ch.Wait > 0 {
+		confirm = "Confirm"
+	}
+	d.m = newModal(title, confirm, "Cancel", container.NewVBox(items...), func(ok bool) {
 		if ok {
 			done(tok)
+		} else {
+			closed()
 		}
 	}, w)
+	d.confirm = d.m.buttons.Objects[len(d.m.buttons.Objects)-1].(*widget.Button)
 	d.m.check = func() error {
 		var typed, pw, reason string
 		if d.typed != nil {
@@ -172,7 +214,10 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 			reason = d.reason.Text
 		}
 		t, err := svc.Unlock(a, title, typed, pw, reason)
+		var early *app.WaitError
 		switch {
+		case errors.As(err, &early): // the service's clock: count on from it
+			d.countFrom(early.Until)
 		case errors.Is(err, app.ErrMistyped):
 			d.newSet()
 		case errors.Is(err, app.ErrPassword):
@@ -188,8 +233,40 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 	if d.ch.LockedUntil.After(svc.Now()) {
 		d.m.showError(&app.LockedError{Until: d.ch.LockedUntil})
 	}
+	if d.ch.Wait > 0 {
+		d.countFrom(d.ch.Ready)
+	}
 	d.m.Show()
 	return d
+}
+
+// countFrom counts down to ready (the service's clock), a second a tick,
+// with Confirm off until it is over.
+func (d *unlockDialog) countFrom(ready time.Time) {
+	running := d.waitLeft > 0
+	d.waitLeft = int((ready.Sub(d.svc.Now()) + time.Second - 1) / time.Second)
+	if !running {
+		d.tick()
+	}
+}
+
+func (d *unlockDialog) tick() {
+	if d.m.overlay != nil && !d.m.pop.Visible() {
+		return // dismissed meanwhile
+	}
+	if d.waitLeft > 0 {
+		d.wait.SetText("You can confirm in " + clock(time.Duration(d.waitLeft) * time.Second)[1:])
+		d.confirm.Disable()
+		d.waitLeft--
+		confirmTick(d.tick)
+		return
+	}
+	d.wait.SetText("You can confirm now.")
+	d.confirm.Enable()
+	if d.m.errText.Visible() && errors.Is(d.m.lastErr, app.ErrTooSoon) {
+		d.m.errText.Hide()
+		d.m.relayout()
+	}
 }
 
 // confirmWait is how long, after the password, before the change can be
@@ -203,10 +280,11 @@ var confirmTick = func(f func()) { time.AfterFunc(time.Second, func() { fyne.Do(
 var errNotYet = errors.New("take a few more seconds")
 
 // confirmAfterWait asks whether to go ahead with title, once confirmWait
-// has passed (Yes counts down until then); goOn runs only on Yes.
-func confirmAfterWait(w fyne.Window, title string, goOn func()) *modal {
+// has passed (Yes counts down until then); goOn runs only on Yes, no (if
+// set) on No.
+func confirmAfterWait(w fyne.Window, title string, goOn, no func()) *modal {
 	return countdown(w, title, "Take a moment before you go on. Do you really want to make this change?",
-		"Yes, go ahead", "No", "You can answer Yes in %d s.", confirmWait, goOn, nil)
+		"Yes, go ahead", "No", "You can answer Yes in %d s.", confirmWait, goOn, no)
 }
 
 // countdown is a dialog whose confirm button can be pressed (or Enter
@@ -289,9 +367,9 @@ func (d *unlockDialog) typing(s string) {
 	d.m.showError(errors.New("a wrong character: here is a new set"))
 }
 
-// newSet shows a new set to type, from the start.
+// newSet shows a new set to type, from the start (the countdown going on).
 func (d *unlockDialog) newSet() {
-	d.ch = d.svc.NewChallenge(d.action)
+	d.ch = d.svc.NewSet(d.action)
 	d.resetting = true
 	d.typed.SetText("")
 	d.resetting = false
