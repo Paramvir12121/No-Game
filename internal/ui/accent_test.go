@@ -199,8 +199,8 @@ func TestAccentFollowsBackground(t *testing.T) {
 	if !u.svc.Settings().AccentFollowsBackground {
 		t.Fatal("the setting saves at once")
 	}
-	if want, _ := u.svc.BackgroundAccent(); u.svc.Settings().AccentColor != want || want == model.DefaultAccent {
-		t.Fatalf("turned on: the background now (the dusk sky) is matched: %s", u.svc.Settings().AccentColor)
+	if u.svc.Settings().AccentColor != model.DefaultAccent {
+		t.Fatalf("turned on over the gradient: its colour, the default: %s", u.svc.Settings().AccentColor)
 	}
 	setBg(forest)
 	run()

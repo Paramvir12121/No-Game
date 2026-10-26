@@ -52,7 +52,7 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
-	keepAccent(t, svc)
+	testLook(t, svc)
 	if _, err := svc.QuickAdd("Read chapter 4 #french !2 ~3 today 9pm"); err != nil {
 		t.Fatal(err)
 	}
@@ -1161,13 +1161,16 @@ func relaxProtection(t *testing.T, svc *app.Service) {
 	}
 }
 
-// keepAccent makes a background a test changes leave the accent as it is:
-// its matching works off the UI thread. TestAccentFollowsBackground turns
-// it on again.
-func keepAccent(t *testing.T, svc *app.Service) {
+// testLook is how a test UI looks unless the test says otherwise: the
+// built-in gradient with no recent images (the photos No-Game comes with
+// are 2560 px: the race detector takes a while over each, in every test),
+// and a background the test changes leaves the accent as it is (its
+// matching works off the UI thread). Tests of those set them again.
+func testLook(t *testing.T, svc *app.Service) {
 	t.Helper()
 	st := svc.Settings()
 	st.AccentFollowsBackground = false
+	st.BackgroundImage, st.RecentBackgrounds = "", nil
 	if err := svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}

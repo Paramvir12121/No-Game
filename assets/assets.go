@@ -50,7 +50,9 @@ var (
 var Sounds embed.FS
 
 // Backgrounds holds the photos No-Game comes with (backgrounds/NAME.jpg),
-// credited in Settings > Attributions; see backgrounds/CREDITS.md.
+// credited in Settings > Attributions; see backgrounds/CREDITS.md. Each
+// has a small copy (backgrounds/thumbs/NAME.jpg, 192 px wide) for Settings'
+// recent images, so the photo itself needn't be read to show it there.
 //
-//go:embed backgrounds/*.jpg
+//go:embed backgrounds/*.jpg backgrounds/thumbs/*.jpg
 var Backgrounds embed.FS

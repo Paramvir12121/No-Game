@@ -34,7 +34,7 @@ func TestTodayPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
-	keepAccent(t, svc)
+	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1300, 860))

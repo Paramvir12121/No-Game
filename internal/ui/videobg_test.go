@@ -41,7 +41,7 @@ func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 		t.Fatal(err)
 	}
 	relaxProtection(t, svc)
-	keepAccent(t, svc)
+	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
 	u.music.setPlayer(newSilentPlayer())
@@ -455,5 +455,32 @@ func TestSixteenRecentBackgroundsWrap(t *testing.T) {
 	}
 	if right := last.X + thumbs[15].Size().Width; right > b.recent.Size().Width {
 		t.Fatalf("a thumbnail sticks out: %v of %v", right, b.recent.Size().Width)
+	}
+}
+
+// A photo No-Game comes with shows in the recent images from its small
+// copy, made already: its own (2560 px) isn't read for it.
+func TestBuiltinBackgroundThumbs(t *testing.T) {
+	a := test.NewTempApp(t)
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	dir := t.TempDir()
+	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := New(a, svc, assets.Icon, "test", nil)
+	for _, b := range app.BuiltinBackgrounds {
+		path := filepath.Join(dir, "backgrounds", b.Copy)
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		th := u.settings.bgs.makeThumb(path)
+		if th == nil || th.Bounds().Dx() != 2*thumbW || th.Bounds().Dy() < 2*thumbH-1 {
+			t.Fatalf("%s: thumb %v", b.File, th)
+		}
 	}
 }
