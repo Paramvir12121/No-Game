@@ -17,7 +17,8 @@ import (
 
 // gifDecoder plays an animated GIF: each frame is drawn onto the picture
 // so far, as the GIF's disposal methods say, then scaled to the frame
-// size asked for.
+// size asked for. The frames given out in the first round are kept (if
+// they fit in gifMaxKept), so the later rounds only copy them.
 type gifDecoder struct {
 	g      *gif.GIF
 	canvas *image.RGBA // the picture at full size
@@ -26,7 +27,16 @@ type gifDecoder struct {
 	i      int         // the next frame
 	at     time.Duration
 	total  time.Duration
+
+	kept     []*image.RGBA // the frames given out, in order, while keeping them
+	keep     bool          // they fit: keep them in the first round
+	keptAll  bool          // the first round is kept: later ones copy
+	keptTime []time.Duration
 }
+
+// gifMaxKept is how many bytes of frames a GIF may keep to play its later
+// rounds from.
+const gifMaxKept = 96 << 20
 
 // gifDelay is a frame's delay; browsers show 0 or 1 (hundredths) as 0.1 s.
 func gifDelay(d int) time.Duration {
@@ -147,6 +157,7 @@ func openGIF(path string, maxW, maxH int) (Decoder, error) {
 	}
 	d := &gifDecoder{g: g, canvas: image.NewRGBA(image.Rect(0, 0, cw, ch))}
 	d.w, d.h = fit(cw, ch, maxW, maxH)
+	d.keep = d.w*d.h*4*len(g.Image) <= gifMaxKept
 	for _, dl := range g.Delay {
 		d.total += gifDelay(dl)
 	}
@@ -156,6 +167,13 @@ func openGIF(path string, maxW, maxH int) (Decoder, error) {
 func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if d.i >= len(d.g.Image) {
 		return dst, 0, io.EOF
+	}
+	if d.keptAll { // a later round: a copy of the frame kept
+		out := frame(dst, d.w, d.h)
+		copy(out.Pix, d.kept[d.i].Pix)
+		at := d.keptTime[d.i]
+		d.i++
+		return out, at, nil
 	}
 	if d.i == 0 {
 		draw.Draw(d.canvas, d.canvas.Bounds(), image.Transparent, image.Point{}, draw.Src)
@@ -182,6 +200,11 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if d.i < len(d.g.Delay) {
 		d.at += gifDelay(d.g.Delay[d.i])
 	}
+	if d.keep && len(d.kept) == d.i {
+		k := image.NewRGBA(out.Rect)
+		copy(k.Pix, out.Pix)
+		d.kept, d.keptTime = append(d.kept, k), append(d.keptTime, at)
+	}
 	// Ready for the next frame.
 	switch disposal {
 	case gif.DisposalBackground:
@@ -194,6 +217,7 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 }
 
 func (d *gifDecoder) Rewind() error {
+	d.keptAll = d.keep && len(d.kept) == len(d.g.Image)
 	d.i, d.at = 0, 0
 	return nil
 }
