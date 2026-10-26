@@ -75,7 +75,7 @@ func TestRuleWarningsInTheListEditor(t *testing.T) {
 		t.Fatalf("the pattern works; warnings %q", w)
 	}
 	p.save()
-	if u.w.Canvas().Overlays().Top() != nil || p.dirty {
+	if dialogShown(u) != nil || p.dirty {
 		t.Fatal("saved without asking anything")
 	}
 	p.refresh()

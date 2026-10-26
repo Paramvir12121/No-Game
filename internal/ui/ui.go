@@ -67,6 +67,7 @@ type UI struct {
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
 	pageArea    *fyne.Container // holds the page shown
+	root        *fyne.Container // the window's content: backdrop, rail and page, Undo bar, tooltips, cursor shield
 	accentSave  accentSaver     // saves the accent colour chosen
 	pageLook    []look          // each page's look when last drawn
 	bg          *backdrop
@@ -174,10 +175,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.navs[0].setSelected(true)
 	u.bg = newBackdrop()
 	u.applyAppearance()
-	u.sheet = newSheetLayer(u.closeSheet)
-	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(u.pageArea, u.sheet.obj))
+	u.sheet = newSheetLayer(u)
+	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
 	shield = newCursorShield()
-	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield))
+	u.root = container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield)
+	u.w.SetContent(u.root)
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
@@ -415,7 +417,7 @@ func (u *UI) typedKey(e *fyne.KeyEvent) {
 		u.toggleFullScreen()
 	case fyne.KeyEscape:
 		switch {
-		case u.w.Canvas().Overlays().Top() != nil: // a dialog's own
+		case u.w.Canvas().Overlays().Top() != nil && u.w.Canvas().Overlays().Top() != u.sheet.obj: // a dialog's own
 		case u.sheetOpen(): // Block or Settings first, then full screen
 			u.closeSheet()
 		case u.w.FullScreen():

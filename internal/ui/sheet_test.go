@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 )
 
@@ -19,8 +20,8 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	open := func(i int) {
 		t.Helper()
 		u.showPage(i)
-		if u.current != i || u.under != pageTasks || !u.sheet.obj.Visible() || u.pageArea.Objects[0] != u.tasks.content() {
-			t.Fatalf("page %d over Tasks: current %d, under %d, shown %v", i, u.current, u.under, u.sheet.obj.Visible())
+		if u.current != i || u.under != pageTasks || !u.sheet.visible() || u.pageArea.Objects[0] != u.tasks.content() {
+			t.Fatalf("page %d over Tasks: current %d, under %d, shown %v", i, u.current, u.under, u.sheet.visible())
 		}
 		if !u.navs[i].selected || u.navs[pageTasks].selected {
 			t.Fatal("the rail marks the panel's button")
@@ -28,27 +29,27 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	}
 	closed := func(how string) {
 		t.Helper()
-		if u.current != pageTasks || u.sheet.obj.Visible() || !u.navs[pageTasks].selected || u.navs[pageSettings].selected {
-			t.Fatalf("%s: current %d, panel shown %v", how, u.current, u.sheet.obj.Visible())
+		if u.current != pageTasks || u.sheet.visible() || !u.navs[pageTasks].selected || u.navs[pageSettings].selected {
+			t.Fatalf("%s: current %d, panel shown %v", how, u.current, u.sheet.visible())
 		}
 	}
 
 	open(pageSettings)
-	panel := u.sheet.obj.Objects[1]
-	area := u.sheet.obj.Size()
+	panel := u.sheet.obj.Objects[2]
+	at, area := u.sheet.obj.Objects[1].Position(), u.pageArea.Size() // the backdrop, over the page area
 	if s, p := panel.Size(), panel.Position(); s.Width != sheetMaxW || s.Height != sheetMaxH ||
-		p.X != (area.Width-s.Width)/2 || p.Y != (area.Height-s.Height)/2 {
-		t.Fatalf("panel %v at %v in %v", s, p, area)
+		p.X != at.X+(area.Width-s.Width)/2 || p.Y != at.Y+(area.Height-s.Height)/2 || u.sheet.obj.Objects[1].Size() != area {
+		t.Fatalf("panel %v at %v in %v at %v", s, p, area, at)
 	}
 	test.Tap(deepFind[*sheetGuard](panel)[0]) // the panel's own background
-	if !u.sheet.obj.Visible() {
+	if !u.sheet.visible() {
 		t.Fatal("a click on the panel closes it")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	closed("Esc")
 
 	open(pageLists)
-	test.Tap(u.sheet.obj.Objects[0].(*scrim)) // beside the panel
+	test.Tap(u.sheet.scrim) // beside the panel
 	closed("a click beside it")
 
 	open(pageLists)
@@ -68,11 +69,11 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	// on the rail closes the panel and shows it.
 	open(pageLists)
 	u.showPage(pageSettings)
-	if u.current != pageSettings || u.under != pageTasks || u.sheet.obj.Objects[1] != u.sheet.panels[pageSettings] {
+	if u.current != pageSettings || u.under != pageTasks || u.sheet.obj.Objects[2] != u.sheet.panels[pageSettings] {
 		t.Fatal("Settings in place of Block, over Tasks")
 	}
 	u.showPage(pageNotes)
-	if u.current != pageNotes || u.sheet.obj.Visible() || u.pageArea.Objects[0] != u.notes.content() {
+	if u.current != pageNotes || u.sheet.visible() || u.pageArea.Objects[0] != u.notes.content() {
 		t.Fatal("a page on the rail closes the panel and shows")
 	}
 
@@ -82,9 +83,76 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	u.settings.tabs.SelectIndex(tabTimers)
 	u.settings.focus.SetText("50")
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
-	if u.current != pageSettings || u.w.Canvas().Overlays().Top() == nil {
+	if u.current != pageSettings || dialogShown(u) == nil {
 		t.Fatal("closing with a change not saved asks first")
 	}
 	test.Tap(dialogButton(t, u, "Discard"))
 	closed("Discard")
+}
+
+// The keyboard stays in the panel: Tab goes round its fields, never to
+// the page under it (Home's panels would take the arrow keys). The rail
+// still answers clicks and pointing through it, and the Undo bar and
+// tooltips show over it while it is open.
+func TestPanelKeepsTheKeyboardAndLetsTheRailThrough(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1400, 950))
+	u.showPage(pageSettings)
+	c := u.w.Canvas()
+	inPanel := func(o fyne.CanvasObject) bool {
+		for _, x := range deepFind[fyne.Focusable](u.settings.content()) {
+			if x.(fyne.CanvasObject) == o {
+				return true
+			}
+		}
+		return false
+	}
+	for i := 0; i < 40; i++ {
+		c.FocusNext()
+		if f := c.Focused(); f == nil || !inPanel(f.(fyne.CanvasObject)) {
+			t.Fatalf("Tab %d went to %T, out of the panel", i+1, f)
+		}
+	}
+	c.FocusPrevious()
+	if f := c.Focused(); f == nil || !inPanel(f.(fyne.CanvasObject)) {
+		t.Fatal("Shift+Tab went out of the panel")
+	}
+	if !holds(u.sheet.obj.Objects, u.tips.obj) || !holds(u.sheet.obj.Objects, u.toast.obj) || holds(u.root.Objects, u.tips.obj) {
+		t.Fatal("the tooltips and the Undo bar are over the panel while it is open")
+	}
+
+	// Pointing at a rail button through the strip lights it; a click goes.
+	tasks := u.navs[pageTasks]
+	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(tasks).AddXY(5, 5)
+	u.sheet.rail.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{AbsolutePosition: at}})
+	if u.sheet.rail.hot != tasks || u.sheet.rail.Cursor() != desktop.PointerCursor {
+		t.Fatal("the rail button pointed at isn't lit")
+	}
+	u.sheet.rail.Tapped(&fyne.PointEvent{AbsolutePosition: at})
+	if u.current != pageTasks || u.sheet.visible() || c.Overlays().Top() != nil {
+		t.Fatalf("a rail click through the strip: page %d, panel %v", u.current, u.sheet.visible())
+	}
+	if !holds(u.root.Objects, u.tips.obj) || !holds(u.root.Objects, u.toast.obj) || u.root.Objects[len(u.root.Objects)-1] != shield {
+		t.Fatal("the tooltips and the Undo bar are back over the window, under the cursor shield")
+	}
+}
+
+// dialogShown is the dialog on top of the window, if one is (not Block or
+// Settings' panel, an overlay too).
+func dialogShown(u *UI) fyne.CanvasObject {
+	if top := u.w.Canvas().Overlays().Top(); top != u.sheet.obj {
+		return top
+	}
+	return nil
+}
+
+// holds reports whether objs has o.
+func holds(objs []fyne.CanvasObject, o fyne.CanvasObject) bool {
+	for _, x := range objs {
+		if x == o {
+			return true
+		}
+	}
+	return false
 }

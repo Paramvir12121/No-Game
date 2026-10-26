@@ -305,7 +305,7 @@ func TestAccentPagesOutOfTheWindow(t *testing.T) {
 	u := newAccentUI(t)
 	u.showPage(pageSettings) // over Home: both are in the window
 	if len(u.pageArea.Objects) != 1 || u.pageArea.Objects[0] != u.dash.content() ||
-		len(u.sheet.obj.Objects) != 2 || !u.sheet.obj.Visible() {
+		len(u.sheet.obj.Objects) < 3 || !u.sheet.visible() {
 		t.Fatal("other pages are in the window")
 	}
 	test.Tap(u.settings.accent.swatches[4])

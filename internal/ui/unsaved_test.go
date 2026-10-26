@@ -65,7 +65,7 @@ func TestBlockListAsksBeforeLeaving(t *testing.T) {
 		t.Fatal(err)
 	}
 	u.lists.refresh() // what the lists' change event does
-	if !hasRule(p, "news.example") || !p.saveBtn.dirty || u.w.Canvas().Overlays().Top() != nil {
+	if !hasRule(p, "news.example") || !p.saveBtn.dirty || dialogShown(u) != nil {
 		t.Fatal("refreshing keeps the change, without asking")
 	}
 
