@@ -282,3 +282,64 @@ func TestNativeUnsupported(t *testing.T) {
 		t.Fatalf("missing: %v", err)
 	}
 }
+
+// On the graphics card (or, where there is none to decode with, as on a
+// virtual machine, on the processor after trying): the same frames,
+// colours and times, scaled down there too, and again after rewinding.
+func TestNativeOnTheGraphicsCard(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		w, h int
+	}{{"clip.mp4", 128, 72}, {"clip.mp4", 64, 36}, {"clip.wmv", 128, 72}} {
+		d, err := OpenWith(filepath.Join("testdata", c.name), Options{MaxW: c.w, MaxH: c.h, Hardware: true})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var gpu bool
+		d.(*mfDecoder).do(func() error { gpu = d.(*mfDecoder).st.gpu != nil; return nil })
+		ats := playAll(t, d, c.w, c.h)
+		t.Logf("%s at %d×%d: on the graphics card %v, frames at %v", c.name, c.w, c.h, gpu, ats)
+		if len(ats) != 10 {
+			t.Fatalf("%s: %d frames, want 10", c.name, len(ats))
+		}
+		if err := d.Rewind(); err != nil {
+			t.Fatal(err)
+		}
+		if again := playAll(t, d, c.w, c.h); len(again) != 10 || !near(again[0], 0, 30*time.Millisecond) {
+			t.Fatalf("%s after rewind: %v", c.name, again)
+		}
+		d.Close()
+	}
+}
+
+// A frame-rate cap (MinGap) skips the frames over it before they are
+// converted: the 10 fps clip at most every 150 ms gives every other frame.
+func TestNativeFrameRateCap(t *testing.T) {
+	for _, hw := range []bool{false, true} {
+		d, err := OpenWith(filepath.Join("testdata", "clip.mp4"), Options{MinGap: 150 * time.Millisecond, Hardware: hw})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for round := 0; round < 2; round++ {
+			ats := playAll(t, d, 128, 72)
+			// The last frame is given whatever the cap if Windows sends the
+			// end of the video with it.
+			n := len(ats)
+			if n == 6 && near(ats[5], 900*time.Millisecond, 30*time.Millisecond) {
+				n = 5
+			}
+			if n != 5 || !near(ats[0], 0, 30*time.Millisecond) {
+				t.Fatalf("hardware %v, round %d: frames at %v, want 5 from 0", hw, round, ats)
+			}
+			for i := 1; i < n; i++ {
+				if ats[i]-ats[i-1] < 150*time.Millisecond {
+					t.Fatalf("hardware %v: frames %v and %v closer than the cap", hw, ats[i-1], ats[i])
+				}
+			}
+			if err := d.Rewind(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		d.Close()
+	}
+}

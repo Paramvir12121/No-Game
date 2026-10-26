@@ -174,6 +174,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	}
 	u.navs[0].setSelected(true)
 	u.bg = newBackdrop()
+	u.bg.player.plays = func() videoPlay { return playFor(u.svc.Settings()) }
 	u.applyAppearance()
 	u.sheet = newSheetLayer(u)
 	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)

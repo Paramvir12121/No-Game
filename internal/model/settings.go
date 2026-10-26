@@ -112,6 +112,8 @@ type Settings struct {
 	BackgroundVideo   string   `json:"background_video"` // file in the data dir; "" = none
 	BackgroundShow    string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
 	VideoOnBattery    bool     `json:"video_on_battery"` // a background video plays on battery too
+	VideoQuality      string   `json:"video_quality"`    // VideoQualitySaver, VideoQualityBalanced or VideoQualityHigh
+	VideoHardware     bool     `json:"video_hardware"`   // a background video is decoded on the graphics card where it can be
 	BackgroundDim     int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
 	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
 	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
@@ -129,6 +131,14 @@ const (
 	MusicWhenFocus       = "focus"        // while a focus session runs
 	MusicWhenFocusBreaks = "focus_breaks" // while the timer runs, breaks included
 	MusicWhenAlways      = "always"       // the timer starts it; it plays on when the timer stops
+)
+
+// How much a background video may take (VideoQuality): the size and rate
+// of the frames shown.
+const (
+	VideoQualitySaver    = "saver"    // 960×540, 24 frames a second
+	VideoQualityBalanced = "balanced" // 1280×720, 30 frames a second
+	VideoQualityHigh     = "high"     // 1920×1080, 60 frames a second
 )
 
 // When the timer plays a background video (VideoWhen).
@@ -214,6 +224,8 @@ func DefaultSettings() Settings {
 		CheckUpdates:        true,
 
 		AccentFollowsBackground: true,
+		VideoQuality:            VideoQualityBalanced,
+		VideoHardware:           true,
 		FocusTakesTopTask:       true,
 		NextTaskOnDone:          true,
 	}
@@ -273,6 +285,11 @@ func (s *Settings) Sanitize() {
 	case VideoWhenNotFocus, VideoWhenFocus, VideoWhenFocusBreaks:
 	default:
 		s.VideoWhen = VideoWhenNotFocus
+	}
+	switch s.VideoQuality {
+	case VideoQualitySaver, VideoQualityBalanced, VideoQualityHigh:
+	default:
+		s.VideoQuality = VideoQualityBalanced
 	}
 	if s.BackgroundShow != BackgroundShowVideo || s.BackgroundVideo == "" {
 		s.BackgroundShow = BackgroundShowImage

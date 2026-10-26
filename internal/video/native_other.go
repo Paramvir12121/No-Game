@@ -8,6 +8,6 @@ import (
 )
 
 // openNative: other systems (and 32-bit Windows) have only GIF.
-func openNative(path string, _, _ int) (Decoder, error) {
+func openNative(path string, _ Options) (Decoder, error) {
 	return nil, fmt.Errorf("%s: %w", filepath.Base(path), ErrUnsupported)
 }

@@ -44,16 +44,37 @@ type Decoder interface {
 	Close() error
 }
 
+// Options are how a video is opened.
+type Options struct {
+	// Frames are scaled down (never up), keeping their shape, to fit
+	// within MaxW×MaxH (0: no limit).
+	MaxW, MaxH int
+	// MinGap skips a frame less than this after the last one given, before
+	// it is converted for the screen: a frame-rate cap that saves the work
+	// on frames that wouldn't be shown (0: every frame). GIFs ignore it:
+	// their frames cost little.
+	MinGap time.Duration
+	// Hardware decodes on the graphics card where Windows can, which takes
+	// far less of the processor (and power) for a big video; anything that
+	// doesn't work there is decoded on the processor instead.
+	Hardware bool
+}
+
 // Open opens a video whose frames are scaled down (never up), keeping
-// their shape, to fit within maxW×maxH.
+// their shape, to fit within maxW×maxH, decoded on the processor.
 func Open(path string, maxW, maxH int) (Decoder, error) {
+	return OpenWith(path, Options{MaxW: maxW, MaxH: maxH})
+}
+
+// OpenWith opens a video as o says.
+func OpenWith(path string, o Options) (Decoder, error) {
 	switch strings.ToLower(filepath.Ext(path)) {
 	case ".gif":
-		return openGIF(path, maxW, maxH)
+		return openGIF(path, o.MaxW, o.MaxH)
 	case "":
 		return nil, fmt.Errorf("%s: %w", filepath.Base(path), ErrUnsupported)
 	}
-	return openNative(path, maxW, maxH)
+	return openNative(path, o)
 }
 
 // Poster is a video's first frame, scaled to fit within maxW×maxH: what
