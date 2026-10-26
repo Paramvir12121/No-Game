@@ -7,7 +7,6 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
-	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
 	"nogame/internal/model"
@@ -30,8 +29,7 @@ func setLevel(t *testing.T, u *UI, l string, f func(*model.Settings)) {
 // The slider over the Settings tabs: raising the level is made as it is
 // let go; Strict with no password asks for one first; the line under it
 // says what moving costs before it is let go; lowering asks for the
-// level's unlock, then waits, a faint handle on its stop with Cancel
-// beneath.
+// level's unlock, then is made at once.
 func TestRestrictionSlider(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -57,28 +55,18 @@ func TestRestrictionSlider(t *testing.T) {
 	// Dragged to Wait: what it would cost.
 	w := r.slider.Size().Width
 	r.slider.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(w/2, 15)}})
-	if !strings.HasPrefix(r.say.Text, "Lowering it to Wait needs the characters and the password now, then takes effect on ") {
+	if !strings.HasPrefix(r.say.Text, "Lowering it to Wait needs the characters and the password, then is made at once.") {
 		t.Fatalf("dragged to Wait: %q", r.say.Text)
 	}
 	r.slider.DragEnd()
 	answerUnlock(t, u, "1234")
-	if u.svc.Settings().ProtectionLevel != model.LevelStrict || r.slider.stop != 2 || r.slider.ghost != 1 {
-		t.Fatalf("lowered: level %q, stop %d, ghost %d", u.svc.Settings().ProtectionLevel, r.slider.stop, r.slider.ghost)
-	}
-	if got := labelsText(r.waiting); !strings.HasPrefix(got, "Wait from ") {
-		t.Fatalf("waiting: %q", got)
+	if u.svc.Settings().ProtectionLevel != model.LevelWait || r.slider.stop != 1 || len(u.svc.PendingChanges()) != 0 {
+		t.Fatalf("lowered: level %q, stop %d, waiting %v", u.svc.Settings().ProtectionLevel, r.slider.stop, u.svc.PendingChanges())
 	}
 	if top := u.w.Canvas().Overlays().Top(); top != u.sheet.obj {
-		t.Fatal("no dialog says it waits: the strip does")
+		t.Fatal("nothing more is asked once it is unlocked")
 	}
-	for _, b := range deepFind[*widget.Button](r.waiting) {
-		if b.Text == "Cancel" {
-			test.Tap(b)
-		}
-	}
-	if len(u.svc.PendingChanges()) != 0 || r.slider.ghost != -1 || len(r.waiting.Objects) != 0 {
-		t.Fatal("cancelled")
-	}
+	setLevel(t, u, model.LevelStrict, nil)
 
 	// Dismissing the unlock leaves the level as it is.
 	r.slider.pick(0)

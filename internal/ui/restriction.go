@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"image/color"
 	"math"
-	"strings"
-	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -23,10 +21,9 @@ import (
 // hard loosening blocking is, on a slider of three stops (No restriction,
 // Wait, Strict) that applies as it is let go, with no Save. What it weighs
 // shows without a dialog: a line under it says what the level asks and,
-// while the handle is on another stop, what moving there costs; the track
-// is grey, amber or the accent (with a lock) by the level; and a lower
-// level waiting to take effect shows as a faint handle on its stop, with
-// when and Cancel beneath.
+// while the handle is on another stop, what moving there costs; and the
+// track is grey, amber or the accent (with a lock) by the level. A change
+// is made at once: lowering the level only asks for its unlock first.
 
 // levels are the slider's stops, in order.
 var levels = []string{model.LevelNone, model.LevelWait, model.LevelStrict}
@@ -64,8 +61,8 @@ func levelStop(st model.Settings) (stop int, custom bool) {
 }
 
 // restriction is the strip: the slider and the stops' names, the line
-// saying what it means, Wait's countdown and password, a password to set
-// for Strict, and the changes to it waiting.
+// saying what it means, Wait's countdown and password, and a password to
+// set for Strict.
 type restriction struct {
 	p       *settingsPage
 	obj     fyne.CanvasObject
@@ -79,8 +76,7 @@ type restriction struct {
 	askPw   *widget.Check
 	pwRow   *fyne.Container
 	pw      *noPasteEntry
-	pwFor   string // the level a password is being set for (Strict, or Wait's tick)
-	waiting *fyne.Container
+	pwFor   string          // the level a password is being set for (Strict, or Wait's tick)
 	rows    *fyne.Container // all of it, in the frosted panel
 	asking  bool            // a change is being made (an unlock asked for): the handle stays where it was let go
 	loading bool
@@ -145,54 +141,25 @@ func newRestriction(p *settingsPage) *restriction {
 	r.pwRow = container.NewBorder(nil, nil, widget.NewLabel("Password"), container.NewHBox(notNow, use), r.pw)
 	r.waitRow = container.NewBorder(nil, nil, widget.NewLabel("Countdown"),
 		container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), r.waitLbl), r.askPw), r.wait)
-	r.waiting = container.NewVBox()
 
 	heading := widget.NewLabelWithStyle("Change restriction", fyne.TextAlignLeading, headingStyle)
 	names := container.New(stopNames{}, r.names[0], r.names[1], r.names[2])
 	r.rows = container.NewVBox(
 		container.NewBorder(nil, nil, nil, r.tag, heading),
-		r.slider, names, r.say, r.waitRow, r.pwRow, r.waiting)
+		r.slider, names, r.say, r.waitRow, r.pwRow)
 	r.obj = glass(r.rows)
 	return r
 }
 
 func (r *restriction) svcSettings() model.Settings { return r.p.u.svc.Settings() }
 
-// refresh shows the level as it is, and what waits to change it.
+// refresh shows the level as it is.
 func (r *restriction) refresh() {
 	st := r.svcSettings()
 	stop, custom := levelStop(st)
 	if !r.asking && r.pwFor != model.LevelStrict {
 		r.slider.set(stop, custom)
 	}
-	r.slider.ghost = -1
-	r.waiting.Objects = nil
-	now := r.p.u.svc.Now()
-	for _, c := range r.p.u.svc.PendingChanges() {
-		if c.Kind != model.PendingSetting || !restrictionKeys[c.Key] {
-			continue
-		}
-		label := c.Label
-		if c.Key == "protection_level" {
-			l := strings.Trim(c.Payload, `"`)
-			for i, x := range levels {
-				if x == l {
-					r.slider.ghost = i
-				}
-			}
-			label = app.LevelLabel(l)
-		}
-		id := c.ID
-		text := widget.NewLabel(label + " from " + r.dayTime(c.DueAt, now))
-		text.Importance = widget.LowImportance
-		text.Truncation = fyne.TextTruncateEllipsis
-		cancel := widget.NewButtonWithIcon("Cancel", theme.CancelIcon(), func() {
-			showErr(r.p.u.w, r.p.u.svc.CancelPending(id))
-		})
-		cancel.Importance = widget.LowImportance
-		r.waiting.Add(container.NewBorder(nil, nil, widget.NewIcon(theme.HistoryIcon()), cancel, text))
-	}
-	r.slider.Refresh()
 	if custom {
 		r.tag.Show()
 	} else {
@@ -238,10 +205,6 @@ func (r *restriction) fit() {
 	}
 	r.rows.Refresh()
 }
-
-// restrictionKeys are the settings the strip sets: their changes waiting
-// show under it.
-var restrictionKeys = map[string]bool{"protection_level": true, "wait_sec": true, "require_password": true}
 
 // moved says what stop i means, or costs, as the handle comes to it.
 func (r *restriction) moved(i int) {
@@ -305,9 +268,8 @@ func (r *restriction) setPassword() {
 	})
 }
 
-// save makes a change to the protection, with the unlock it needs: one
-// that waits shows under the strip (no dialog), one made at once is
-// "Saved".
+// save makes a change to the restriction, with the unlock it needs, and
+// says "Saved".
 func (r *restriction) save(title string, change func(*model.Settings)) {
 	u := r.p.u
 	r.asking = true
@@ -316,12 +278,9 @@ func (r *restriction) save(title string, change func(*model.Settings)) {
 		st := u.svc.Settings() // as they are on each try
 		change(&st)
 		err := u.svc.SaveSettings(st, tok)
-		if err == nil || errors.Is(err, app.ErrQueued) {
+		if err == nil {
 			made = true
-			if err == nil {
-				r.p.saved.show()
-			}
-			return nil
+			r.p.saved.show()
 		}
 		return err
 	}, func() {
@@ -343,9 +302,6 @@ func (r *restriction) levelSays(l string) string {
 	st.Sanitize()
 	asks := levelAsks(st)
 	if l == cur.ProtectionLevel {
-		if d := cur.StrictCoolOffMin; d > 0 && l != model.LevelCustom {
-			asks += " Lowering it waits " + minutesText(d) + "."
-		}
 		return asks
 	}
 	if r.pwFor == model.LevelStrict && l == model.LevelStrict {
@@ -365,8 +321,9 @@ func (r *restriction) waitSays(sec int) string {
 	return r.costSays(cur, st, "", "A shorter countdown") + " " + levelAsks(st)
 }
 
-// costSays says what saving st costs from cur: down (its subject) needs
-// cur's unlock and waits; up is made at once (said only with up set).
+// costSays says what saving st costs from cur, all of it made at once:
+// down (its subject) needs cur's unlock first; up needs nothing (said
+// only with up set).
 func (r *restriction) costSays(cur, st model.Settings, up, down string) string {
 	c := r.p.u.svc.CostOf(st)
 	switch {
@@ -374,41 +331,14 @@ func (r *restriction) costSays(cur, st model.Settings, up, down string) string {
 		return "It can't be lowered while a strict block is on or about to start."
 	case errors.Is(c.Err, app.ErrNeedPassword):
 		return "Strict asks for the password: set one to use it."
-	case !c.Unlock && c.Due.IsZero():
+	case !c.Unlock:
 		if up == "" {
 			return ""
 		}
 		return up + " " + app.LevelLabel(st.ProtectionLevel) + " is made at once."
 	}
-	s := down
-	if c.Unlock {
-		s += " needs " + unlockAsks(cur) + " now, then"
-	}
-	if c.Due.IsZero() {
-		return s + " is made at once."
-	}
-	return s + " takes effect " + r.when(c.Due, r.p.u.svc.Now()) + "."
+	return down + " needs " + unlockAsks(cur) + ", then is made at once."
 }
-
-// when is t for people: at 15:04 today, else on Tue 15:04.
-func (r *restriction) when(t, now time.Time) string {
-	if sameDay(t, now) {
-		return "at " + r.dayTime(t, now)
-	}
-	return "on " + r.dayTime(t, now)
-}
-
-// dayTime is t as the clock shows it, with the day when not now's: 15:04,
-// or Tue 15:04.
-func (r *restriction) dayTime(t, now time.Time) string {
-	h12 := r.svcSettings().Clock12h
-	if sameDay(t, now) {
-		return hhmm(t, h12)
-	}
-	return t.Format("Mon") + " " + hhmm(t, h12)
-}
-
-func sameDay(a, b time.Time) bool { return a.YearDay() == b.YearDay() && a.Year() == b.Year() }
 
 // levelAsks says what loosening blocking asks for at st.
 func levelAsks(st model.Settings) string {
@@ -453,19 +383,6 @@ func waitText(sec int) string {
 		return fmt.Sprintf("%d min", sec/60)
 	}
 	return fmt.Sprintf("%d min %d s", sec/60, sec%60)
-}
-
-// minutesText is a wait of m minutes, for people.
-func minutesText(m int) string {
-	switch {
-	case m == 24*60:
-		return "a day"
-	case m%(24*60) == 0:
-		return fmt.Sprintf("%d days", m/(24*60))
-	case m%60 == 0:
-		return fmt.Sprintf("%d h", m/60)
-	}
-	return fmt.Sprintf("%d min", m)
 }
 
 // nearestStep is the Wait slider's step nearest sec.
@@ -524,16 +441,15 @@ const (
 )
 
 // levelSlider is the restriction level's slider: three stops on a track
-// in the level's colour up to the handle; the handle on the level's stop
-// (hollow for Custom, on the stop nearest), with a lock at Strict; and a
-// faint handle on the stop of a lower level waiting. Dragged, clicked, or
+// in the level's colour up to the handle, and the handle on the level's
+// stop (hollow for Custom, on the stop nearest), with a lock at Strict.
+// Dragged, clicked, or
 // moved with the arrow keys, it says where it is let go (onPick), and
 // which stop it is nearest as it is dragged (onMove).
 type levelSlider struct {
 	widget.BaseWidget
 	stop    int
 	custom  bool
-	ghost   int     // the stop a lower level waits at; -1 none
 	drag    float32 // the handle's place while dragged, 0–1; -1 not dragged
 	near    int     // the stop nearest it then
 	focused bool
@@ -549,7 +465,7 @@ var (
 )
 
 func newLevelSlider() *levelSlider {
-	s := &levelSlider{ghost: -1, drag: -1}
+	s := &levelSlider{drag: -1}
 	s.ExtendBaseWidget(s)
 	return s
 }
@@ -648,7 +564,7 @@ func (s *levelSlider) Cursor() desktop.Cursor { return desktop.PointerCursor }
 func (s *levelSlider) CreateRenderer() fyne.WidgetRenderer {
 	r := &levelSliderRenderer{s: s,
 		track: canvas.NewRectangle(color.Transparent), fill: canvas.NewRectangle(color.Transparent),
-		ring: canvas.NewCircle(color.Transparent), ghost: canvas.NewCircle(color.Transparent),
+		ring:   canvas.NewCircle(color.Transparent),
 		handle: canvas.NewCircle(color.Transparent),
 		lock:   canvas.NewImageFromResource(theme.NewColoredResource(iconLock, theme.ColorNameForegroundOnPrimary))}
 	r.track.CornerRadius, r.fill.CornerRadius = 3, 3
@@ -660,17 +576,17 @@ func (s *levelSlider) CreateRenderer() fyne.WidgetRenderer {
 	for _, d := range r.dots {
 		r.objs = append(r.objs, d)
 	}
-	r.objs = append(r.objs, r.ghost, r.ring, r.handle, r.lock)
+	r.objs = append(r.objs, r.ring, r.handle, r.lock)
 	return r
 }
 
 type levelSliderRenderer struct {
-	s                   *levelSlider
-	track, fill         *canvas.Rectangle
-	dots                []*canvas.Circle
-	ring, ghost, handle *canvas.Circle
-	lock                *canvas.Image
-	objs                []fyne.CanvasObject
+	s            *levelSlider
+	track, fill  *canvas.Rectangle
+	dots         []*canvas.Circle
+	ring, handle *canvas.Circle
+	lock         *canvas.Image
+	objs         []fyne.CanvasObject
 }
 
 func (r *levelSliderRenderer) MinSize() fyne.Size           { return fyne.NewSize(200, 2*sliderPad) }
@@ -692,9 +608,6 @@ func (r *levelSliderRenderer) Layout(size fyne.Size) {
 	r.fill.Resize(fyne.NewSize(at-sliderPad, 6))
 	for i, d := range r.dots {
 		circle(d, x(float32(i)/float32(len(levels)-1)), 4)
-	}
-	if g := r.s.ghost; g >= 0 {
-		circle(r.ghost, x(float32(g)/float32(len(levels)-1)), handleR)
 	}
 	circle(r.ring, at, sliderPad)
 	circle(r.handle, at, handleR)
@@ -720,11 +633,6 @@ func (r *levelSliderRenderer) Refresh() {
 	if s.custom && s.drag < 0 {
 		r.handle.FillColor = surface
 		r.handle.StrokeColor, r.handle.StrokeWidth = c, 2.5
-	}
-	r.ghost.Hidden = s.ghost < 0 || s.ghost == shown
-	if !r.ghost.Hidden {
-		r.ghost.FillColor = withAlpha(levelColor(s.ghost), 0x40)
-		r.ghost.StrokeColor, r.ghost.StrokeWidth = withAlpha(levelColor(s.ghost), 0xa0), 1.5
 	}
 	r.ring.Hidden = !s.focused
 	r.ring.FillColor = color.Transparent

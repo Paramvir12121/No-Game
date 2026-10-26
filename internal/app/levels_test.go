@@ -104,53 +104,66 @@ func TestLevelsAsk(t *testing.T) {
 	}
 }
 
-// Raising the level is made at once; lowering it takes an unlock of the
-// level there is and waits StrictCoolOffMin, all it sets going with it,
-// and can be cancelled. Raising it meanwhile cancels it.
-func TestLoweringTheLevelWaits(t *testing.T) {
+// Raising the level is made at once with no unlock; lowering it takes an
+// unlock of the level there is, then is made at once too, all it sets
+// going with it.
+func TestLoweringTheLevel(t *testing.T) {
 	e := newEnv(t)
 	tune(t, e, func(st *model.Settings) { st.Password = "1234" })
 	level(t, e, model.LevelStrict, nil)
 	st := e.s.Settings()
 	st.ProtectionLevel = model.LevelWait
-	cost := e.s.CostOf(st)
-	if !cost.Unlock || !cost.Due.Equal(e.now.Add(24*time.Hour)) || cost.Err != nil {
-		t.Fatalf("cost of Wait: %+v", cost)
+	if c := e.s.CostOf(st); !c.Unlock || c.Err != nil {
+		t.Fatalf("cost of Wait: %+v", c)
 	}
 	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
 		t.Fatalf("no unlock: %v", err)
 	}
-	err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection))
-	var q *Queued
-	if !errors.As(err, &q) || q.More != 0 || q.Label != "Lower the restriction to Wait" {
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
 		t.Fatalf("lowered: %v", err)
 	}
-	if now := e.s.Settings(); now.ProtectionLevel != model.LevelStrict || now.ChallengeLen != model.StrictChallengeLen {
-		t.Fatalf("Strict until it is due: %+v", now)
-	}
-	e.now = e.now.Add(24 * time.Hour)
-	e.s.applyDue(e.now)
 	got := e.s.Settings()
-	if got.ProtectionLevel != model.LevelWait || got.ChallengeLen != 0 || !got.RequirePassword {
-		t.Fatalf("Wait once due: %+v", got)
+	if got.ProtectionLevel != model.LevelWait || got.ChallengeLen != 0 || !got.RequirePassword || len(e.s.PendingChanges()) != 0 {
+		t.Fatalf("Wait at once: %+v, waiting %+v", got, e.s.PendingChanges())
 	}
-	// Down to No restriction, then back up: made at once, and the
-	// change waiting goes.
 	st = e.s.Settings()
 	st.ProtectionLevel = model.LevelNone
-	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); !errors.Is(err, ErrQueued) {
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
 		t.Fatalf("lowered to none: %v", err)
+	}
+	if got := e.s.Settings(); got.ProtectionLevel != model.LevelNone || got.RequirePassword || got.StrictCoolOffMin != 0 {
+		t.Fatalf("No restriction: %+v", got)
 	}
 	st = e.s.Settings()
 	st.ProtectionLevel = model.LevelStrict
-	if c := e.s.CostOf(st); c.Unlock || !c.Due.IsZero() {
+	if c := e.s.CostOf(st); c.Unlock {
 		t.Fatalf("raising costs %+v", c)
 	}
 	if err := e.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
-	if ps := e.s.PendingChanges(); len(ps) != 0 {
-		t.Fatalf("still waiting: %+v", ps)
+}
+
+// A change to the restriction waiting from before the levels changed at
+// once is made at the next check, its wait not over.
+func TestRestrictionWaitingFromBefore(t *testing.T) {
+	e := newEnv(t)
+	level(t, e, model.LevelStrict, func(st *model.Settings) { st.Password = "1234" })
+	if _, err := e.st.AddPending(model.PendingChange{Kind: model.PendingSetting, Key: "protection_level",
+		Label: "Lower the restriction to Wait", Payload: `"wait"`, CreatedAt: e.now, DueAt: e.now.Add(24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.AddPending(model.PendingChange{Kind: model.PendingSetting, Key: "password",
+		Label: "Change the password", Payload: `"5678"`, CreatedAt: e.now, DueAt: e.now.Add(24 * time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	e.s.reloadPending()
+	e.s.applyDue(e.now)
+	if got := e.s.Settings(); got.ProtectionLevel != model.LevelWait || got.Password != "1234" {
+		t.Fatalf("level %q, password %q", got.ProtectionLevel, got.Password)
+	}
+	if ps := e.s.PendingChanges(); len(ps) != 1 || ps[0].Key != "password" {
+		t.Fatalf("the password's change still waits: %+v", ps)
 	}
 }
 
@@ -165,7 +178,7 @@ func TestRaisingTheLevelBringsItsSettings(t *testing.T) {
 	}
 	st := e.s.Settings()
 	st.ProtectionLevel = model.LevelStrict
-	if c := e.s.CostOf(st); c.Unlock || !c.Due.IsZero() {
+	if c := e.s.CostOf(st); c.Unlock || c.Err != nil {
 		t.Fatalf("raising to Strict costs %+v", c)
 	}
 	if err := e.s.SaveSettings(st, ""); err != nil {
@@ -176,20 +189,22 @@ func TestRaisingTheLevelBringsItsSettings(t *testing.T) {
 	}
 }
 
-// At Wait a shorter countdown, or no more password, waits too.
-func TestShorterWaitWaits(t *testing.T) {
+// At Wait a shorter countdown, or no more password, takes an unlock and
+// is made at once; a longer one needs none.
+func TestShorterWait(t *testing.T) {
 	e := newEnv(t)
 	tune(t, e, func(st *model.Settings) { st.Password = "1234" })
 	level(t, e, model.LevelWait, func(st *model.Settings) { st.WaitSec, st.RequirePassword = 60, true })
 	st := e.s.Settings()
 	st.WaitSec, st.RequirePassword = 10, false
-	err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection))
-	var q *Queued
-	if !errors.As(err, &q) || q.More != 1 {
-		t.Fatalf("shorter and no password: %v", err)
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("shorter and no password, no unlock: %v", err)
 	}
-	if now := e.s.Settings(); now.WaitSec != 60 || !now.RequirePassword {
-		t.Fatalf("as it was until due: %+v", now)
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
+		t.Fatal(err)
+	}
+	if now := e.s.Settings(); now.WaitSec != 10 || now.RequirePassword {
+		t.Fatalf("made at once: %+v", now)
 	}
 	st = e.s.Settings()
 	st.WaitSec = 120
@@ -198,20 +213,21 @@ func TestShorterWaitWaits(t *testing.T) {
 	}
 }
 
-// Custom is the settings one by one: each made looser waits, and leaving
-// Wait for it keeps its countdown. The level isn't lowered while a strict
-// block is protected.
+// Custom is the settings one by one: one made looser takes an unlock and
+// is made at once, and leaving Wait for it keeps its countdown. The level
+// isn't lowered while a strict block is protected.
 func TestCustomLevel(t *testing.T) {
 	e := newEnv(t)
 	level(t, e, model.LevelWait, func(st *model.Settings) { st.WaitSec = 30 })
 	st := e.s.Settings()
 	st.ProtectionLevel, st.ChallengeLen, st.ProtectLeadMin = model.LevelCustom, 10, 30
-	err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection))
-	var q *Queued
-	if !errors.As(err, &q) || q.Label != "Protect blocks 30 minutes before they start" || q.More != 0 {
-		t.Fatalf("custom: %v", err)
+	if err := e.s.SaveSettings(st, ""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("a shorter protected window, no unlock: %v", err)
 	}
-	if now := e.s.Settings(); now.ProtectionLevel != model.LevelCustom || now.ChallengeLen != 10 || now.ProtectLeadMin != 60 || now.UnlockWait() != 30*time.Second {
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
+		t.Fatal(err)
+	}
+	if now := e.s.Settings(); now.ProtectionLevel != model.LevelCustom || now.ChallengeLen != 10 || now.ProtectLeadMin != 30 || now.UnlockWait() != 30*time.Second {
 		t.Fatalf("custom now: %+v", now)
 	}
 

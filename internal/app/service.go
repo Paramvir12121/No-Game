@@ -736,10 +736,10 @@ func (s *Service) Settings() model.Settings {
 // loosens the protection or blocking needs an unlock and waits (a pending
 // change, see protection.go); the rest applies now, and a *Queued error
 // says what waits:
-//   - the password changed or removed, or no longer asked for, a lower
-//     level (ProtectionLevel), a shorter countdown, or a looser setting of
-//     the protection: StrictCoolOffMin (and the level and the protection's
-//     settings not at all while a strict block is protected);
+//   - the password changed or removed: StrictCoolOffMin;
+//   - a looser restriction (a lower ProtectionLevel, a shorter countdown,
+//     the password no longer asked for, a looser setting of it): at once,
+//     with the unlock, and not at all while a strict block is protected;
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
@@ -777,29 +777,24 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		key, label string
 		wait       time.Duration
 		action     Action
-		with       []string // settings kept as they are with it (what a level sets)
 	}
 	var loose []change
 	add := func(key, label string, wait time.Duration, a Action) {
-		loose = append(loose, change{key: key, label: label, wait: wait, action: a})
+		loose = append(loose, change{key, label, wait, a})
 	}
 	protect := time.Duration(old.StrictCoolOffMin) * time.Minute
 	strictNow := s.strictProtected()
-	prot, covered := looserProtection(old, st)
-	if len(prot) > 0 && strictNow {
-		return ErrStrict
-	}
-	for _, c := range prot {
-		loose = append(loose, change{key: c.key, label: c.label, wait: protect, action: ActProtection, with: c.with})
+	if restrictionLoosened(old, st) {
+		if strictNow {
+			return ErrStrict
+		}
+		add("protection_level", "Loosen the restriction", 0, ActProtection) // at once, with the unlock
 	}
 	switch {
 	case old.Password != "" && st.Password == "":
 		add("password", "Remove the password", protect, ActProtection)
 	case old.Password != "" && st.Password != old.Password:
 		add("password", "Change the password", protect, ActProtection)
-	}
-	if stopsAskingPassword(old, st) && !covered["require_password"] {
-		add("require_password", "Stop asking for the password", protect, ActProtection)
 	}
 	if !old.AllowOverrides && st.AllowOverrides {
 		add("allow_overrides", "Allow pausing blocking", limitsDue, ActProtection)
@@ -873,12 +868,9 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		if c.wait <= 0 {
 			continue
 		}
-		// A level first: what the old one sets comes back with it.
-		for _, k := range append([]string{c.key}, c.with...) {
-			var err error
-			if nowSt, err = withSetting(nowSt, k, oldMap[k]); err != nil {
-				return err
-			}
+		var err error
+		if nowSt, err = withSetting(nowSt, c.key, oldMap[c.key]); err != nil {
+			return err
 		}
 		waiting = append(waiting, c)
 	}

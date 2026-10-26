@@ -242,11 +242,11 @@ func newSettingsPage(u *UI) *settingsPage {
 	unlockHelp := widget.NewLabel("What loosening blocking asks for is set by the restriction at the top of Settings. " +
 		"A block is protected while it is on, paused or about to start: weakening it, or its list, then waits before it " +
 		"takes effect, and can be cancelled until then. A strict block can't be weakened then, and at other times waits " +
-		"longer, as changing the password or lowering the restriction does.")
+		"longer, as changing the password does.")
 	unlockHelp.Wrapping = fyne.TextWrapWord
 	unlockHelp.Importance = widget.LowImportance
 	advancedHelp := widget.NewLabel("The restriction levels set these. Changing one makes the level Custom; making one " +
-		"looser takes an unlock and waits, as lowering the level does.")
+		"looser takes an unlock, as lowering the level does, and is made at once.")
 	advancedHelp.Wrapping = fyne.TextWrapWord
 	advancedHelp.Importance = widget.LowImportance
 	p.advanced = container.NewVBox(form(

@@ -33,7 +33,8 @@ import (
 //     block, or the list it blocks, waits Settings.CoolOffMin: a pending
 //     change, which can be cancelled until then. A strict block can't be
 //     weakened while protected, and outside it waits StrictCoolOffMin, as
-//     loosening the protection itself does.
+//     changing the password does. The level itself changes at once, with
+//     an unlock of the level there is to lower it.
 
 // Action is a kind of loosening, which an unlock is for.
 type Action string
@@ -345,70 +346,49 @@ func LevelLabel(l string) string {
 // levelRank orders the levels set by the slider: higher is harder.
 var levelRank = map[string]int{model.LevelNone: 0, model.LevelWait: 1, model.LevelStrict: 2}
 
-// protectionChange is a change that loosens the protection itself: it
-// needs an unlock and waits StrictCoolOffMin (see SaveSettings). with are
-// settings it brings with it, kept as they are until it is made: what its
-// level sets.
-type protectionChange struct {
-	key, label string
-	with       []string
-}
-
-// looserProtection says what in st loosens old's protection: a lower
-// level as one change (what it sets and its countdown going with it), and
-// each of its settings made looser on its own, the countdown included.
-// Asking for the password is SaveSettings' (it has its own label).
-// covered are the settings a new level brings: with it at once when it is
-// higher, with its change when lower.
-func looserProtection(old, st model.Settings) (out []protectionChange, covered map[string]bool) {
-	covered = map[string]bool{}
-	if l := st.ProtectionLevel; l != old.ProtectionLevel {
-		with := append(model.LevelKeys(l), "wait_sec")
-		for _, k := range with {
+// restrictionLoosened reports whether st loosens the restriction old has:
+// a lower level, or one of its settings made looser (the countdown, asking
+// for the password, the characters, the reason, the protected window and
+// waits, next-day limits, the clock guard). A new level brings what it
+// sets: one going up is no loosening for what it sets lower (Strict's 100
+// characters at most, after more at Custom).
+func restrictionLoosened(old, st model.Settings) bool {
+	covered := map[string]bool{}
+	if st.ProtectionLevel != old.ProtectionLevel {
+		if levelDown(old, st) {
+			return true
+		}
+		for _, k := range model.LevelKeys(st.ProtectionLevel) {
 			covered[k] = true
 		}
-		if levelDown(old, st) {
-			c := protectionChange{key: "protection_level", label: "Lower the restriction to " + LevelLabel(l), with: with}
-			if _, ok := levelRank[old.ProtectionLevel]; !ok {
-				c.label = "Set the restriction to " + LevelLabel(l)
-			}
-			out = append(out, c)
+	} else if st.UnlockWait() < old.UnlockWait() {
+		return true
+	}
+	if stopsAskingPassword(old, st) && !covered["require_password"] {
+		return true
+	}
+	for _, k := range restrictionKnobs {
+		if !covered[k] && keyLooser(k, old, st) {
+			return true
 		}
 	}
-	words := func(n int, one, many string) string {
-		if n == 1 {
-			return "1 " + one
-		}
-		return fmt.Sprintf("%d %s", n, many)
-	}
-	knobs := []struct {
-		key, label string
-		looser     bool
-	}{
-		{"challenge_len", "Unlocking: " + words(st.ChallengeLen, "character", "characters") + " to type at first",
-			st.ChallengeLen < old.ChallengeLen},
-		{"challenge_max_len", "Unlocking: up to " + words(st.ChallengeMaxLen, "character", "characters") + " to type",
-			st.ChallengeMaxLen < old.ChallengeMaxLen},
-		{"require_reason", "Unlocking: don't ask why", old.RequireReason && !st.RequireReason},
-		{"reason_min_words", "Unlocking: why in " + words(st.ReasonMinWords, "word", "words"),
-			st.RequireReason && st.ReasonMinWords < old.ReasonMinWords},
-		{"wait_sec", "Unlocking: " + countdownText(st.UnlockWait()), // a new level: levelDown's
-			st.ProtectionLevel == old.ProtectionLevel && st.UnlockWait() < old.UnlockWait()},
-		{"protect_lead_min", fmt.Sprintf("Protect blocks %d minutes before they start", st.ProtectLeadMin),
-			st.ProtectLeadMin < old.ProtectLeadMin},
-		{"cool_off_min", fmt.Sprintf("Weakening a protected block waits %d minutes", st.CoolOffMin), st.CoolOffMin < old.CoolOffMin},
-		{"strict_cool_off_min", fmt.Sprintf("Strict blocks and the protection wait %d minutes", st.StrictCoolOffMin),
-			st.StrictCoolOffMin < old.StrictCoolOffMin},
-		{"limits_next_day", "Looser limits apply at once", old.LimitsNextDay && !st.LimitsNextDay},
-		{"clock_guard", "Stop guarding against clock changes", old.ClockGuard && !st.ClockGuard},
-	}
-	for _, k := range knobs {
-		if k.looser && !covered[k.key] {
-			out = append(out, protectionChange{key: k.key, label: k.label})
-		}
-	}
-	return out, covered
+	return false
 }
+
+// restrictionKnobs are the restriction's settings one by one (Advanced),
+// asking for the password aside.
+var restrictionKnobs = []string{"challenge_len", "challenge_max_len", "require_reason", "reason_min_words",
+	"protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day", "clock_guard"}
+
+// restrictionSettings are the restriction's settings: they change at once
+// (a change of them waiting from before is made at the next check).
+var restrictionSettings = func() map[string]bool {
+	m := map[string]bool{"protection_level": true, "wait_sec": true, "require_password": true}
+	for _, k := range restrictionKnobs {
+		m[k] = true
+	}
+	return m
+}()
 
 // levelDown reports whether st's level is lower than old's: down the
 // slider, or (to or from Custom) setting something looser, the countdown
@@ -449,31 +429,22 @@ func keyLooser(k string, old, st model.Settings) bool {
 		return st.StrictCoolOffMin < old.StrictCoolOffMin
 	case "limits_next_day":
 		return old.LimitsNextDay && !st.LimitsNextDay
+	case "reason_min_words":
+		return st.RequireReason && st.ReasonMinWords < old.ReasonMinWords
+	case "clock_guard":
+		return old.ClockGuard && !st.ClockGuard
 	}
 	return false
 }
 
-// countdownText says how long an unlock counts down.
-func countdownText(d time.Duration) string {
-	switch {
-	case d <= 0:
-		return "no countdown"
-	case d < time.Minute:
-		return fmt.Sprintf("a countdown of %d s", int(d.Seconds()))
-	case d%time.Minute == 0:
-		return fmt.Sprintf("a countdown of %d min", int(d.Minutes()))
-	}
-	return fmt.Sprintf("a countdown of %d min %d s", int(d.Minutes()), int(d.Seconds())%60)
-}
-
-// ProtectionCost is what saving the protection st has would take now.
+// ProtectionCost is what saving the restriction st has would take now:
+// it is made at once, after the unlock if one is needed.
 type ProtectionCost struct {
-	Unlock bool      // an unlock first (of the protection there is now)
-	Due    time.Time // it waits until then; zero: it is made at once
-	Err    error     // it can't be made now (ErrStrict, ErrNeedPassword)
+	Unlock bool  // an unlock first (of the restriction there is now)
+	Err    error // it can't be made now (ErrStrict, ErrNeedPassword)
 }
 
-// CostOf says what saving st would take, as far as the protection goes
+// CostOf says what saving st would take, as far as the restriction goes
 // (the level, its countdown and settings, asking for the password), so
 // the UI can say so before it is asked for.
 func (s *Service) CostOf(st model.Settings) ProtectionCost {
@@ -485,18 +456,13 @@ func (s *Service) CostOf(st model.Settings) ProtectionCost {
 	if err := needPassword(old, st); err != nil {
 		return ProtectionCost{Err: err}
 	}
-	prot, covered := looserProtection(old, st)
-	if len(prot) == 0 && !(stopsAskingPassword(old, st) && !covered["require_password"]) {
+	if !restrictionLoosened(old, st) {
 		return ProtectionCost{}
 	}
-	if len(prot) > 0 && s.strictProtected() {
+	if s.strictProtected() {
 		return ProtectionCost{Err: ErrStrict}
 	}
-	c := ProtectionCost{Unlock: frictionOn(old)}
-	if d := time.Duration(old.StrictCoolOffMin) * time.Minute; d > 0 {
-		c.Due = s.now().Add(d)
-	}
-	return c
+	return ProtectionCost{Unlock: frictionOn(old)}
 }
 
 // needPassword refuses Strict with no password: going to it, or taking
@@ -712,8 +678,8 @@ func (s *Service) reloadPending() {
 // that is protected waits on until the block is over.
 func (s *Service) applyDue(now time.Time) {
 	for _, p := range s.PendingChanges() {
-		if p.DueAt.After(now) {
-			break
+		if p.DueAt.After(now) && !(p.Kind == model.PendingSetting && restrictionSettings[p.Key]) {
+			continue // the restriction's changes don't wait: one from before is made now
 		}
 		if s.heldByStrict(p) {
 			continue
