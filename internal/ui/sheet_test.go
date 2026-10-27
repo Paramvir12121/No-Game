@@ -156,3 +156,45 @@ func holds(objs []fyne.CanvasObject, o fyne.CanvasObject) bool {
 	}
 	return false
 }
+
+// A panel's own button on the rail closes it, as ✕ does (asking first
+// about changes not saved); Settings' tooltip says so while it is open.
+func TestPanelsOwnButtonClosesIt(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1400, 950))
+	u.showPage(pageTasks)
+	click := func(i int) { // through the strip over the rail, as a click goes
+		t.Helper()
+		at := fyne.CurrentApp().Driver().AbsolutePositionForObject(u.navs[i]).AddXY(5, 5)
+		if u.sheet.visible() {
+			u.sheet.rail.Tapped(&fyne.PointEvent{AbsolutePosition: at})
+		} else {
+			test.Tap(u.navs[i])
+		}
+	}
+	for _, i := range []int{pageLists, pageSettings} {
+		click(i)
+		if u.current != i || !u.sheet.visible() {
+			t.Fatalf("page %d didn't open", i)
+		}
+		if tip := u.navs[pageSettings].tip; (i == pageSettings) != (tip == "Close Settings") {
+			t.Fatalf("page %d open: Settings' tooltip %q", i, tip)
+		}
+		click(i)
+		if u.current != pageTasks || u.sheet.visible() || u.navs[pageSettings].tip != "Settings" {
+			t.Fatalf("page %d's button again: page %d, panel %v", i, u.current, u.sheet.visible())
+		}
+	}
+	click(pageSettings)
+	u.settings.tabs.SelectIndex(tabTimers)
+	u.settings.focus.SetText("50")
+	click(pageSettings)
+	if u.current != pageSettings || dialogShown(u) == nil {
+		t.Fatal("closing with a change not saved asks first")
+	}
+	test.Tap(dialogButton(t, u, "Discard"))
+	if u.current != pageTasks || u.sheet.visible() {
+		t.Fatal("Discard closes it")
+	}
+}

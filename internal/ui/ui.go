@@ -146,7 +146,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	rail := container.New(railLayout{feet: 2, footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
 	for i := range u.pages {
 		i := i
-		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
+		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
 		if i == pageSettings {
 			nb.label, nb.tips, nb.tip = "", u.tips, names[i]
 		}
@@ -244,6 +244,16 @@ const (
 )
 
 // showPage switches the visible page.
+// navTapped answers a rail button: its page, or, the button of the panel
+// open (Block, Settings) tapped again, the panel closed, as ✕ and Esc do.
+func (u *UI) navTapped(i int) {
+	if isSheet(i) && i == u.current {
+		u.closeSheet()
+		return
+	}
+	u.showPage(i)
+}
+
 func (u *UI) showPage(i int) {
 	if i == u.current {
 		u.pages[i].refresh()

@@ -15,7 +15,9 @@ import (
 // shown, in a frosted panel in the middle of the page area over a dimmed
 // backdrop, and the page stays where it is underneath. The rail stays as
 // it is: its buttons close the panel, as ✕, Esc and a click beside the
-// panel do, asking first about changes not saved (see showPage).
+// panel do, asking first about changes not saved (see showPage). The
+// panel's own button closes it too (navTapped): Settings' tooltip says so
+// while it is open.
 
 // The panel is at most this big, and keeps this far from the page area's
 // edges.
@@ -229,6 +231,10 @@ func (u *UI) openSheet(i int) {
 	u.navs[u.current].setSelected(false)
 	u.under, u.current = u.current, i
 	u.navs[i].setSelected(true)
+	u.navs[pageSettings].tip = "Settings"
+	if i == pageSettings {
+		u.navs[i].tip = "Close Settings"
+	}
 	u.sheet.show(i, u.pages[i].content())
 	if u.pageLook[i] != currentLook() {
 		u.a.Settings().SetTheme(appTheme{})
@@ -253,6 +259,7 @@ func (u *UI) dropSheet() {
 	u.navs[u.current].setSelected(false)
 	u.current = u.under
 	u.navs[u.current].setSelected(true)
+	u.navs[pageSettings].tip = "Settings"
 	u.sheet.hide()
 	u.pages[u.current].refresh()
 }
