@@ -67,6 +67,7 @@ type UI struct {
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
 	pageArea    *fyne.Container // holds the page shown
+	root        *fyne.Container // the window's content: backdrop, rail and page, Undo bar, tooltips, cursor shield
 	accentSave  accentSaver     // saves the accent colour chosen
 	pageLook    []look          // each page's look when last drawn
 	bg          *backdrop
@@ -145,7 +146,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	rail := container.New(railLayout{feet: 2, footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
 	for i := range u.pages {
 		i := i
-		nb := newNavButton(icons[i], names[i], func() { u.showPage(i) })
+		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
 		if i == pageSettings {
 			nb.label, nb.tips, nb.tip = "", u.tips, names[i]
 		}
@@ -173,11 +174,13 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	}
 	u.navs[0].setSelected(true)
 	u.bg = newBackdrop()
+	u.bg.player.plays = func() videoPlay { return playFor(u.svc.Settings()) }
 	u.applyAppearance()
-	u.sheet = newSheetLayer(u.closeSheet)
-	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, container.NewStack(u.pageArea, u.sheet.obj))
+	u.sheet = newSheetLayer(u)
+	shell := container.NewBorder(nil, nil, container.NewPadded(rail), nil, u.pageArea)
 	shield = newCursorShield()
-	u.w.SetContent(container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield))
+	u.root = container.NewStack(u.bg.obj, shell, u.toast.obj, u.tips.obj, shield)
+	u.w.SetContent(u.root)
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
@@ -241,6 +244,16 @@ const (
 )
 
 // showPage switches the visible page.
+// navTapped answers a rail button: its page, or, the button of the panel
+// open (Block, Settings) tapped again, the panel closed, as ✕ and Esc do.
+func (u *UI) navTapped(i int) {
+	if isSheet(i) && i == u.current {
+		u.closeSheet()
+		return
+	}
+	u.showPage(i)
+}
+
 func (u *UI) showPage(i int) {
 	if i == u.current {
 		u.pages[i].refresh()
@@ -415,7 +428,7 @@ func (u *UI) typedKey(e *fyne.KeyEvent) {
 		u.toggleFullScreen()
 	case fyne.KeyEscape:
 		switch {
-		case u.w.Canvas().Overlays().Top() != nil: // a dialog's own
+		case u.w.Canvas().Overlays().Top() != nil && u.w.Canvas().Overlays().Top() != u.sheet.obj: // a dialog's own
 		case u.sheetOpen(): // Block or Settings first, then full screen
 			u.closeSheet()
 		case u.w.FullScreen():

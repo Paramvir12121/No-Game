@@ -42,11 +42,11 @@ func newFlowUI(t *testing.T) (*UI, *flowClock) {
 	}
 	t.Cleanup(func() { st.Close() })
 	c := &flowClock{t: time.Now().Round(0)}
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir(), Now: c.now})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}

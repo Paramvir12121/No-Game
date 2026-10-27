@@ -320,8 +320,9 @@ func (s *Service) CanRestore(token string) error {
 
 // protectionKeys are the settings a restore keeps as they are now: an old
 // backup can't take the password away or loosen the protection, blocking's
-// limits or what keeps No-Game running.
-var protectionKeys = []string{"password", "require_password", "allow_overrides", "max_override_min",
+// limits or what keeps No-Game running. The level comes first: it sets
+// some of the others.
+var protectionKeys = []string{"protection_level", "wait_sec", "password", "require_password", "allow_overrides", "max_override_min",
 	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
 	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words", "clock_guard",
 	"autostart", "watchdog", "poll_seconds"}

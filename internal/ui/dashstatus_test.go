@@ -29,11 +29,11 @@ func TestTodayPanel(t *testing.T) {
 	}
 	t.Cleanup(func() { st.Close() })
 	now := time.Date(2026, 10, 6, 10, 15, 0, 0, time.Local)
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir(), Now: func() time.Time { return now }})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.Show()

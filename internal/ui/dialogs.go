@@ -36,6 +36,7 @@ type modal struct {
 	confirm  bool              // has a confirm button: Enter confirms
 	check    func() error      // a checked form's confirm; an error keeps it open
 	errText  *widget.Label     // the error that kept it open
+	lastErr  error             // what it says
 	content  fyne.CanvasObject // walked for the fields to focus and submit
 	buttons  *fyne.Container
 }
@@ -217,6 +218,7 @@ func (m *modal) showError(err error) {
 	}
 	m.errText.SetText(msg)
 	m.errText.Show()
+	m.lastErr = err
 	m.relayout()
 }
 

@@ -159,3 +159,87 @@ func TestGIFTooBig(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+// playGIFRound reads a round of d's frames: copies of them and their times.
+func playGIFRound(t testing.TB, d Decoder) ([]*image.RGBA, []time.Duration) {
+	var imgs []*image.RGBA
+	var ats []time.Duration
+	var buf *image.RGBA
+	for {
+		img, at, err := d.Next(buf)
+		if errors.Is(err, io.EOF) {
+			return imgs, ats
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		c := image.NewRGBA(img.Rect)
+		copy(c.Pix, img.Pix)
+		imgs, ats, buf = append(imgs, c), append(ats, at), img
+	}
+}
+
+// The later rounds of a GIF are the first one's frames, kept: the same
+// pictures at the same times, and changing what was given doesn't change
+// what is kept. One too big to keep plays as before.
+func TestGIFKeepsItsFrames(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "loop.gif")
+	writeGIF(t, p, 4, 400, 200, 5)
+	for _, keep := range []bool{true, false} {
+		d, err := Open(p, 100, 100)
+		if err != nil {
+			t.Fatal(err)
+		}
+		d.(*gifDecoder).keep = keep
+		first, ats := playGIFRound(t, d)
+		for round := 0; round < 2; round++ {
+			d.Rewind()
+			if d.(*gifDecoder).keptAll != keep {
+				t.Fatalf("keep %v: kept all %v", keep, d.(*gifDecoder).keptAll)
+			}
+			// Spoil the frame given: the next round is still right.
+			img, _, _ := d.Next(nil)
+			img.Pix[0] = 99
+			d.Rewind()
+			again, ats2 := playGIFRound(t, d)
+			if len(again) != len(first) {
+				t.Fatalf("keep %v: %d frames, then %d", keep, len(first), len(again))
+			}
+			for i := range first {
+				if ats2[i] != ats[i] || string(again[i].Pix) != string(first[i].Pix) {
+					t.Fatalf("keep %v, round %d: frame %d differs", keep, round+2, i)
+				}
+			}
+		}
+		d.Close()
+	}
+}
+
+// BenchmarkGIFRound: a round of a 480×270 GIF of 30 frames, scaled to
+// 320×180, the first time (drawn and scaled) and later (copies).
+func BenchmarkGIFRound(b *testing.B) {
+	p := filepath.Join(b.TempDir(), "bench.gif")
+	t := &testing.T{}
+	writeGIF(t, p, 30, 480, 270, 4)
+	for _, later := range []bool{false, true} {
+		name := "first"
+		if later {
+			name = "later"
+		}
+		b.Run(name, func(b *testing.B) {
+			d, err := Open(p, 320, 180)
+			if err != nil {
+				b.Fatal(err)
+			}
+			defer d.Close()
+			d.(*gifDecoder).keep = later
+			playGIFRound(b, d)
+			d.Rewind()
+			b.ResetTimer()
+			for range b.N {
+				playGIFRound(b, d)
+				d.Rewind()
+			}
+		})
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -53,7 +54,10 @@ type settingsPage struct {
 	removePw                     *widget.Button
 	requirePw, allowOv           *widget.Check
 	maxOv, budget                *keyEntry
-	// The protection's tuning, changed freely for now to try it out.
+	restrict                     *restriction // the level, over the tabs (restriction.go)
+	// The protection's settings one by one (Advanced): the levels set them.
+	waitSec                            *keyEntry // the countdown before an unlock
+	advanced                           *fyne.Container
 	lead, coolOff, strictCoolOff       *keyEntry
 	challengeLen, challengeMax, words  *keyEntry
 	reason, nextDay, clockGuard        *widget.Check
@@ -147,7 +151,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
 	p.removePw = widget.NewButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
-	p.lead, p.coolOff, p.strictCoolOff = intEntry(0), intEntry(0), intEntry(0)
+	p.lead, p.coolOff, p.strictCoolOff, p.waitSec = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.challengeLen, p.challengeMax, p.words = intEntry(0), intEntry(0), intEntry(0)
 	p.reason = widget.NewCheck("Ask why, in at least", nil)
 	p.nextDay = widget.NewCheck("Looser limits (pauses, Flow breaks) apply from the next day", nil)
@@ -235,30 +239,49 @@ func newSettingsPage(u *UI) *settingsPage {
 		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
 	pwHelp.Wrapping = fyne.TextWrapWord
 	pwHelp.Importance = widget.LowImportance
-	unlockHelp := widget.NewLabel("Loosening blocking takes an unlock: typing a random set of characters (longer for " +
-		"bigger steps, and with each unlock that day), the password if it is asked for, and why. A block is protected " +
-		"while it is on, paused or about to start: weakening it, or its list, then waits before it takes effect, and " +
-		"can be cancelled until then. A strict block can't be weakened then, and at other times waits longer, as " +
-		"changing the password or the limits does.")
+	unlockHelp := widget.NewLabel("What loosening blocking asks for is set by the restriction at the top of Settings. " +
+		"A block is protected while it is on, paused or about to start: weakening it, or its list, then waits before it " +
+		"takes effect, and can be cancelled until then. A strict block can't be weakened then, and at other times waits " +
+		"longer, as changing the password does.")
 	unlockHelp.Wrapping = fyne.TextWrapWord
 	unlockHelp.Importance = widget.LowImportance
-	tuningHelp := widget.NewLabel("For trying it out, these change at once for now (later they will wait too).")
-	tuningHelp.Wrapping = fyne.TextWrapWord
-	tuningHelp.Importance = widget.LowImportance
+	advancedHelp := widget.NewLabel("The restriction levels set these. Changing one makes the level Custom; making one " +
+		"looser takes an unlock, as lowering the level does, and is made at once.")
+	advancedHelp.Wrapping = fyne.TextWrapWord
+	advancedHelp.Importance = widget.LowImportance
+	p.advanced = container.NewVBox(form(
+		fi("", advancedHelp),
+		fi("Countdown before an unlock", unit(p.waitSec, "wait_sec", fmt.Sprintf("seconds (0–%d, 0 = none)", model.WaitSecMax))),
+		fi("Characters to type", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeLen, "challenge_len")),
+			widget.NewLabel("at first, up to"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeMax, "challenge_max_len")), widget.NewLabel("(0 = none)"))),
+		fi("", container.NewHBox(mk(p.reason, "require_reason"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.words, "reason_min_words")), widget.NewLabel("words"))),
+		fi("Protect blocks starting within", unit(p.lead, "protect_lead_min", "minutes")),
+		fi("Weakening a protected block waits", unit(p.coolOff, "cool_off_min", "minutes")),
+		fi("Strict blocks and protection wait", unit(p.strictCoolOff, "strict_cool_off_min", "minutes")),
+		fi("", mk(p.nextDay, "limits_next_day")),
+		fi("", mk(p.clockGuard, "clock_guard"))))
+	p.advanced.Hide()
+	var timers *fyne.Container // laid out again as Advanced opens and closes
+	var advBtn *widget.Button
+	advBtn = widget.NewButtonWithIcon("Advanced", iconChevDown, func() {
+		if p.advanced.Visible() {
+			p.advanced.Hide()
+			advBtn.SetIcon(iconChevDown)
+		} else {
+			p.advanced.Show()
+			advBtn.SetIcon(iconChevUp)
+		}
+		timers.Refresh()
+	})
+	advBtn.Importance = widget.LowImportance
+	advBtn.IconPlacement = widget.ButtonIconTrailingText
 	pendingHead := widget.NewLabelWithStyle("Waiting to take effect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
 	protection := card("Protection", container.NewVBox(form(
 		fi("Password", container.NewBorder(nil, nil, nil, p.removePw, mk(p.password, "password"))), fi("", mk(p.requirePw, "require_password")), fi("", pwHelp),
 		fi("", mk(p.allowOv, "allow_overrides")), fi("Longest pause (min)", mk(p.maxOv, "max_override_min")),
 		fi("Pauses per day (0 = no limit)", mk(p.budget, "daily_override_budget")),
-		fi("", unlockHelp),
-		fi("Protect blocks starting within", unit(p.lead, "protect_lead_min", "minutes")),
-		fi("Weakening a protected block waits", unit(p.coolOff, "cool_off_min", "minutes")),
-		fi("Strict blocks and protection wait", unit(p.strictCoolOff, "strict_cool_off_min", "minutes")),
-		fi("", mk(p.nextDay, "limits_next_day")),
-		fi("Characters to type", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeLen, "challenge_len")),
-			widget.NewLabel("at first, up to"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.challengeMax, "challenge_max_len")), widget.NewLabel("(0 = none)"))),
-		fi("", container.NewHBox(mk(p.reason, "require_reason"), container.NewGridWrap(fyne.NewSize(80, 36), mk(p.words, "reason_min_words")), widget.NewLabel("words"))),
-		fi("", mk(p.clockGuard, "clock_guard")), fi("", tuningHelp)),
+		fi("", unlockHelp)),
+		container.NewHBox(advBtn), p.advanced,
 		pendingHead, p.pending))
 	sys := card("System", form(fi("", mk(p.autostart, "autostart")), fi("", mk(p.watchdog, "watchdog")),
 		fi("Check apps every (s)", mk(p.poll, "poll_seconds"))))
@@ -337,10 +360,10 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	looks := container.NewVBox(appearance, volume)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
+	timers = container.NewVBox(pomodoro, flow, current, focusBlock, goals, protection, sys)
 	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
-		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(),
-			scrollGutter(container.NewVBox(pomodoro, flow, current, focusBlock, goals, protection, sys))),
+		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(), scrollGutter(timers)),
 		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
 		container.NewTabItemWithIcon("Attributions", theme.InfoIcon(), scrollGutter(buildAttributions())),
 	)
@@ -355,7 +378,10 @@ func newSettingsPage(u *UI) *settingsPage {
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj)
+	p.restrict = newRestriction(p)
+	body := container.NewBorder(container.New(layout.NewCustomPaddedLayout(0, pageGap, 0, 0), p.restrict.obj), nil, nil, nil, p.tabs.obj)
+	p.restrict.relayout = body.Refresh
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), body)
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()
@@ -437,6 +463,10 @@ func (p *settingsPage) refresh() {
 	p.checkDirty()      // a change made elsewhere may match the form now
 }
 
+// waitShown is the countdown the form shows for st: none but at Wait
+// and Custom.
+func waitShown(st model.Settings) int { return int(st.UnlockWait() / time.Second) }
+
 // reload fills the form in from the saved settings, dropping any changes.
 func (p *settingsPage) reload() {
 	p.loading = true
@@ -486,6 +516,7 @@ func (p *settingsPage) reload() {
 		p.removePw.Hide()
 	}
 	p.requirePw.SetChecked(st.RequirePassword)
+	set(p.waitSec, waitShown(st))
 	set(p.lead, st.ProtectLeadMin)
 	set(p.coolOff, st.CoolOffMin)
 	set(p.strictCoolOff, st.StrictCoolOffMin)
@@ -587,6 +618,16 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.ChallengeMaxLen = atoi(p.challengeMax.Text, st.ChallengeMaxLen)
 	st.ReasonMinWords = atoi(p.words.Text, st.ReasonMinWords)
 	st.RequireReason, st.LimitsNextDay, st.ClockGuard = p.reason.Checked, p.nextDay.Checked, p.clockGuard.Checked
+	// Set one by one, they are no longer a level's: Custom, with the
+	// countdown typed (a level's countdown is Wait's own).
+	wait := atoi(p.waitSec.Text, waitShown(st))
+	if l := st.ProtectionLevel; l != model.LevelCustom && (!st.Fits(l) ||
+		(l == model.LevelWait && wait < model.WaitSecMin) || (l != model.LevelWait && wait != waitShown(st))) {
+		st.ProtectionLevel = model.LevelCustom
+	}
+	if l := st.ProtectionLevel; l == model.LevelWait || l == model.LevelCustom {
+		st.WaitSec = wait
+	}
 	st.MaxOverrideMin = atoi(p.maxOv.Text, st.MaxOverrideMin)
 	st.DailyOverrideBudget = atoi(p.budget.Text, st.DailyOverrideBudget)
 	st.Autostart, st.Watchdog = p.autostart.Checked, p.watchdog.Checked
@@ -600,7 +641,7 @@ func (p *settingsPage) watchForChanges() {
 	fields := []*widget.Entry{&p.password.Entry}
 	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
 		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, p.maxOv, p.budget,
-		p.poll, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
+		p.poll, p.waitSec, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
 		fields = append(fields, &e.Entry)
 	}
 	for _, e := range fields {
@@ -669,6 +710,7 @@ func (p *settingsPage) numberFields() []numberField {
 		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
 		{p.budget, "Pauses per day", 0, 100}, {p.poll, "Check apps every (s)", 1, 10},
+		{p.waitSec, "Countdown before an unlock", 0, model.WaitSecMax},
 		{p.lead, "Protect blocks starting within", 0, 24 * 60}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60},
 		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60},
 		{p.challengeLen, "Characters to type", 0, 200}, {p.challengeMax, "Characters to type, up to", 0, 300},
@@ -840,6 +882,7 @@ func (p *settingsPage) removePassword() {
 // refreshPending lists the changes waiting to take effect, each with
 // Cancel (keeping things as they are needs no unlock).
 func (p *settingsPage) refreshPending() {
+	p.restrict.refresh()
 	p.pending.Objects = nil
 	ps := p.u.svc.PendingChanges()
 	if len(ps) == 0 {

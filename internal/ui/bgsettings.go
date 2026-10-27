@@ -25,8 +25,8 @@ import (
 
 // bgSettings is the background part of Settings > Appearance: image or
 // video, the images used before (click one to show it again), the video,
-// and whether it plays on battery. It applies at once, like the rest of
-// Appearance.
+// whether it plays on battery, and what it may take (its quality, the
+// graphics card). It applies at once, like the rest of Appearance.
 type bgSettings struct {
 	u         *UI
 	showRow   *fyne.Container
@@ -37,7 +37,9 @@ type bgSettings struct {
 	videoName *widget.Label
 	remove    *widget.Button
 	battery   *widget.Check
-	relayout  func() // lays the page out again when rows change height
+	quality   *widget.Select // the video's quality (videoQuality)
+	hardware  *widget.Check  // decoded on the graphics card
+	relayout  func()         // lays the page out again when rows change height
 
 	mu     sync.Mutex
 	thumbs map[string]image.Image // small copies, made once
@@ -85,19 +87,49 @@ func newBgSettings(u *UI) *bgSettings {
 		st.VideoOnBattery = !on
 		showErr(u.w, u.svc.SaveSettings(st, ""))
 	})
+	b.quality = widget.NewSelect(qualityLabels, func(sel string) {
+		if b.setting {
+			return
+		}
+		for i, l := range qualityLabels {
+			if l == sel {
+				st := u.svc.Settings()
+				st.VideoQuality = qualityKeys[i]
+				showErr(u.w, u.svc.SaveSettings(st, ""))
+			}
+		}
+	})
+	b.hardware = widget.NewCheck("Decode on the graphics card (far less of the processor)", func(on bool) {
+		if b.setting {
+			return
+		}
+		st := u.svc.Settings()
+		st.VideoHardware = on
+		showErr(u.w, u.svc.SaveSettings(st, ""))
+	})
 	return b
 }
+
+// The video's qualities, as Settings offers them.
+var (
+	qualityKeys   = []string{model.VideoQualitySaver, model.VideoQualityBalanced, model.VideoQualityHigh}
+	qualityLabels = []string{"Power saver (540p, 24 fps)", "Balanced (720p, 30 fps)", "High (1080p, 60 fps)"}
+)
 
 // items are the form rows, after the image's own row.
 func (b *bgSettings) items() []*widget.FormItem {
 	help := widget.NewLabel("A video is pictures only: MP4, MOV, WMV or WebM (whatever Windows can play) or an animated GIF. " +
 		"It pauses while the window is hidden or another app fills the screen, and, unless you press play by the music " +
-		"player, on battery and when Windows' animation effects are off. Settings > Pomodoro can have the timer pause it too.")
+		"player, on battery and when Windows' animation effects are off. Settings > Pomodoro can have the timer pause it too. " +
+		"Power saver shows smaller frames less often, for the least power; High, sharper and smoother ones, for more. " +
+		"On the graphics card a big video takes far less of the processor; turn it off if the video looks wrong.")
 	help.Wrapping, help.Importance = fyne.TextWrapWord, widget.LowImportance
 	return []*widget.FormItem{
 		widget.NewFormItem("Recent images", b.recent),
 		widget.NewFormItem("Video", b.videoRow),
 		widget.NewFormItem("", b.battery),
+		widget.NewFormItem("Quality", container.NewGridWrap(fyne.NewSize(260, 36), b.quality)),
+		widget.NewFormItem("", b.hardware),
 		widget.NewFormItem("Show", b.showRow),
 		widget.NewFormItem("", help),
 	}
@@ -109,11 +141,19 @@ func (b *bgSettings) refresh() {
 	b.setting = true
 	defer func() { b.setting = false }()
 	b.battery.SetChecked(!st.VideoOnBattery)
+	b.hardware.SetChecked(st.VideoHardware)
+	for i, k := range qualityKeys {
+		if k == st.VideoQuality {
+			b.quality.SetSelected(qualityLabels[i])
+		}
+	}
 	if st.BackgroundVideo == "" {
 		b.showRow.Hide() // nothing to choose between
 		b.videoName.SetText("No video")
 		b.remove.Hide()
 		b.battery.Disable()
+		b.quality.Disable()
+		b.hardware.Disable()
 	} else {
 		b.showRow.Show()
 		sel := showLabels[0]
@@ -124,6 +164,8 @@ func (b *bgSettings) refresh() {
 		b.videoName.SetText("Your video")
 		b.remove.Show()
 		b.battery.Enable()
+		b.quality.Enable()
+		b.hardware.Enable()
 	}
 	var objs []fyne.CanvasObject
 	for _, p := range st.RecentBackgrounds {

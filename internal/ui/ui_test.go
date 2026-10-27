@@ -47,11 +47,11 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	if _, err := svc.QuickAdd("Read chapter 4 #french !2 ~3 today 9pm"); err != nil {
 		t.Fatal(err)
@@ -1152,14 +1152,19 @@ func TestHomeFitsSmallScreens(t *testing.T) {
 }
 
 // relaxProtection sets the protection as it was before it could be tuned
-// (no characters to type, no reason, no waits): only the tests of those
-// set them.
-func relaxProtection(t *testing.T, svc *app.Service) {
+// (no countdown, no characters to type, no reason, no waits): only the
+// tests of those set them. Saving that would be a loosening: it goes
+// into the database before the service starts.
+func relaxProtection(t *testing.T, db *store.Store) {
 	t.Helper()
-	st := svc.Settings()
+	st, err := db.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.ProtectionLevel, st.WaitSec = model.LevelCustom, 0
 	st.ChallengeLen, st.RequireReason, st.ProtectLeadMin, st.CoolOffMin, st.StrictCoolOffMin = 0, false, 0, 0, 0
 	st.LimitsNextDay = false
-	if err := svc.SaveSettings(st, ""); err != nil {
+	if err := db.SaveSettings(st); err != nil {
 		t.Fatal(err)
 	}
 }

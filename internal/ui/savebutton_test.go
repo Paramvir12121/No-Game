@@ -106,7 +106,7 @@ func TestSavingSettingsShowsNoMessage(t *testing.T) {
 	u.showPage(pageSettings)
 	u.settings.goal.SetText("90")
 	u.settings.save()
-	if top := u.w.Canvas().Overlays().Top(); top != nil {
+	if top := dialogShown(u); top != nil {
 		t.Fatal("no dialog after saving")
 	}
 	if u.svc.Settings().DailyGoalMin != 90 || u.settings.saveBtn.dirty {

@@ -3,7 +3,6 @@
 package video
 
 import (
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"image"
@@ -280,9 +279,12 @@ type mfDecoder struct {
 type mfOptions struct {
 	processing []*windows.GUID // the video processing to try, in turn
 	trace      func(format string, args ...any)
+	hardware   bool  // decode on the graphics card first (native_windows_d3d.go)
+	minGap     int64 // in 100 ns: frames closer than this to the last one given are skipped
 }
 
-func openNative(path string, maxW, maxH int) (Decoder, error) {
+func openNative(path string, o Options) (Decoder, error) {
+	maxW, maxH := o.MaxW, o.MaxH
 	// The advanced processing, which can resize, or else the basic one
 	// (scaled here). Not for WebM: Windows' WebM reader gets the frame
 	// rate wrong (5 fps for a 10 fps clip) and the advanced processing
@@ -292,6 +294,10 @@ func openNative(path string, maxW, maxH int) (Decoder, error) {
 	if strings.EqualFold(filepath.Ext(path), ".webm") {
 		opts.processing = opts.processing[1:]
 	}
+	// On the graphics card, only the advanced processing works (the basic
+	// one runs on the processor), so not for WebM either.
+	opts.hardware = o.Hardware && len(opts.processing) == 2
+	opts.minGap = int64(o.MinGap / 100)
 	return openNativeWith(path, maxW, maxH, opts)
 }
 
@@ -410,6 +416,12 @@ type mfReader struct {
 	w, h int   // the frames given out
 	dur  time.Duration
 
+	// How it was opened, to open it again on the processor if the graphics
+	// card fails mid-video.
+	url        *uint16
+	maxW, maxH int
+	gpu        *mfGPU // decoding on the graphics card; nil: on the processor
+
 	// The reader gives outW×outH RGB32 pictures, rows stride bytes apart
 	// (negative: bottom-up), of which crop is shown, scaled to w×h.
 	outW, outH int
@@ -420,9 +432,18 @@ type mfReader struct {
 	base     int64 // subtracted from frame times, in 100 ns (see next)
 	haveBase bool
 	ended    bool // the last frame was given; until Rewind
+
+	lastTS   int64 // the last frame given, in 100 ns as Windows times it
+	haveLast bool
 }
 
-func (m *mfReader) release() { m.r.release() }
+func (m *mfReader) release() {
+	m.r.release()
+	if m.gpu != nil {
+		m.gpu.release()
+		m.gpu = nil
+	}
+}
 
 // open makes the Source Reader, with the first video processing in
 // m.opts that works.
@@ -430,6 +451,44 @@ func (m *mfReader) open(url *uint16, maxW, maxH int) error {
 	if err := mfStart(); err != nil {
 		return &mfError{fmt.Sprintf("%s can't be played: %v", m.name, err), ErrUnsupported}
 	}
+	m.url, m.maxW, m.maxH = url, maxW, maxH
+	if m.opts.hardware && m.openGPU() == nil {
+		return nil
+	}
+	return m.openCPU()
+}
+
+// openGPU makes the reader decode on the graphics card, and reads the
+// first picture to be sure it works there.
+func (m *mfReader) openGPU() error {
+	g, err := newGPU()
+	if err != nil {
+		m.tracef("graphics card: %v", err)
+		return err
+	}
+	m.gpu = g
+	if _, err := m.tryOpen(m.url, &mfReaderAdvancedVideoProcessing, m.maxW, m.maxH); err != nil {
+		m.tracef("graphics card: %v", err)
+		m.release()
+		return err
+	}
+	if _, _, err := m.read(nil); err != nil {
+		m.tracef("graphics card: %v", err)
+		m.release()
+		return err
+	}
+	if err := m.rewind(); err != nil {
+		m.release()
+		return err
+	}
+	m.haveBase = false
+	return nil
+}
+
+// openCPU makes the reader decode on the processor, with the first video
+// processing in m.opts that works.
+func (m *mfReader) openCPU() error {
+	url, maxW, maxH := m.url, m.maxW, m.maxH
 	var first error
 	for _, vp := range m.opts.processing {
 		retry, err := m.tryOpen(url, vp, maxW, maxH)
@@ -451,13 +510,18 @@ func (m *mfReader) open(url *uint16, maxW, maxH int) error {
 // whether the other kind of processing might do better.
 func (m *mfReader) tryOpen(url *uint16, vp *windows.GUID, maxW, maxH int) (retry bool, err error) {
 	var ap unsafe.Pointer
-	if hr, _, _ := procMFCreateAttributes.Call(uintptr(unsafe.Pointer(&ap)), 1); int32(hr) < 0 {
+	if hr, _, _ := procMFCreateAttributes.Call(uintptr(unsafe.Pointer(&ap)), 3); int32(hr) < 0 {
 		return false, mfOpenError(m.name, int32(hr))
 	}
 	attrs := mfCOM{ap}
 	defer attrs.release()
 	if hr := attrs.call(mSetUINT32, uintptr(unsafe.Pointer(vp)), 1); hr < 0 {
 		return false, mfOpenError(m.name, hr)
+	}
+	if m.gpu != nil {
+		if hr := useGPU(attrs, m.gpu); hr < 0 {
+			return false, mfOpenError(m.name, hr)
+		}
 	}
 	var rp unsafe.Pointer
 	hr, _, _ := procMFCreateSourceReaderFromURL.Call(uintptr(unsafe.Pointer(url)), uintptr(attrs.p), uintptr(unsafe.Pointer(&rp)))
@@ -637,15 +701,40 @@ func (m *mfReader) rewind() error {
 	if hr := m.r.call(mSetCurrentPosition, uintptr(unsafe.Pointer(&mfGUIDNull)), uintptr(unsafe.Pointer(&pv))); hr < 0 {
 		return fmt.Errorf("%s can't go back to the start (error 0x%08X)", m.name, uint32(hr))
 	}
-	m.ended = false
+	m.ended, m.haveLast = false, false
 	return nil
+}
+
+// next is the next frame. Decoding on the graphics card, a failure moves
+// to the processor (the card's driver may give up mid-video) and goes on
+// from the frame given last.
+func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
+	img, at, err := m.read(dst)
+	if err == nil || errors.Is(err, io.EOF) || m.gpu == nil {
+		return img, at, err
+	}
+	m.tracef("graphics card failed, on the processor now: %v", err)
+	m.release()
+	if err := m.openCPU(); err != nil {
+		return dst, 0, err
+	}
+	if m.haveLast {
+		pv := mfPropVariant{vt: vtI8, val: uint64(m.lastTS)}
+		if hr := m.r.call(mSetCurrentPosition, uintptr(unsafe.Pointer(&mfGUIDNull)), uintptr(unsafe.Pointer(&pv))); hr < 0 {
+			m.rewind() // from the start, then
+		}
+	}
+	return m.read(dst)
 }
 
 // mfLateStart: a first frame later than this (1 s, in 100 ns) means the
 // stream starts late, rather than a frame being left out.
 const mfLateStart = 10_000_000
 
-func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
+// read reads the next frame given out: on from the last one given, and
+// no closer to it than the frame-rate cap (m.opts.minGap), so a picture
+// that wouldn't be shown isn't converted.
+func (m *mfReader) read(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if m.ended {
 		return dst, 0, io.EOF
 	}
@@ -683,6 +772,12 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 			}
 			continue
 		}
+		// Over the frame-rate cap, or before the last frame given (after
+		// going back to it): skipped, unless it ends the video.
+		if m.haveLast && (ts < m.lastTS || ts-m.lastTS < m.opts.minGap) && flags&mfReaderFlagEndOfStream == 0 {
+			sample.release()
+			continue
+		}
 		// A last picture that comes with the end of the stream is still
 		// given; the next call gets io.EOF.
 		out, err := m.copySample(sample, dst)
@@ -691,6 +786,7 @@ func (m *mfReader) next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 			return dst, 0, err
 		}
 		m.ended = flags&mfReaderFlagEndOfStream != 0
+		m.lastTS, m.haveLast = ts, true
 		// Times are the video's own, so a first frame a little after 0
 		// doesn't move the rest earlier. Only a stream that starts well
 		// after 0 (cut from a longer recording) is brought back to 0, or
@@ -816,12 +912,12 @@ func (m *mfReader) convert(top unsafe.Pointer, pitch int, dst *image.RGBA) *imag
 	}
 	for y := range ch {
 		row := unsafe.Add(top, (m.crop.Min.Y+y)*pitch+m.crop.Min.X*4)
-		src := unsafe.Slice((*byte)(row), cw*4)
-		d := img.Pix[y*img.Stride : y*img.Stride+cw*4]
-		for x := 0; x+4 <= len(d) && x+4 <= len(src); x += 4 {
-			// Memory B, G, R, X becomes R, G, B, opaque.
-			v := binary.LittleEndian.Uint32(src[x:])
-			binary.LittleEndian.PutUint32(d[x:], 0xff000000|v&0x0000ff00|(v&0xff)<<16|(v>>16)&0xff)
+		// A pixel at a time as one little-endian word (amd64 and arm64
+		// both are): memory B, G, R, X becomes R, G, B, opaque.
+		src := unsafe.Slice((*uint32)(row), cw)
+		d := unsafe.Slice((*uint32)(unsafe.Pointer(&img.Pix[y*img.Stride])), cw)
+		for x, v := range src {
+			d[x] = 0xff000000 | v&0x0000ff00 | (v&0xff)<<16 | (v>>16)&0xff
 		}
 	}
 	if img != out {

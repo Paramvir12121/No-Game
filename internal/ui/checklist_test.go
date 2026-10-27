@@ -585,11 +585,11 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 	if err := st.AddAppUsage(time.Now().Format("2006-01-02"), map[string]int{"code.exe": 500, "discord.exe": 900, "chrome.exe": 300, "explorer.exe": 999}); err != nil {
 		t.Fatal(err)
 	}
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.Show()

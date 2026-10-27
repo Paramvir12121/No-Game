@@ -36,11 +36,11 @@ func newVideoUI(t *testing.T) (*UI, *platform.Fake) {
 	}
 	t.Cleanup(func() { st.Close() })
 	fake := platform.NewFake()
+	relaxProtection(t, st)
 	svc, err := app.New(app.Options{Store: st, Controller: fake, DataDir: t.TempDir()})
 	if err != nil {
 		t.Fatal(err)
 	}
-	relaxProtection(t, svc)
 	testLook(t, svc)
 	u := New(a, svc, assets.Icon, "test", nil)
 	u.sound = &fakeSound{vol: map[string]float64{}}
@@ -180,7 +180,7 @@ func playClip(u *UI, clip *fakeClip) func() int {
 	var mu sync.Mutex
 	opens := 0
 	p := u.bg.player
-	p.open = func(string) (video.Decoder, error) {
+	p.open = func(string, video.Options) (video.Decoder, error) {
 		mu.Lock()
 		defer mu.Unlock()
 		opens++
@@ -482,5 +482,69 @@ func TestBuiltinBackgroundThumbs(t *testing.T) {
 		if th == nil || th.Bounds().Dx() != 2*thumbW || th.Bounds().Dy() < 2*thumbH-1 {
 			t.Fatalf("%s: thumb %v", b.File, th)
 		}
+	}
+}
+
+// The quality decides the frames' size and rate (and the frames over the
+// rate aren't converted); the graphics card setting goes with it. Changed
+// in Settings while the video plays, it opens again that way, playing on.
+func TestVideoQuality(t *testing.T) {
+	saver := playFor(model.Settings{VideoQuality: model.VideoQualitySaver})
+	if saver.open.MaxW != 960 || saver.open.MaxH != 540 || saver.fps != 24 || saver.open.Hardware ||
+		saver.open.MinGap >= time.Second/24 || saver.open.MinGap <= time.Second/30 {
+		t.Fatalf("power saver: %+v", saver)
+	}
+	if hi := playFor(model.Settings{VideoQuality: model.VideoQualityHigh, VideoHardware: true}); hi.open.MaxW != 1920 || hi.open.MaxH != 1080 ||
+		hi.fps != 60 || !hi.open.Hardware {
+		t.Fatalf("high: %+v", hi)
+	}
+	if d := playFor(model.Settings{VideoQuality: "?"}); d.open.MaxW != app.VideoFrameW || d.fps != 30 {
+		t.Fatalf("unknown is balanced: %+v", d)
+	}
+	if st := model.DefaultSettings(); st.VideoQuality != model.VideoQualityBalanced || !st.VideoHardware {
+		t.Fatal("balanced, on the graphics card, by default")
+	}
+
+	u, _ := newVideoUI(t)
+	p := u.bg.player
+	var mu sync.Mutex
+	var opened []video.Options
+	p.open = func(path string, o video.Options) (video.Decoder, error) {
+		mu.Lock()
+		opened = append(opened, o)
+		mu.Unlock()
+		return video.OpenWith(path, o)
+	}
+	last := func() (video.Options, int) {
+		mu.Lock()
+		defer mu.Unlock()
+		return opened[len(opened)-1], len(opened)
+	}
+	if err := u.svc.SetBackgroundVideo(testClip(t, 4)); err != nil {
+		t.Fatal(err)
+	}
+	u.applyAppearance()
+	if o, n := last(); !p.isPlaying() || n != 1 || o.MaxW != app.VideoFrameW || !o.Hardware {
+		t.Fatalf("opened %d times with %+v, playing %v", n, o, p.isPlaying())
+	}
+
+	b := u.settings.bgs
+	b.refresh()
+	if b.quality.Disabled() || b.quality.Selected != qualityLabels[1] || !b.hardware.Checked {
+		t.Fatal("Settings shows balanced, on the graphics card")
+	}
+	b.quality.SetSelected(qualityLabels[2])
+	u.applyAppearance()
+	if o, n := last(); u.svc.Settings().VideoQuality != model.VideoQualityHigh || n != 2 || o.MaxW != 1920 || !p.isPlaying() {
+		t.Fatalf("high: opened %d times with %+v, playing %v", n, o, p.isPlaying())
+	}
+	b.hardware.SetChecked(false)
+	u.applyAppearance()
+	if o, n := last(); n != 3 || o.Hardware || !p.isPlaying() {
+		t.Fatalf("off the graphics card: opened %d times with %+v", n, o)
+	}
+	u.applyAppearance() // nothing changed: not opened again
+	if _, n := last(); n != 3 {
+		t.Fatalf("opened again for nothing: %d", n)
 	}
 }

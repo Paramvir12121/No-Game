@@ -736,8 +736,10 @@ func (s *Service) Settings() model.Settings {
 // loosens the protection or blocking needs an unlock and waits (a pending
 // change, see protection.go); the rest applies now, and a *Queued error
 // says what waits:
-//   - the password changed or removed, or no longer asked for:
-//     StrictCoolOffMin;
+//   - the password changed or removed: StrictCoolOffMin;
+//   - a looser restriction (a lower ProtectionLevel, a shorter countdown,
+//     the password no longer asked for, a looser setting of it): at once,
+//     with the unlock, and not at all while a strict block is protected;
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
@@ -748,17 +750,20 @@ func (s *Service) Settings() model.Settings {
 // Flow's timer changes at once: the UI counts FlowChangeWaitSec down
 // before it saves the change, and that is its only check.
 //
-// Setting a password for the first time turns on asking for it. The
-// tuning of all this (lead, waits, the set's length, the reason) changes
-// freely for now, to try it out.
+// Setting a password for the first time turns on asking for it. Strict
+// needs a password (ErrNeedPassword); going to it drops a removal of the
+// password waiting.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
-	st.Sanitize()
-	st.NeverSites = normalizeSites(st.NeverSites)
 	old := s.Settings()
 	if old.Password == "" && st.Password != "" {
 		st.RequirePassword = true
+	}
+	st.Sanitize()
+	st.NeverSites = normalizeSites(st.NeverSites)
+	if err := needPassword(old, st); err != nil {
+		return err
 	}
 	now := s.now()
 	// The waits are the ones in force when the change is asked for: a save
@@ -778,14 +783,18 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		loose = append(loose, change{key, label, wait, a})
 	}
 	protect := time.Duration(old.StrictCoolOffMin) * time.Minute
+	strictNow := s.strictProtected()
+	if restrictionLoosened(old, st) {
+		if strictNow {
+			return ErrStrict
+		}
+		add("protection_level", "Loosen the restriction", 0, ActProtection) // at once, with the unlock
+	}
 	switch {
 	case old.Password != "" && st.Password == "":
 		add("password", "Remove the password", protect, ActProtection)
 	case old.Password != "" && st.Password != old.Password:
 		add("password", "Change the password", protect, ActProtection)
-	}
-	if old.RequirePassword && !st.RequirePassword && st.Password != "" {
-		add("require_password", "Stop asking for the password", protect, ActProtection)
 	}
 	if !old.AllowOverrides && st.AllowOverrides {
 		add("allow_overrides", "Allow pausing blocking", limitsDue, ActProtection)
@@ -802,7 +811,6 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	}
 	// Flow's timer isn't checked here: a change to it counts down first
 	// (Settings.FlowChangeWaitSec, in the UI), then applies at once.
-	strictNow := s.strictProtected()
 	system := []struct {
 		key, label string
 		looser     bool
@@ -870,6 +878,16 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	for key := range newMap {
 		if string(newMap[key]) != string(oldMap[key]) {
 			s.dropPending(model.PendingSetting, 0, key)
+		}
+	}
+	// Strict asks for the password: a change waiting to take it away goes
+	// (a new password waiting stays).
+	if st.ProtectionLevel == model.LevelStrict && old.ProtectionLevel != model.LevelStrict {
+		for _, p := range s.PendingChanges() {
+			if p.Kind == model.PendingSetting && (p.Key == "password" && p.Payload == `""` || p.Key == "require_password") {
+				s.st.DeletePending(p.ID)
+				s.reloadPending()
+			}
 		}
 	}
 	if err := s.applySettings(nowSt); err != nil {
