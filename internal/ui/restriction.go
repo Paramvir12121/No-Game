@@ -437,6 +437,7 @@ func (stopNames) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 // The slider's handle, and the room kept round it for the focus ring.
 const (
 	handleR   = 11
+	stopR     = 7 // a stop's dot
 	sliderPad = 15
 )
 
@@ -607,7 +608,7 @@ func (r *levelSliderRenderer) Layout(size fyne.Size) {
 	r.fill.Move(fyne.NewPos(sliderPad, mid-3))
 	r.fill.Resize(fyne.NewSize(at-sliderPad, 6))
 	for i, d := range r.dots {
-		circle(d, x(float32(i)/float32(len(levels)-1)), 4)
+		circle(d, x(float32(i)/float32(len(levels)-1)), stopR)
 	}
 	circle(r.ring, at, sliderPad)
 	circle(r.handle, at, handleR)
@@ -622,6 +623,8 @@ func (r *levelSliderRenderer) Refresh() {
 	r.track.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x24}
 	r.fill.FillColor = c
 	for i, d := range r.dots {
+		// A dark rim keeps a stop apart from the track, coloured or not.
+		d.StrokeColor, d.StrokeWidth = surface, 2
 		d.FillColor = color.NRGBA{R: 255, G: 255, B: 255, A: 0x50}
 		if float32(i) <= s.place()*float32(len(levels)-1)+0.01 {
 			d.FillColor = c
