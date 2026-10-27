@@ -72,13 +72,15 @@ type settingsPage struct {
 	clockSize                          *widget.Select
 	apps                               *fyne.Container
 
-	saveBtn *saveButton    // orange while the form has unsaved changes
-	revert  *widget.Button // with Save, shown on Timers & blocking only
-	base    model.Settings // the settings the form was filled in from
-	loading bool           // refresh is filling the form in
-	tabs    *pageTabs
-	marks   []fieldMark // the Timers & blocking fields, coloured while changed
-	saved   *savedNote  // "Saved" on the tabs that save as they change
+	saveBtn  *saveButton    // orange while the tab shown has unsaved changes
+	revert   *widget.Button // with Save, shown on Timers and Blocking only
+	base     model.Settings // the settings the form was filled in from
+	loading  bool           // refresh is filling the form in
+	tabs     *pageTabs
+	marks    []fieldMark               // the Timers and Blocking fields, coloured while changed
+	fieldTab map[fyne.CanvasObject]int // the tab of each of them
+	dirty    map[int]bool              // Timers, Blocking: has changes not saved
+	saved    *savedNote                // "Saved" on the tabs that save as they change
 	// after waits for typing in a Tracking field to rest before saving it;
 	// tests run it at once.
 	after   func(time.Duration, func())
@@ -127,7 +129,7 @@ func setEnabled(s *widget.Select, on bool) {
 var categoryLabels = map[model.Category]string{model.CategoryProductive: "Productive", model.CategoryNeutral: "Neutral", model.CategoryDistracting: "Distracting"}
 
 func newSettingsPage(u *UI) *settingsPage {
-	p := &settingsPage{u: u, base: u.svc.Settings()}
+	p := &settingsPage{u: u, base: u.svc.Settings(), fieldTab: map[fyne.CanvasObject]int{}, dirty: map[int]bool{}}
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
@@ -170,9 +172,10 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.idle, p.poll = intEntry(0), intEntry(0)
 	p.apps = container.NewVBox()
 
-	p.saveBtn = newSaveButton("Save settings", p.save)
+	// Save and Revert act on the tab shown.
+	p.saveBtn = newSaveButton("Save settings", func() { p.saveTab(p.tabs.SelectedIndex(), func() {}) })
 	save := p.saveBtn.obj
-	revert := widget.NewButton("Revert", p.reload)
+	revert := widget.NewButton("Revert", func() { p.reloadTab(p.tabs.SelectedIndex()) })
 	p.revert = revert
 
 	cueHelp := widget.NewLabel("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
@@ -261,7 +264,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", mk(p.nextDay, "limits_next_day")),
 		fi("", mk(p.clockGuard, "clock_guard"))))
 	p.advanced.Hide()
-	var timers *fyne.Container // laid out again as Advanced opens and closes
+	var blocking *fyne.Container // laid out again as Advanced opens and closes
 	var advBtn *widget.Button
 	advBtn = widget.NewButtonWithIcon("Advanced", iconChevDown, func() {
 		if p.advanced.Visible() {
@@ -271,7 +274,7 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.advanced.Show()
 			advBtn.SetIcon(iconChevUp)
 		}
-		timers.Refresh()
+		blocking.Refresh()
 	})
 	advBtn.Importance = widget.LowImportance
 	advBtn.IconPlacement = widget.ButtonIconTrailingText
@@ -360,21 +363,18 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	looks := container.NewVBox(appearance, volume)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
-	timers = container.NewVBox(pomodoro, flow, current, focusBlock, goals, protection, sys)
+	blocking = container.NewVBox(focusBlock, protection, sys)
 	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
-		container.NewTabItemWithIcon(timersTitle, theme.VisibilityOffIcon(), scrollGutter(timers)),
+		container.NewTabItemWithIcon(formTitles[tabTimers], iconBreak, scrollGutter(container.NewVBox(pomodoro, flow, current, goals))),
+		container.NewTabItemWithIcon(formTitles[tabBlocking], theme.VisibilityOffIcon(), scrollGutter(blocking)),
 		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
 		container.NewTabItemWithIcon("Attributions", theme.InfoIcon(), scrollGutter(buildAttributions())),
 	)
-	var tab int
-	u.svc.LoadPref("settings.tab", &tab)
-	if tab >= 0 && tab < len(p.tabs.Items) {
-		p.tabs.SelectIndex(tab)
-	}
+	p.tabs.SelectIndex(p.lastTab())
 	p.tabs.OnSelected = func(*container.TabItem) {
 		p.showActions()
-		showErr(u.w, u.svc.SavePref("settings.tab", p.tabs.SelectedIndex()))
+		showErr(u.w, u.svc.SavePref("settings.tabName", tabNames[p.tabs.SelectedIndex()]))
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
@@ -388,27 +388,50 @@ func newSettingsPage(u *UI) *settingsPage {
 	return p
 }
 
-// showActions shows Save and Revert on Timers & blocking, the only tab
-// that waits for them.
+// lastTab is the tab Settings was last left on: by name, or by its place
+// as it was saved before Timers and Blocking were apart.
+func (p *settingsPage) lastTab() int {
+	var name string
+	if p.u.svc.LoadPref("settings.tabName", &name) {
+		for i, n := range tabNames {
+			if n == name {
+				return i
+			}
+		}
+		return tabAppearance
+	}
+	var old int
+	if p.u.svc.LoadPref("settings.tab", &old) && old >= 0 && old < len(oldTabs) {
+		return oldTabs[old]
+	}
+	return tabAppearance
+}
+
+// showActions shows Save and Revert on Timers and Blocking, the tabs that
+// wait for them, Save orange while the tab shown has changes.
 func (p *settingsPage) showActions() {
-	on := p.tabs.SelectedIndex() == tabTimers
+	sel := p.tabs.SelectedIndex()
 	for _, o := range []fyne.CanvasObject{p.revert, p.saveBtn.obj} {
-		if on {
+		if isFormTab(sel) {
 			o.Show()
 		} else {
 			o.Hide()
 		}
 	}
+	p.saveBtn.setDirty(p.dirty[sel])
 	p.saved.set(false) // laid out again: the header's buttons changed
 }
 
 // settingsSaved shows "Saved" when a change on a tab that saves as it
 // changes is saved.
 func (p *settingsPage) settingsSaved() {
-	if p.tabs.SelectedIndex() != tabTimers {
+	if !isFormTab(p.tabs.SelectedIndex()) {
 		p.saved.show()
 	}
 }
+
+// unsaved reports whether Timers or Blocking has changes not saved.
+func (p *settingsPage) unsaved() bool { return p.dirty[tabTimers] || p.dirty[tabBlocking] }
 
 func (p *settingsPage) content() fyne.CanvasObject { return p.root }
 
@@ -447,14 +470,19 @@ func (p *settingsPage) refreshAppearance() {
 	p.clockSize.OnChanged = scb
 }
 
-// refresh shows the saved settings, unless the form has changes not saved
+// refresh shows the saved settings, but on a tab with changes not saved
 // yet: coming back to the page, reopening the window or a change made
 // elsewhere must not throw them away. Appearance (saved as it changes)
 // and the recorded apps and websites are shown either way.
 func (p *settingsPage) refresh() {
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		p.reload()
 		return
+	}
+	for _, t := range formTabs {
+		if !p.dirty[t] {
+			p.reloadTab(t)
+		}
 	}
 	p.focusList.load(p.u.svc.BlockLists(), p.focusList.selected()) // lists may have been added or renamed
 	p.refreshAppearance()
@@ -476,6 +504,34 @@ func (p *settingsPage) reload() {
 	}()
 	st := p.u.svc.Settings()
 	p.base = st
+	p.fillTimers(st)
+	p.fillBlocking(st)
+	p.refreshAppearance()
+	p.refreshActivity()
+}
+
+// reloadTab fills tab t in from the saved settings, dropping its changes
+// (Revert); the other tab's stay.
+func (p *settingsPage) reloadTab(t int) {
+	if !isFormTab(t) {
+		return
+	}
+	p.loading = true
+	defer func() {
+		p.loading = false
+		p.checkDirty()
+	}()
+	st := p.u.svc.Settings()
+	p.base = withEdits(p.base, p.base, st, func(k string) bool { return formTabOf(k) == t })
+	if t == tabTimers {
+		p.fillTimers(st)
+	} else {
+		p.fillBlocking(st)
+	}
+}
+
+// fillTimers fills the Timers fields in from st.
+func (p *settingsPage) fillTimers(st model.Settings) {
 	set := func(e *keyEntry, v int) { e.SetText(fmt.Sprint(v)) }
 	set(p.focus, st.FocusMin)
 	set(p.short, st.ShortBreakMin)
@@ -502,11 +558,16 @@ func (p *settingsPage) reload() {
 	p.videoTimer.SetChecked(st.VideoWithTimer)
 	p.videoWhen.SetSelected(videoWhenLabels[st.VideoWhen])
 	setEnabled(p.videoWhen, st.VideoWithTimer)
+	set(p.goal, st.DailyGoalMin)
+	set(p.streak, st.StreakMinMin)
+}
+
+// fillBlocking fills the Blocking fields in from st.
+func (p *settingsPage) fillBlocking(st model.Settings) {
+	set := func(e *keyEntry, v int) { e.SetText(fmt.Sprint(v)) }
 	p.focusList.load(p.u.svc.BlockLists(), st.FocusBlockListID)
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
-	set(p.goal, st.DailyGoalMin)
-	set(p.streak, st.StreakMinMin)
 	p.password.SetText("")
 	if st.Password != "" {
 		p.password.SetPlaceHolder("Set: type a new one to change it")
@@ -533,29 +594,27 @@ func (p *settingsPage) reload() {
 	p.autostart.SetChecked(st.Autostart)
 	p.watchdog.SetChecked(st.Watchdog)
 	set(p.poll, st.PollSeconds)
-	p.refreshAppearance()
-	p.refreshActivity()
 }
 
-// collect is the settings with the form's changes: those it shows
-// differently from when it was filled in (base), on the settings as they
-// are now. A setting changed meanwhile (a change that waited coming due,
-// the timer's arrows) is kept unless the form changed it too.
+// collect is the settings with the form's changes, on both tabs: those it
+// shows differently from when it was filled in (base), on the settings as
+// they are now. A setting changed meanwhile (a change that waited coming
+// due, the timer's arrows) is kept unless the form changed it too.
 func (p *settingsPage) collect() model.Settings {
-	return withEdits(p.u.svc.Settings(), p.base, p.formOnto(p.base))
+	return withEdits(p.u.svc.Settings(), p.base, p.formOnto(p.base), nil)
 }
 
-// withEdits is cur with each setting that form has differently from base.
-func withEdits(cur, base, form model.Settings) model.Settings {
-	m := func(st model.Settings) map[string]json.RawMessage {
-		var out map[string]json.RawMessage
-		b, _ := json.Marshal(st)
-		json.Unmarshal(b, &out)
-		return out
-	}
-	c, b, f := m(cur), m(base), m(form)
+// collectTab is the settings with tab t's changes only.
+func (p *settingsPage) collectTab(t int) model.Settings {
+	return withEdits(p.u.svc.Settings(), p.base, p.formOnto(p.base), func(k string) bool { return formTabOf(k) == t })
+}
+
+// withEdits is cur with each setting that form has differently from base,
+// of those keep allows (nil: all).
+func withEdits(cur, base, form model.Settings, keep func(key string) bool) model.Settings {
+	c, b, f := settingsJSON(cur), settingsJSON(base), settingsJSON(form)
 	for k, v := range f {
-		if string(v) != string(b[k]) {
+		if string(v) != string(b[k]) && (keep == nil || keep(k)) {
 			c[k] = v
 		}
 	}
@@ -685,8 +744,13 @@ func (p *settingsPage) checkDirty() {
 	if p.loading || p.saveBtn == nil {
 		return
 	}
-	form, saved := p.collect(), p.u.svc.Settings()
-	p.saveBtn.setDirty(!reflect.DeepEqual(form, saved) || p.validate() != nil)
+	saved := p.u.svc.Settings()
+	for _, t := range formTabs {
+		p.dirty[t] = !reflect.DeepEqual(p.collectTab(t), saved) || p.validateTab(t) != nil
+	}
+	if p.tabs != nil {
+		p.saveBtn.setDirty(p.dirty[p.tabs.SelectedIndex()])
+	}
 	p.showChanges()
 }
 
@@ -718,10 +782,23 @@ func (p *settingsPage) numberFields() []numberField {
 	}
 }
 
-// validate says which number is missing or out of range, if one is.
-// Saving it anyway would quietly put the default back.
+// validate says which number is missing or out of range, if one is, on
+// either tab. Saving it anyway would quietly put the default back.
 func (p *settingsPage) validate() error {
+	for _, t := range formTabs {
+		if err := p.validateTab(t); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateTab is validate for tab t's numbers.
+func (p *settingsPage) validateTab(t int) error {
 	for _, f := range p.numberFields() {
+		if p.fieldTab[f.e] != t {
+			continue
+		}
 		v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
 		if err != nil || v < f.lo || v > f.hi {
 			return fmt.Errorf("“%s” must be a whole number from %d to %d", f.name, f.lo, f.hi)
@@ -730,44 +807,77 @@ func (p *settingsPage) validate() error {
 	return nil
 }
 
+// save saves the changes of both tabs.
 func (p *settingsPage) save() { p.saveThen(func() {}) }
 
-// saveThen saves the form and calls then once it is saved.
+// saveThen saves the changes of both tabs, Timers first, and calls then
+// once they are all saved (not if one isn't).
 func (p *settingsPage) saveThen(then func()) {
-	if err := p.validate(); err != nil {
+	var tabs []int
+	for _, t := range formTabs {
+		if p.dirty[t] {
+			tabs = append(tabs, t)
+		}
+	}
+	var next func(i int)
+	next = func(i int) {
+		if i == len(tabs) {
+			then()
+			return
+		}
+		p.saveTab(tabs[i], func() { next(i + 1) })
+	}
+	next(0)
+}
+
+// saveTab saves tab t's changes and calls then once they are saved.
+func (p *settingsPage) saveTab(t int, then func()) {
+	if !isFormTab(t) {
+		then()
+		return
+	}
+	if err := p.validateTab(t); err != nil {
 		showErr(p.u.w, err)
 		return
 	}
 	// A change to Flow's timer counts down first (and asks nothing else).
-	if model.FlowChanged(p.collect(), p.u.svc.Settings()) {
-		p.u.flowChange("Change the Flow timer", "", func() { p.saveNow(then) }, nil)
+	if model.FlowChanged(p.collectTab(t), p.u.svc.Settings()) {
+		p.u.flowChange("Change the Flow timer", "", func() { p.saveNow(t, then) }, nil)
 		return
 	}
-	p.saveNow(then)
+	p.saveNow(t, then)
 }
 
-// saveNow saves the form. Loosening the protection or blocking asks for an
-// unlock, and some of it waits (said so after). The form is read on each
-// try: settings changed meanwhile (a video done copying) aren't put back.
-func (p *settingsPage) saveNow(then func()) {
+// saveNow saves tab t's changes. Loosening the protection or blocking
+// asks for an unlock, and some of it waits (said so after). The form is
+// read on each try: settings changed meanwhile (a video done copying)
+// aren't put back.
+func (p *settingsPage) saveNow(t int, then func()) {
 	withUnlock(p.u.w, p.u.svc, "Save settings that loosen blocking", func(tok string) error {
-		err := p.u.svc.SaveSettings(p.collect(), tok)
+		err := p.u.svc.SaveSettings(p.collectTab(t), tok)
 		if err != nil && !errors.Is(err, app.ErrQueued) {
 			return err
 		}
-		p.reload() // the Save button goes back to normal: no message needed
+		p.reloadTab(t) // its Save goes back to normal: no message needed
 		then()
 		return err // what waits, if anything
 	})
 }
 
 // canLeave says whether the page can be left now. With changes not saved
-// it asks first, and calls then once they are saved or discarded.
+// it asks first (one question for both tabs), and calls then once they
+// are saved or discarded.
 func (p *settingsPage) canLeave(then func()) bool {
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		return true
 	}
-	askUnsaved("Your changes to the settings aren't saved yet.", p.saveThen, p.reload, then, p.u.w)
+	var names []string
+	for _, t := range formTabs {
+		if p.dirty[t] {
+			names = append(names, formTitles[t])
+		}
+	}
+	askUnsaved("Your changes to "+strings.Join(names, " and ")+" aren't saved yet.", p.saveThen, p.reload, then, p.u.w)
 	return false
 }
 

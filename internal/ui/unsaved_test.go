@@ -154,7 +154,7 @@ func TestSettingsKeepUnsavedChanges(t *testing.T) {
 		}
 	}
 	test.Tap(dialogButton(t, u, "Yes"))
-	if p.focus.Text != "50" || len(p.never) != 1 || !p.saveBtn.dirty {
+	if p.focus.Text != "50" || len(p.never) != 1 || !p.unsaved() {
 		t.Fatalf("changes lost: focus %q, never %v", p.focus.Text, p.never)
 	}
 
@@ -163,7 +163,7 @@ func TestSettingsKeepUnsavedChanges(t *testing.T) {
 		t.Fatal("leaving asks first")
 	}
 	test.Tap(dialogButton(t, u, "Save"))
-	if u.current != pageTasks || u.svc.Settings().FocusMin != 50 || p.saveBtn.dirty {
+	if u.current != pageTasks || u.svc.Settings().FocusMin != 50 || p.unsaved() {
 		t.Fatalf("saved, then on Tasks: page %d, focus %d", u.current, u.svc.Settings().FocusMin)
 	}
 	u.showPage(pageSettings)
@@ -184,7 +184,7 @@ func TestSettingsOutOfRange(t *testing.T) {
 	u.showPage(pageSettings)
 	p := u.settings
 	p.focus.SetText("300") // a typo for 30
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("Focus 300 is a change")
 	}
 	p.save()
@@ -197,7 +197,7 @@ func TestSettingsOutOfRange(t *testing.T) {
 	}
 	test.Tap(dialogButton(t, u, "OK"))
 	p.focus.SetText("")
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("an emptied field is a change")
 	}
 

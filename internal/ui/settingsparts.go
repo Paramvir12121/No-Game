@@ -15,22 +15,59 @@ import (
 	"nogame/internal/model"
 )
 
-// Settings is in three tabs. Appearance and Tracking & data save each
-// change as it is made (nothing there is protected); Timers & blocking,
-// where a change may need an unlock or wait, has Save and Revert, and
-// shows each field changed but not saved in the accent colour.
+// Settings is in tabs. Appearance and Tracking & data save each change as
+// it is made (nothing there is protected). Timers and Blocking wait for
+// Save, each its own (Revert too): a change to the timer doesn't ask for
+// the unlock a change on Blocking needs. Each field changed but not saved
+// shows in the accent colour, and its tab's name gets a dot.
 
 // The tabs, in order.
 const (
 	tabAppearance = iota
 	tabTimers
+	tabBlocking
 	tabTracking
 	tabAttributions
 )
 
-const timersTitle = "Timers & blocking"
+// tabNames name the tabs in the preference Settings reopens on (by name:
+// a tab added later doesn't move it). The preference used to be the tab's
+// place, before Timers and Blocking were apart: oldTabs reads it.
+var (
+	tabNames = []string{"appearance", "timers", "blocking", "tracking", "attributions"}
+	oldTabs  = []int{tabAppearance, tabTimers, tabTracking, tabAttributions}
+)
 
-// fieldMark is a Timers & blocking field: its setting (the JSON key) and
+// formTabs are the tabs that wait for Save, with their names.
+var (
+	formTabs   = []int{tabTimers, tabBlocking}
+	formTitles = map[int]string{tabTimers: "Timers", tabBlocking: "Blocking"}
+)
+
+// isFormTab reports whether tab i waits for Save.
+func isFormTab(i int) bool { return formTitles[i] != "" }
+
+// blockingSettings are the settings on Blocking (focus blocking, the
+// protection, what keeps No-Game running); the form's others are on
+// Timers.
+var blockingSettings = map[string]bool{
+	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true,
+	"password": true, "require_password": true, "allow_overrides": true, "max_override_min": true,
+	"daily_override_budget": true, "protection_level": true, "wait_sec": true, "challenge_len": true,
+	"challenge_max_len": true, "require_reason": true, "reason_min_words": true, "protect_lead_min": true,
+	"cool_off_min": true, "strict_cool_off_min": true, "limits_next_day": true, "clock_guard": true,
+	"autostart": true, "watchdog": true, "poll_seconds": true,
+}
+
+// formTabOf is the tab the setting key is saved from.
+func formTabOf(key string) int {
+	if blockingSettings[key] {
+		return tabBlocking
+	}
+	return tabTimers
+}
+
+// fieldMark is a Timers or Blocking field: its setting (the JSON key) and
 // the theme around it that colours it while it is changed.
 type fieldMark struct {
 	field fyne.CanvasObject
@@ -59,6 +96,7 @@ func (c changedInk) Size(n fyne.ThemeSizeName) float32       { return c.app().Si
 func (p *settingsPage) mark(field fyne.CanvasObject, key string) fyne.CanvasObject {
 	look := container.NewThemeOverride(field, changedInk{})
 	p.marks = append(p.marks, fieldMark{field: field, key: key, look: look})
+	p.fieldTab[field] = formTabOf(key)
 	return look
 }
 
@@ -70,9 +108,9 @@ func settingsJSON(st model.Settings) map[string]json.RawMessage {
 	return out
 }
 
-// showChanges colours each Timers & blocking field that differs from the
+// showChanges colours each Timers and Blocking field that differs from the
 // saved settings (a number as typed, even out of range; a password typed),
-// and marks the tab while any does.
+// and marks its tab while any does.
 func (p *settingsPage) showChanges() {
 	saved, form := settingsJSON(p.u.svc.Settings()), settingsJSON(p.collect())
 	for _, m := range p.marks {
@@ -91,13 +129,15 @@ func (p *settingsPage) showChanges() {
 		}
 	}
 	if p.tabs != nil {
-		title := timersTitle
-		if p.saveBtn.dirty {
-			title += " •"
-		}
-		if t := p.tabs.Items[tabTimers]; t.Text != title {
-			t.Text = title
-			p.tabs.Refresh()
+		for _, t := range formTabs {
+			title := formTitles[t]
+			if p.dirty[t] {
+				title += " •"
+			}
+			if it := p.tabs.Items[t]; it.Text != title {
+				it.Text = title
+				p.tabs.Refresh()
+			}
 		}
 	}
 }
@@ -114,8 +154,8 @@ func (p *settingsPage) changed() []string {
 }
 
 // saveField saves one change of the tabs that save as they change, on
-// the settings as they are now (so a change waiting for Save in Timers &
-// blocking stays where it is). A change to what is saved already is
+// the settings as they are now (so a change waiting for Save on Timers or
+// Blocking stays where it is). A change to what is saved already is
 // nothing to save.
 func (p *settingsPage) saveField(change func(*model.Settings)) {
 	if p.loading {

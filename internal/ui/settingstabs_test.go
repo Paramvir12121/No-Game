@@ -27,18 +27,20 @@ func settingsUI(t *testing.T) (*UI, *settingsPage) {
 	return u, u.settings
 }
 
-// Settings is in three tabs: Save and Revert are on Timers & blocking
-// only, and the tab last used is opened again.
+// Settings is in five tabs: Save and Revert are on Timers and Blocking
+// only, and the tab last used is opened again, remembered by name (one
+// remembered by its place before Timers and Blocking were apart opens as
+// it was).
 func TestSettingsTabs(t *testing.T) {
 	u, p := settingsUI(t)
 	var titles []string
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "Appearance, Timers & blocking, Tracking & data, Attributions" {
+	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
-	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabTracking: false, tabAttributions: false} {
+	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabAttributions: false} {
 		p.tabs.SelectIndex(tab)
 		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
 			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)
@@ -46,20 +48,28 @@ func TestSettingsTabs(t *testing.T) {
 	}
 	p.tabs.SelectIndex(tabTimers)
 	p.tabs.SelectIndex(tabTracking)
-	var saved int
-	u.svc.LoadPref("settings.tab", &saved)
-	if saved != tabTracking {
-		t.Fatalf("the tab used is remembered: %d", saved)
+	var saved string
+	u.svc.LoadPref("settings.tabName", &saved)
+	if saved != "tracking" || p.lastTab() != tabTracking {
+		t.Fatalf("the tab used is remembered: %q", saved)
+	}
+
+	u, p = settingsUI(t)
+	for old, want := range map[int]int{0: tabAppearance, 1: tabTimers, 2: tabTracking, 3: tabAttributions, 7: tabAppearance} {
+		u.svc.SavePref("settings.tab", old)
+		if got := p.lastTab(); got != want {
+			t.Errorf("remembered as place %d: tab %d, want %d", old, got, want)
+		}
 	}
 }
 
-// A field of Timers & blocking that differs from what is saved shows in
-// the accent colour, and the tab says it has changes, until they are
-// saved or reverted.
+// A field of Timers or Blocking that differs from what is saved shows in
+// the accent colour, and its tab says it has changes, until they are
+// saved or reverted; Revert takes back the tab shown's only.
 func TestSettingsChangedFieldsInTheAccent(t *testing.T) {
 	_, p := settingsUI(t)
 	p.tabs.SelectIndex(tabTimers)
-	if len(p.changed()) != 0 || p.tabs.Items[tabTimers].Text != timersTitle {
+	if len(p.changed()) != 0 || p.tabs.Items[tabTimers].Text != "Timers" || p.tabs.Items[tabBlocking].Text != "Blocking" {
 		t.Fatalf("nothing changed yet: %v", p.changed())
 	}
 	p.focus.SetText("50")
@@ -70,8 +80,8 @@ func TestSettingsChangedFieldsInTheAccent(t *testing.T) {
 	if got != "focus_min,block_during_breaks,daily_goal_min,password" {
 		t.Fatalf("changed %s", got)
 	}
-	if p.tabs.Items[tabTimers].Text != timersTitle+" •" || !p.saveBtn.dirty {
-		t.Fatalf("tab %q", p.tabs.Items[tabTimers].Text)
+	if p.tabs.Items[tabTimers].Text != "Timers •" || p.tabs.Items[tabBlocking].Text != "Blocking •" || !p.saveBtn.dirty {
+		t.Fatalf("tabs %q, %q", p.tabs.Items[tabTimers].Text, p.tabs.Items[tabBlocking].Text)
 	}
 	for _, m := range p.marks {
 		if m.key == "focus_min" && m.look.Theme.Color("foreground", 0) != accent() {
@@ -84,13 +94,59 @@ func TestSettingsChangedFieldsInTheAccent(t *testing.T) {
 		t.Fatal("focus is as saved again")
 	}
 	test.Tap(p.revert)
-	if len(p.changed()) != 0 || p.tabs.Items[tabTimers].Text != timersTitle || p.saveBtn.dirty {
-		t.Fatalf("reverted: %v", p.changed())
+	if got := strings.Join(p.changed(), ","); got != "block_during_breaks,password" || p.tabs.Items[tabTimers].Text != "Timers" || p.saveBtn.dirty {
+		t.Fatalf("Timers reverted: %s", got)
+	}
+	p.tabs.SelectIndex(tabBlocking)
+	if !p.saveBtn.dirty {
+		t.Fatal("Blocking's Save shows its changes")
+	}
+	test.Tap(p.revert)
+	if len(p.changed()) != 0 || p.tabs.Items[tabBlocking].Text != "Blocking" || p.saveBtn.dirty || p.unsaved() {
+		t.Fatalf("Blocking reverted: %v", p.changed())
 	}
 }
 
-// Tracking saves as it changes, on the settings as they are: Timers &
-// blocking's unsaved changes stay as they are, unsaved. "Idle after"
+// Each tab's Save saves its own changes only: a timer change doesn't ask
+// for the unlock a looser Blocking change needs. Leaving with changes on
+// both asks once, naming both, and Save saves both.
+func TestTimersAndBlockingSaveApart(t *testing.T) {
+	u, p := settingsUI(t)
+	st := u.svc.Settings()
+	st.ChallengeLen = 10 // loosening asks for an unlock
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	p.tabs.SelectIndex(tabTimers)
+	p.focus.SetText("40")
+	p.tabs.SelectIndex(tabBlocking)
+	p.poll.SetText("5") // checking apps less often: an unlock
+	p.tabs.SelectIndex(tabTimers)
+	test.Tap(p.saveBtn.Button)
+	if dialogShown(u) != nil {
+		t.Fatal("saving Timers asked for something")
+	}
+	if got := u.svc.Settings(); got.FocusMin != 40 || got.PollSeconds == 5 {
+		t.Fatalf("Timers saved alone: focus %d, poll %d", got.FocusMin, got.PollSeconds)
+	}
+	if p.dirty[tabTimers] || !p.dirty[tabBlocking] || p.poll.Text != "5" {
+		t.Fatal("Blocking's change stays, unsaved")
+	}
+	p.tabs.SelectIndex(tabTimers)
+	p.goal.SetText("150")
+	u.closeSheet()
+	if u.current != pageSettings || !strings.Contains(labelsText(dialogShown(u)), "Your changes to Timers and Blocking aren't saved yet.") {
+		t.Fatalf("leaving: %q", labelsText(dialogShown(u)))
+	}
+	test.Tap(dialogButton(t, u, "Save"))
+	answerUnlock(t, u, "")
+	if got := u.svc.Settings(); got.DailyGoalMin != 150 || got.PollSeconds != 5 || u.current == pageSettings {
+		t.Fatalf("both saved: goal %d, poll %d, still open %v", got.DailyGoalMin, got.PollSeconds, u.current == pageSettings)
+	}
+}
+
+// Tracking saves as it changes, on the settings as they are: Timers' and
+// Blocking's unsaved changes stay as they are, unsaved. "Idle after"
 // saves a number in range and says what range otherwise.
 func TestTrackingSavesAsItChanges(t *testing.T) {
 	u, p := settingsUI(t)
@@ -104,7 +160,7 @@ func TestTrackingSavesAsItChanges(t *testing.T) {
 	if st.TrackActivity == was || st.FocusMin == 50 {
 		t.Fatalf("tracking saved (%v), focus not (%d)", st.TrackActivity, st.FocusMin)
 	}
-	if p.focus.Text != "50" || !p.saveBtn.dirty {
+	if p.focus.Text != "50" || !p.unsaved() {
 		t.Fatal("the unsaved focus change stays")
 	}
 	if !p.saved.obj.Visible() {
@@ -182,7 +238,7 @@ func TestAttributions(t *testing.T) {
 	}
 }
 
-// The current task's two settings are on Timers & blocking, on by
+// The current task's two settings are on Timers, on by
 // default: changed, they show in the accent colour and wait for Save.
 func TestCurrentTaskSettings(t *testing.T) {
 	u, p := settingsUI(t)

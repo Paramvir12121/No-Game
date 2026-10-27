@@ -196,7 +196,7 @@ func TestFlowSettings(t *testing.T) {
 	p.flowMaxFocus.SetText("90")
 	p.flowEarn.SetText("4")
 	p.schedTimer.SetSelected("Flow")
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("not dirty")
 	}
 	p.save()

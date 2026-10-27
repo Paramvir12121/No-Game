@@ -863,12 +863,12 @@ func TestMusicTimerInSettings(t *testing.T) {
 		t.Fatalf("defaults: on %v, disabled %v, %q", p.musicTimer.Checked, p.musicWhen.Disabled(), p.musicWhen.Selected)
 	}
 	p.musicTimer.SetChecked(true)
-	if p.musicWhen.Disabled() || !p.saveBtn.dirty {
+	if p.musicWhen.Disabled() || !p.unsaved() {
 		t.Fatal("ticking it enables the choice and is a change to save")
 	}
 	p.musicWhen.SetSelected("While focusing and on breaks")
 	p.save()
-	if st := u.svc.Settings(); !st.MusicWithTimer || st.MusicWhen != model.MusicWhenFocusBreaks || p.saveBtn.dirty {
+	if st := u.svc.Settings(); !st.MusicWithTimer || st.MusicWhen != model.MusicWhenFocusBreaks || p.unsaved() {
 		t.Fatalf("saved %v %q", st.MusicWithTimer, st.MusicWhen)
 	}
 	p.reload()

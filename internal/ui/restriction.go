@@ -362,7 +362,7 @@ func levelAsks(st model.Settings) string {
 	case model.LevelStrict:
 		return fmt.Sprintf("%s: type %d or more characters and the password.", what, st.ChallengeLen)
 	}
-	return "Custom: set one by one under Timers & blocking → Protection → Advanced."
+	return "Custom: set one by one under Blocking → Protection → Advanced."
 }
 
 // unlockAsks says what an unlock at st asks for, as "needs …".

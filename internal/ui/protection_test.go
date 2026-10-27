@@ -224,7 +224,7 @@ func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
 	p := u.settings
 	p.reload()
 	p.goal.SetText("150") // an edit of its own
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("dirty")
 	}
 	st := u.svc.Settings() // meanwhile, elsewhere
@@ -240,7 +240,7 @@ func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
 	if got.DailyGoalMin != 150 || got.MaxOverrideMin != 29 {
 		t.Fatalf("goal %d (want 150), longest pause %d (want 29, kept)", got.DailyGoalMin, got.MaxOverrideMin)
 	}
-	if p.saveBtn.dirty {
+	if p.unsaved() {
 		t.Fatal("saved: not dirty")
 	}
 }

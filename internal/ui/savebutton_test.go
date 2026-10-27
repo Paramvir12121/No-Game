@@ -109,7 +109,7 @@ func TestSavingSettingsShowsNoMessage(t *testing.T) {
 	if top := dialogShown(u); top != nil {
 		t.Fatal("no dialog after saving")
 	}
-	if u.svc.Settings().DailyGoalMin != 90 || u.settings.saveBtn.dirty {
+	if u.svc.Settings().DailyGoalMin != 90 || u.settings.unsaved() {
 		t.Fatal("saved")
 	}
 }

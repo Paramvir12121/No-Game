@@ -50,8 +50,8 @@ func TestActivitySettingsForWebsites(t *testing.T) {
 	p.countPriv.SetChecked(false)
 	// Saved as they change: nothing waits for Save.
 	st := u.svc.Settings()
-	if strings.Join(st.NeverSites, ",") != "mail.example.org" || st.CountPrivate || !st.TrackSites || p.saveBtn.dirty {
-		t.Fatalf("saved %+v (dirty %v)", st, p.saveBtn.dirty)
+	if strings.Join(st.NeverSites, ",") != "mail.example.org" || st.CountPrivate || !st.TrackSites || p.unsaved() {
+		t.Fatalf("saved %+v (dirty %v)", st, p.unsaved())
 	}
 }
 
