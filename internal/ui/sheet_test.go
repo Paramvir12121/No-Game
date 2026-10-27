@@ -1,11 +1,14 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 )
 
 // Block and Settings open over the page shown, in a panel in the middle of
@@ -196,5 +199,43 @@ func TestPanelsOwnButtonClosesIt(t *testing.T) {
 	test.Tap(dialogButton(t, u, "Discard"))
 	if u.current != pageTasks || u.sheet.visible() {
 		t.Fatal("Discard closes it")
+	}
+}
+
+// refreshCount counts its refreshes.
+type refreshCount struct {
+	widget.BaseWidget
+	n int
+}
+
+func (r *refreshCount) Refresh() { r.n++; r.BaseWidget.Refresh() }
+func (r *refreshCount) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
+
+// Closing a panel is instant: the window is only laid out again, nothing
+// in it refreshed (a refresh of everything read the background image
+// from its file again and redid every frosted panel's blur). The Undo bar
+// and the tooltips are back over the whole window.
+func TestClosingAPanelRefreshesNothing(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1400, 950))
+	probe := &refreshCount{}
+	probe.ExtendBaseWidget(probe)
+	u.bg.obj.Add(probe) // in the backdrop, with the background image
+	for _, i := range []int{pageLists, pageSettings} {
+		u.showPage(i)
+		before := probe.n
+		u.closeSheet()
+		if u.sheet.visible() {
+			t.Fatalf("page %d stayed open", i)
+		}
+		if probe.n != before {
+			t.Fatalf("closing page %d refreshed the backdrop %d times", i, probe.n-before)
+		}
+		if u.tips.obj.Size() != u.root.Size() || u.toast.obj.Size() != u.root.Size() {
+			t.Fatalf("tooltips %v, Undo bar %v in a window of %v", u.tips.obj.Size(), u.toast.obj.Size(), u.root.Size())
+		}
 	}
 }

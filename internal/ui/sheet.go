@@ -87,10 +87,14 @@ func (s *sheetLayer) hide() {
 	u.w.Canvas().Overlays().Remove(s.obj)
 	s.obj.Objects = []fyne.CanvasObject{s.rail, s.scrim}
 	// The Undo bar and the tooltips back over the window's content, under
-	// the cursor shield on top.
+	// the cursor shield on top. Laid out only, as show's Remove does: a
+	// Refresh would refresh everything in the window, the background image
+	// read from its file again and every frosted panel's blur redone, which
+	// held up closing the panel.
 	n := len(u.root.Objects)
 	u.root.Objects = append(u.root.Objects[:n-1:n-1], u.toast.obj, u.tips.obj, u.root.Objects[n-1])
-	u.root.Refresh()
+	u.root.Layout.Layout(u.root.Objects, u.root.Size())
+	canvas.Refresh(u.root)
 	s.on = false
 }
 
