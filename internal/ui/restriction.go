@@ -111,7 +111,11 @@ func newRestriction(p *settingsPage) *restriction {
 		r.showSay(r.waitSays(waitSteps[int(v)]))
 	}
 	r.wait.OnChangeEnded = func(v float64) {
-		if r.loading || waitSteps[int(v)] == r.svcSettings().WaitSec {
+		// Let go where it showed the countdown (which Advanced may have
+		// set between the steps), it changes nothing.
+		if cur := r.svcSettings().WaitSec; r.loading || waitSteps[int(v)] == cur || int(v) == nearestStep(cur) {
+			r.waitLbl.SetText(waitText(cur))
+			r.showSay(r.levelSays(model.LevelWait))
 			return
 		}
 		sec := waitSteps[int(v)]
@@ -331,11 +335,13 @@ func (r *restriction) costSays(cur, st model.Settings, up, down string) string {
 		return "It can't be lowered while a strict block is on or about to start."
 	case errors.Is(c.Err, app.ErrNeedPassword):
 		return "Strict asks for the password: set one to use it."
-	case !c.Unlock:
+	case !c.Looser:
 		if up == "" {
 			return ""
 		}
 		return up + " " + app.LevelLabel(st.ProtectionLevel) + " is made at once."
+	case !c.Unlock: // the level now asks nothing
+		return down + " is made at once."
 	}
 	return down + " needs " + unlockAsks(cur) + ", then is made at once."
 }
@@ -473,7 +479,7 @@ func newLevelSlider() *levelSlider {
 
 // set shows the level at stop (Custom: only the nearest).
 func (s *levelSlider) set(stop int, custom bool) {
-	s.stop, s.custom, s.drag = stop, custom, -1
+	s.stop, s.custom, s.drag, s.near = stop, custom, -1, stop
 	s.Refresh()
 }
 

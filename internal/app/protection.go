@@ -440,6 +440,7 @@ func keyLooser(k string, old, st model.Settings) bool {
 // ProtectionCost is what saving the restriction st has would take now:
 // it is made at once, after the unlock if one is needed.
 type ProtectionCost struct {
+	Looser bool  // it loosens the restriction (and the unlock is asked for, if any)
 	Unlock bool  // an unlock first (of the restriction there is now)
 	Err    error // it can't be made now (ErrStrict, ErrNeedPassword)
 }
@@ -460,9 +461,9 @@ func (s *Service) CostOf(st model.Settings) ProtectionCost {
 		return ProtectionCost{}
 	}
 	if s.strictProtected() {
-		return ProtectionCost{Err: ErrStrict}
+		return ProtectionCost{Looser: true, Err: ErrStrict}
 	}
-	return ProtectionCost{Unlock: frictionOn(old)}
+	return ProtectionCost{Looser: true, Unlock: frictionOn(old)}
 }
 
 // needPassword refuses Strict with no password: going to it, or taking

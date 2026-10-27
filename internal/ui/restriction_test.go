@@ -181,3 +181,56 @@ func TestUnlockFieldGrowsAsTyped(t *testing.T) {
 		t.Fatalf("Enter: unlocked %v, %q", unlocked, d.typed.Text)
 	}
 }
+
+// Tab in the characters field goes on to the password, as in a one-line
+// field: it doesn't type a tab.
+func TestUnlockFieldTabMovesOn(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	setLevel(t, u, model.LevelCustom, func(st *model.Settings) { st.ChallengeLen, st.Password, st.RequirePassword = 10, "1234", true })
+	d := showUnlock(u.w, u.svc, app.ActPause, "Pause blocking", func(string) {})
+	if tab, ok := any(d.typed).(fyne.Tabbable); ok && tab.AcceptsTab() {
+		t.Fatal("the characters field keeps Tab for itself")
+	}
+}
+
+// The line under the slider for going down from a level that asks
+// nothing says lowering; a drag after the level changed elsewhere says
+// the stop it is at.
+func TestRestrictionLineSaysWhereTheHandleIs(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 820))
+	st := u.svc.Settings()
+	st.ProtectLeadMin = 60 // Custom, nothing asked
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.showPage(pageSettings)
+	r := u.settings.restrict
+	r.moved(0)
+	if !strings.HasPrefix(r.say.Text, "Lowering it to No restriction is made at once.") {
+		t.Fatalf("to None: %q", r.say.Text)
+	}
+	setLevel(t, u, model.LevelWait, nil)
+	r.slider.pick(1)                                                                     // let go on Wait, where it is
+	setLevel(t, u, model.LevelStrict, func(st *model.Settings) { st.Password = "1234" }) // elsewhere
+	w := r.slider.Size().Width
+	r.slider.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(w/2, 15)}})
+	if !strings.HasPrefix(r.say.Text, "Lowering it to Wait") {
+		t.Fatalf("dragged to Wait: %q", r.say.Text)
+	}
+}
+
+// Let go where it shows the countdown already, the Wait slider changes
+// nothing (a countdown set under Advanced may be between its steps).
+func TestWaitSliderLetGoInPlace(t *testing.T) {
+	u := newTestUI(t)
+	setLevel(t, u, model.LevelWait, func(st *model.Settings) { st.WaitSec = 37 })
+	u.showPage(pageSettings)
+	r := u.settings.restrict
+	r.wait.OnChangeEnded(r.wait.Value)
+	if got := u.svc.Settings().WaitSec; got != 37 || dialogShown(u) != nil {
+		t.Fatalf("countdown %d s, a dialog %v", got, dialogShown(u) != nil)
+	}
+}

@@ -244,3 +244,45 @@ func TestCustomLevel(t *testing.T) {
 		t.Fatalf("lowered with a strict block: %v", err)
 	}
 }
+
+// Going to Strict cancels a removal of the password waiting (Strict needs
+// one), not a new password waiting: that one is still made.
+func TestStrictKeepsANewPasswordWaiting(t *testing.T) {
+	e := newEnv(t)
+	level(t, e, model.LevelWait, func(st *model.Settings) { st.Password, st.StrictCoolOffMin = "1234", 60 })
+	st := e.s.Settings()
+	st.ProtectionLevel = model.LevelCustom // keeps Wait's settings and the hour's wait for the password
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	st = e.s.Settings()
+	st.Password = "5678"
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); !errors.Is(err, ErrQueued) {
+		t.Fatalf("a new password waits: %v", err)
+	}
+	st = e.s.Settings()
+	st.ProtectionLevel = model.LevelStrict
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ps := e.s.PendingChanges(); len(ps) != 1 || ps[0].Key != "password" {
+		t.Fatalf("the new password no longer waits: %+v", ps)
+	}
+}
+
+// Lowering the level from one that asks nothing costs no unlock, and is
+// said to be lowering.
+func TestCostOfLoweringFromNothing(t *testing.T) {
+	e := newEnv(t) // Custom, nothing asked, the protected hour on
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin = 60 })
+	st := e.s.Settings()
+	st.ProtectionLevel = model.LevelNone
+	if c := e.s.CostOf(st); c.Unlock || !c.Looser || c.Err != nil {
+		t.Fatalf("cost %+v", c)
+	}
+	st.ProtectionLevel = model.LevelStrict
+	st.Password = "1234"
+	if c := e.s.CostOf(st); c.Looser {
+		t.Fatalf("Strict looser: %+v", c)
+	}
+}

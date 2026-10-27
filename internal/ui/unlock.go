@@ -52,6 +52,10 @@ func (e *noPasteEntry) TypedShortcut(s fyne.Shortcut) {
 	e.Entry.TypedShortcut(s)
 }
 
+// AcceptsTab is false: Tab goes on to the next field even when the field
+// is multi-line (the characters to type wrap), as in a one-line one.
+func (e *noPasteEntry) AcceptsTab() bool { return false }
+
 // TappedSecondary shows no menu: its Paste would get round the above.
 func (e *noPasteEntry) TappedSecondary(*fyne.PointEvent) {}
 

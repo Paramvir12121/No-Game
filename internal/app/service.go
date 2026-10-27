@@ -751,8 +751,8 @@ func (s *Service) Settings() model.Settings {
 // before it saves the change, and that is its only check.
 //
 // Setting a password for the first time turns on asking for it. Strict
-// needs a password (ErrNeedPassword); going to it drops a password change
-// waiting.
+// needs a password (ErrNeedPassword); going to it drops a removal of the
+// password waiting.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
@@ -880,10 +880,15 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			s.dropPending(model.PendingSetting, 0, key)
 		}
 	}
-	// Strict asks for the password: a change waiting to take it away goes.
+	// Strict asks for the password: a change waiting to take it away goes
+	// (a new password waiting stays).
 	if st.ProtectionLevel == model.LevelStrict && old.ProtectionLevel != model.LevelStrict {
-		s.dropPending(model.PendingSetting, 0, "password")
-		s.dropPending(model.PendingSetting, 0, "require_password")
+		for _, p := range s.PendingChanges() {
+			if p.Kind == model.PendingSetting && (p.Key == "password" && p.Payload == `""` || p.Key == "require_password") {
+				s.st.DeletePending(p.ID)
+				s.reloadPending()
+			}
+		}
 	}
 	if err := s.applySettings(nowSt); err != nil {
 		return err
