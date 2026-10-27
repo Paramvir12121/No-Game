@@ -26,13 +26,39 @@ func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.Ne
 
 // card is a titled frosted-glass panel.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
-	var body fyne.CanvasObject = content
-	if title != "" {
-		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
-		h.Truncation = fyne.TextTruncateEllipsis
-		body = container.NewBorder(h, nil, nil, nil, content)
+	return glass(titled(title, content))
+}
+
+// Settings' room on the left and right: inside its cards, and between
+// them and the panel's sides beyond a page's own margins.
+const (
+	settingsPad    = 24
+	settingsMargin = 16
+)
+
+// settingsCard is card with Settings' wider room inside.
+func settingsCard(title string, content fyne.CanvasObject) fyne.CanvasObject {
+	return glassPad(titled(title, content), 8, 8, settingsPad, settingsPad)
+}
+
+// titled puts a card's heading over its content ("" for none).
+func titled(title string, content fyne.CanvasObject) fyne.CanvasObject {
+	if title == "" {
+		return content
 	}
-	return glass(body)
+	h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
+	h.Truncation = fyne.TextTruncateEllipsis
+	return container.NewBorder(h, nil, nil, nil, content)
+}
+
+// shortSelect is a choice as wide as its usual choices, not the card.
+func shortSelect(sel fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), sel))
+}
+
+// shortField is a number field a few digits wide, what it counts after it.
+func shortField(field fyne.CanvasObject, unit string) fyne.CanvasObject {
+	return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), field), widget.NewLabel(unit))
 }
 
 // statTile is a hero number with a label. Labels use muted ink, not

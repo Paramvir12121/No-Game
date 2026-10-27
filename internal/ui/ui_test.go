@@ -891,7 +891,7 @@ func TestTouchingPanelsMoveTogether(t *testing.T) {
 }
 
 // Every page but Home has margins and a header drawn on the backdrop (no
-// frosted panel), and no footer.
+// frosted panel), and no footer. Settings' margins on the sides are wider.
 func TestPagesHaveMarginAndHeader(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -902,16 +902,21 @@ func TestPagesHaveMarginAndHeader(t *testing.T) {
 	for i, pg := range u.pages[1:] {
 		u.showPage(i + 1)
 		frame := pg.content()
+		at, size := abs(frame), frame.Size()
+		left, right := float32(pageMarginLeft), float32(pageMarginSide)
+		if frame == u.settings.root {
+			frame = frame.(*fyne.Container).Objects[0]
+			left, right = left+settingsMargin, right+settingsMargin
+		}
 		border := frame.(*fyne.Container).Objects[0].(*fyne.Container)
 		body, head := border.Objects[0], border.Objects[1]
-		at, size := abs(frame), frame.Size()
-		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+pageMarginLeft || p.X+head.Size().Width != at.X+size.Width-pageMarginSide {
+		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+left || p.X+head.Size().Width != at.X+size.Width-right {
 			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
 		}
 		if blurs := deepFind[*canvas.Blur](head); len(blurs) != 0 {
 			t.Errorf("page %d: the header has a frosted background", i+1)
 		}
-		if p := abs(body); p.X != at.X+pageMarginLeft || p.X+body.Size().Width != at.X+size.Width-pageMarginSide ||
+		if p := abs(body); p.X != at.X+left || p.X+body.Size().Width != at.X+size.Width-right ||
 			p.Y+body.Size().Height != at.Y+size.Height-pageMarginBottom {
 			t.Errorf("page %d: body at %v, size %v", i+1, p, body.Size())
 		}
@@ -929,7 +934,7 @@ func TestSettingsScrollBarHasAGutter(t *testing.T) {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
 	frame := u.settings.content()
-	right := abs(frame).X + frame.Size().Width
+	right := abs(frame).X + frame.Size().Width - settingsMargin // inside Settings' wider margin
 	scroll := deepFind[*container.Scroll](frame)[0]
 	cards := scroll.Content.(*fyne.Container).Objects[0]
 	if r := abs(scroll).X + scroll.Size().Width; r != right-pageMarginSide+scrollGap {

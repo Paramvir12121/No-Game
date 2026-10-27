@@ -57,7 +57,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	p.idleErr.Hide()
 	fi := widget.NewFormItem
 	return container.NewVBox(
-		activityForm(fi("", p.track), fi("Idle after (min)", container.NewVBox(p.idle, p.idleErr)), fi("", idleHelp)),
+		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes"), p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
 		caption("The category is used in Stats. The bin deletes an app's recorded time."),
 		p.apps,

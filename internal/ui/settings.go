@@ -14,6 +14,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -196,17 +197,15 @@ func newSettingsPage(u *UI) *settingsPage {
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
 	mk := p.mark
-	pomodoro := card("Pomodoro", form(
-		fi("Focus (minutes)", mk(p.focus, "focus_min")), fi("Short break", mk(p.short, "short_break_min")),
-		fi("Long break", mk(p.long, "long_break_min")),
-		fi("Long break after", container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(p.every, "long_break_every")), widget.NewLabel("focus sessions"))),
+	unit := func(e *keyEntry, key, text string) fyne.CanvasObject { return shortField(mk(e, key), text) }
+	pomodoro := settingsCard("Pomodoro", form(
+		fi("Focus", unit(p.focus, "focus_min", "minutes")), fi("Short break", unit(p.short, "short_break_min", "minutes")),
+		fi("Long break", unit(p.long, "long_break_min", "minutes")),
+		fi("Long break after", unit(p.every, "long_break_every", "focus sessions")),
 		fi("", mk(p.autoBreaks, "auto_start_breaks")), fi("", mk(p.autoFocus, "auto_start_focus")), fi("", mk(p.sound, "sound")),
 		fi("", cueHelp), fi("", p.cuePreview()),
-		fi("", mk(p.musicTimer, "music_with_timer")), fi("Music plays", mk(p.musicWhen, "music_when")), fi("", musicHelp),
-		fi("", mk(p.videoTimer, "video_with_timer")), fi("Video plays", mk(p.videoWhen, "video_when")), fi("", videoHelp)))
-	unit := func(e *keyEntry, key, text string) fyne.CanvasObject {
-		return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), mk(e, key)), widget.NewLabel(text))
-	}
+		fi("", mk(p.musicTimer, "music_with_timer")), fi("Music plays", shortSelect(mk(p.musicWhen, "music_when"))), fi("", musicHelp),
+		fi("", mk(p.videoTimer, "video_with_timer")), fi("Video plays", shortSelect(mk(p.videoWhen, "video_when"))), fi("", videoHelp)))
 	flowHelp := widget.NewLabel("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
 		"session has run long enough; it lasts as long as the break time saved up, and ending it early keeps the rest " +
 		"for the next one. Break time not taken is lost the set number of hours after the session that earned it. The " +
@@ -214,7 +213,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		"added to the next.")
 	flowHelp.Wrapping = fyne.TextWrapWord
 	flowHelp.Importance = widget.LowImportance
-	flow := card("Flow", form(
+	flow := settingsCard("Flow", form(
 		fi("Longest session", unit(p.flowMaxFocus, "flow_max_focus_min", "minutes")),
 		fi("Longest break", unit(p.flowMaxBreak, "flow_max_break_min", "minutes (the most break time saved up)")),
 		fi("1 min of break per", unit(p.flowEarn, "flow_earn_every_min", "minutes of focus")),
@@ -223,18 +222,19 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Long break after", unit(p.flowLongAfter, "flow_long_after_min", "minutes of focus")),
 		fi("Keep break time for", unit(p.flowKeep, "flow_keep_hours", "hours")),
 		fi("Pause when away for", unit(p.flowAway, "flow_away_min", "minutes (0 = never)")),
-		fi("Schedule blocks start", mk(p.schedTimer, "schedule_timer")),
+		fi("Schedule blocks start", shortSelect(mk(p.schedTimer, "schedule_timer"))),
 		fi("", flowHelp)))
 	taskHelp := widget.NewLabel("A task gets time only while it is the current task and a Pomodoro or Flow focus " +
 		"session runs. The top task is the first on the Home page list still to do. The manual timer on the Stats page " +
 		"times a task of its own.")
 	taskHelp.Wrapping = fyne.TextWrapWord
 	taskHelp.Importance = widget.LowImportance
-	current := card("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
+	current := settingsCard("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
-	focusBlock := card("Focus blocking", form(fi("Block list", mk(p.focusList.sel, "focus_block_list_id")),
-		fi("When opened", mk(p.focusAction, "focus_action")), fi("", mk(p.breaks, "block_during_breaks"))))
-	goals := card("Goals", form(fi("Daily focus goal (min)", mk(p.goal, "daily_goal_min")), fi("Streak day needs (min)", mk(p.streak, "streak_min_min"))))
+	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
+		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks"))))
+	goals := settingsCard("Goals", form(fi("Daily focus goal", unit(p.goal, "daily_goal_min", "minutes")),
+		fi("Streak day needs", unit(p.streak, "streak_min_min", "minutes of focus"))))
 	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
 		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
 	pwHelp.Wrapping = fyne.TextWrapWord
@@ -276,15 +276,15 @@ func newSettingsPage(u *UI) *settingsPage {
 	advBtn.Importance = widget.LowImportance
 	advBtn.IconPlacement = widget.ButtonIconTrailingText
 	pendingHead := widget.NewLabelWithStyle("Waiting to take effect", fyne.TextAlignLeading, fyne.TextStyle{Bold: true})
-	protection := card("Protection", container.NewVBox(form(
+	protection := settingsCard("Protection", container.NewVBox(form(
 		fi("Password", container.NewBorder(nil, nil, nil, p.removePw, mk(p.password, "password"))), fi("", mk(p.requirePw, "require_password")), fi("", pwHelp),
-		fi("", mk(p.allowOv, "allow_overrides")), fi("Longest pause (min)", mk(p.maxOv, "max_override_min")),
-		fi("Pauses per day (0 = no limit)", mk(p.budget, "daily_override_budget")),
+		fi("", mk(p.allowOv, "allow_overrides")), fi("Longest pause", unit(p.maxOv, "max_override_min", "minutes")),
+		fi("Pauses per day", unit(p.budget, "daily_override_budget", "(0 = no limit)")),
 		fi("", unlockHelp)),
 		container.NewHBox(advBtn), p.advanced,
 		pendingHead, p.pending))
-	sys := card("System", form(fi("", mk(p.autostart, "autostart")), fi("", mk(p.watchdog, "watchdog")),
-		fi("Check apps every (s)", mk(p.poll, "poll_seconds"))))
+	sys := settingsCard("System", form(fi("", mk(p.autostart, "autostart")), fi("", mk(p.watchdog, "watchdog")),
+		fi("Check apps every", unit(p.poll, "poll_seconds", "seconds"))))
 
 	// Appearance changes apply immediately (no need to press Save).
 	p.bgName = widget.NewLabel("")
@@ -338,11 +338,11 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.blur),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
-	appearance := card("Appearance", appearanceForm)
-	volume := card("Volume", p.volume.obj)
+	appearance := settingsCard("Appearance", appearanceForm)
+	volume := settingsCard("Volume", p.volume.obj)
 
-	appTrack := card("App tracking", p.buildAppTracking())
-	webTrack := card("Website tracking", p.buildWebTracking())
+	appTrack := settingsCard("App tracking", p.buildAppTracking())
+	webTrack := settingsCard("Website tracking", p.buildWebTracking())
 
 	dir, _ := system.DataDir()
 	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -355,7 +355,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	backupHelp := widget.NewLabel("A backup is one .zip file with all your data: tasks, history, block lists, schedules, settings, music and the background. Restoring one replaces all current data and restarts No-Game.")
 	backupHelp.Wrapping = fyne.TextWrapWord
 	backupHelp.Importance = widget.LowImportance
-	data := card("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
+	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
 	looks := container.NewVBox(appearance, volume)
@@ -386,7 +386,9 @@ func newSettingsPage(u *UI) *settingsPage {
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj)
+	// Settings keeps further in from the panel's sides than other pages.
+	p.root = container.New(layout.NewCustomPaddedLayout(0, 0, settingsMargin, settingsMargin),
+		u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj))
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()
@@ -977,7 +979,7 @@ func (p *settingsPage) cuePreview() fyne.CanvasObject {
 		}
 		sel.ClearSelected() // so the same one can be picked again
 	}
-	return container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), sel))
+	return shortSelect(sel)
 }
 
 // removePassword asks to remove the password: it takes an unlock, and
