@@ -12,6 +12,7 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/app"
 	"nogame/internal/stats"
 )
 
@@ -437,8 +438,9 @@ func (p *statsPage) export(sessions bool) {
 // unlocksShown is how many unlocks the card lists (the newest).
 const unlocksShown = 15
 
-// showUnlocks lists the unlocks since from, newest first, with their
-// reasons: impulses seen afterwards.
+// showUnlocks lists the unlocks since from, newest first, with the
+// restriction each was for (the timer's or blocking's) and their reasons:
+// impulses seen afterwards.
 func (p *statsPage) showUnlocks(from time.Time) {
 	p.unlocks.Objects = nil
 	us, err := p.u.svc.Unlocks(from)
@@ -454,7 +456,7 @@ func (p *statsPage) showUnlocks(from time.Time) {
 	}
 	head := widget.NewLabel(fmt.Sprintf("%s in this range, %d today.", plural(len(us), "unlock"), today))
 	if len(us) == 0 {
-		head.SetText("No unlocks in this range: blocking was never loosened.")
+		head.SetText("No unlocks in this range: the timer and blocking were never loosened.")
 	}
 	head.Importance = widget.LowImportance
 	p.unlocks.Add(head)
@@ -462,7 +464,11 @@ func (p *statsPage) showUnlocks(from time.Time) {
 		if i == unlocksShown {
 			break
 		}
-		line := u.At.Format("Mon 2 Jan, 15:04") + " · " + u.Label
+		which := "Blocking"
+		if app.TimerAction(app.Action(u.Action)) {
+			which = "Timer"
+		}
+		line := u.At.Format("Mon 2 Jan, 15:04") + " · " + which + " · " + u.Label
 		if u.Reason != "" {
 			line += ": “" + u.Reason + "”"
 		}

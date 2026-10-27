@@ -34,7 +34,7 @@ func TestLevels(t *testing.T) {
 		wait         time.Duration
 		fitsStrictly bool
 	}{
-		{LevelNone, 0, false, false, 0, 0, true},
+		{LevelPassword, 0, false, true, 0, 0, true},
 		{LevelWait, 0, false, true, 60, 30 * time.Second, true},
 		{LevelStrict, StrictChallengeLen, false, true, 60, 0, true},
 		{LevelCustom, 12, true, true, 5, 30 * time.Second, false},
@@ -64,5 +64,33 @@ func TestLevels(t *testing.T) {
 	s.Sanitize()
 	if s.ProtectionLevel != LevelCustom {
 		t.Errorf("an unknown level: %q", s.ProtectionLevel)
+	}
+}
+
+// Blocking's No restriction, before Password only took its place, is
+// Password only with a password set, else Custom asking nothing, as it
+// did. The timer's level is checked, and its countdown kept in range.
+func TestLevelNoneMovesOn(t *testing.T) {
+	s := DefaultSettings()
+	s.ProtectionLevel, s.ChallengeLen, s.ProtectLeadMin, s.CoolOffMin, s.StrictCoolOffMin, s.LimitsNextDay = LevelNone, 0, 0, 0, 0, false
+	s.Sanitize()
+	if s.ProtectionLevel != LevelCustom || s.UnlockWait() != 0 || s.RequirePassword || s.ProtectLeadMin != 0 {
+		t.Errorf("no password: %+v", s)
+	}
+	s = DefaultSettings()
+	s.ProtectionLevel, s.Password = LevelNone, "1234"
+	s.Sanitize()
+	if s.ProtectionLevel != LevelPassword || !s.RequirePassword || s.UnlockWait() != 0 || s.ChallengeLen != 0 {
+		t.Errorf("a password: %+v", s)
+	}
+	s = DefaultSettings()
+	s.TimerLevel, s.TimerWaitSec = "custom", 1
+	s.Sanitize()
+	if s.TimerLevel != LevelNone || s.TimerWaitSec != 30 || s.TimerUnlockWait() != 0 {
+		t.Errorf("timer %q, %d s", s.TimerLevel, s.TimerWaitSec)
+	}
+	s.TimerLevel, s.TimerWaitSec = LevelWait, 45
+	if s.TimerUnlockWait() != 45*time.Second {
+		t.Errorf("timer countdown %v", s.TimerUnlockWait())
 	}
 }

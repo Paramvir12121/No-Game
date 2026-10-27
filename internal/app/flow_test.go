@@ -205,7 +205,7 @@ func TestStoppingAFlowBreakNeedsAnUnlock(t *testing.T) {
 	if e.s.Focus().Phase != model.PhaseFocus {
 		t.Fatal("back to focus")
 	}
-	if err := e.s.FocusStop("", e.unlockFor(t, ActStopFocus)); err != nil || e.s.Focus().Active() {
+	if err := e.s.FocusStop("", e.unlockFor(t, ActStopSession)); err != nil || e.s.Focus().Active() {
 		t.Fatalf("with an unlock: %v", err)
 	}
 }

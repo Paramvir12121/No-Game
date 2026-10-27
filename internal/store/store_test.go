@@ -73,7 +73,9 @@ func TestSettingsLevelOfOlderSettings(t *testing.T) {
 	for _, c := range []struct{ json, level string }{
 		{`{"focus_min": 30}`, model.LevelCustom}, // the defaults then: characters to type and why
 		{`{"challenge_len": 0, "require_reason": false, "protect_lead_min": 0, "cool_off_min": 0, "strict_cool_off_min": 0,
-			"limits_next_day": false}`, model.LevelNone},
+			"limits_next_day": false}`, model.LevelCustom}, // nothing asked, and no password for Password only
+		{`{"challenge_len": 0, "require_reason": false, "password": "1234", "require_password": true, "protect_lead_min": 0,
+			"cool_off_min": 0, "strict_cool_off_min": 0, "limits_next_day": false}`, model.LevelPassword},
 		{`{"challenge_len": 30, "challenge_max_len": 100, "require_reason": false, "password": "1234", "require_password": true,
 			"protect_lead_min": 60, "cool_off_min": 15, "strict_cool_off_min": 1440, "limits_next_day": true}`, model.LevelStrict},
 		{`{"challenge_len": 30, "challenge_max_len": 100, "require_reason": false, "protect_lead_min": 60}`, model.LevelCustom}, // no password
@@ -83,7 +85,7 @@ func TestSettingsLevelOfOlderSettings(t *testing.T) {
 		if got.ProtectionLevel != c.level {
 			t.Errorf("%s: %q, want %q", c.json, got.ProtectionLevel, c.level)
 		}
-		if c.level == model.LevelCustom && (got.UnlockWait() != 0 || got.ChallengeLen != model.StrictChallengeLen || !got.RequireReason && c.json == `{"focus_min": 30}`) {
+		if c.level == model.LevelCustom && (got.UnlockWait() != 0 || c.json == `{"focus_min": 30}` && (got.ChallengeLen != model.StrictChallengeLen || !got.RequireReason)) {
 			t.Errorf("%s: changed: %+v", c.json, got)
 		}
 	}

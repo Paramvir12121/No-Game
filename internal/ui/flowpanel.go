@@ -374,8 +374,9 @@ func (p *dashPage) flowEdited() {
 	})
 }
 
-// askFlowChanges asks about the values chosen with the Flow arrows: made
-// together once the wait counts down, or all put back on Cancel.
+// askFlowChanges makes the values chosen with the Flow arrows, together:
+// at once, or, loosening the timer (longer breaks, shorter sessions…),
+// once the timer's unlock is given. Not given, they are all put back.
 func (p *dashPage) askFlowChanges() {
 	st := p.u.svc.Settings()
 	var lines []string
@@ -387,37 +388,18 @@ func (p *dashPage) askFlowChanges() {
 	if len(lines) == 0 {
 		return
 	}
-	forget := func() {
-		for _, s := range p.flow.steppers {
-			s.pending = nil
-		}
-		p.refresh()
-	}
-	p.u.flowChange("Change the Flow timer", strings.Join(lines, "\n"), func() {
+	withUnlockWhat(p.u.w, p.u.svc, "Change the Flow timer", strings.Join(lines, "\n"), func(tok string) error {
 		st := p.u.svc.Settings() // as it is now
 		for _, s := range p.flow.steppers {
 			if s.pending != nil {
 				s.set(&st, *s.pending)
 			}
 		}
-		forget()
-		showErr(p.u.w, p.u.svc.SaveSettings(st, ""))
-	}, forget)
-}
-
-// flowChange makes a change to Flow's timer (apply) once the wait set in
-// Settings (FlowChangeWaitSec) has counted down in a dialog, or at once
-// with no wait; what says what changes. Cancel makes no change (and calls
-// cancel, if set). Nothing else is asked.
-func (u *UI) flowChange(title, what string, apply, cancel func()) {
-	wait := time.Duration(u.svc.Settings().FlowChangeWaitSec) * time.Second
-	if wait <= 0 {
-		apply()
-		return
-	}
-	text := "This changes the Flow timer. It can be made once the wait is over."
-	if what != "" {
-		text = what + "\n\n" + text
-	}
-	countdown(u.w, title, text, "Make the change", "Cancel", "You can make the change in %d s.", wait, apply, cancel)
+		return p.u.svc.SaveSettings(st, tok)
+	}, func() {
+		for _, s := range p.flow.steppers {
+			s.pending = nil
+		}
+		p.refresh()
+	})
 }

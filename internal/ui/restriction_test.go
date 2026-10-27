@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
 	"nogame/internal/model"
@@ -26,23 +27,24 @@ func setLevel(t *testing.T, u *UI, l string, f func(*model.Settings)) {
 	}
 }
 
-// The slider over the Settings tabs: raising the level is made as it is
-// let go; Strict with no password asks for one first; the line under it
-// says what moving costs before it is let go; lowering asks for the
-// level's unlock, then is made at once.
+// The blocking restriction's slider, at the top of Blocking: raising the
+// level is made as it is let go; Strict with no password asks for one
+// first; the line under it says what moving costs before it is let go;
+// lowering asks for the level's unlock, then is made at once.
 func TestRestrictionSlider(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1280, 820))
-	setLevel(t, u, model.LevelNone, nil)
+	setLevel(t, u, model.LevelWait, nil)
 	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabBlocking)
 	r := u.settings.restrict
-	if r.slider.stop != 0 || r.tag.Visible() || !strings.HasPrefix(r.say.Text, "Nothing is asked") {
-		t.Fatalf("None: stop %d, %q", r.slider.stop, r.say.Text)
+	if r.slider.stop != 1 || r.tag.Visible() || !strings.Contains(r.say.Text, "confirm after 30 s") {
+		t.Fatalf("Wait: stop %d, %q", r.slider.stop, r.say.Text)
 	}
 
 	r.slider.pick(2) // Strict, with no password yet
-	if !r.pwRow.Visible() || u.svc.Settings().ProtectionLevel != model.LevelNone || !strings.Contains(r.say.Text, "set one") {
+	if !r.pwRow.Visible() || u.svc.Settings().ProtectionLevel != model.LevelWait || !strings.Contains(r.say.Text, "set one") {
 		t.Fatalf("Strict with no password: %q", r.say.Text)
 	}
 	test.Type(r.pw, "1234")
@@ -69,9 +71,12 @@ func TestRestrictionSlider(t *testing.T) {
 	setLevel(t, u, model.LevelStrict, nil)
 
 	// Dismissing the unlock leaves the level as it is.
-	r.slider.pick(0)
+	r.slider.pick(0) // Password only
+	if top := dialogShown(u); top == nil || !strings.Contains(labelsText(top), "Blocking restriction · Strict") {
+		t.Fatal("lowering to Password only asks Strict's unlock")
+	}
 	test.Tap(dialogButton(t, u, "Cancel"))
-	if r.slider.stop != 2 || len(u.svc.PendingChanges()) != 0 {
+	if r.slider.stop != 2 || u.svc.Settings().ProtectionLevel != model.LevelStrict {
 		t.Fatalf("not unlocked: stop %d", r.slider.stop)
 	}
 
@@ -83,6 +88,44 @@ func TestRestrictionSlider(t *testing.T) {
 	}
 	if !r.slider.custom || r.slider.stop != 2 || !r.tag.Visible() || !strings.HasPrefix(r.say.Text, "Custom") {
 		t.Fatalf("Custom: %+v %q", r.slider, r.say.Text)
+	}
+}
+
+// The timer restriction's slider, at the top of Timers: No restriction,
+// Wait (its countdown, no password tick), Strict (characters, at most 50,
+// no password, so none needs setting); lowering asks the timer's unlock,
+// its dialog saying so.
+func TestTimerRestrictionStrip(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 820))
+	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabTimers)
+	r := u.settings.timerStrip
+	if r.slider.stop != 0 || r.tag.Visible() || r.waitRow.Visible() || !strings.HasPrefix(r.say.Text, "Nothing is asked") {
+		t.Fatalf("No restriction: stop %d, %q", r.slider.stop, r.say.Text)
+	}
+	r.slider.pick(1)
+	if u.svc.Settings().TimerLevel != model.LevelWait || !r.waitRow.Visible() || len(deepFind[*widget.Check](r.waitRow)) != 0 {
+		t.Fatal("Wait: its countdown, and no password tick")
+	}
+	r.slider.pick(2)
+	if st := u.svc.Settings(); st.TimerLevel != model.LevelStrict || st.Password != "" || r.pwRow.Visible() ||
+		!strings.Contains(r.say.Text, "type 20 or more characters (at most 50)") {
+		t.Fatalf("Strict, with no password: %q, %q", st.TimerLevel, r.say.Text)
+	}
+	r.slider.pick(0)
+	top := dialogShown(u)
+	if top == nil || !strings.Contains(labelsText(top), "Timer restriction · Strict") {
+		t.Fatal("lowering asks the timer's unlock")
+	}
+	fields := deepFind[*noPasteEntry](top)
+	if len(fields) != 1 || fields[0].Password {
+		t.Fatalf("the characters and no password: %d fields", len(fields))
+	}
+	test.Tap(dialogButton(t, u, "Cancel"))
+	if u.svc.Settings().TimerLevel != model.LevelStrict || r.slider.stop != 2 {
+		t.Fatal("not unlocked: as it was")
 	}
 }
 
@@ -202,15 +245,26 @@ func TestRestrictionLineSaysWhereTheHandleIs(t *testing.T) {
 	u.Show()
 	u.w.Resize(fyne.NewSize(1280, 820))
 	st := u.svc.Settings()
-	st.ProtectLeadMin = 60 // Custom, nothing asked
+	st.ProtectLeadMin, st.Password = 60, "1234" // Custom, the password asked
 	if err := u.svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
+	ch := u.svc.NewChallenge(app.ActProtection)
+	tok, err := u.svc.Unlock(app.ActProtection, "", ch.Text, "1234", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st = u.svc.Settings()
+	st.RequirePassword = false // now nothing asked
+	if err := u.svc.SaveSettings(st, tok); err != nil {
+		t.Fatal(err)
+	}
 	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabBlocking)
 	r := u.settings.restrict
 	r.moved(0)
-	if !strings.HasPrefix(r.say.Text, "Lowering it to No restriction is made at once.") {
-		t.Fatalf("to None: %q", r.say.Text)
+	if !strings.HasPrefix(r.say.Text, "Lowering it to Password only is made at once.") {
+		t.Fatalf("to Password only: %q", r.say.Text)
 	}
 	setLevel(t, u, model.LevelWait, nil)
 	r.slider.pick(1)                                                                     // let go on Wait, where it is
@@ -228,9 +282,45 @@ func TestWaitSliderLetGoInPlace(t *testing.T) {
 	u := newTestUI(t)
 	setLevel(t, u, model.LevelWait, func(st *model.Settings) { st.WaitSec = 37 })
 	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabBlocking)
 	r := u.settings.restrict
 	r.wait.OnChangeEnded(r.wait.Value)
 	if got := u.svc.Settings().WaitSec; got != 37 || dialogShown(u) != nil {
 		t.Fatalf("countdown %d s, a dialog %v", got, dialogShown(u) != nil)
+	}
+}
+
+// A strip whose tab isn't shown doesn't lay the tab out as it changes
+// height: the tab is laid out as it is shown, the strip clear of the card
+// under it.
+func TestStripLaidOutWhenItsTabIsShown(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 820))
+	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabTimers) // laid out at No restriction
+	u.settings.tabs.SelectIndex(tabBlocking)
+	r := u.settings.timerStrip
+	st := u.svc.Settings()
+	st.TimerLevel = model.LevelWait // the countdown's row shows: the strip grows
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.settings.reload()
+	if !r.waitRow.Visible() {
+		t.Fatal("the strip at Wait")
+	}
+	u.settings.tabs.SelectIndex(tabTimers)
+	var tab *fyne.Container
+	for _, c := range deepFind[*fyne.Container](u.settings.root) {
+		if len(c.Objects) > 1 && c.Objects[0] == r.obj {
+			tab = c
+		}
+	}
+	if tab == nil {
+		t.Fatal("no Timers tab")
+	}
+	if h := r.obj.MinSize().Height; r.obj.Size().Height != h || tab.Objects[1].Position().Y < r.obj.Position().Y+h {
+		t.Fatalf("strip %v high (wants %v), the card under it at %v", r.obj.Size().Height, h, tab.Objects[1].Position().Y)
 	}
 }

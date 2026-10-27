@@ -14,7 +14,6 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/storage"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -35,7 +34,6 @@ type settingsPage struct {
 	flowEarn, flowMinFocus       *keyEntry
 	flowLong, flowLongAfter      *keyEntry
 	flowKeep, flowAway           *keyEntry
-	flowWait                     *keyEntry // seconds a Flow change counts down
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
 	topTask, nextTask            *widget.Check // the timer's task (FocusTakesTopTask, NextTaskOnDone)
@@ -54,7 +52,8 @@ type settingsPage struct {
 	removePw                     *widget.Button
 	requirePw, allowOv           *widget.Check
 	maxOv, budget                *keyEntry
-	restrict                     *restriction // the level, over the tabs (restriction.go)
+	timerStrip                   *restriction // the timer's restriction, on Timers (restriction.go)
+	restrict                     *restriction // blocking's, on Blocking
 	// The protection's settings one by one (Advanced): the levels set them.
 	waitSec                            *keyEntry // the countdown before an unlock
 	advanced                           *fyne.Container
@@ -133,7 +132,6 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focus, p.short, p.long, p.every = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
-	p.flowWait = intEntry(0)
 	p.schedTimer = widget.NewSelect(timerTabs, nil)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
@@ -225,7 +223,6 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Long break after", unit(p.flowLongAfter, "flow_long_after_min", "minutes of focus")),
 		fi("Keep break time for", unit(p.flowKeep, "flow_keep_hours", "hours")),
 		fi("Pause when away for", unit(p.flowAway, "flow_away_min", "minutes (0 = never)")),
-		fi("Wait before a change", unit(p.flowWait, "flow_change_wait_sec", fmt.Sprintf("seconds (0–%d): a change to Flow counts down first", model.FlowChangeWaitMax))),
 		fi("Schedule blocks start", mk(p.schedTimer, "schedule_timer")),
 		fi("", flowHelp)))
 	taskHelp := widget.NewLabel("A task gets time only while it is the current task and a Pomodoro or Flow focus " +
@@ -242,7 +239,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
 	pwHelp.Wrapping = fyne.TextWrapWord
 	pwHelp.Importance = widget.LowImportance
-	unlockHelp := widget.NewLabel("What loosening blocking asks for is set by the restriction at the top of Settings. " +
+	unlockHelp := widget.NewLabel("What loosening blocking asks for is set by the blocking restriction at the top of this tab. " +
 		"A block is protected while it is on, paused or about to start: weakening it, or its list, then waits before it " +
 		"takes effect, and can be cancelled until then. A strict block can't be weakened then, and at other times waits " +
 		"longer, as changing the password does.")
@@ -363,10 +360,21 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	looks := container.NewVBox(appearance, volume)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
-	blocking = container.NewVBox(focusBlock, protection, sys)
+	// Each restriction at the top of its tab.
+	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
+	timers := container.NewVBox(p.timerStrip.obj, pomodoro, flow, current, goals)
+	blocking = container.NewVBox(p.restrict.obj, focusBlock, protection, sys)
+	relayout := func(tab int, c *fyne.Container) func() {
+		return func() {
+			if p.tabs != nil && p.tabs.SelectedIndex() == tab { // a tab is laid out as it is shown
+				c.Refresh()
+			}
+		}
+	}
+	p.timerStrip.relayout, p.restrict.relayout = relayout(tabTimers, timers), relayout(tabBlocking, blocking)
 	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Appearance", theme.ColorPaletteIcon(), scrollGutter(looks)),
-		container.NewTabItemWithIcon(formTitles[tabTimers], iconBreak, scrollGutter(container.NewVBox(pomodoro, flow, current, goals))),
+		container.NewTabItemWithIcon(formTitles[tabTimers], iconBreak, scrollGutter(timers)),
 		container.NewTabItemWithIcon(formTitles[tabBlocking], theme.VisibilityOffIcon(), scrollGutter(blocking)),
 		container.NewTabItemWithIcon("Tracking & data", theme.StorageIcon(), scrollGutter(container.NewVBox(appTrack, webTrack, data))),
 		container.NewTabItemWithIcon("Attributions", theme.InfoIcon(), scrollGutter(buildAttributions())),
@@ -378,10 +386,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	}
 	p.saved = newSavedNote()
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
-	p.restrict = newRestriction(p)
-	body := container.NewBorder(container.New(layout.NewCustomPaddedLayout(0, pageGap, 0, 0), p.restrict.obj), nil, nil, nil, p.tabs.obj)
-	p.restrict.relayout = body.Refresh
-	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), body)
+	p.root = u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj)
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()
@@ -545,7 +550,6 @@ func (p *settingsPage) fillTimers(st model.Settings) {
 	set(p.flowLongAfter, st.FlowLongAfterMin)
 	set(p.flowKeep, st.FlowKeepHours)
 	set(p.flowAway, st.FlowAwayMin)
-	set(p.flowWait, st.FlowChangeWaitSec)
 	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
@@ -642,7 +646,6 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
 	st.FlowKeepHours = atoi(p.flowKeep.Text, st.FlowKeepHours)
 	st.FlowAwayMin = atoi(p.flowAway.Text, st.FlowAwayMin)
-	st.FlowChangeWaitSec = atoi(p.flowWait.Text, st.FlowChangeWaitSec)
 	st.ScheduleTimer = model.TimerPomodoro
 	if p.schedTimer.Selected == timerTabs[1] {
 		st.ScheduleTimer = model.TimerFlow
@@ -699,7 +702,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 func (p *settingsPage) watchForChanges() {
 	fields := []*widget.Entry{&p.password.Entry}
 	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
-		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.flowWait, p.goal, p.streak, p.maxOv, p.budget,
+		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, p.maxOv, p.budget,
 		p.poll, p.waitSec, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
 		fields = append(fields, &e.Entry)
 	}
@@ -770,7 +773,6 @@ func (p *settingsPage) numberFields() []numberField {
 		{p.flowEarn, "1 min of break per", 1, 60}, {p.flowMinFocus, "Breaks after", 0, 120},
 		{p.flowLong, "Long break (Flow)", 1, 120}, {p.flowLongAfter, "Long break after (Flow)", 5, 24 * 60},
 		{p.flowKeep, "Keep break time for", 1, 48}, {p.flowAway, "Pause when away for", 0, 120},
-		{p.flowWait, "Wait before a Flow change", 0, model.FlowChangeWaitMax},
 		{p.goal, "Daily focus goal (min)", 0, 24 * 60},
 		{p.streak, "Streak day needs (min)", 1, 24 * 60}, {p.maxOv, "Longest pause (min)", 1, 24 * 60},
 		{p.budget, "Pauses per day", 0, 100}, {p.poll, "Check apps every (s)", 1, 10},
@@ -840,11 +842,6 @@ func (p *settingsPage) saveTab(t int, then func()) {
 		showErr(p.u.w, err)
 		return
 	}
-	// A change to Flow's timer counts down first (and asks nothing else).
-	if model.FlowChanged(p.collectTab(t), p.u.svc.Settings()) {
-		p.u.flowChange("Change the Flow timer", "", func() { p.saveNow(t, then) }, nil)
-		return
-	}
 	p.saveNow(t, then)
 }
 
@@ -853,7 +850,11 @@ func (p *settingsPage) saveTab(t int, then func()) {
 // read on each try: settings changed meanwhile (a video done copying)
 // aren't put back.
 func (p *settingsPage) saveNow(t int, then func()) {
-	withUnlock(p.u.w, p.u.svc, "Save settings that loosen blocking", func(tok string) error {
+	title := "Save settings that loosen blocking"
+	if t == tabTimers {
+		title = "Save settings that loosen the timer"
+	}
+	withUnlock(p.u.w, p.u.svc, title, func(tok string) error {
 		err := p.u.svc.SaveSettings(p.collectTab(t), tok)
 		if err != nil && !errors.Is(err, app.ErrQueued) {
 			return err
@@ -992,6 +993,7 @@ func (p *settingsPage) removePassword() {
 // refreshPending lists the changes waiting to take effect, each with
 // Cancel (keeping things as they are needs no unlock).
 func (p *settingsPage) refreshPending() {
+	p.timerStrip.refresh()
 	p.restrict.refresh()
 	p.pending.Objects = nil
 	ps := p.u.svc.PendingChanges()

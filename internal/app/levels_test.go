@@ -68,7 +68,8 @@ func TestWaitLevelCountsDown(t *testing.T) {
 }
 
 // Wait asks for the password too when it is ticked; Strict always does,
-// with the characters to type and no reason; No restriction asks nothing.
+// with the characters to type and no reason; Password only asks it alone.
+// Both need a password set.
 func TestLevelsAsk(t *testing.T) {
 	e := newEnv(t)
 	tune(t, e, func(st *model.Settings) { st.Password = "1234" })
@@ -86,12 +87,17 @@ func TestLevelsAsk(t *testing.T) {
 	}
 
 	e = newEnv(t)
-	level(t, e, model.LevelNone, nil)
-	if e.s.FrictionOn() {
-		t.Fatal("No restriction asks for an unlock")
+	tune(t, e, func(st *model.Settings) { st.Password = "1234" })
+	level(t, e, model.LevelPassword, nil)
+	if ch := e.s.NewChallenge(ActPause); !ch.Password || ch.Text != "" || ch.Wait != 0 || ch.Reason || ch.Timer || ch.Level != model.LevelPassword {
+		t.Fatalf("Password only: %+v", ch)
 	}
-	if err := e.s.SaveSettings(func() model.Settings { st := e.s.Settings(); st.ProtectionLevel = model.LevelStrict; return st }(), ""); !errors.Is(err, ErrNeedPassword) {
-		t.Fatalf("Strict with no password: %v", err)
+
+	e = newEnv(t)
+	for _, l := range []string{model.LevelPassword, model.LevelStrict} {
+		if err := e.s.SaveSettings(func() model.Settings { st := e.s.Settings(); st.ProtectionLevel = l; return st }(), ""); !errors.Is(err, ErrNeedPassword) {
+			t.Fatalf("%s with no password: %v", l, err)
+		}
 	}
 	// Set with it, the password goes with Strict.
 	st := e.s.Settings()
@@ -127,12 +133,12 @@ func TestLoweringTheLevel(t *testing.T) {
 		t.Fatalf("Wait at once: %+v, waiting %+v", got, e.s.PendingChanges())
 	}
 	st = e.s.Settings()
-	st.ProtectionLevel = model.LevelNone
+	st.ProtectionLevel = model.LevelPassword
 	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
-		t.Fatalf("lowered to none: %v", err)
+		t.Fatalf("lowered to Password only: %v", err)
 	}
-	if got := e.s.Settings(); got.ProtectionLevel != model.LevelNone || got.RequirePassword || got.StrictCoolOffMin != 0 {
-		t.Fatalf("No restriction: %+v", got)
+	if got := e.s.Settings(); got.ProtectionLevel != model.LevelPassword || !got.RequirePassword || got.StrictCoolOffMin != 0 {
+		t.Fatalf("Password only: %+v", got)
 	}
 	st = e.s.Settings()
 	st.ProtectionLevel = model.LevelStrict
@@ -273,10 +279,15 @@ func TestStrictKeepsANewPasswordWaiting(t *testing.T) {
 // Lowering the level from one that asks nothing costs no unlock, and is
 // said to be lowering.
 func TestCostOfLoweringFromNothing(t *testing.T) {
-	e := newEnv(t) // Custom, nothing asked, the protected hour on
-	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin = 60 })
+	e := newEnv(t) // Custom, nothing asked (a password set, not asked for), the protected hour on
+	tune(t, e, func(st *model.Settings) { st.ProtectLeadMin, st.Password = 60, "1234" })
 	st := e.s.Settings()
-	st.ProtectionLevel = model.LevelNone
+	st.RequirePassword = false
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
+		t.Fatal(err)
+	}
+	st = e.s.Settings()
+	st.ProtectionLevel = model.LevelPassword
 	if c := e.s.CostOf(st); c.Unlock || !c.Looser || c.Err != nil {
 		t.Fatalf("cost %+v", c)
 	}
@@ -284,5 +295,125 @@ func TestCostOfLoweringFromNothing(t *testing.T) {
 	st.Password = "1234"
 	if c := e.s.CostOf(st); c.Looser {
 		t.Fatalf("Strict looser: %+v", c)
+	}
+}
+
+// The timer's restriction asks for stopping or skipping a focus session:
+// nothing at No restriction, a countdown at Wait, characters at Strict
+// (20 at first, growing with its unlocks that day, never more than 50),
+// never the password; its unlocks are counted apart from blocking's.
+func TestTimerRestriction(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.FocusBlockListID, st.Password = 0, "1234" }) // a session that blocks nothing
+	e.s.FocusStart(0)
+	if err := e.s.FocusStop("", ""); err != nil {
+		t.Fatalf("No restriction: %v", err)
+	}
+	tune(t, e, func(st *model.Settings) { st.TimerLevel, st.TimerWaitSec = model.LevelWait, 20 })
+	e.s.FocusStart(0)
+	if err := e.s.FocusSkip(""); !errors.Is(err, ErrUnlock) {
+		t.Fatalf("Wait, no unlock: %v", err)
+	}
+	ch := e.s.NewChallenge(ActStopSession)
+	if !ch.Timer || ch.Password || ch.Text != "" || ch.Wait != 20*time.Second || ch.Level != model.LevelWait {
+		t.Fatalf("Wait: %+v", ch)
+	}
+	if _, err := e.s.Unlock(ActStopSession, "", "", "", ""); !errors.Is(err, ErrTooSoon) {
+		t.Fatalf("before the countdown: %v", err)
+	}
+	e.now = e.now.Add(20 * time.Second)
+	tok, err := e.s.Unlock(ActStopSession, "", "", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.FocusStop("", tok); err != nil || e.s.Focus().Active() {
+		t.Fatalf("stopped: %v", err)
+	}
+
+	tune(t, e, func(st *model.Settings) { st.TimerLevel = model.LevelStrict })
+	// One unlock today (the countdown's): half as long again.
+	if ch := e.s.NewChallenge(ActStopSession); ch.Password || len(ch.Text) != model.TimerChallengeLen*3/2 || ch.Today != 1 || ch.Wait != 0 {
+		t.Fatalf("Strict: %+v", ch)
+	}
+	for i := 0; i < 5; i++ {
+		e.unlockFor(t, ActStopSession)
+	}
+	if ch := e.s.NewChallenge(ActLoosenTimer); len(ch.Text) != model.TimerChallengeMaxLen || ch.Today != 6 {
+		t.Fatalf("after 6 timer unlocks: %d characters, %d today", len(ch.Text), ch.Today)
+	}
+	if ch := e.s.NewChallenge(ActPause); ch.Today != 0 || ch.Timer {
+		t.Fatalf("blocking's count: %+v", ch)
+	}
+}
+
+// Stopping a focus session that blocks asks the stronger of the two
+// restrictions: blocking's when it asks more, the timer's when that does.
+func TestStoppingABlockingSession(t *testing.T) {
+	e := newEnv(t) // focus blocks the Games list
+	tune(t, e, func(st *model.Settings) { st.Password = "1234" })
+	level(t, e, model.LevelStrict, nil)
+	tune(t, e, func(st *model.Settings) { st.TimerLevel, st.TimerWaitSec = model.LevelWait, 10 })
+	e.s.FocusStart(0)
+	if ch := e.s.NewChallenge(ActStopSession); ch.Timer || !ch.Password || ch.Text == "" {
+		t.Fatalf("blocking's Strict is the stronger: %+v", ch)
+	}
+	// Its unlock is one of blocking's: the next of blocking's sets is
+	// longer, the timer's not.
+	if err := e.s.FocusStop("", e.unlockFor(t, ActStopSession)); err != nil {
+		t.Fatal(err)
+	}
+	if b, tm := e.s.NewChallenge(ActPause), e.s.NewChallenge(ActLoosenTimer); b.Today != 1 || tm.Today != 0 {
+		t.Fatalf("counted: blocking %d, timer %d", b.Today, tm.Today)
+	}
+	if us, _ := e.s.Unlocks(time.Time{}); len(us) != 1 || TimerAction(Action(us[0].Action)) {
+		t.Fatalf("logged as the timer's: %+v", us)
+	}
+	e.s.FocusStart(0)
+	st := e.s.Settings()
+	st.ProtectionLevel = model.LevelPassword
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActProtection)); err != nil {
+		t.Fatal(err)
+	}
+	if ch := e.s.NewChallenge(ActStopSession); !ch.Timer || ch.Password || ch.Wait != 10*time.Second {
+		t.Fatalf("the timer's Wait is the stronger: %+v", ch)
+	}
+	if err := e.s.FocusStop("", e.unlockFor(t, ActStopSession)); err != nil || e.s.Focus().Active() {
+		t.Fatalf("stopped: %v", err)
+	}
+}
+
+// Loosening the timer (shorter focus, a longer break, Flow's too, a lower
+// timer level or a shorter countdown) asks the timer's unlock and is made
+// at once; tightening it asks nothing.
+func TestLooseningTheTimer(t *testing.T) {
+	e := newEnv(t)
+	tune(t, e, func(st *model.Settings) { st.TimerLevel, st.TimerWaitSec = model.LevelWait, 30 })
+	for name, f := range map[string]func(*model.Settings){
+		"shorter focus":       func(st *model.Settings) { st.FocusMin-- },
+		"a longer break":      func(st *model.Settings) { st.ShortBreakMin++ },
+		"Flow's longer break": func(st *model.Settings) { st.FlowMaxBreakMin++ },
+		"Flow never pausing":  func(st *model.Settings) { st.FlowAwayMin = 0 },
+		"a shorter countdown": func(st *model.Settings) { st.TimerWaitSec = 10 },
+		"no restriction":      func(st *model.Settings) { st.TimerLevel = model.LevelNone },
+	} {
+		st := e.s.Settings()
+		f(&st)
+		var need *NeedUnlock
+		if err := e.s.SaveSettings(st, ""); !errors.As(err, &need) || need.Action != ActLoosenTimer {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if c := e.s.CostOf(st); !c.Looser || !c.Unlock {
+			t.Fatalf("%s costs %+v", name, c)
+		}
+	}
+	st := e.s.Settings()
+	st.FocusMin, st.FlowMaxBreakMin, st.TimerWaitSec = 50, 10, 60
+	if err := e.s.SaveSettings(st, ""); err != nil {
+		t.Fatalf("tighter: %v", err)
+	}
+	st = e.s.Settings()
+	st.FocusMin = 30
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActLoosenTimer)); err != nil || e.s.Settings().FocusMin != 30 {
+		t.Fatalf("with the timer's unlock: %v", err)
 	}
 }

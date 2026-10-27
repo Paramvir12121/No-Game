@@ -81,6 +81,12 @@ func withUnlock(w fyne.Window, svc *app.Service, title string, fn func(token str
 // withUnlockThen is withUnlock, calling after once it is over: done,
 // refused, or the unlock not given.
 func withUnlockThen(w fyne.Window, svc *app.Service, title string, fn func(token string) error, after func()) {
+	withUnlockWhat(w, svc, title, "", fn, after)
+}
+
+// withUnlockWhat is withUnlockThen with what the change is said in the
+// unlock (what: "" for none).
+func withUnlockWhat(w fyne.Window, svc *app.Service, title, what string, fn func(token string) error, after func()) {
 	err := fn("")
 	var need *app.NeedUnlock
 	if !errors.As(err, &need) {
@@ -88,7 +94,7 @@ func withUnlockThen(w fyne.Window, svc *app.Service, title string, fn func(token
 		after()
 		return
 	}
-	d := showUnlock(w, svc, need.Action, title, func(tok string) {
+	d := showUnlockWhat(w, svc, need.Action, title, what, func(tok string) {
 		showErr(w, fn(tok))
 		after()
 	})
@@ -139,6 +145,12 @@ type unlockDialog struct {
 // showUnlock asks for an unlock for action a (title says what it is for),
 // and calls done with the token.
 func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, done func(tok string)) *unlockDialog {
+	return showUnlockWhat(w, svc, a, title, "", done)
+}
+
+// showUnlockWhat is showUnlock saying what the change is (what: "" for
+// none).
+func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what string, done func(tok string)) *unlockDialog {
 	d := &unlockDialog{svc: svc, action: a}
 	d.ch = svc.NewChallenge(a)
 	closed := func() {
@@ -153,8 +165,15 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 		goOn := done
 		done = func(tok string) { confirmAfterWait(w, title, func() { goOn(tok) }, closed) }
 	}
-	var items []fyne.CanvasObject
+	// Which restriction asks it, and at what level.
+	which := "Blocking restriction"
 	intro := "This loosens blocking. "
+	if d.ch.Timer {
+		which, intro = "Timer restriction", "This ends a focus session or loosens the timer. "
+	}
+	from := widget.NewLabel(which + " · " + app.LevelLabel(d.ch.Level))
+	from.Importance = widget.LowImportance
+	items := []fyne.CanvasObject{from}
 	if d.ch.Wait > 0 {
 		intro += "Take a moment over it: you can confirm once the countdown is over."
 		if d.ch.Password {
@@ -170,6 +189,9 @@ func showUnlock(w fyne.Window, svc *app.Service, a app.Action, title string, don
 		if d.ch.Today > 0 {
 			intro += fmt.Sprintf(" Each unlock today makes the next longer: this is the %s.", ordinal(d.ch.Today+1))
 		}
+	}
+	if what != "" {
+		items = append(items, dialogText(what))
 	}
 	items = append(items, dialogText(intro))
 	if d.ch.Text != "" {

@@ -740,6 +740,9 @@ func (s *Service) Settings() model.Settings {
 //   - a looser restriction (a lower ProtectionLevel, a shorter countdown,
 //     the password no longer asked for, a looser setting of it): at once,
 //     with the unlock, and not at all while a strict block is protected;
+//   - a looser timer (a lower TimerLevel, a shorter countdown, shorter
+//     focus or longer breaks, Pomodoro's or Flow's): at once, with the
+//     timer's unlock (see timerLoosened);
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
@@ -747,12 +750,9 @@ func (s *Service) Settings() model.Settings {
 //   - weaker focus blocking while it blocks: CoolOffMin, and not at all
 //     while strict.
 //
-// Flow's timer changes at once: the UI counts FlowChangeWaitSec down
-// before it saves the change, and that is its only check.
-//
-// Setting a password for the first time turns on asking for it. Strict
-// needs a password (ErrNeedPassword); going to it drops a removal of the
-// password waiting.
+// Setting a password for the first time turns on asking for it. Password
+// only and Strict need a password (ErrNeedPassword); going to one drops a
+// removal of the password waiting.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
@@ -790,6 +790,9 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		}
 		add("protection_level", "Loosen the restriction", 0, ActProtection) // at once, with the unlock
 	}
+	if timerLoosened(old, st) {
+		add("timer_level", "Loosen the timer", 0, ActLoosenTimer) // at once, with the timer's unlock
+	}
 	switch {
 	case old.Password != "" && st.Password == "":
 		add("password", "Remove the password", protect, ActProtection)
@@ -809,8 +812,6 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		}
 		add("daily_override_budget", label, limitsDue, ActProtection)
 	}
-	// Flow's timer isn't checked here: a change to it counts down first
-	// (Settings.FlowChangeWaitSec, in the UI), then applies at once.
 	system := []struct {
 		key, label string
 		looser     bool
@@ -847,15 +848,25 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	// Changes that don't loosen anything apply now, as do loosening ones
 	// with no wait; the others are kept as they are until they're due.
 	// One unlock covers them all: for the protection itself if any is.
-	need, a := false, ActChange
+	// A looser timer alone asks the timer's unlock; with blocking loosened
+	// too, the stronger of the two restrictions'.
+	need, a, timer, blocking := false, ActChange, false, false
 	for _, c := range loose {
 		if c.action == "" {
 			continue
 		}
 		need = true
-		if c.action == ActProtection {
-			a = ActProtection
+		switch c.action {
+		case ActLoosenTimer:
+			timer = true
+		case ActProtection:
+			a, blocking = ActProtection, true
+		default:
+			blocking = true
 		}
+	}
+	if timer && unlockFor(old, blocking, timer).timer {
+		a = ActLoosenTimer
 	}
 	if need {
 		if err := s.proof(token, a); err != nil {
@@ -880,9 +891,9 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			s.dropPending(model.PendingSetting, 0, key)
 		}
 	}
-	// Strict asks for the password: a change waiting to take it away goes
-	// (a new password waiting stays).
-	if st.ProtectionLevel == model.LevelStrict && old.ProtectionLevel != model.LevelStrict {
+	// Password only and Strict ask for the password: a change waiting to
+	// take it away goes (a new password waiting stays).
+	if needsPassword(st.ProtectionLevel) && !needsPassword(old.ProtectionLevel) {
 		for _, p := range s.PendingChanges() {
 			if p.Kind == model.PendingSetting && (p.Key == "password" && p.Payload == `""` || p.Key == "require_password") {
 				s.st.DeletePending(p.ID)

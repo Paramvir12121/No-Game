@@ -54,9 +54,13 @@ type Settings struct {
 	FlowLongAfterMin int `json:"flow_long_after_min"` // focus that unlocks the long break
 	FlowKeepHours    int `json:"flow_keep_hours"`     // break time not taken is lost after this
 	FlowAwayMin      int `json:"flow_away_min"`       // pause a session when away this long; 0 = never
-	// FlowChangeWaitSec is how long a change to Flow's timer counts down
-	// before it can be made (0: at once). It is the only check on it.
-	FlowChangeWaitSec int `json:"flow_change_wait_sec"`
+	// TimerLevel is how hard stopping or skipping a focus session, or
+	// loosening the timer's settings (Flow's included), is: LevelNone,
+	// LevelWait (a countdown of TimerWaitSec) or LevelStrict (characters
+	// to type, TimerChallengeLen at first, at most TimerChallengeMaxLen).
+	// It never asks for the password: that is blocking's.
+	TimerLevel   string `json:"timer_level"`
+	TimerWaitSec int    `json:"timer_wait_sec"`
 
 	// Goals
 	DailyGoalMin int `json:"daily_goal_min"`
@@ -70,8 +74,9 @@ type Settings struct {
 	MaxOverrideMin      int    `json:"max_override_min"`
 	DailyOverrideBudget int    `json:"daily_override_budget"` // 0 = unlimited
 
-	// ProtectionLevel is how hard loosening is: a preset of the settings
-	// below (and of RequirePassword), or LevelCustom for them as set.
+	// ProtectionLevel is how hard loosening blocking is: a preset of the
+	// settings below (and of RequirePassword), or LevelCustom for them as
+	// set. LevelPassword, LevelWait or LevelStrict (never LevelNone).
 	ProtectionLevel string `json:"protection_level"`
 	// WaitSec counts down before an unlock can be confirmed: at LevelWait
 	// (WaitSecMin–WaitSecMax), and at LevelCustom (0 = none).
@@ -127,12 +132,21 @@ type Settings struct {
 	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 }
 
-// How hard loosening is (ProtectionLevel).
+// How hard loosening is (ProtectionLevel for blocking, TimerLevel for the
+// timer).
 const (
-	LevelNone   = "none"   // No restriction: loosening needs nothing, and nothing waits
-	LevelWait   = "wait"   // a countdown before loosening (WaitSec), and the password if asked
-	LevelStrict = "strict" // characters to type and the password
-	LevelCustom = "custom" // the settings as set one by one
+	LevelNone     = "none"     // No restriction (the timer's): loosening needs nothing
+	LevelPassword = "password" // Password only (blocking's): the password, and nothing waits
+	LevelWait     = "wait"     // a countdown before loosening, and (blocking) the password if asked
+	LevelStrict   = "strict"   // characters to type and (blocking) the password
+	LevelCustom   = "custom"   // blocking's settings as set one by one
+)
+
+// The characters the timer's Strict asks to type: this many at first,
+// growing with each of its unlocks that day up to the most.
+const (
+	TimerChallengeLen    = 20
+	TimerChallengeMaxLen = 50
 )
 
 // The characters LevelStrict asks to type: this many at first, growing
@@ -222,7 +236,6 @@ func DefaultSettings() Settings {
 		FlowLongAfterMin:    90,
 		FlowKeepHours:       12,
 		FlowAwayMin:         15,
-		FlowChangeWaitSec:   10,
 		DailyGoalMin:        120,
 		StreakMinMin:        25,
 		AllowOverrides:      true,
@@ -247,6 +260,8 @@ func DefaultSettings() Settings {
 		ClockGuard:          true,
 		ProtectionLevel:     LevelWait,
 		WaitSec:             30,
+		TimerLevel:          LevelNone,
+		TimerWaitSec:        30,
 		BackgroundDim:       25,
 		GlassBlur:           true,
 		ClockSize:           ClockMedium,
@@ -285,7 +300,6 @@ func (s *Settings) Sanitize() {
 	clamp(&s.FlowLongAfterMin, 5, 24*60, d.FlowLongAfterMin)
 	clamp(&s.FlowKeepHours, 1, 48, d.FlowKeepHours)
 	clamp(&s.FlowAwayMin, 0, 120, d.FlowAwayMin)
-	clamp(&s.FlowChangeWaitSec, 0, FlowChangeWaitMax, d.FlowChangeWaitSec)
 	if s.TimerMode != TimerFlow {
 		s.TimerMode = TimerPomodoro
 	}
@@ -344,26 +358,22 @@ func (s *Settings) Sanitize() {
 	}
 }
 
-// FlowChangeWaitMax is the longest wait before a Flow change: 2 minutes.
-const FlowChangeWaitMax = 120
-
-// FlowChanged reports whether a and b set Flow's timer differently.
-func FlowChanged(a, b Settings) bool {
-	return a.FlowMaxFocusMin != b.FlowMaxFocusMin || a.FlowMaxBreakMin != b.FlowMaxBreakMin ||
-		a.FlowEarnEveryMin != b.FlowEarnEveryMin || a.FlowMinFocusMin != b.FlowMinFocusMin ||
-		a.FlowLongBreakMin != b.FlowLongBreakMin || a.FlowLongAfterMin != b.FlowLongAfterMin ||
-		a.FlowKeepHours != b.FlowKeepHours || a.FlowAwayMin != b.FlowAwayMin
-}
-
 // sanitizeLevel finds the level of settings stored before there were
 // levels (the one they fit, else Custom with no countdown, so nothing
-// changes), keeps the countdown in range, and sets what the level does.
+// changes), keeps the countdowns in range, and sets what the level does.
+// Blocking's No restriction, before Password only took its place, is
+// Password only with a password set, else Custom asking nothing as before.
 func (s *Settings) sanitizeLevel() {
 	switch s.ProtectionLevel {
-	case LevelNone, LevelWait, LevelStrict, LevelCustom:
+	case LevelPassword, LevelWait, LevelStrict, LevelCustom:
+	case LevelNone:
+		s.ProtectionLevel, s.WaitSec = LevelCustom, 0
+		if s.Password != "" {
+			s.ProtectionLevel, s.WaitSec = LevelPassword, DefaultSettings().WaitSec
+		}
 	case "":
 		s.ProtectionLevel = LevelCustom
-		for _, l := range []string{LevelNone, LevelStrict} {
+		for _, l := range []string{LevelPassword, LevelStrict} {
 			if s.Fits(l) {
 				s.ProtectionLevel = l
 			}
@@ -373,6 +383,14 @@ func (s *Settings) sanitizeLevel() {
 		}
 	default:
 		s.ProtectionLevel = LevelCustom
+	}
+	switch s.TimerLevel {
+	case LevelNone, LevelWait, LevelStrict:
+	default:
+		s.TimerLevel = LevelNone
+	}
+	if s.TimerWaitSec < WaitSecMin || s.TimerWaitSec > WaitSecMax {
+		s.TimerWaitSec = DefaultSettings().TimerWaitSec
 	}
 	if s.ProtectionLevel == LevelCustom {
 		if s.WaitSec < 0 || s.WaitSec > WaitSecMax {
@@ -395,8 +413,8 @@ func (s *Settings) applyLevel(l string) {
 		}
 	}
 	switch l {
-	case LevelNone:
-		s.ChallengeLen, s.RequireReason, s.RequirePassword = 0, false, false
+	case LevelPassword:
+		s.ChallengeLen, s.RequireReason, s.RequirePassword = 0, false, true
 		waits(false)
 	case LevelWait:
 		s.ChallengeLen, s.RequireReason = 0, false
@@ -411,7 +429,7 @@ func (s *Settings) applyLevel(l string) {
 func LevelKeys(l string) []string {
 	waits := []string{"protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day"}
 	switch l {
-	case LevelNone:
+	case LevelPassword:
 		return append([]string{"challenge_len", "require_reason", "require_password"}, waits...)
 	case LevelWait:
 		return append([]string{"challenge_len", "require_reason"}, waits...)
@@ -421,8 +439,9 @@ func LevelKeys(l string) []string {
 	return nil
 }
 
-// Fits reports whether s is set as level l would set it (Strict needs a
-// password too; any settings fit Custom).
+// Fits reports whether s is set as blocking's level l would set it
+// (Password only and Strict need a password too; any settings fit
+// Custom).
 func (s Settings) Fits(l string) bool {
 	t := s
 	t.applyLevel(l)
@@ -430,15 +449,22 @@ func (s Settings) Fits(l string) bool {
 		t.RequireReason == s.RequireReason && t.ProtectLeadMin == s.ProtectLeadMin && t.CoolOffMin == s.CoolOffMin &&
 		t.StrictCoolOffMin == s.StrictCoolOffMin && t.LimitsNextDay == s.LimitsNextDay
 	switch l {
-	case LevelNone:
-		return same && !(s.RequirePassword && s.Password != "")
-	case LevelStrict:
+	case LevelPassword, LevelStrict:
 		return same && s.RequirePassword && s.Password != ""
 	}
 	return same
 }
 
-// UnlockWait is how long an unlock counts down before it can be
+// TimerUnlockWait is how long the timer's unlock counts down before it
+// can be confirmed.
+func (s Settings) TimerUnlockWait() time.Duration {
+	if s.TimerLevel == LevelWait {
+		return time.Duration(s.TimerWaitSec) * time.Second
+	}
+	return 0
+}
+
+// UnlockWait is how long blocking's unlock counts down before it can be
 // confirmed.
 func (s Settings) UnlockWait() time.Duration {
 	if s.ProtectionLevel == LevelWait || s.ProtectionLevel == LevelCustom {

@@ -611,6 +611,7 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	to := newDataEnv(t, "Current")
 	st := to.s.Settings()
 	st.Password, st.DailyOverrideBudget, st.CoolOffMin = "1234", 1, 30
+	st.TimerLevel, st.TimerWaitSec = model.LevelWait, 90 // the backup's is No restriction
 	if err := to.s.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
@@ -637,7 +638,8 @@ func TestRestoreKeepsTheProtection(t *testing.T) {
 	defer st2.Close()
 	got, _ := st2.Settings()
 	if got.Password != "1234" || !got.RequirePassword || got.DailyOverrideBudget != 1 || got.CoolOffMin != 30 ||
-		!got.Watchdog || got.FlowMaxBreakMin != 60 { // Flow isn't protected: the backup's
+		!got.Watchdog || got.TimerLevel != model.LevelWait || got.TimerWaitSec != 90 ||
+		got.FlowMaxBreakMin != 60 { // Flow's settings are data: the backup's
 		t.Fatalf("protection after the restore: %+v", got)
 	}
 	if ps, _ := st2.PendingChanges(); len(ps) != 0 {
