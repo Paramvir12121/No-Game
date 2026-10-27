@@ -167,7 +167,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	// Only the page shown is in the window: a new accent colour redraws
 	// every widget in it, so a page left out costs nothing until it is
 	// shown (see showPage).
-	u.pageArea = container.NewStack(u.pages[0].content())
+	u.pageArea = container.New(pageLayout{u}, u.pages[0].content())
 	u.pageLook = make([]look, len(u.pages))
 	for i := range u.pageLook {
 		u.pageLook[i] = currentLook()
