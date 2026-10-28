@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"image/jpeg"
 	"math"
@@ -321,5 +322,84 @@ func TestImportMusicNamesOpusAndFLAC(t *testing.T) {
 	}
 	if !IsAudioFile("a.FLAC") || !IsAudioFile("b.opus") || IsMusicFile("b.opus") {
 		t.Fatal("FLAC and Opus are audio that doesn't play")
+	}
+}
+
+// A folder of music added becomes a playlist named after it, in its order;
+// added again it gets the new songs only. The songs of the files given
+// come back for the caller. Names are tidied, and refused empty, too long
+// or taken.
+func TestMusicPlaylistsFromFolders(t *testing.T) {
+	s := musicService(t)
+	src := t.TempDir()
+	folder := filepath.Join(src, "Lo-fi")
+	copyTestSong(t, "with-cover.mp3", folder, "1.mp3")
+	copyTestSong(t, "tone-22k-mono.ogg", folder, "2.ogg")
+	loose := copyTestSong(t, "tone-48k-mono.mp3", src, "loose.mp3")
+	res := s.ImportMusic([]string{folder, loose}, nil)
+	if len(res.Added) != 3 || !slices.Equal(res.Playlists, []string{"Lo-fi"}) || len(res.Songs) != 1 || res.Songs[0] != res.Added[2].ID {
+		t.Fatalf("added %d, playlists %v, songs %v", len(res.Added), res.Playlists, res.Songs)
+	}
+	pls := s.MusicPlaylists()
+	if len(pls) != 1 || pls[0].Name != "Lo-fi" || !slices.Equal(pls[0].Tracks, []int64{res.Added[0].ID, res.Added[1].ID}) {
+		t.Fatalf("the folder's playlist: %+v", pls)
+	}
+	lofi := pls[0].ID
+
+	// Again, with the loose song now in the folder too: no song twice.
+	copyTestSong(t, "tone-48k-mono.mp3", folder, "3.mp3")
+	res = s.ImportMusic([]string{folder}, nil)
+	if len(res.Added) != 0 || res.Already != 3 || !slices.Equal(res.Playlists, []string{"Lo-fi"}) {
+		t.Fatalf("again: added %d, already %d, playlists %v", len(res.Added), res.Already, res.Playlists)
+	}
+	loo := s.MusicTracks()[2].ID
+	if got := s.MusicPlaylists()[0].Tracks; len(got) != 3 || got[2] != loo {
+		t.Fatalf("the folder's playlist gets the song new to it: %v", got)
+	}
+
+	for name, want := range map[string]error{"   ": errPlaylistNoName, strings.Repeat("x", 41): errPlaylistLong} {
+		if _, err := s.CreateMusicPlaylist(name); err != want {
+			t.Errorf("%q: %v, want %v", name, err, want)
+		}
+	}
+	if _, err := s.CreateMusicPlaylist("lo-FI"); !errors.Is(err, store.ErrPlaylistName) {
+		t.Fatalf("a name taken: %v", err)
+	}
+	deep, err := s.CreateMusicPlaylist("  Deep   work ")
+	if err != nil || deep.Name != "Deep work" {
+		t.Fatalf("tidied: %q %v", deep.Name, err)
+	}
+	if err := s.AddToMusicPlaylist(deep.ID, loo); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MoveInMusicPlaylist(lofi, loo, 0); err != nil {
+		t.Fatal(err)
+	}
+	first := s.MusicTracks()[0].ID
+	if err := s.RemoveMusicTrack(first); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range s.MusicPlaylists() {
+		if p.ID == lofi && (len(p.Tracks) != 2 || p.Tracks[0] != loo) {
+			t.Fatalf("moved first, a removed song gone: %v", p.Tracks)
+		}
+	}
+	if err := s.DeleteMusicPlaylist(deep.ID); err != nil || len(s.MusicTracks()) != 2 || len(s.MusicPlaylists()) != 1 {
+		t.Fatalf("deleted, its songs kept: %v", err)
+	}
+	if err := s.MoveInMusicPlaylist(lofi, first, 0); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("moving a song not in it: %v", err)
+	}
+}
+
+func TestFolderName(t *testing.T) {
+	for in, want := range map[string]string{
+		filepath.Join("music", "Lo-fi") + string(filepath.Separator): "Lo-fi",
+		string(filepath.Separator):                                   "Folder",
+		strings.Repeat("y", 50):                                      strings.Repeat("y", 40),
+	} {
+		if got := folderName(in); got != want {
+			t.Errorf("folderName(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

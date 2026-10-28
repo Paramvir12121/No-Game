@@ -19,7 +19,8 @@ func TestOldNoteMoves(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, q := range []string{`DELETE FROM schema_version WHERE version >= 13`, `DROP TABLE notes`} {
+		for _, q := range []string{`DELETE FROM schema_version WHERE version >= 13`, `DROP TABLE notes`,
+			`DROP TABLE music_playlist_tracks`, `DROP TABLE music_playlists`} {
 			if _, err := s.DB().Exec(q); err != nil {
 				t.Fatal(q, err)
 			}

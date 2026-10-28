@@ -245,9 +245,9 @@ func TestMusicResumeVolumeAndFavourite(t *testing.T) {
 	if tr, _ := c.track(); !tr.Favourite || !b.star.lit {
 		t.Fatal("the star marks the song a favourite")
 	}
-	c.setFavouritesOnly(true)
+	c.setSource(srcFavourites)
 	if c.q.Len() != 1 {
-		t.Fatal("favourites only")
+		t.Fatal("Favourites plays the starred song only")
 	}
 }
 
@@ -632,7 +632,7 @@ func TestMusicImportWithOnlyProblems(t *testing.T) {
 	u, _ := musicUI(t)
 	junk := filepath.Join(t.TempDir(), "notes.mp3")
 	os.WriteFile(junk, []byte("not music"), 0o644)
-	u.importMusic([]string{junk})
+	u.importMusic([]string{junk}, 0)
 	if u.toast.noteBar.Visible() {
 		t.Fatalf("notice %q left showing", u.toast.noteMsg.Text)
 	}

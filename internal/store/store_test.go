@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"testing"
 	"time"
 
@@ -250,6 +251,8 @@ func TestWebsiteRulesMigration(t *testing.T) {
 		`DROP TABLE task_log`, // made again by the next migrations
 		`DROP TABLE site_usage`,
 		`DROP TABLE site_categories`,
+		`DROP TABLE music_playlist_tracks`,
+		`DROP TABLE music_playlists`,
 		`DROP TABLE music_tracks`,
 		`DROP TABLE pending_changes`,
 		`DROP TABLE unlocks`,
@@ -535,5 +538,86 @@ func TestPendingAndUnlocks(t *testing.T) {
 	us, err := s.UnlocksSince(now.Add(-time.Minute))
 	if err != nil || len(us) != 1 || us[0].Action != "quit" || us[0].Label != "Quit" || us[0].Reason != "done for today" {
 		t.Fatalf("%+v %v", us, err)
+	}
+}
+
+// Playlists hold songs of the library once each, in their own order, the
+// most recently made or played first; a song leaves them with the library,
+// and a playlist deleted keeps its songs.
+func TestMusicPlaylists(t *testing.T) {
+	s := open(t)
+	t0 := time.Date(2026, 10, 1, 9, 0, 0, 0, time.UTC)
+	song := func(h string) int64 {
+		tr, err := s.AddMusicTrack(model.MusicTrack{Title: h, File: h + ".mp3", Hash: h, AddedAt: t0})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return tr.ID
+	}
+	a, b, c := song("a"), song("b"), song("c")
+	lofi, err := s.AddMusicPlaylist("Lo-fi", t0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rain, _ := s.AddMusicPlaylist("Rain", t0.Add(time.Hour))
+	if _, err := s.AddMusicPlaylist("LO-FI", t0); !errors.Is(err, ErrPlaylistName) {
+		t.Fatalf("a name taken, case aside: %v", err)
+	}
+	tracks := func(id int64) []int64 {
+		t.Helper()
+		ps, err := s.MusicPlaylists()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, p := range ps {
+			if p.ID == id {
+				return p.Tracks
+			}
+		}
+		return nil
+	}
+	names := func() (out []string) {
+		ps, _ := s.MusicPlaylists()
+		for _, p := range ps {
+			out = append(out, p.Name)
+		}
+		return out
+	}
+	if got := names(); !slices.Equal(got, []string{"Rain", "Lo-fi"}) {
+		t.Fatalf("the most recent first: %v", got)
+	}
+	s.AddToMusicPlaylist(lofi.ID, []int64{c, a, c})
+	s.AddToMusicPlaylist(lofi.ID, []int64{a, b})
+	if got := tracks(lofi.ID); !slices.Equal(got, []int64{c, a, b}) {
+		t.Fatalf("each song once, at the end as added: %v", got)
+	}
+	s.SetMusicPlaylistOrder(lofi.ID, []int64{b, c, a})
+	s.RemoveFromMusicPlaylist(lofi.ID, c)
+	if got := tracks(lofi.ID); !slices.Equal(got, []int64{b, a}) {
+		t.Fatalf("reordered, c taken off: %v", got)
+	}
+	s.DeleteMusicTrack(a)
+	if got := tracks(lofi.ID); !slices.Equal(got, []int64{b}) {
+		t.Fatalf("a song leaves its playlists with the library: %v", got)
+	}
+	s.TouchMusicPlaylist(lofi.ID, t0.Add(2*time.Hour))
+	if got := names(); !slices.Equal(got, []string{"Lo-fi", "Rain"}) {
+		t.Fatalf("played: first: %v", got)
+	}
+	if err := s.RenameMusicPlaylist(rain.ID, "lo-fi"); !errors.Is(err, ErrPlaylistName) {
+		t.Fatalf("renamed to a name taken: %v", err)
+	}
+	if err := s.RenameMusicPlaylist(rain.ID, "Storm"); err != nil || names()[1] != "Storm" {
+		t.Fatalf("renamed: %v %v", err, names())
+	}
+	s.DeleteMusicPlaylist(lofi.ID)
+	if ts, _ := s.MusicTracks(); len(ts) != 2 || !slices.Equal(names(), []string{"Storm"}) {
+		t.Fatalf("a playlist deleted keeps its songs: %d songs, %v", len(ts), names())
+	}
+	if err := s.AddToMusicPlaylist(lofi.ID, []int64{b}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("adding to a playlist gone: %v", err)
+	}
+	if id, err := s.MusicTrackIDByHash("b"); err != nil || id != b {
+		t.Fatalf("by hash: %d %v", id, err)
 	}
 }

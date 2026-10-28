@@ -373,7 +373,7 @@ func (u *UI) onDropped(_ fyne.Position, uris []fyne.URI) {
 		}
 	}
 	if len(songs) > 0 {
-		u.importMusic(songs)
+		u.importMusic(songs, 0)
 	}
 }
 

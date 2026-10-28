@@ -21,7 +21,7 @@ The getting-started guide walks through these three: it opens by itself the firs
 • Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
 • Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.
 • "Create new task" adds a to-do as you press Enter; the line under it says what it will add.
-• Drop music files or folders onto the window to add songs; the music button opens the song list.`},
+• Music: drop music files or folders onto the window to add songs; a folder becomes a playlist named after it. The list button on the player opens Music: All songs, Favourites (the starred songs) and your playlists along the top, the most recent first. Click a song to play it, drag it to change the order, and use its playlist button to put it in a playlist. Songs are copied into No-Game's data folder, so they play on if the originals move.`},
 
 	{"timer", "The Pomodoro timer", `Focus, then a short break; after the set number of focus sessions, a long break.
 
