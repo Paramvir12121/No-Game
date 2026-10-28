@@ -46,7 +46,7 @@ The getting-started guide walks through these three: it opens by itself the firs
 • To-dos are done once, and can have a due date, a priority (Low, Medium or High) and steps.
 • Type a task in the field and press Enter. The buttons under it set a to-do's due date, priority and pomodoros, or a daily task's days; they write the words into the text, which can be typed too: "Read ch.4 !2 ~3 tomorrow 9am", "Gym *mon *thu". Type # to be offered the tags used before.
 • The line under the field says what will be added. Drag a task to reorder it. Its play button starts a focus session on it; on Home, the target button makes a task the current one, which the timer records time for.
-• Ticking off or deleting a task offers Undo for a few seconds.
+• Deleting a task offers Undo for a few seconds; a task ticked off by mistake is unticked.
 • History shows the last 60 days: each daily task done or not on its days, and each to-do done or missed.`},
 
 	{"notes", "Notes", `As many notes as you like.

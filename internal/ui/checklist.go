@@ -191,7 +191,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	chk.SetChecked(it.Done)
 	chk.OnChanged = func(on bool) {
 		if on {
-			p.u.completeTask(t, p.toastSpot)
+			p.u.completeTask(t)
 		} else {
 			p.u.reopenTask(t.ID)
 		}

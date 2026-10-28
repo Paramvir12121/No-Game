@@ -325,7 +325,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	check.SetChecked(done)
 	check.OnChanged = func(on bool) {
 		if on {
-			p.u.completeTask(t, p.toastSpot) // offers Undo
+			p.u.completeTask(t)
 		} else {
 			p.u.reopenTask(t.ID)
 		}
