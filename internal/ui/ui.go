@@ -259,7 +259,7 @@ func (u *UI) navTapped(i int) {
 }
 
 func (u *UI) showPage(i int) {
-	u.dash.closeMore() // More's column belongs to Home
+	u.dash.dropMore() // More's column belongs to Home
 	if i == u.current {
 		u.pages[i].refresh()
 		return

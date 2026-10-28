@@ -158,10 +158,10 @@ func TestDockNamesMoreAndMusicToAdd(t *testing.T) {
 	}
 }
 
-// More opens a column of round buttons over it, as the dock's are, each
-// with an icon and a short name; the lock and full screen are filled
-// while on. A tap on one, beside the column or on More again, Esc or
-// another page closes it.
+// More slides a column of round buttons up out of it, as the dock's are,
+// each with an icon and a short name; the lock and full screen are filled
+// while on. The column stays open as its buttons are used; a tap beside it
+// or on More again, Esc, or another page closes it.
 func TestMoreColumn(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -173,14 +173,24 @@ func TestMoreColumn(t *testing.T) {
 	open := func() {
 		t.Helper()
 		test.Tap(d.more)
-		if !d.moreOpen || u.w.Canvas().Overlays().Top() != d.moreLayer || !d.more.selected {
-			t.Fatal("More opens its column, filled while it is open")
+		if !d.moreOpen || !d.moreUp || d.moreShown != 1 || u.w.Canvas().Overlays().Top() != d.moreLayer || !d.more.selected {
+			t.Fatal("More slides its column out, and is filled while it is open")
 		}
 	}
 	closed := func(how string) {
 		t.Helper()
-		if d.moreOpen || d.more.selected || u.w.Canvas().Overlays().Top() != nil {
-			t.Fatalf("%s should close More's column", how)
+		if d.moreOpen || d.moreUp || d.moreShown != 0 || d.more.selected || u.w.Canvas().Overlays().Top() != nil {
+			t.Fatalf("%s should slide More's column in and take it off the window", how)
+		}
+	}
+	glass := func() fyne.CanvasObject { return d.moreLayer.Objects[1] }
+	standsOnMore := func(when string) {
+		t.Helper()
+		col := glass()
+		cp, cs, mp := abs(col), col.Size(), abs(d.more)
+		mid := mp.X + d.more.Size().Width/2
+		if foot := cp.Y + cs.Height; foot > mp.Y || foot < mp.Y-10 || cp.X > mid || cp.X+cs.Width < mid || cp.X+cs.Width > u.w.Canvas().Size().Width {
+			t.Fatalf("%s: the column at %v, %v should stand on More at %v", when, cp, cs, mp)
 		}
 	}
 
@@ -195,15 +205,69 @@ func TestMoreColumn(t *testing.T) {
 	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
 		t.Fatalf("More's column: %s", got)
 	}
-	col := d.moreLayer.Objects[1]
-	cp, cs, mp := abs(col), col.Size(), abs(d.more)
-	mid := mp.X + d.more.Size().Width/2
-	if cp.Y+cs.Height > mp.Y || cp.X > mid || cp.X+cs.Width < mid || cp.X+cs.Width > u.w.Canvas().Size().Width {
-		t.Fatalf("the column at %v, %v should stand over More at %v", cp, cs, mp)
-	}
+	standsOnMore("open")
+	cp, cs := abs(glass()), glass().Size()
 	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[3]).Y+d.moreBtns[3].Size().Height > cp.Y+cs.Height {
 		t.Fatal("the buttons are on the column's panel")
 	}
+
+	// Half way out: the panel grows up from its foot, half as tall, the
+	// top of the column showing; all the way in, nothing shows.
+	d.moreShown = 0.5
+	d.placeMore()
+	if h := glass().Size().Height; abs(glass()).Y+h != cp.Y+cs.Height || h < cs.Height/2-1 || h > cs.Height/2+1 {
+		t.Fatalf("half out: the panel at %v, %v; all out it is at %v, %v", abs(glass()), glass().Size(), cp, cs)
+	}
+	if clip := deepFind[*clipTop](glass())[0]; clip.Size().Height >= clip.MinSize().Height || abs(d.moreBtns[0]).Y < abs(glass()).Y {
+		t.Fatal("half out: the column is cut off below, its top showing")
+	}
+	d.moreShown = 0
+	d.placeMore()
+	if glass().Visible() {
+		t.Fatal("all the way in, the panel doesn't show")
+	}
+	d.moreShown = 1
+	d.placeMore()
+	if d.moreAnim.Duration != moreSlide || d.moreAnim.Curve == nil {
+		t.Fatalf("sliding out takes %v", d.moreAnim.Duration)
+	}
+
+	// Turned back half way out, it slides in from there, in half the time.
+	d.moreShown = 0.5
+	d.closeMore()
+	if d.moreAnim.Duration != moreSlide*3/8 {
+		t.Fatalf("sliding in from half way takes %v", d.moreAnim.Duration)
+	}
+	d.moreAnim.Tick(0.5)
+	if d.moreShown != 0.25 {
+		t.Fatalf("half way through sliding in from half way, it is %v out", d.moreShown)
+	}
+	d.moreShown = 0
+	open()
+
+	// The window resized (its overlays laid out before Home): the column
+	// still stands on More.
+	u.w.Resize(fyne.NewSize(1100, 760))
+	standsOnMore("after a resize")
+
+	// Its buttons leave it open, showing what they changed.
+	test.Tap(d.moreBtns[0])
+	if !d.moreOpen || !d.board.locked || !d.moreBtns[0].selected || d.moreBtns[0].icon != iconLock {
+		t.Fatal("Lock locks the panels, stays open, and is filled with a closed lock")
+	}
+	test.Tap(d.moreBtns[0])
+	if !d.moreOpen || d.board.locked || d.moreBtns[0].selected || d.moreBtns[0].icon != iconUnlock {
+		t.Fatal("Lock again unlocks them")
+	}
+	test.Tap(d.moreBtns[1])
+	if !d.moreOpen || !u.w.FullScreen() || !d.moreBtns[1].selected {
+		t.Fatal("Full screen goes full screen, and is filled")
+	}
+	test.Tap(d.moreBtns[1])
+	if u.w.FullScreen() || d.moreBtns[1].selected {
+		t.Fatal("Full screen again leaves it")
+	}
+
 	test.Tap(d.more)
 	closed("More again")
 	open()
@@ -212,22 +276,22 @@ func TestMoreColumn(t *testing.T) {
 	open()
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	closed("Esc")
-	open()
-	u.showPage(pageTasks)
-	closed("another page")
-	u.showPage(pageDash)
 
-	moreAction(t, d, "Lock")
-	if b := moreItem(t, d, "Lock"); !d.board.locked || !b.selected || b.icon != iconLock {
-		t.Fatal("Lock locks the panels, and is filled with a closed lock while they are")
+	// Help opens over the column; the column closing leaves it there.
+	open()
+	test.Tap(d.moreBtns[3])
+	help := dialogShown(u)
+	if help == nil || help == d.moreLayer || !d.moreOpen {
+		t.Fatal("Help opens Home's help over the column")
 	}
-	moreAction(t, d, "Lock")
-	if b := moreItem(t, d, "Lock"); d.board.locked || b.selected || b.icon != iconUnlock {
-		t.Fatal("Lock again unlocks them")
+	u.showPage(pageTasks)
+	if d.moreOpen || d.moreUp || u.w.Canvas().Overlays().Top() != help {
+		t.Fatal("another page closes the column, and only it")
 	}
-	moreAction(t, d, "Help")
-	if dialogShown(u) == nil || d.moreOpen {
-		t.Fatal("Help opens Home's help")
+	for _, o := range u.w.Canvas().Overlays().List() {
+		if o == d.moreLayer {
+			t.Fatal("the column is still on the window")
+		}
 	}
 }
 

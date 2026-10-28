@@ -1299,16 +1299,17 @@ func moreItem(t *testing.T, d *dashPage, label string) *navButton {
 	return nil
 }
 
-// moreAction taps the dock's More, then label in its column.
+// moreAction opens the dock's More, taps label in its column, which stays
+// open, and closes it.
 func moreAction(t *testing.T, d *dashPage, label string) {
 	t.Helper()
 	test.Tap(d.more)
 	if !d.moreOpen {
 		t.Fatal("More opens no column")
 	}
-	b := moreItem(t, d, label)
-	test.Tap(b)
-	if d.moreOpen {
-		t.Fatalf("%q leaves More's column open", label)
+	test.Tap(moreItem(t, d, label))
+	if !d.moreOpen {
+		t.Fatalf("%q closes More's column", label)
 	}
+	test.Tap(d.more)
 }

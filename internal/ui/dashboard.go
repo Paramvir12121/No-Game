@@ -35,10 +35,14 @@ type dashPage struct {
 	sounds *soundsPanel
 	music  *musicBar
 	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
-	// More's column of buttons, over the window while moreOpen
+	// More's column of buttons (dashmore.go): open, or sliding in, while
+	// moreUp; moreShown is how far out it is, 0 to 1
 	moreBtns  []*navButton
 	moreLayer *fyne.Container
 	moreOpen  bool
+	moreUp    bool
+	moreShown float32
+	moreAnim  *fyne.Animation
 	dockRow   *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
@@ -177,7 +181,7 @@ func newDashPage(u *UI) *dashPage {
 		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(
 			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock), container.NewCenter(p.more)),
 			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
-	p.root = container.NewStack(p.board.catcher,
+	p.root = container.New(stackThen{p.placeMore}, p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
 			container.NewBorder(nil, p.dockRow, nil, nil, p.board.obj)))
 	return p
