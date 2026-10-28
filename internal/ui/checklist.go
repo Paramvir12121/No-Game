@@ -30,9 +30,16 @@ const taskFieldGap = 8
 // Sounds): the same for all, well above body text, as the clock's date.
 const panelTitleText = 17
 
-// panelTitle is a Home panel's title.
+// panelTitle is a Home panel's title, in capitals, in the middle of its
+// row's height. It is drawn text, not a Label in a theme override: Fyne
+// remakes the renderers of a panel hidden a while, and a remade Label's
+// text forgets the override, so Sounds' title (hidden at first) shrank.
 func panelTitle(text string) fyne.CanvasObject {
-	return container.NewThemeOverride(widget.NewLabelWithStyle(text, fyne.TextAlignLeading, headingStyle), textSized(panelTitleText))
+	t := canvas.NewText(strings.ToUpper(text), cInk())
+	t.TextSize = panelTitleText
+	t.TextStyle = headingStyle
+	pad := theme.InnerPadding() // where a Label's text starts
+	return container.New(layout.NewCustomPaddedLayout(0, 0, pad, pad), t)
 }
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
@@ -64,7 +71,7 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 		p.addEntry,
 		p.addHint,
 	))
-	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), boardPadTop)
+	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), titledPadTop)
 }
 
 // ---------------------------------------------------------------- preview

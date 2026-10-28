@@ -81,7 +81,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	minRows := canvas.NewRectangle(color.Transparent)
 	minRows.SetMinSize(fyne.NewSize(2*soundTileW, soundTileH))
 	body := container.NewStack(minRows, container.NewVScroll(grid))
-	sp.obj = glassTop(container.NewBorder(container.NewBorder(nil, nil, nil, sp.stop, title), nil, nil, nil, body), boardPadTop)
+	sp.obj = glassTop(container.NewBorder(container.NewBorder(nil, nil, nil, sp.stop, title), nil, nil, nil, body), titledPadTop)
 	return sp.obj
 }
 

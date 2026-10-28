@@ -295,6 +295,46 @@ func TestMoreColumn(t *testing.T) {
 	}
 }
 
+// Home's titled panels have their titles in capitals, one size, a little
+// under the grip. A title is drawn text in containers, no widget: Fyne
+// remakes the renderers of a panel hidden a while, and a remade Label lost
+// its size override, which shrank Sounds' title.
+func TestPanelTitles(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1400, 980))
+	d := u.dash
+	for _, dp := range d.panels {
+		if (dp.key == "sounds" || dp.key == "notes") && !dp.on {
+			d.toggle(dp)
+		}
+	}
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	for _, k := range []string{"tasks", "notes", "sounds"} {
+		it := d.board.item(k)
+		var title *canvas.Text
+		for _, x := range deepFind[*canvas.Text](it.obj) {
+			if x.Text == strings.ToUpper(k) {
+				title = x
+			}
+		}
+		if title == nil || title.TextSize != panelTitleText || title.TextStyle != headingStyle {
+			t.Fatalf("%s: its title in capitals, %v points, the heading font", k, panelTitleText)
+		}
+		for _, l := range deepFind[*widget.Label](it.obj) {
+			if strings.EqualFold(l.Text, k) {
+				t.Fatalf("%s: its title is a Label", k)
+			}
+		}
+		top := abs(title).Y - abs(it.obj).Y + (title.Size().Height-title.MinSize().Height)/2
+		if top < gripTop+gripH+3 || top > gripTop+gripH+8 {
+			t.Errorf("%s: its title's text %v below the top, the grip ending at %v", k, top, gripTop+gripH)
+		}
+	}
+}
+
 // The add field's pickers write the words they stand for, replacing the
 // ones there; a #tag being typed is offered the tags used before.
 func TestQuickAddPickersAndTags(t *testing.T) {

@@ -1013,6 +1013,9 @@ const (
 
 	// boardPadTop is the top padding of a board panel: the grip plus a gap.
 	boardPadTop = gripTop + gripH + 6
+	// titledPadTop is a titled panel's (Tasks, Notes, Sounds): a smaller
+	// gap, as its title row has room above the text.
+	titledPadTop = gripTop + gripH + 3
 )
 
 func gripColor() color.Color {
