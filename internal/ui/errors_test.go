@@ -45,16 +45,21 @@ func TestErrorsSayWhatAndAWayOn(t *testing.T) {
 
 	// A strict block: which, until when, and Do it then when the change
 	// can wait.
+	// (Today at 23:59 whatever the time: two hours on is tomorrow after 22:00.)
 	later := 0
-	until := u.svc.Now().Add(2 * time.Hour)
+	now := u.svc.Now()
+	until := time.Date(now.Year(), now.Month(), now.Day(), 23, 59, 0, 0, now.Location())
 	showErr(u.w, &app.StrictError{Block: "Exam", Until: until, Later: func(string) error { later++; return nil }})
 	top = u.w.Canvas().Overlays().Top()
-	if title() != "A strict block is on" || !strings.Contains(labelsText(top), "“Exam” is strict until "+hhmm(until, false)) {
+	if title() != "A strict block is on" || !strings.Contains(labelsText(top), "“Exam” is strict until 23:59:") {
 		t.Fatalf("strict: %q · %q", title(), labelsText(top))
 	}
 	test.Tap(dialogButton(t, u, "Do it then"))
 	if later != 1 {
 		t.Fatal("Do it then")
+	}
+	if got := strictText(u, &app.StrictError{Block: "Exam", Until: until.Add(2 * time.Hour)}); !strings.Contains(got, "until tomorrow at 01:59:") {
+		t.Fatalf("a block ending the next day: %q", got)
 	}
 
 	// No password for a level that needs one: Set a password opens the
