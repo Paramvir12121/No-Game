@@ -97,12 +97,13 @@ func (s *Service) SaveBlockList(l model.BlockList, token string) (model.BlockLis
 			}
 		}
 		if weaker {
+			p := model.PendingChange{Kind: model.PendingListSave, Target: l.ID, Label: "Take rules off " + l.Name, Payload: jsonPayload(l)}
 			if wait, ok, err := s.listWait(l.ID, token); err != nil || ok {
 				if err != nil {
+					s.offerLater(err, p)
 					return l, err
 				}
-				return l, s.later(model.PendingChange{Kind: model.PendingListSave, Target: l.ID,
-					Label: "Take rules off " + l.Name, Payload: jsonPayload(l)}, wait)
+				return l, s.later(p, wait)
 			}
 		}
 		s.dropPending(model.PendingListSave, l.ID, "")
@@ -121,7 +122,7 @@ func (s *Service) SaveBlockList(l model.BlockList, token string) (model.BlockLis
 func (s *Service) listWait(id int64, token string) (time.Duration, bool, error) {
 	prot, strict := s.listProtection(id)
 	if prot && strict {
-		return 0, false, ErrStrict
+		return 0, false, s.strictErr(func(src policy.Source) bool { return src.ListID == id && src.Strict })
 	}
 	if !prot && !s.listOfStrictSchedule(id) {
 		return 0, false, nil
@@ -201,12 +202,14 @@ func (s *Service) DeleteBlockList(id int64, token string) error {
 	if !ok {
 		return fmt.Errorf("list not found")
 	}
+	p := model.PendingChange{Kind: model.PendingListDelete, Target: id, Label: "Delete " + l.Name}
 	wait, later, err := s.listWait(id, token)
 	if err != nil {
+		s.offerLater(err, p)
 		return err
 	}
 	if later {
-		return s.later(model.PendingChange{Kind: model.PendingListDelete, Target: id, Label: "Delete " + l.Name}, wait)
+		return s.later(p, wait)
 	}
 	return s.removeList(id)
 }
@@ -384,7 +387,7 @@ func (s *Service) SaveSchedule(sc model.Schedule, token string) (model.Schedule,
 				// That is "Skip today", with its checks (strict, pauses
 				// allowed, the budget): it is done there, not here.
 				if s.activeStrictSchedule(sc.ID) {
-					return sc, ErrStrict
+					return sc, s.strictErr(scheduleSource(sc.ID))
 				}
 				return sc, ErrSkipByEdit
 			}
@@ -402,11 +405,12 @@ func (s *Service) SaveSchedule(sc model.Schedule, token string) (model.Schedule,
 	}
 	// "On now" counts a paused block too: its pause ends, and it blocks again.
 	weaker := s.weakensPlan(old, sc) || (schedule.IsActive(old, now) && s.weakensSchedule(old, sc, now))
+	p := model.PendingChange{Kind: model.PendingScheduleSave, Target: sc.ID, Label: "Weaken " + old.Title, Payload: jsonPayload(sc)}
 	if wait, later, err := s.scheduleWait(old, weaker, token); err != nil {
+		s.offerLater(err, p)
 		return sc, err
 	} else if later {
-		return sc, s.later(model.PendingChange{Kind: model.PendingScheduleSave, Target: sc.ID,
-			Label: "Weaken " + old.Title, Payload: jsonPayload(sc)}, wait)
+		return sc, s.later(p, wait)
 	}
 	s.dropPending(model.PendingScheduleSave, sc.ID, "")
 	return s.writeSchedule(old, sc)
@@ -422,7 +426,7 @@ func (s *Service) scheduleWait(old model.Schedule, weaker bool, token string) (t
 	}
 	prot, strict := s.scheduleProtection(old.ID)
 	if prot && (strict || old.Strict) {
-		return 0, false, ErrStrict
+		return 0, false, s.strictErr(scheduleSource(old.ID))
 	}
 	if !prot && !old.Strict {
 		return 0, false, nil
@@ -665,10 +669,12 @@ func (s *Service) DeleteSchedule(id int64, token string) error {
 	if !ok {
 		return fmt.Errorf("schedule not found")
 	}
+	p := model.PendingChange{Kind: model.PendingScheduleDelete, Target: id, Label: "Delete " + sc.Title}
 	if wait, later, err := s.scheduleWait(sc, true, token); err != nil {
+		s.offerLater(err, p)
 		return err
 	} else if later {
-		return s.later(model.PendingChange{Kind: model.PendingScheduleDelete, Target: id, Label: "Delete " + sc.Title}, wait)
+		return s.later(p, wait)
 	}
 	return s.removeSchedule(id)
 }
@@ -725,7 +731,7 @@ func (s *Service) SkipScheduleToday(id int64, token string) error {
 		}
 		if active {
 			if _, strict := s.scheduleProtection(id); strict || sc.Strict {
-				return ErrStrict
+				return s.strictErr(scheduleSource(id))
 			}
 			if !s.Settings().AllowOverrides {
 				return ErrNoOverrides
@@ -803,7 +809,7 @@ func (s *Service) NextBlock() (model.Schedule, schedule.Window, bool) {
 func (s *Service) RequestOverride(src policy.Source, minutes int, token, reason string) error {
 	st := s.Settings()
 	if src.Strict {
-		return ErrStrict
+		return &StrictError{Block: src.Title, Until: src.Until}
 	}
 	if !st.AllowOverrides {
 		return ErrNoOverrides
@@ -845,7 +851,7 @@ func (s *Service) PauseAll(minutes int, token string) error {
 		return ErrNothingActive
 	}
 	if pol.Strict() {
-		return ErrStrict
+		return s.strictErr(anyStrict)
 	}
 	st := s.Settings()
 	if !st.AllowOverrides {
@@ -921,7 +927,7 @@ func (s *Service) StartManualFocus(listID int64, minutes int, action model.Actio
 		m.Action.Strength() < old.Action.Strength() || (old.Strict && !m.Strict))
 	if weaker && old.Strict {
 		s.mu.Unlock()
-		return ErrStrict
+		return &StrictError{Block: "Focus now", Until: old.Until}
 	}
 	if weaker && needPw {
 		s.mu.Unlock()
@@ -970,7 +976,7 @@ func (s *Service) StopManualFocus(token string) error {
 		return nil
 	}
 	if m.Strict && m.Until.After(s.now()) {
-		return ErrStrict
+		return &StrictError{Block: "Focus now", Until: m.Until}
 	}
 	if err := s.proof(token, ActStopFocus); err != nil {
 		return err

@@ -404,7 +404,7 @@ func (c *musicCtl) failed(err error) {
 	c.loaded, c.loadedTrack = 0, 0
 	c.stopTicker()
 	c.changed()
-	showErr(c.u.w, err)
+	showErrAt(c.u.w, "Play the song", err)
 }
 
 // position is how far the current song has played, and its length.
@@ -535,7 +535,7 @@ func (c *musicCtl) remove(id int64) {
 	}
 	c.u.background(func() {
 		err := c.u.svc.RemoveMusicTrack(id)
-		fyne.Do(func() { showErr(c.u.w, err) })
+		fyne.Do(func() { showErrAt(c.u.w, "Remove the song", err) })
 	})
 }
 

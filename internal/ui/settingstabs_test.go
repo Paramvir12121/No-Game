@@ -27,7 +27,7 @@ func settingsUI(t *testing.T) (*UI, *settingsPage) {
 	return u, u.settings
 }
 
-// Settings is in five tabs: Save and Revert are on Timers and Blocking
+// Settings is in six tabs: Save and Revert are on Timers and Blocking
 // only, and the tab last used is opened again, remembered by name (one
 // remembered by its place before Timers and Blocking were apart opens as
 // it was).
@@ -37,10 +37,10 @@ func TestSettingsTabs(t *testing.T) {
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Attributions" {
+	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Instructions, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
-	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabAttributions: false} {
+	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabInstructions: false, tabAttributions: false} {
 		p.tabs.SelectIndex(tab)
 		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
 			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)

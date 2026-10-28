@@ -176,26 +176,32 @@ func TestSettingsKeepUnsavedChanges(t *testing.T) {
 }
 
 // A value out of range is a change (Save turns orange) and isn't saved:
-// a message names the field and its range.
+// the line under the field says its range, as it is typed and on Save
+// (no dialog).
 func TestSettingsOutOfRange(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.showPage(pageSettings)
 	p := u.settings
+	p.tabs.SelectIndex(tabAppearance)
 	p.focus.SetText("300") // a typo for 30
 	if !p.unsaved() {
 		t.Fatal("Focus 300 is a change")
 	}
+	under := p.fieldErr[p.focus]
+	if !under.Visible() || !strings.Contains(under.Text, "“Focus” must be a whole number from 1 to 240") {
+		t.Fatalf("said as typed: %q", under.Text)
+	}
 	p.save()
-	var msg string
-	for _, l := range deepFind[*widget.Label](u.w.Canvas().Overlays().Top()) {
-		msg += l.Text
+	if u.svc.Settings().FocusMin != 25 || dialogShown(u) != nil || p.tabs.SelectedIndex() != tabTimers ||
+		u.w.Canvas().Focused() != p.focus {
+		t.Fatalf("saved %d, a dialog %v, tab %d", u.svc.Settings().FocusMin, dialogShown(u) != nil, p.tabs.SelectedIndex())
 	}
-	if u.svc.Settings().FocusMin != 25 || !strings.Contains(msg, "Focus (minutes)") || !strings.Contains(msg, "1 to 240") {
-		t.Fatalf("saved %d, said %q", u.svc.Settings().FocusMin, msg)
+	p.focus.SetText("30")
+	if under.Visible() {
+		t.Fatal("put right: nothing said")
 	}
-	test.Tap(dialogButton(t, u, "OK"))
 	p.focus.SetText("")
 	if !p.unsaved() {
 		t.Fatal("an emptied field is a change")

@@ -3,6 +3,7 @@ package ui
 import (
 	"encoding/json"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,7 @@ const (
 	tabTimers
 	tabBlocking
 	tabTracking
+	tabInstructions
 	tabAttributions
 )
 
@@ -34,7 +36,7 @@ const (
 // a tab added later doesn't move it). The preference used to be the tab's
 // place, before Timers and Blocking were apart: oldTabs reads it.
 var (
-	tabNames = []string{"appearance", "timers", "blocking", "tracking", "attributions"}
+	tabNames = []string{"appearance", "timers", "blocking", "tracking", "instructions", "attributions"}
 	oldTabs  = []int{tabAppearance, tabTimers, tabTracking, tabAttributions}
 )
 
@@ -270,17 +272,72 @@ type pageTabs struct {
 
 func newPageTabs(items ...*container.TabItem) *pageTabs {
 	t := &pageTabs{Items: items, body: container.NewStack()}
-	row := container.NewHBox()
-	for i, it := range items {
-		i := i
-		b := widget.NewButtonWithIcon(it.Text, it.Icon, func() { t.SelectIndex(i) })
-		t.btns = append(t.btns, b)
-		row.Add(b)
-	}
-	bar := container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+	var bar fyne.CanvasObject
+	t.btns, bar = tabBar(len(items), func(i int) (string, fyne.Resource) { return items[i].Text, items[i].Icon }, t.SelectIndex)
 	t.obj = container.NewBorder(bar, nil, nil, nil, t.body)
 	t.show()
 	return t
+}
+
+// tabBar is the app's one look of tabs: a row of buttons on a frosted
+// panel, the chosen one filled with the accent (see markTab). Settings,
+// the Tasks page and the block list editor use it. tab names and icons
+// tab i; tap is told the one tapped.
+func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]*widget.Button, fyne.CanvasObject) {
+	row := container.NewHBox()
+	var btns []*widget.Button
+	for i := 0; i < n; i++ {
+		i := i
+		name, icon := tab(i)
+		b := widget.NewButtonWithIcon(name, icon, func() { tap(i) })
+		btns = append(btns, b)
+		row.Add(b)
+	}
+	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+}
+
+// markTab fills the chosen tab's button.
+func markTab(btns []*widget.Button, sel int) {
+	for i, b := range btns {
+		imp := widget.LowImportance
+		if i == sel {
+			imp = widget.HighImportance
+		}
+		if b.Importance != imp {
+			b.Importance = imp
+			b.Refresh()
+		}
+	}
+}
+
+// viewTabs chooses one of a few views of a page with the app's tabs, as a
+// widget.RadioGroup does: Selected, SetSelected and OnChanged.
+type viewTabs struct {
+	obj       fyne.CanvasObject
+	Options   []string
+	Selected  string
+	OnChanged func(string)
+	btns      []*widget.Button
+}
+
+func newViewTabs(options []string, icons []fyne.Resource) *viewTabs {
+	v := &viewTabs{Options: options}
+	v.btns, v.obj = tabBar(len(options), func(i int) (string, fyne.Resource) { return options[i], icons[i] },
+		func(i int) { v.SetSelected(options[i]) })
+	markTab(v.btns, -1)
+	return v
+}
+
+// SetSelected shows view s, telling OnChanged if it is another.
+func (v *viewTabs) SetSelected(s string) {
+	if s == v.Selected {
+		return
+	}
+	v.Selected = s
+	markTab(v.btns, slices.Index(v.Options, s))
+	if v.OnChanged != nil {
+		v.OnChanged(s)
+	}
 }
 
 // SelectIndex shows tab i, telling OnSelected if it is another.
@@ -307,13 +364,7 @@ func (t *pageTabs) Refresh() {
 }
 
 func (t *pageTabs) show() {
-	for i, b := range t.btns {
-		b.Importance = widget.LowImportance
-		if i == t.sel {
-			b.Importance = widget.HighImportance
-		}
-		b.Refresh()
-	}
+	markTab(t.btns, t.sel)
 	t.body.Objects = []fyne.CanvasObject{t.Items[t.sel].Content}
 	t.body.Refresh()
 }

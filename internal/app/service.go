@@ -63,8 +63,8 @@ type Notifier interface {
 var (
 	ErrStrict        = errors.New("a strict block is active; it can't be weakened or stopped until it ends")
 	ErrPassword      = errors.New("wrong password")
-	ErrNoOverrides   = errors.New("overrides are turned off in Settings")
-	ErrBudget        = errors.New("you have used all of today's overrides")
+	ErrNoOverrides   = errors.New("pausing blocks is turned off in Settings → Blocking → Protection")
+	ErrBudget        = errors.New("you have used all of today's pauses")
 	ErrNothingActive = errors.New("nothing is being blocked right now")
 )
 
@@ -107,6 +107,7 @@ type Service struct {
 
 	unlock unlockState // the challenge shown, unlocks made, wrong passwords
 	clock  *clockGuard // nil with a test's clock
+	fresh  bool        // the first run: a new user (see FirstRun)
 
 	// away: a running Flow session is paused once no input came for
 	// FlowAwayMin (see watchAway). Only the loop uses it.
@@ -178,6 +179,7 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
 	}
+	s.fresh = fresh
 	s.FirstUse() // saved now on first run, worked out once for older databases
 	if err := s.reload(); err != nil {
 		return nil, err
@@ -306,6 +308,10 @@ func (s *Service) seed() (bool, error) {
 	}
 	return true, s.st.SetKV(kvSeeded, "1")
 }
+
+// FirstRun reports whether this run made the database: a new user, whom
+// the window greets with the getting-started guide.
+func (s *Service) FirstRun() bool { return s.fresh }
 
 // reload refreshes the in-memory copies used by the resolver.
 func (s *Service) reload() error {
@@ -786,7 +792,7 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	strictNow := s.strictProtected()
 	if restrictionLoosened(old, st) {
 		if strictNow {
-			return ErrStrict
+			return s.strictErr(anyStrict)
 		}
 		add("protection_level", "Loosen the restriction", 0, ActProtection) // at once, with the unlock
 	}
@@ -823,7 +829,7 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	for _, f := range system {
 		if f.looser {
 			if strictNow {
-				return ErrStrict
+				return s.strictErr(anyStrict)
 			}
 			add(f.key, f.label, cool, ActProtection)
 		}
@@ -842,7 +848,7 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			add("block_during_breaks", "Don't block during breaks", cool, ActChange)
 		}
 		if len(loose) > n && s.Policy().Strict() {
-			return ErrStrict
+			return s.strictErr(anyStrict)
 		}
 	}
 	// Changes that don't loosen anything apply now, as do loosening ones
@@ -971,7 +977,7 @@ func (s *Service) focusBlocking() bool {
 // unlock.
 func (s *Service) CanQuit(token string) error {
 	if s.strictProtected() {
-		return ErrStrict
+		return s.strictErr(anyStrict)
 	}
 	return s.proof(token, ActQuit)
 }

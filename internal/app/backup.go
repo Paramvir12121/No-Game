@@ -313,7 +313,7 @@ func ReadBackup(p string) (BackupInfo, error) {
 // as they are now (see keepProtection).
 func (s *Service) CanRestore(token string) error {
 	if s.strictProtected() {
-		return ErrStrict
+		return s.strictErr(anyStrict)
 	}
 	return s.proof(token, ActRestore)
 }

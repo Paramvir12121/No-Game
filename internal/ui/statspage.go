@@ -34,7 +34,9 @@ type statsPage struct {
 	blockApps, blockSrc, topApps            *chart
 	topSites                                *chart
 	usageLegend, taskLegend                 *fyne.Container
-	unlocks                                 *fyne.Container // each time blocking was loosened, and why
+	unlocks                                 *fyne.Container   // each time blocking was loosened, and why
+	tiles, numbers, empty                   fyne.CanvasObject // the tiles, the charts; what shows instead with nothing recorded
+	emptyText                               *widget.Label
 	table                                   *widget.Table
 	report                                  *stats.Report
 	log                                     *workLog
@@ -64,7 +66,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.rng.OnChanged = func(string) { p.refresh() }
 
 	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average"), newStatTile("Pomodoros")
-	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Blocked launches")
+	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Times blocked")
 
 	p.daily = newChart(fyne.NewSize(chartMinW, 220), nil)
 	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day")
@@ -125,9 +127,16 @@ func newStatsPage(u *UI) *statsPage {
 	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
 		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
-	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
-		tiles,
-		p.log.obj,
+	// With nothing recorded in the range, one line says so in place of
+	// the tiles and charts' zeros.
+	emptyText := widget.NewLabel("")
+	emptyText.Wrapping = fyne.TextWrapWord
+	goHome := widget.NewButtonWithIcon("Go to Home", theme.HomeIcon(), func() { u.showPage(pageDash) })
+	goHome.Importance = widget.HighImportance
+	p.empty = card("Nothing recorded yet", container.NewVBox(emptyText, container.NewHBox(goHome)))
+	p.empty.Hide()
+	p.emptyText = emptyText
+	p.numbers = container.NewVBox(
 		card("Focus time per day", p.daily),
 		card("Productive time per day (apps and websites marked productive)", p.productive),
 		card("Last 12 months", p.year),
@@ -136,9 +145,16 @@ func newStatsPage(u *UI) *statsPage {
 		two(card("Most-used apps", p.topApps), card("Most-visited websites", p.topSites)),
 		two(card("Why sessions were stopped", p.reasons), card("Blocks by source", p.blockSrc)),
 		card("Blocked apps", p.blockApps),
-		card("Unlocks (blocking loosened, and why)", p.unlocks),
+		card("Unlocks (the timer or blocking loosened, and why)", p.unlocks),
 		widget.NewAccordion(widget.NewAccordionItem("Daily table", tableBox)),
 		container.NewHBox(exportEntries, exportSessions),
+	)
+	p.tiles = tiles
+	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
+		p.empty,
+		tiles,
+		p.log.obj,
+		p.numbers,
 	)))
 	return p
 }
@@ -182,11 +198,23 @@ func (p *statsPage) refresh() {
 	from := stats.AddDays(to, -n)
 	r, err := p.u.svc.Report(from, to)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the stats", err)
 		return
 	}
 	prev, _ := p.u.svc.Report(stats.AddDays(from, -n), from)
 	p.report = r
+	nothing := r.TotalFocusSec == 0 && r.TotalTasksDone == 0 && r.TotalMissed == 0 && r.TotalBlocks == 0 && r.FocusPhases == 0
+	for _, u := range r.Usage {
+		nothing = nothing && u.Productive+u.Neutral+u.Distracting == 0
+	}
+	if nothing {
+		p.emptyText.SetText(fmt.Sprintf("Nothing was recorded in the last %s. Start a focus session on Home (Space starts "+
+			"the timer), tick off tasks, or turn on app tracking in Settings → Tracking & data: your focus time, tasks and "+
+			"blocks show here as they come. The manual timer below records time of its own.", plural(n, "day")))
+	}
+	setVisible(p.empty, nothing)
+	setVisible(p.tiles, !nothing)
+	setVisible(p.numbers, !nothing)
 
 	delta := func(cur, old int) string {
 		if prev == nil || old == 0 {
@@ -230,7 +258,7 @@ func (p *statsPage) refresh() {
 	}
 	p.rateT.set(rate, fmt.Sprintf("%d of %s ran to the end", r.TotalPomodoros, plural(r.FocusPhases, "focus session")))
 	p.taskT.set(fmt.Sprint(r.TotalTasksDone), delta(r.TotalTasksDone, prevVal(prev, func(x *stats.Report) int { return x.TotalTasksDone })))
-	p.blkT.set(fmt.Sprint(r.TotalBlocks), "")
+	p.blkT.set(fmt.Sprint(r.TotalBlocks), "a blocked app or site was opened")
 	p.showUnlocks(from)
 
 	// Daily focus bars (minutes) with goal line.
@@ -426,7 +454,7 @@ func (p *statsPage) export(sessions bool) {
 		defer w.Close()
 		to := stats.AddDays(stats.StartOfDay(time.Now()), 1)
 		if err := p.u.svc.ExportCSV(w, stats.AddDays(to, -p.days()), to, sessions); err != nil {
-			showErr(p.u.w, err)
+			showErrAt(p.u.w, "Export the CSV", err)
 			return
 		}
 		showInfo("Exported", "Saved "+w.URI().Path(), p.u.w)

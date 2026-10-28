@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -43,9 +44,9 @@ type listsPage struct {
 	name     *keyEntry
 	color    *colorPicker
 	rules    []model.BlockRule
-	progBox  *fyne.Container // program rules
-	siteBox  *fyne.Container // website rules
-	tabs     *container.AppTabs
+	progBox  *fyne.Container       // program rules
+	siteBox  *fyne.Container       // website rules
+	tabs     *pageTabs             // Programs and Websites, in the app's tabs
 	quick    map[string]*fitButton // one-click website buttons
 	appBtns  []appButton           // one-click program buttons
 	mostBtns []appButton           // the same for the most-used apps
@@ -65,6 +66,7 @@ type listsPage struct {
 	statusBg     *canvas.Rectangle
 	statusNow    *widget.Label
 	statusChange *widget.Label
+	statusWait   *tapText // its changes waiting, if any
 	dirty        bool
 	loading      bool        // loadEditor is filling the editor in
 	saveBtn      *saveButton // orange while the list has unsaved changes
@@ -146,7 +148,7 @@ func newListsPage(u *UI) *listsPage {
 			}
 		}
 		if err := p.addRule(model.BlockRule{Kind: k, Value: value.Text}); err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add to the list", err)
 			return
 		}
 		value.SetText("")
@@ -178,7 +180,7 @@ func newListsPage(u *UI) *listsPage {
 	site.SetPlaceHolder("youtube.com, or paste a link")
 	addSite := func() {
 		if err := p.addRule(model.BlockRule{Kind: model.RuleWebsite, Value: site.Text}); err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add the website", err)
 			return
 		}
 		site.SetText("")
@@ -208,7 +210,7 @@ func newListsPage(u *UI) *listsPage {
 		siteHelp,
 	)))
 	p.siteTab = container.NewVBox(p.siteAdd, caption("Blocked in this list"), p.siteBox)
-	p.tabs = container.NewAppTabs(
+	p.tabs = newPageTabs(
 		container.NewTabItemWithIcon("Programs", theme.ComputerIcon(), p.progTab),
 		container.NewTabItemWithIcon("Websites", iconGlobe, p.siteTab),
 	)
@@ -237,13 +239,17 @@ func newListsPage(u *UI) *listsPage {
 	p.statusNow.Wrapping = fyne.TextWrapWord
 	p.statusChange = widget.NewLabel("")
 	p.statusChange.Wrapping = fyne.TextWrapWord
+	p.statusWait = newTapText(u.showWaiting)
 	status := container.NewStack(p.statusBg, container.New(layout.NewCustomPaddedLayout(2, 2, 4, 4),
-		container.NewVBox(p.statusNow, p.statusChange, p.usedBy)))
-	// Save sits at the top so it is in view whichever tab is open.
+		container.NewVBox(p.statusNow, p.statusChange, container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait), p.usedBy)))
+	// Save sits at the top so it is in view whichever tab is open; Delete
+	// at the foot, away from it.
 	p.editor = container.NewVBox(
-		container.NewBorder(nil, nil, nil, container.NewVBox(save, del), form),
+		container.NewBorder(nil, nil, nil, container.NewVBox(save), form),
 		status,
-		p.tabs,
+		p.tabs.obj,
+		widget.NewSeparator(),
+		container.NewHBox(del),
 	)
 
 	side := container.NewBorder(nil, container.NewVBox(newBtn, presetBtn), nil, nil, p.sideList)
@@ -312,7 +318,7 @@ func (p *listsPage) selectShown() {
 func (p *listsPage) newList() {
 	l, err := p.u.svc.SaveBlockList(model.BlockList{Name: "New list", Color: nextColor(len(p.lists))}, "")
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Make a new list", err)
 		return
 	}
 	p.selected = l.ID
@@ -447,6 +453,19 @@ func (p *listsPage) showStatus() {
 	p.statusNow.Refresh()
 	p.statusChange.Refresh()
 	p.statusBg.Refresh()
+	// Its changes still waiting, if any: they are listed in Settings.
+	var due []time.Time
+	for _, c := range p.u.svc.PendingChanges() {
+		if (c.Kind == model.PendingListSave || c.Kind == model.PendingListDelete) && c.Target == p.selected {
+			due = append(due, c.DueAt)
+		}
+	}
+	if len(due) == 0 {
+		p.statusWait.Hide()
+		return
+	}
+	p.statusWait.set(fmt.Sprintf("A change to this list waits until %s · see what waits", hhmm(due[0], p.u.svc.Settings().Clock12h)))
+	p.statusWait.Show()
 }
 
 // checkDirty turns Save orange when the editor differs from the saved list
@@ -549,7 +568,7 @@ func (p *listsPage) appButton(name string, exes []string) appButton {
 		}
 		for _, x := range exes {
 			if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: x}); err != nil {
-				showErr(p.u.w, err)
+				showErrAt(p.u.w, "Add to the list", err)
 				return
 			}
 		}
@@ -623,7 +642,7 @@ func (p *listsPage) refreshMostUsed() {
 
 	apps, err := p.u.svc.MostUsedApps(30)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the most-used apps", err)
 	}
 	shown := 0
 	for _, exe := range apps {
@@ -648,7 +667,7 @@ func (p *listsPage) refreshMostUsed() {
 	p.siteMost.RemoveAll()
 	sites, err := p.u.svc.MostVisitedSites(30)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the most-visited websites", err)
 	}
 	inQuick := map[string]bool{}
 	for _, q := range quickSites {
@@ -784,7 +803,7 @@ func (p *listsPage) saveThen(then func()) {
 func (p *listsPage) pickRunning() {
 	apps, err := p.u.svc.RunningApps()
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "List the running programs", err)
 		return
 	}
 	filter := newEntry()
@@ -797,7 +816,7 @@ func (p *listsPage) pickRunning() {
 	added.Importance = widget.LowImportance
 	list.OnSelected = func(i widget.ListItemID) {
 		if err := p.addRule(model.BlockRule{Kind: model.RuleExeName, Value: shown[i]}); err != nil {
-			showErr(p.u.w, err)
+			showErrAt(p.u.w, "Add to the list", err)
 		} else {
 			added.SetText("Added " + shown[i] + ". Remember to Save.")
 		}
@@ -847,7 +866,7 @@ func (p *listsPage) presetDialog() {
 			if n == sel.Selected {
 				l, err := p.u.svc.SaveBlockList(presets[i], "")
 				if err != nil {
-					showErr(p.u.w, err)
+					showErrAt(p.u.w, "Add the preset", err)
 					return
 				}
 				p.selected = l.ID

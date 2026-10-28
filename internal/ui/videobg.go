@@ -365,7 +365,7 @@ func (c *videoCtl) update() {
 func (u *UI) chooseVideo() {
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Open the video", err)
 			return
 		}
 		if r == nil { // cancelled
@@ -398,7 +398,7 @@ func (u *UI) chooseVideoFile(path string) {
 			fyne.Do(func() {
 				if err != nil {
 					u.toast.hideNote()
-					showErr(u.w, err)
+					showErrAt(u.w, "Set the background video", err)
 					return
 				}
 				u.toast.note("Background video set")

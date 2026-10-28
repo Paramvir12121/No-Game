@@ -713,7 +713,7 @@ func (s *Service) coolOff(strict bool) time.Duration {
 var ErrQueued = errors.New("the change waits before it takes effect")
 
 // Queued is returned for a change that waits: it takes effect at Due
-// unless cancelled first (Settings → Protection).
+// unless cancelled first (Settings → Blocking → Protection).
 type Queued struct {
 	Label string
 	Due   time.Time
@@ -726,7 +726,7 @@ func (e *Queued) Error() string {
 	if e.More > 0 {
 		s += fmt.Sprintf(" (and %d more)", e.More)
 	}
-	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Protection until then", s, dueText(e.Due, e.At))
+	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Blocking → Protection until then", s, dueText(e.Due, e.At))
 }
 func (e *Queued) Is(target error) bool { return target == ErrQueued }
 

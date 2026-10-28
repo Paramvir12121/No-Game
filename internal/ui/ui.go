@@ -120,6 +120,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
+	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.w.SetCloseIntercept(u.hide)
@@ -306,7 +307,7 @@ func currentLook() look { return look{chosenAccent} }
 func (u *UI) chooseBackground() {
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Open the image", err)
 			return
 		}
 		if r == nil { // cancelled
@@ -336,7 +337,7 @@ func (u *UI) chooseBackground() {
 func (u *UI) setBackground(path string) {
 	u.background(func() {
 		err := u.svc.SetBackground(path)
-		fyne.Do(func() { showErr(u.w, err) })
+		fyne.Do(func() { showErrAt(u.w, "Set the background", err) })
 	})
 }
 
@@ -540,6 +541,7 @@ func (u *UI) onEvent(e app.Event) {
 		u.welcomeBack(e.Away)
 	case app.EvPending:
 		u.settings.refreshPending()
+		u.dash.refreshGuard()
 	case app.EvNotes: // window open or not: Home's note follows the Notes page
 		u.notes.refresh()
 		u.dash.notesChanged()
@@ -550,6 +552,7 @@ func (u *UI) onEvent(e app.Event) {
 		u.applyAppearance()
 		u.applyVolume(u.svc.Settings())
 		u.settings.refreshAppearance()
+		u.dash.refreshGuard()
 		// Settings saved elsewhere (an import, the timer's steppers…): show
 		// them, keeping the form's own edits, so a later Save can't put back
 		// what they replaced.
@@ -863,13 +866,13 @@ func (u *UI) requestQuit() {
 		u.Show()
 		showUnlock(u.w, u.svc, need.Action, "Quit No-Game", func(tok string) {
 			if err := u.svc.CanQuit(tok); err != nil {
-				showErr(u.w, err)
+				showErrAt(u.w, "Quit No-Game", err)
 				return
 			}
 			u.quit()
 		})
 	default:
-		showErr(u.w, err)
+		showErrAt(u.w, "Quit No-Game", err)
 	}
 }
 

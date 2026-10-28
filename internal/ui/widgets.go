@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -16,7 +15,6 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"nogame/internal/app"
 	"nogame/internal/model"
 )
 
@@ -122,21 +120,6 @@ var userColors = []string{
 func nextColor(n int) string {
 	order := []int{9, 1, 5, 2, 15, 6, 12, 0, 8, 13}
 	return userColors[order[n%len(order)]]
-}
-
-func showErr(w fyne.Window, err error) {
-	if err == nil {
-		return
-	}
-	msg := err.Error()
-	if len(msg) > 0 {
-		msg = strings.ToUpper(msg[:1]) + msg[1:]
-	}
-	if errors.Is(err, app.ErrQueued) { // not a refusal: it waits
-		showInfo("The change waits", msg+".", w)
-		return
-	}
-	showInfo("Can't do that", msg, w)
 }
 
 // clock renders a countdown "MM:SS" or "H:MM:SS".

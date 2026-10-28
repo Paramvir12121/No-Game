@@ -130,7 +130,7 @@ func (p *notesPage) refresh() {
 		p.shown, err = p.u.svc.Notes(p.search.Text)
 	}
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the notes", err)
 		return
 	}
 	setVisible(p.emptyBtn, p.trash)

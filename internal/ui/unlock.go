@@ -88,14 +88,15 @@ func withUnlockThen(w fyne.Window, svc *app.Service, title string, fn func(token
 // unlock (what: "" for none).
 func withUnlockWhat(w fyne.Window, svc *app.Service, title, what string, fn func(token string) error, after func()) {
 	err := fn("")
+	again := func() { withUnlockWhat(w, svc, title, what, fn, after) }
 	var need *app.NeedUnlock
 	if !errors.As(err, &need) {
-		showErr(w, err)
+		showErrRetry(w, title, err, again)
 		after()
 		return
 	}
 	d := showUnlockWhat(w, svc, need.Action, title, what, func(tok string) {
-		showErr(w, fn(tok))
+		showErrRetry(w, title, fn(tok), again)
 		after()
 	})
 	d.onClose = after
@@ -137,6 +138,7 @@ type unlockDialog struct {
 	resetting bool
 	wait      *widget.Label // the countdown, at Wait
 	waitLeft  int           // its seconds left, as counted here (the service has the last word)
+	lockLeft  int           // seconds left of a lock after wrong passwords
 	confirm   *widget.Button
 	onClose   func() // the unlock not given: dismissed, or not confirmed after the password
 	rows      int    // the rows the typing takes, the field as tall
@@ -184,8 +186,8 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 		}
 	}
 	if d.ch.Text != "" {
-		intro += "Type the characters below to go on (the spaces don't matter). Pasting is off, and a wrong " +
-			"character brings a new set."
+		intro += "Type the characters below to go on (the spaces don't matter). Pasting is off. Backspace fixes " +
+			"a typo; unlocking with a wrong character brings a new set."
 		if d.ch.Today > 0 {
 			intro += fmt.Sprintf(" Each unlock today makes the next longer: this is the %s.", ordinal(d.ch.Today+1))
 		}
@@ -262,6 +264,7 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 		}
 		t, err := svc.Unlock(a, title, typed, pw, reason)
 		var early *app.WaitError
+		var locked *app.LockedError
 		switch {
 		case errors.As(err, &early): // the service's clock: count on from it
 			d.countFrom(early.Until)
@@ -270,6 +273,10 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 		case errors.Is(err, app.ErrPassword):
 			d.pw.SetText("")
 			w.Canvas().Focus(d.pw)
+		case errors.As(err, &locked):
+			d.pw.SetText("")
+			d.lockFrom(locked.Until)
+			return errKeepOpen // the countdown says it
 		}
 		if err != nil {
 			return err
@@ -278,7 +285,7 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 		return nil
 	}
 	if d.ch.LockedUntil.After(svc.Now()) {
-		d.m.showError(&app.LockedError{Until: d.ch.LockedUntil})
+		d.lockFrom(d.ch.LockedUntil)
 	}
 	if d.ch.Wait > 0 {
 		d.countFrom(d.ch.Ready)
@@ -309,10 +316,40 @@ func (d *unlockDialog) tick() {
 		return
 	}
 	d.wait.SetText("You can confirm now.")
-	d.confirm.Enable()
+	if d.lockLeft <= 0 {
+		d.confirm.Enable()
+	}
 	if d.m.errText.Visible() && errors.Is(d.m.lastErr, app.ErrTooSoon) {
 		d.m.errText.Hide()
 		d.m.relayout()
+	}
+}
+
+// lockFrom counts down a lock after wrong passwords to until (the
+// service's clock), a second a tick, with Unlock off until it is over.
+func (d *unlockDialog) lockFrom(until time.Time) {
+	running := d.lockLeft > 0
+	d.lockLeft = int((until.Sub(d.svc.Now()) + time.Second - 1) / time.Second)
+	if !running {
+		d.lockTick()
+	}
+}
+
+func (d *unlockDialog) lockTick() {
+	if d.m.overlay != nil && !d.m.pop.Visible() {
+		return // dismissed meanwhile
+	}
+	if d.lockLeft > 0 {
+		d.m.showError(fmt.Errorf("too many wrong passwords: you can try again in %s", clock(time.Duration(d.lockLeft) * time.Second)[1:]))
+		d.confirm.Disable()
+		d.lockLeft--
+		confirmTick(d.lockTick)
+		return
+	}
+	d.m.errText.Hide()
+	d.m.relayout()
+	if d.waitLeft <= 0 {
+		d.confirm.Enable()
 	}
 }
 
@@ -393,25 +430,29 @@ func (d *unlockDialog) showSet() {
 }
 
 func (d *unlockDialog) showProgress(n int) {
+	d.progress.Importance = widget.LowImportance
 	d.progress.SetText(fmt.Sprintf("%d of %d typed", n, len(d.ch.Text)))
 }
 
-// typing checks each character as it comes: one wrong brings a new set.
+// typing checks the characters as they come: a typo is pointed out, to
+// fix with Backspace (only unlocking with one brings a new set).
 func (d *unlockDialog) typing(s string) {
 	if d.resetting {
 		return
 	}
 	t := strings.Join(strings.Fields(s), "")
-	if strings.HasPrefix(d.ch.Text, t) {
-		d.showProgress(len(t))
-		if len(t) > 0 && d.m.errText.Visible() {
-			d.m.errText.Hide() // typing right again
-			d.m.relayout()
-		}
-		return
+	if len(t) > 0 && d.m.errText.Visible() && errors.Is(d.m.lastErr, app.ErrMistyped) {
+		d.m.errText.Hide() // typing the new set
+		d.m.relayout()
 	}
-	d.newSet()
-	d.m.showError(errors.New("a wrong character: here is a new set"))
+	for i := range t {
+		if i >= len(d.ch.Text) || t[i] != d.ch.Text[i] {
+			d.progress.Importance = widget.DangerImportance
+			d.progress.SetText(fmt.Sprintf("Character %d isn't the one shown: Backspace to fix it.", i+1))
+			return
+		}
+	}
+	d.showProgress(len(t))
 }
 
 // newSet shows a new set to type, from the start (the countdown going on).

@@ -117,7 +117,7 @@ func (l *workLog) toggleStopwatch() {
 	}
 	id, err := l.swTask.resolve()
 	if err != nil {
-		showErr(l.u.w, err)
+		showErrAt(l.u.w, "Start the timer", err)
 		return
 	}
 	showErr(l.u.w, l.u.svc.StartStopwatch(id))

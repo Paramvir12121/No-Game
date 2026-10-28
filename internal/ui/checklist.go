@@ -125,7 +125,7 @@ func (p *dashPage) refreshChecklist() {
 	svc := p.u.svc
 	all, err := svc.Checklist()
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the tasks", err)
 		return
 	}
 	now := svc.Now()

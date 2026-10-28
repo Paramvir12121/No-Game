@@ -46,7 +46,8 @@ type dashPage struct {
 	countdown *canvas.Text
 	workingOn *canvas.Text
 	cycle     *chart
-	cycleView cycleKey // what the cycle shows, to redraw it only when that changes
+	cycleView cycleKey     // what the cycle shows, to redraw it only when that changes
+	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
@@ -74,6 +75,7 @@ type dashPage struct {
 	statGrid  *fyne.Container // the tiles in a row (tileRow)
 	blockRows *fyne.Container
 	next      *widget.Label
+	guard     guardLines // the restrictions and what waits (dashstatus.go)
 }
 
 // Default arrangement: timer and checklist in a 370px column on the right,
@@ -373,7 +375,8 @@ func (p *dashPage) content() fyne.CanvasObject { return p.root }
 
 // ---------------------------------------------------------------- Pomodoro
 
-// stepper is one "Session / Short break / Long break / Repeat" column.
+// stepper is one "Focus / Short break / Long break / Long break after"
+// column: named as in Settings.
 type stepper struct {
 	value    *canvas.Text
 	up, down *chevButton
@@ -453,10 +456,10 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 
 func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.steppers = []*stepper{
-		p.newStepper("Session", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
+		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
 		p.newStepper("Short break", "min", 1, 1, 60, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }),
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
-		p.newStepper("Repeat", "times", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
+		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
 	}
 	cols := make([]fyne.CanvasObject, len(p.steppers))
 	for i, s := range p.steppers {
@@ -496,6 +499,8 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.controls.Hide()
 
 	p.cycle = newChart(fyne.NewSize(260, 40), nil)
+	p.stepLbl = smallGrey("")
+	p.stepLbl.Alignment = fyne.TextAlignCenter
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
@@ -508,7 +513,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	bottom := container.New(maxStack{}, p.startBtn, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
-	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, bottom, p.cycle), nil, nil, top), boardPadTop)
+	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
 }
 
 // topFill puts its first object on top at its height and gives the second
@@ -627,6 +632,18 @@ func cycleDraw(n int, fs focusView) drawFunc {
 	}
 }
 
+// stepName names step i of a cycle of n sessions (see focusView): "focus
+// session 2 of 4", "short break", "long break".
+func stepName(i, n int) string {
+	switch {
+	case i == 2*n-1:
+		return "long break"
+	case i%2 == 1:
+		return "short break"
+	}
+	return fmt.Sprintf("focus session %d of %d", i/2+1, n)
+}
+
 // progressFill is the filled part of a w×h step tile at progress (0–1):
 // as wide as the progress, 2 px inside the tile's outline. While it is
 // narrower than the inner corners' rounding, it is shortened to stay inside
@@ -715,7 +732,7 @@ func (p *dashPage) addTask() {
 		return
 	}
 	if _, err := p.u.svc.QuickAdd(text); err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Add the task", err)
 		return
 	}
 	p.addEntry.SetText("")
@@ -902,7 +919,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	p.next = widget.NewLabel("")
 	p.next.Wrapping = fyne.TextWrapWord
 	p.next.Importance = widget.LowImportance
-	return glassTop(container.NewVBox(p.statGrid, p.blockRows, p.next), boardPadTop)
+	return glassTop(container.NewVBox(p.statGrid, p.blockRows, p.next, p.buildGuard()), boardPadTop)
 }
 
 // ---------------------------------------------------------------- refresh
@@ -930,6 +947,7 @@ func (p *dashPage) refreshToday() {
 	if t, err := svc.Today(); err == nil {
 		p.showToday(t, st)
 	}
+	p.refreshGuard()
 	// The next block, if it starts later today (one on now shows above).
 	p.next.Hide()
 	if sc, w, ok := svc.NextBlock(); ok && dayNumber(w.Start) == dayNumber(svc.Now()) {
@@ -1143,6 +1161,14 @@ func (p *dashPage) tick(now time.Time) {
 			p.flow.barKey = ""
 			p.cycle.setDraw(cycleDraw(n, v))
 		}
+		p.stepLbl.Text = "Next: " + stepName(v.currentStep, n)
+		if fs.Active() {
+			p.stepLbl.Text = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
+		}
+		p.stepLbl.Show()
+		p.stepLbl.Refresh()
+	} else {
+		p.stepLbl.Hide()
 	}
 
 	if fs.Active() {

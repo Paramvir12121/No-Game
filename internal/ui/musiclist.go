@@ -176,7 +176,7 @@ func musicDir() fyne.ListableURI {
 func (u *UI) chooseMusicFile() {
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add the song", err)
 			return
 		}
 		if r == nil {
@@ -198,7 +198,7 @@ func (u *UI) chooseMusicFile() {
 func (u *UI) chooseMusicFolder() {
 	fd := dialog.NewFolderOpen(func(l fyne.ListableURI, err error) {
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add the folder", err)
 			return
 		}
 		if l == nil {

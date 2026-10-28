@@ -96,7 +96,7 @@ func (p *schedPage) refresh() {
 	}
 	w, err := p.u.svc.CalendarWeek(p.start)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the week", err)
 		return
 	}
 	p.week = w

@@ -313,8 +313,8 @@ func TestCheckedFormKeepsInputOnError(t *testing.T) {
 }
 
 // A wrong password keeps the unlock dialog open to try again; the right
-// one does the action and closes it. A mistyped character brings a new
-// set to type.
+// one does the action and closes it. A typo is pointed out, to fix with
+// Backspace; unlocking with one brings a new set to type.
 func TestUnlockDialogStaysOpenOnAWrongPassword(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -333,9 +333,28 @@ func TestUnlockDialogStaysOpenOnAWrongPassword(t *testing.T) {
 	})
 	top := u.w.Canvas().Overlays().Top()
 	typed := deepFind[*noPasteEntry](top)[0]
+	shownSet := func() string {
+		set := ""
+		for _, txt := range deepFind[*canvas.Text](top) {
+			if txt.TextSize == 17 {
+				set += txt.Text
+			}
+		}
+		return set
+	}
+	first := shownSet()
 	test.Type(typed, "~") // never in a set
-	if typed.Text != "" || !strings.Contains(dialogError(u), "new set") {
-		t.Fatalf("a wrong character: %q, %q", typed.Text, dialogError(u))
+	if typed.Text != "~" || !strings.Contains(dialogError(u), "Character 1") || shownSet() != first {
+		t.Fatalf("a typo, kept to fix: %q, %q", typed.Text, dialogError(u))
+	}
+	typed.TypedKey(&fyne.KeyEvent{Name: fyne.KeyBackspace})
+	if typed.Text != "" || dialogError(u) != "" {
+		t.Fatalf("fixed: %q, %q", typed.Text, dialogError(u))
+	}
+	test.Type(typed, "~")
+	test.Tap(dialogButton(t, u, "Unlock"))
+	if typed.Text != "" || !strings.Contains(dialogError(u), "new set") || shownSet() == first {
+		t.Fatalf("unlocking with a typo: %q, %q", typed.Text, dialogError(u))
 	}
 	answerUnlock(t, u, "nope")
 	if u.w.Canvas().Overlays().Top() == nil || done != 0 || !strings.Contains(dialogError(u), "Wrong password") {
@@ -358,5 +377,52 @@ func TestNoPasteEntry(t *testing.T) {
 	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.w.Clipboard()})
 	if e.Text != "" {
 		t.Fatalf("pasted %q", e.Text)
+	}
+}
+
+// After wrong passwords the dialog counts the lock down, second by
+// second, Unlock off until it is over.
+func TestUnlockLockCountsDown(t *testing.T) {
+	u, c := newFlowUI(t)
+	st := u.svc.Settings()
+	st.Password, st.RequirePassword = "1234", true
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	var ticks []func()
+	confirmTick = func(f func()) { ticks = append(ticks, f) }
+	withUnlock(u.w, u.svc, "Quit No-Game", func(tok string) error {
+		if tok == "" {
+			return &app.NeedUnlock{Action: app.ActQuit}
+		}
+		return nil
+	})
+	for i := 0; i < 3; i++ {
+		answerUnlock(t, u, "nope")
+	}
+	ok := dialogButton(t, u, "Unlock")
+	if !ok.Disabled() || !strings.Contains(dialogError(u), "try again in 0:30") {
+		t.Fatalf("locked: %v %q", ok.Disabled(), dialogError(u))
+	}
+	for i := 0; i < 10; i++ {
+		f := ticks[len(ticks)-1]
+		ticks = ticks[:len(ticks)-1]
+		f()
+	}
+	if !strings.Contains(dialogError(u), "try again in 0:20") {
+		t.Fatalf("counting: %q", dialogError(u))
+	}
+	for len(ticks) > 0 {
+		f := ticks[len(ticks)-1]
+		ticks = ticks[:len(ticks)-1]
+		f()
+	}
+	if ok.Disabled() || dialogError(u) != "" {
+		t.Fatalf("over: %v %q", ok.Disabled(), dialogError(u))
+	}
+	c.run(u, 30*time.Second)
+	answerUnlock(t, u, "1234")
+	if top := u.w.Canvas().Overlays().Top(); top != nil && strings.Contains(labelsText(top), "Wrong") {
+		t.Fatal("the right password after the lock")
 	}
 }

@@ -57,7 +57,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	p.idleErr.Hide()
 	fi := widget.NewFormItem
 	return container.NewVBox(
-		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes"), p.idleErr)), fi("", idleHelp)),
+		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes (1–60)"), p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
 		caption("The category is used in Stats. The bin deletes an app's recorded time."),
 		p.apps,
@@ -80,7 +80,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	addNever := func() {
 		d, err := policy.NormalizeDomain(p.neverEntry.Text)
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add the website", err)
 			return
 		}
 		for _, x := range p.never {
@@ -246,7 +246,7 @@ func (p *settingsPage) renderUsage() {
 	u := p.u
 	apps, sites, err := u.svc.RecordedUsage()
 	if err != nil {
-		showErr(u.w, err)
+		showErrAt(u.w, "Show the recorded time", err)
 	}
 	cats := map[string]model.Category{}
 	if known, err := u.svc.Apps(); err == nil {

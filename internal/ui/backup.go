@@ -40,7 +40,7 @@ func documentsFolder() fyne.ListableURI {
 func (p *settingsPage) backup() {
 	d := dialog.NewFileSave(func(w fyne.URIWriteCloser, err error) {
 		if err != nil {
-			showErr(p.u.w, err)
+			showErrAt(p.u.w, "Save the backup", err)
 			return
 		}
 		if w == nil { // cancelled
@@ -69,7 +69,7 @@ func (u *UI) runBackup(path string) {
 				if fi, serr := os.Stat(path); serr == nil && fi.Size() == 0 {
 					os.Remove(path) // the empty file the save dialog made
 				}
-				showErr(u.w, err)
+				showErrAt(u.w, "Save the backup", err)
 				return
 			}
 			what := "your data"
@@ -100,7 +100,7 @@ func (p *settingsPage) restore() {
 	}
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
-			showErr(p.u.w, err)
+			showErrAt(p.u.w, "Open the backup", err)
 			return
 		}
 		if r == nil { // cancelled
@@ -140,7 +140,7 @@ func (u *UI) readBackup(path string) {
 		fyne.Do(func() {
 			u.toast.hideNote()
 			if err != nil {
-				showErr(u.w, err)
+				showErrAt(u.w, "Open the backup", err)
 				return
 			}
 			u.confirmRestore(path, info)
@@ -180,7 +180,7 @@ func (u *UI) stageRestore(path, pw string) {
 		fyne.Do(func() {
 			u.toast.hideNote()
 			if err != nil {
-				showErr(u.w, err)
+				showErrAt(u.w, "Restore the backup", err)
 				return
 			}
 			u.restart()
