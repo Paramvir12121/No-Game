@@ -182,22 +182,16 @@ func newSettingsPage(u *UI) *settingsPage {
 	revert := widget.NewButton("Revert", func() { p.reloadTab(p.tabs.SelectedIndex()) })
 	p.revert = revert
 
-	cueHelp := widget.NewLabel("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
+	cueHelp := p.help("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
 		"of a focus session, then a brighter chime as it ends. A soft wooden sound when a short break ends. On a long break, " +
 		"a soft chime a minute before the end, then a three-second countdown.")
-	cueHelp.Wrapping = fyne.TextWrapWord
-	cueHelp.Importance = widget.LowImportance
-	musicHelp := widget.NewLabel("The timer plays and pauses the music player on Home: as a session starts, " +
+	musicHelp := p.help("The timer plays and pauses the music player on Home: as a session starts, " +
 		"at a break, when you pause or stop the timer. With All the time, starting the timer starts the music and it " +
 		"plays on, timer running or not. You can still play or pause the music yourself; the timer acts again at its " +
 		"next change. Music is lowered while a timer sound plays, so you hear each start and end.")
-	musicHelp.Wrapping = fyne.TextWrapWord
-	musicHelp.Importance = widget.LowImportance
-	videoHelp := widget.NewLabel("With a video background, the timer plays and pauses it as sessions and breaks start and " +
+	videoHelp := p.help("With a video background, the timer plays and pauses it as sessions and breaks start and " +
 		"end, and as you pause, resume or stop the timer. Except while focusing keeps it still during focus, so it doesn't " +
 		"pull your eye. In between, the button by the music player is yours.")
-	videoHelp.Wrapping = fyne.TextWrapWord
-	videoHelp.Importance = widget.LowImportance
 
 	form := func(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 	fi := widget.NewFormItem
@@ -226,13 +220,11 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", cueHelp), fi("", p.cuePreview()),
 		fi("", mk(p.musicTimer, "music_with_timer")), fi("Music plays", shortSelect(mk(p.musicWhen, "music_when"))), fi("", musicHelp),
 		fi("", mk(p.videoTimer, "video_with_timer")), fi("Video plays", shortSelect(mk(p.videoWhen, "video_when"))), fi("", videoHelp)))
-	flowHelp := widget.NewLabel("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
+	flowHelp := p.help("Flow counts focus up from zero and earns break time as it goes. Take a break once a " +
 		"session has run long enough; it lasts as long as the break time saved up, and ending it early keeps the rest " +
 		"for the next one. Break time not taken is lost the set number of hours after the session that earned it. The " +
 		"long break opens once you have focused long enough since the last one, and what is left of one ended early is " +
 		"added to the next.")
-	flowHelp.Wrapping = fyne.TextWrapWord
-	flowHelp.Importance = widget.LowImportance
 	flow := settingsCard("Flow", form(
 		fi("Longest session", unit(p.flowMaxFocus, "flow_max_focus_min", "minutes")),
 		fi("Longest break", unit(p.flowMaxBreak, "flow_max_break_min", "minutes (the most break time saved up)")),
@@ -243,32 +235,24 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Keep break time for", unit(p.flowKeep, "flow_keep_hours", "hours")),
 		fi("Pause when away for", unit(p.flowAway, "flow_away_min", "minutes (0 = never)")),
 		fi("Schedule blocks start", shortSelect(mk(p.schedTimer, "schedule_timer"))),
-		fi("", flowHelp)))
-	taskHelp := widget.NewLabel("A task gets time only while it is the current task and a Pomodoro or Flow focus " +
+		fi("", container.NewVBox(flowHelp, container.NewHBox(u.whatsThis("flow"))))))
+	taskHelp := p.help("A task gets time only while it is the current task and a Pomodoro or Flow focus " +
 		"session runs. The top task is the first on the Home page list still to do. The manual timer on the Stats page " +
 		"times a task of its own.")
-	taskHelp.Wrapping = fyne.TextWrapWord
-	taskHelp.Importance = widget.LowImportance
 	current := settingsCard("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
 		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks"))))
 	goals := settingsCard("Goals", form(fi("Daily focus goal", unit(p.goal, "daily_goal_min", "minutes")),
 		fi("Streak day needs", unit(p.streak, "streak_min_min", "minutes of focus"))))
-	pwHelp := widget.NewLabel("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
+	pwHelp := p.help("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
 		"It isn't shown here: type a new one to change it (leave it empty to keep it). Pasting is off.")
-	pwHelp.Wrapping = fyne.TextWrapWord
-	pwHelp.Importance = widget.LowImportance
-	unlockHelp := widget.NewLabel("What loosening blocking asks for is set by the blocking restriction at the top of this tab. " +
+	unlockHelp := p.help("What loosening blocking asks for is set by the blocking restriction at the top of this tab. " +
 		"A block is protected while it is on, paused or about to start: weakening it, or its list, then waits before it " +
 		"takes effect, and can be cancelled until then. A strict block can't be weakened then, and at other times waits " +
 		"longer, as changing the password does.")
-	unlockHelp.Wrapping = fyne.TextWrapWord
-	unlockHelp.Importance = widget.LowImportance
-	advancedHelp := widget.NewLabel("The restriction levels set these. Changing one makes the level Custom; making one " +
+	advancedHelp := p.help("The restriction levels set these. Changing one makes the level Custom; making one " +
 		"looser takes an unlock, as lowering the level does, and is made at once.")
-	advancedHelp.Wrapping = fyne.TextWrapWord
-	advancedHelp.Importance = widget.LowImportance
 	p.advanced = container.NewVBox(form(
 		fi("", advancedHelp),
 		fi("Countdown before an unlock", unit(p.waitSec, "wait_sec", "seconds (0 = none)")),
@@ -310,7 +294,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Pauses per day", unit(p.budget, "daily_override_budget", "(0 = no limit)")),
 		fi("", unlockHelp)),
 		container.NewHBox(advBtn), p.advanced,
-		pendingHead, p.pending))
+		container.NewHBox(pendingHead, u.whatsThis("waiting")), p.pending))
 	sys := settingsCard("System", form(fi("", mk(p.autostart, "autostart")), fi("", mk(p.watchdog, "watchdog")),
 		fi("Check apps every", unit(p.poll, "poll_seconds", "seconds"))))
 
@@ -346,16 +330,12 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
-	bgHelp := widget.NewLabel("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")
-	bgHelp.Wrapping = fyne.TextWrapWord
-	bgHelp.Importance = widget.LowImportance
+	bgHelp := p.help("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")
 	resetLayout := widget.NewButtonWithIcon("Reset panel positions", theme.ViewRestoreIcon(), func() {
 		u.dash.resetLayout()
 		u.showPage(pageDash)
 	})
-	layoutHelp := widget.NewLabel("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. The lock in the dock stops changes.")
-	layoutHelp.Wrapping = fyne.TextWrapWord
-	layoutHelp.Importance = widget.LowImportance
+	layoutHelp := p.help("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. More → Lock the panels in place, in the dock, stops changes.")
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Accent colour", p.accent.obj),
 		fi("", p.followBg),
@@ -380,9 +360,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	ver.Wrapping = fyne.TextWrapWord
 	backupBtn := widget.NewButtonWithIcon("Back up…", theme.DocumentSaveIcon(), p.backup)
 	restoreBtn := widget.NewButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
-	backupHelp := widget.NewLabel("A backup is one .zip file with all your data: tasks, history, block lists, schedules, settings, music and the background. Restoring one replaces all current data and restarts No-Game.")
-	backupHelp.Wrapping = fyne.TextWrapWord
-	backupHelp.Importance = widget.LowImportance
+	backupHelp := p.help("A backup is one .zip file with all your data: tasks, history, block lists, schedules, settings, music and the background. Restoring one replaces all current data and restarts No-Game.")
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
@@ -423,7 +401,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.saved.row = container.New(keepRow{}, p.saved.obj, revert, save)
 	// Settings keeps further in from the panel's sides than other pages.
 	p.root = container.New(layout.NewCustomPaddedLayout(0, 0, settingsMargin, settingsMargin),
-		u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.closeButton()), p.tabs.obj))
+		u.newPageFrame("Settings", "", container.NewHBox(p.saved.row, u.helpButton("settings"), u.closeButton()), p.tabs.obj))
 	p.showActions()
 	p.watchForChanges()
 	p.watchTracking()
@@ -878,13 +856,20 @@ func (p *settingsPage) checkNumber(f numberField) {
 	}
 }
 
-// relayoutTab lays tab t out again (a row shown or hidden), if it shows.
+// relayoutTab lays tab t out again (a row shown or hidden, help opened),
+// if it shows: its scroll takes the new height.
 func (p *settingsPage) relayoutTab(t int) {
 	if p.tabs != nil && p.tabs.SelectedIndex() == t {
 		if s := p.scrolls[t]; s != nil {
+			s.Refresh()
 			s.Content.Refresh()
 		}
 	}
+}
+
+// help is a Settings help text: its first sentence, More… for the rest.
+func (p *settingsPage) help(text string) fyne.CanvasObject {
+	return newShortHelp(text, func() { p.relayoutTab(p.tabs.SelectedIndex()) }).obj
 }
 
 // showNumberErrors says under each number of tab t that can't be saved

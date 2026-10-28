@@ -21,7 +21,8 @@ import (
 
 // guardLines are the Today panel's lines about the protection.
 type guardLines struct {
-	obj             fyne.CanvasObject
+	obj             *fyne.Container
+	levels          *fyne.Container // the two restrictions, in a row
 	timer, blocking *tapText
 	waiting         *tapText
 }
@@ -35,7 +36,8 @@ func (p *dashPage) buildGuard() fyne.CanvasObject {
 	icon := canvas.NewImageFromResource(theme.NewColoredResource(iconLock, theme.ColorNamePlaceHolder))
 	icon.SetMinSize(fyne.NewSize(12, 12))
 	icon.FillMode = canvas.ImageFillContain
-	g.obj = container.NewVBox(container.NewHBox(container.NewCenter(icon), g.timer, smallGrey("·"), g.blocking), g.waiting)
+	g.levels = container.NewHBox(container.NewCenter(icon), g.timer, smallGrey("·"), g.blocking)
+	g.obj = container.NewVBox(g.levels, g.waiting)
 	return g.obj
 }
 
@@ -47,13 +49,12 @@ func (p *dashPage) refreshGuard() {
 	g.timer.set("Timer: " + levelSaid(st.TimerLevel, int(st.TimerUnlockWait().Seconds())))
 	g.blocking.set("Blocking: " + levelSaid(st.ProtectionLevel, int(st.UnlockWait().Seconds())))
 	ps := svc.PendingChanges() // soonest first
-	if len(ps) == 0 {
-		g.waiting.Hide()
-		return
+	if len(ps) > 0 {
+		left := ps[0].DueAt.Sub(svc.Now())
+		g.waiting.set(fmt.Sprintf("%s waiting · the next in %s", plural(len(ps), "change"), spokenDur(max(left, time.Minute))))
 	}
-	left := ps[0].DueAt.Sub(svc.Now())
-	g.waiting.set(fmt.Sprintf("%s waiting · the next in %s", plural(len(ps), "change"), spokenDur(max(left, time.Minute))))
-	g.waiting.Show()
+	setVisible(g.waiting, len(ps) > 0)
+	g.obj.Refresh() // the texts' widths and the lines shown, laid out again
 }
 
 // levelSaid is a restriction's level for a status line: "Wait (30 s)".

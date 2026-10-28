@@ -547,6 +547,9 @@ func (c *musicCtl) libraryChanged() {
 		c.unload()
 	}
 	c.changed()
+	if c.u.dash != nil {
+		c.u.dash.showMusicBar() // shown once there is music, hidden with none
+	}
 }
 
 // save remembers the player's state.

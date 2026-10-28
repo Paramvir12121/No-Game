@@ -118,12 +118,11 @@ var (
 
 // items are the form rows, after the image's own row.
 func (b *bgSettings) items() []*widget.FormItem {
-	help := widget.NewLabel("A video is pictures only: MP4, MOV, WMV or WebM (whatever Windows can play) or an animated GIF. " +
+	help := b.u.appearanceHelp("A video is pictures only: MP4, MOV, WMV or WebM (whatever Windows can play) or an animated GIF. " +
 		"It pauses while the window is hidden or another app fills the screen, and, unless you press play by the music " +
-		"player, on battery and when Windows' animation effects are off. Settings > Pomodoro can have the timer pause it too. " +
-		"Power saver shows smaller frames less often, for the least power; High, sharper and smoother ones, for more. " +
-		"On the graphics card a big video takes far less of the processor; turn it off if the video looks wrong.")
-	help.Wrapping, help.Importance = fyne.TextWrapWord, widget.LowImportance
+		"player, on battery and when Windows' animation effects are off. Settings → Timers → Pomodoro can have the timer " +
+		"pause it too. Power saver shows smaller frames less often, for the least power; High, sharper and smoother ones, " +
+		"for more. On the graphics card a big video takes far less of the processor; turn it off if the video looks wrong.")
 	return []*widget.FormItem{
 		widget.NewFormItem("Recent images", b.recent),
 		widget.NewFormItem("Video", b.videoRow),

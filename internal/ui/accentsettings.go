@@ -110,12 +110,10 @@ func newAccentSettings(u *UI) *accentSettings {
 
 // help is the row's explanation.
 func (a *accentSettings) help() fyne.CanvasObject {
-	l := widget.NewLabel("Buttons, highlights and selection take this colour, and the panels and built-in background a hint " +
+	return a.u.appearanceHelp("Buttons, highlights and selection take this colour, and the panels and built-in background a hint " +
 		"of it. Type a colour code (like #0e7c7b), pick any colour with Custom…, or take the main colour of your " +
 		"background image or video: once with Match background, or each time the background changes. " +
 		"Button text turns dark on a light colour, so it stays readable.")
-	l.Wrapping, l.Importance = fyne.TextWrapWord, widget.LowImportance
-	return l
 }
 
 // apply chooses the accent colour code: shown at once, the UI redrawn in

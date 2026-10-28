@@ -34,8 +34,7 @@ type dashPage struct {
 	pick    *widget.Button // the Home note's name: a menu of the notes
 	sounds  *soundsPanel
 	music   *musicBar
-	lock    *navButton
-	full    *navButton      // full screen on and off
+	more    *navButton      // the dock's other actions: the layout lock, full screen, reset
 	dockRow *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
@@ -62,6 +61,7 @@ type dashPage struct {
 	doneBar  *chart
 	doneLbl  *widget.Label
 	addEntry *keyEntry
+	addHint  *widget.Label // what the text typed will add, while it is typed
 
 	// Clock
 	clock                                          fyne.CanvasObject
@@ -114,13 +114,13 @@ func newDashPage(u *UI) *dashPage {
 	// Panels the bottom docks show and hide (like the reference app): the
 	// clock, sounds and music on the left, the rest on the right.
 	p.panels = []*dockPanel{
-		{key: "tasks", icon: iconTasksDock, on: true},
-		{key: "timer", icon: iconTomato, on: true},
-		{key: "today", icon: theme.CalendarIcon(), on: true},
-		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
-		{key: "clock", icon: iconBreak, on: true, left: true},
-		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
-		{key: "music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
+		{key: "tasks", name: "Tasks", icon: iconTasksDock, on: true},
+		{key: "timer", name: "Timer", icon: iconTomato, on: true},
+		{key: "today", name: "Today", icon: theme.CalendarIcon(), on: true},
+		{key: "notes", name: "Notes", icon: theme.DocumentCreateIcon(), on: false},
+		{key: "clock", name: "Clock", icon: iconBreak, on: true, left: true},
+		{key: "sounds", name: "Sounds", icon: iconSoundsDock, on: false, left: true},
+		{key: "music", name: "Music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
@@ -133,8 +133,8 @@ func newDashPage(u *UI) *dashPage {
 		if v, ok := saved[dp.key]; ok {
 			dp.on = v
 		}
-		dp.btn = newNavButton(dp.icon, "", func() { p.toggle(dp) })
-		dp.btn.d = 48
+		dp.btn = newNavButton(dp.icon, dp.name, func() { p.toggle(dp) })
+		dp.btn.d, dp.btn.fit = 48, true
 		dp.btn.onHover = func() { p.board.clearHot() }
 		dp.btn.setSelected(dp.on)
 		if !dp.on {
@@ -147,17 +147,16 @@ func newDashPage(u *UI) *dashPage {
 		}
 	}
 
-	// The lock keeps panels from being moved or resized by accident.
-	p.lock = newNavButton(iconUnlock, "", p.toggleLock)
-	p.lock.d = 36
-	p.lock.onHover = func() { p.board.clearHot() }
+	p.showMusicBar()
+	// The dock's other actions are under More: the lock that keeps panels
+	// from being moved or resized by accident, full screen, and putting the
+	// panels back.
 	var locked bool
 	u.svc.LoadPref("dash.locked", &locked)
 	p.setLocked(locked)
-
-	p.full = newNavButton(theme.ViewFullScreenIcon(), "", u.toggleFullScreen)
-	p.full.d = 36
-	p.full.onHover = func() { p.board.clearHot() }
+	p.more = newNavButton(theme.MoreHorizontalIcon(), "More", p.showMore)
+	p.more.d, p.more.fit = 48, true
+	p.more.onHover = func() { p.board.clearHot() }
 
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
@@ -170,8 +169,8 @@ func newDashPage(u *UI) *dashPage {
 
 	// A 10px margin to the window edge.
 	p.dockRow = container.New(layout.NewCustomPaddedLayout(dockGap, 0, 0, 0),
-		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(container.NewCenter(p.lock),
-			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full)),
+		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(
+			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock), container.NewCenter(p.more)),
 			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
 	p.root = container.NewStack(p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
@@ -183,11 +182,12 @@ func newDashPage(u *UI) *dashPage {
 // above the dock row.
 const dashMargin, dockGap = 10, 8
 
-// dockMid is how far the middle of the dock buttons (centred in the dock
-// row) is above the bottom of the page area, on any page: the rail puts
-// Settings level with them.
+// dockMid is how far the middle of the dock buttons' circles (centred in
+// the dock row, their captions under them) is above the bottom of the page
+// area, on any page: the rail puts Settings level with them.
 func (p *dashPage) dockMid() float32 {
-	return dashMargin + (p.dockRow.MinSize().Height-dockGap)/2
+	row := p.dockRow.MinSize().Height - dockGap
+	return dashMargin + row - p.panels[0].btn.circleMid(row)
 }
 
 // dashPlace is where a panel goes until it is dragged somewhere else.
@@ -255,9 +255,7 @@ func (p *dashPage) toggleLock() {
 
 func (p *dashPage) setLocked(on bool) {
 	p.board.setLocked(on)
-	p.lock.setSelected(on)
 	if on {
-		p.lock.icon = iconLock
 		if c := p.u.w.Canvas(); c != nil {
 			for _, it := range p.board.items {
 				if c.Focused() == fyne.Focusable(it.surface) {
@@ -265,10 +263,34 @@ func (p *dashPage) setLocked(on bool) {
 				}
 			}
 		}
-	} else {
-		p.lock.icon = iconUnlock
 	}
-	p.lock.Refresh()
+}
+
+// moreMenu is the dock's More: the layout lock, full screen, the panels
+// put back where they started, and Home's instructions.
+func (p *dashPage) moreMenu() *fyne.Menu {
+	lock := fyne.NewMenuItem("Lock the panels in place", p.toggleLock)
+	lock.Checked = p.board.locked
+	full := fyne.NewMenuItem("Full screen (F11)", p.u.toggleFullScreen)
+	full.Checked = p.u.w.FullScreen()
+	reset := fyne.NewMenuItem("Put the panels back where they started", p.resetLayout)
+	help := fyne.NewMenuItem("Help for Home (F1)", func() { p.u.showHelp("home") })
+	return fyne.NewMenu("", lock, full, fyne.NewMenuItemSeparator(), reset, fyne.NewMenuItemSeparator(), help)
+}
+
+func (p *dashPage) showMore() {
+	widget.ShowPopUpMenuAtRelativePosition(p.moreMenu(), p.u.w.Canvas(), fyne.NewPos(0, 0), p.more)
+}
+
+// showMusicBar shows the music player if its dock button is on and there
+// is music: with none, the button opens the song list to add some.
+func (p *dashPage) showMusicBar() {
+	for _, dp := range p.panels {
+		if dp.key == "music" {
+			setVisible(dp.obj, dp.on && !p.u.music.empty())
+			dp.btn.setSelected(dp.on && !p.u.music.empty())
+		}
+	}
 }
 
 // minBoardSize is the room the default arrangement needs: the left and
@@ -311,18 +333,6 @@ func (p *dashPage) minBoardSize() fyne.Size {
 	return fyne.NewSize(w, max(lh, rh))
 }
 
-// showFullScreen shows on the full-screen button whether the window fills
-// the screen; tapping it then goes back to a window.
-func (p *dashPage) showFullScreen(on bool) {
-	p.full.setSelected(on)
-	if on {
-		p.full.icon = theme.ViewRestoreIcon()
-	} else {
-		p.full.icon = theme.ViewFullScreenIcon()
-	}
-	p.full.Refresh()
-}
-
 // resetLayout puts every panel back in its default place.
 func (p *dashPage) resetLayout() {
 	p.board.restore(nil)
@@ -335,6 +345,7 @@ func (p *dashPage) resetLayout() {
 // panel that isn't on the board (the music bar).
 type dockPanel struct {
 	key  string
+	name string // under its button
 	icon fyne.Resource
 	obj  fyne.CanvasObject
 	btn  *navButton
@@ -344,6 +355,10 @@ type dockPanel struct {
 
 // toggle shows or hides a panel and remembers the choice.
 func (p *dashPage) toggle(dp *dockPanel) {
+	if dp.key == "music" && p.u.music.empty() {
+		p.u.showMusicList() // nothing to play yet: add some
+		return
+	}
 	dp.on = !dp.on
 	dp.btn.setSelected(dp.on)
 	if dp.on {
@@ -725,6 +740,31 @@ func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 }
 
 // ---------------------------------------------------------------- Checklist
+
+// previewAdd says what the text typed in Home's field will add, as the
+// Tasks page does: the to-do, its due date, priority and pomodoros.
+func (p *dashPage) previewAdd(s string) {
+	s = strings.TrimSpace(s)
+	shown := p.addHint.Visible()
+	defer func() {
+		if p.addHint.Visible() != shown { // a line more or less under the field
+			p.board.item("tasks").content.Refresh()
+		}
+	}()
+	if s == "" {
+		p.addHint.Hide()
+		return
+	}
+	parsed, err := p.u.svc.QuickAddPreview(s)
+	p.addHint.Importance = widget.LowImportance
+	if err != nil {
+		p.addHint.Importance = widget.DangerImportance
+		p.addHint.SetText(capitalize(err.Error()))
+	} else {
+		p.addHint.SetText(previewText(parsed, p.u.svc.Now()))
+	}
+	p.addHint.Show()
+}
 
 func (p *dashPage) addTask() {
 	text := strings.TrimSpace(p.addEntry.Text)

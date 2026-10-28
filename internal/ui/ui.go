@@ -50,11 +50,14 @@ type UI struct {
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
 
-	toast *toast
-	tips  *tipLayer // tooltips (tips.go)
-	sound soundPlayer
-	cues  *cuePlayer
-	music *musicCtl
+	toast     *toast
+	tips      *tipLayer              // tooltips (tips.go)
+	shortcuts map[appShortcut]func() // the window's keyboard shortcuts (shortcuts.go)
+	instr     instructions           // Settings → Instructions (help.go)
+	guideDue  bool                   // the getting-started guide waits for the window (guide.go)
+	sound     soundPlayer
+	cues      *cuePlayer
+	music     *musicCtl
 	// songList is the song list while it is open.
 	songList *songList
 
@@ -185,11 +188,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
+	u.addShortcuts()
 	var full bool
 	svc.LoadPref("window.fullscreen", &full)
 	if full {
 		u.w.SetFullScreen(true)
-		u.dash.showFullScreen(true)
 	}
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
@@ -415,18 +418,27 @@ func shownBackground(st model.Settings) string {
 // taskbar, or puts it back in a window. The choice is remembered.
 func (u *UI) setFullScreen(on bool) {
 	u.w.SetFullScreen(on)
-	u.dash.showFullScreen(on)
 	showErr(u.w, u.svc.SavePref("window.fullscreen", on))
 }
 
 func (u *UI) toggleFullScreen() { u.setFullScreen(!u.w.FullScreen()) }
 
 // typedKey handles the window's own keys: F11 switches full screen on and
-// off, and Esc leaves it (unless a dialog is open).
+// off, and Esc leaves it (unless a dialog is open); F1 opens the page's
+// instructions, and Space starts, pauses or resumes the timer (with no
+// text field to type it in).
 func (u *UI) typedKey(e *fyne.KeyEvent) {
 	switch e.Name {
 	case fyne.KeyF11:
 		u.toggleFullScreen()
+	case fyne.KeyF1:
+		if !u.dialogOpen() {
+			u.showHelp(pageHelp[u.current])
+		}
+	case fyne.KeySpace:
+		if !u.dialogOpen() {
+			u.trayFocusAction()
+		}
 	case fyne.KeyEscape:
 		switch {
 		case u.w.Canvas().Overlays().Top() != nil && u.w.Canvas().Overlays().Top() != u.sheet.obj: // a dialog's own
@@ -448,6 +460,10 @@ func (u *UI) Show() {
 	if u.awayPending {
 		u.askAway()
 	}
+	if u.guideDue { // a new user: the window opens on the getting-started guide
+		u.guideDue = false
+		u.showGuide()
+	}
 }
 
 func (u *UI) hide() {
@@ -460,6 +476,9 @@ func (u *UI) hide() {
 
 // Run starts the event loop (blocking).
 func (u *UI) Run(startHidden bool) {
+	var seen bool
+	u.svc.LoadPref("guide.done", &seen)
+	u.guideDue = u.svc.FirstRun() && !seen
 	if !startHidden {
 		u.Show()
 	}

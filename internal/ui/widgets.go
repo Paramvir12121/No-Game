@@ -212,11 +212,15 @@ type keyEntry struct {
 	onSave func()               // Ctrl+S, if set
 }
 
-// TypedShortcut takes Ctrl+S for onSave; the rest goes to the entry.
+// TypedShortcut takes Ctrl+S for onSave and passes the window's shortcuts
+// on (see shortcuts.go); the rest goes to the entry.
 func (e *keyEntry) TypedShortcut(s fyne.Shortcut) {
 	if cs, ok := s.(*desktop.CustomShortcut); ok && e.onSave != nil && cs.KeyName == fyne.KeyS &&
 		cs.Modifier == fyne.KeyModifierShortcutDefault {
 		e.onSave()
+		return
+	}
+	if passShortcut(e, s) {
 		return
 	}
 	e.Entry.TypedShortcut(s)
@@ -294,9 +298,9 @@ func (e *keyDateEntry) TypedKey(k *fyne.KeyEvent) {
 	}
 }
 
-// isWindowKey is a key the window handles itself: F11 and Esc.
+// isWindowKey is a key the window handles itself: F11, F1 and Esc.
 func isWindowKey(k *fyne.KeyEvent) bool {
-	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyEscape
+	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyF1 || k.Name == fyne.KeyEscape
 }
 
 // passWindowKey gives a window key typed in text field o to the window's

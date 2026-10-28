@@ -304,7 +304,8 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
 	d2 := u2.dash
 	for _, p := range d2.panels {
-		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true, "music": true}[p.key]
+		// The music bar waits for music: with none, it doesn't show.
+		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true, "music": false}[p.key]
 		if p.obj.Visible() != want || p.btn.selected != want {
 			t.Errorf("%s visible=%v want %v", p.key, p.obj.Visible(), want)
 		}
@@ -507,8 +508,8 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 		}
 	}
 
-	// Locked: nothing moves, no grips.
-	test.Tap(d.lock)
+	// Locked (More → Lock the panels in place): nothing moves, no grips.
+	moreAction(t, d, "Lock the panels in place")
 	before2 := at(d, "today")
 	test.Drag(u.w.Canvas(), grab("today"), 50, 50)
 	test.MoveMouse(u.w.Canvas(), grab("today"))
@@ -520,7 +521,7 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if !locked {
 		t.Fatal("the lock should be remembered")
 	}
-	test.Tap(d.lock)
+	moreAction(t, d, "Lock the panels in place")
 
 	d.resetLayout()
 	if p := at(d, "today"); p != (fyne.Position{}) {
@@ -785,9 +786,8 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	// Sounds, clock and music sit at the bottom left; the rest, the lock
-	// and the full-screen button at the bottom right, full screen in the
-	// corner.
+	// Sounds, clock and music sit at the bottom left; the rest at the
+	// bottom right, More (the lock, full screen) in the corner.
 	mid := u.w.Canvas().Size().Width / 2
 	for _, p := range d.panels {
 		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock" || p.key == "music") {
@@ -795,8 +795,8 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 		}
 	}
 	for _, p := range d.panels {
-		if abs(p.btn).X >= abs(d.full).X {
-			t.Errorf("%s button is right of the full-screen button", p.key)
+		if abs(p.btn).X >= abs(d.more).X {
+			t.Errorf("%s button is right of More", p.key)
 		}
 	}
 	clockX, soundsX := float32(0), float32(0)
@@ -811,21 +811,22 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	if clockX >= soundsX {
 		t.Error("the clock button comes first, then sounds")
 	}
-	if abs(d.lock).X < mid {
-		t.Error("the lock stays on the right")
+	if abs(d.more).X < mid {
+		t.Error("More stays on the right")
 	}
 
-	// The button, F11 and Esc switch full screen; the choice is remembered.
-	test.Tap(d.full)
-	if !u.w.FullScreen() || !d.full.selected {
-		t.Fatal("the button goes full screen")
+	// More, F11 and Esc switch full screen; the choice is remembered, and
+	// More ticks it.
+	moreAction(t, d, "Full screen (F11)")
+	if !u.w.FullScreen() || !moreItem(t, d, "Full screen (F11)").Checked {
+		t.Fatal("More goes full screen")
 	}
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
-	if !u2.w.FullScreen() || !u2.dash.full.selected {
+	if !u2.w.FullScreen() {
 		t.Fatal("full screen is remembered")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
-	if u.w.FullScreen() || d.full.selected {
+	if u.w.FullScreen() || moreItem(t, d, "Full screen (F11)").Checked {
 		t.Fatal("Esc leaves full screen")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
@@ -1241,7 +1242,7 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 		t.Fatalf("Settings: a %v circle with caption %q", set.d, set.label)
 	}
 	mid := func(b *navButton) float32 {
-		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + 2 + b.d/2 // the circle's middle
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + b.circleMid(b.Size().Height) // the circle's middle
 	}
 	for _, h := range []float32{800, 560} {
 		u.w.Resize(fyne.NewSize(1200, h))
@@ -1282,4 +1283,22 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	if got, want := mid(set), area-u.dash.dockMid(); got != want {
 		t.Fatalf("on Settings: middle at %v, want %v", got, want)
 	}
+}
+
+// moreItem is the item of the dock's More menu labelled label.
+func moreItem(t *testing.T, d *dashPage, label string) *fyne.MenuItem {
+	t.Helper()
+	for _, it := range d.moreMenu().Items {
+		if it.Label == label {
+			return it
+		}
+	}
+	t.Fatalf("More has no %q", label)
+	return nil
+}
+
+// moreAction picks label in the dock's More menu.
+func moreAction(t *testing.T, d *dashPage, label string) {
+	t.Helper()
+	moreItem(t, d, label).Action()
 }

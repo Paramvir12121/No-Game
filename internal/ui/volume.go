@@ -57,10 +57,8 @@ func newVolumeSettings(u *UI) *volumeSettings {
 		items = append(items, widget.NewFormItem(r.name,
 			container.NewBorder(nil, nil, nil, container.NewGridWrap(fyne.NewSize(56, 36), r.value), r.slider)))
 	}
-	help := widget.NewLabel("Master sets how loud No-Game is; the others are within it. The music player's own " +
+	help := u.appearanceHelp("Master sets how loud No-Game is; the others are within it. The music player's own " +
 		"volume and each sound's on Home are within these too.")
-	help.Wrapping = fyne.TextWrapWord
-	help.Importance = widget.LowImportance
 	items = append(items, widget.NewFormItem("", help))
 	v.obj = widget.NewForm(items...)
 	v.refresh()

@@ -54,10 +54,15 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.addEntry = newKeyEntry(p.u.typedKey)
 	p.addEntry.SetPlaceHolder("Create new task")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
+	p.addHint = widget.NewLabel("")
+	p.addHint.Wrapping = fyne.TextWrapWord
+	p.addHint.Hide()
+	p.addEntry.OnChanged = p.previewAdd
 
 	bottom := container.New(layout.NewCustomPaddedLayout(0, taskFieldGap, 0, 0), container.NewVBox(
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
 		p.addEntry,
+		p.addHint,
 	))
 	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), boardPadTop)
 }

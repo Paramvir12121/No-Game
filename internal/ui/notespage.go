@@ -104,7 +104,7 @@ func newNotesPage(u *UI) *notesPage {
 	p.trashBtn = widget.NewButtonWithIcon("Trash", theme.DeleteIcon(), p.toggleTrash)
 	p.emptyBtn = widget.NewButton("Empty trash", p.emptyTrash)
 	p.emptyBtn.Importance = widget.DangerImportance
-	p.root = u.newPageFrame("Notes", "", container.NewHBox(p.emptyBtn, p.trashBtn, p.newBtn), split)
+	p.root = u.newPageFrame("Notes", "", container.NewHBox(p.emptyBtn, p.trashBtn, p.newBtn, u.helpButton("notes")), split)
 	p.showNote(model.Note{})
 	return p
 }

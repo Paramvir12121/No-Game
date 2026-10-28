@@ -150,7 +150,7 @@ func newStatsPage(u *UI) *statsPage {
 		container.NewHBox(exportEntries, exportSessions),
 	)
 	p.tiles = tiles
-	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng), container.NewVScroll(container.NewVBox(
+	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng, u.helpButton("stats")), container.NewVScroll(container.NewVBox(
 		p.empty,
 		tiles,
 		p.log.obj,

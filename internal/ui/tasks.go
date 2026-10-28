@@ -40,6 +40,7 @@ type tasksPage struct {
 	root fyne.CanvasObject
 
 	view     *viewTabs
+	pick     quickPickers // under the add field (quickpick.go)
 	quick    *keyEntry
 	hint     *widget.Label
 	addArea  fyne.CanvasObject
@@ -77,8 +78,11 @@ func newTasksPage(u *UI) *tasksPage {
 	p.hint.Importance = widget.LowImportance
 	p.hint.Wrapping = fyne.TextWrapWord
 	// While typing, the hint becomes a preview of the task.
-	p.quick.OnChanged = func(s string) { p.updateHint() }
-	p.addArea = container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.quick), p.hint)
+	p.quick.OnChanged = func(s string) {
+		p.updateHint()
+		p.offerTags()
+	}
+	p.addArea = container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.quick), p.buildPickers(), p.hint)
 
 	p.rows = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
@@ -96,7 +100,7 @@ func newTasksPage(u *UI) *tasksPage {
 	top := container.NewVBox(p.view.obj, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
 	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
-	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", nil, p.panel)
+	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", u.helpButton("tasks"), p.panel)
 	return p
 }
 
@@ -179,6 +183,7 @@ func (p *tasksPage) refresh() {
 	p.addArea.Show()
 	p.showDone.Hidden = p.view.Selected != viewTodos
 	p.showDone.Refresh()
+	p.showPickers()
 	p.updateHint()
 
 	svc := p.u.svc
@@ -188,6 +193,11 @@ func (p *tasksPage) refresh() {
 		return
 	}
 	now := svc.Now()
+	titles := make([]string, len(all))
+	for i, t := range all {
+		titles[i] = t.Title
+	}
+	p.pick.known = tasks.Tags(titles)
 	p.steps, _ = svc.SubtaskCounts()
 	p.doneToday, _ = svc.DailyDone(now)
 	p.week = p.lastWeek(all, now)

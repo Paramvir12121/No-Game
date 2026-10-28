@@ -12,17 +12,21 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// colorRow is how many swatches the picker shows per row (two rows).
+// colorRow is how many swatches the palette shows per row (two rows).
 const colorRow = 10
 
-// colorPicker picks a colour from two rows of round swatches; the chosen
-// one has a ring. A colour that isn't in the palette (an older choice) is
-// kept until another is picked.
+// colorPicker shows the colour chosen as one swatch; tapping it (or
+// Change) opens the palette, two rows of round swatches, the chosen one
+// ringed. A colour that isn't in the palette (an older choice) is kept
+// until another is picked.
 type colorPicker struct {
 	obj       fyne.CanvasObject
 	Selected  string
 	OnChanged func(string)
-	swatches  []*colorSwatch
+	swatches  []*colorSwatch // the palette's
+	current   *colorSwatch   // the colour chosen
+	palette   fyne.CanvasObject
+	pop       *widget.PopUp // the palette, while it shows
 }
 
 func newColorPicker(onChanged func(string)) *colorPicker {
@@ -35,8 +39,23 @@ func newColorPicker(onChanged func(string)) *colorPicker {
 		p.swatches = append(p.swatches, s)
 		grid.Add(s)
 	}
-	p.obj = container.NewHBox(grid)
+	p.palette = glassPad(grid, 6, 6, 6, 6)
+	p.current = &colorSwatch{fill: color.Transparent, onTap: p.open}
+	p.current.ExtendBaseWidget(p.current)
+	change := widget.NewButton("Change…", p.open)
+	change.Importance = widget.LowImportance
+	p.obj = container.NewHBox(p.current, change)
 	return p
+}
+
+// open shows the palette under the colour chosen.
+func (p *colorPicker) open() {
+	c := fyne.CurrentApp().Driver().CanvasForObject(p.obj)
+	if c == nil {
+		return
+	}
+	p.pop = widget.NewPopUp(p.palette, c)
+	p.pop.ShowAtRelativePosition(fyne.NewPos(0, p.current.Size().Height), p.current)
 }
 
 // SetSelected shows hex as chosen without calling OnChanged.
@@ -45,10 +64,17 @@ func (p *colorPicker) SetSelected(hex string) {
 	for _, s := range p.swatches {
 		s.setChosen(strings.EqualFold(s.hex, hex))
 	}
+	p.current.hex, p.current.fill = hex, parseHex(hex)
+	p.current.Refresh()
 }
 
+// pick chooses hex, as tapped in the palette, and closes it.
 func (p *colorPicker) pick(hex string) {
 	p.SetSelected(hex)
+	if p.pop != nil {
+		p.pop.Hide()
+		p.pop = nil
+	}
 	if p.OnChanged != nil {
 		p.OnChanged(hex)
 	}
@@ -88,6 +114,7 @@ func (s *colorSwatch) CreateRenderer() fyne.WidgetRenderer {
 	ring := canvas.NewCircle(color.Transparent)
 	ring.StrokeWidth = 2
 	dot := canvas.NewCircle(s.fill)
+	dot.StrokeColor, dot.StrokeWidth = cMuted(), 0
 	r := &swatchRenderer{s: s, ring: ring, dot: dot}
 	r.Refresh()
 	return r
@@ -121,6 +148,12 @@ func (r *swatchRenderer) Refresh() {
 		r.ring.StrokeColor = cMuted()
 	default:
 		r.ring.StrokeColor = color.Transparent
+	}
+	r.dot.FillColor = r.s.fill
+	if r.s.hex == "" { // no colour yet: an outline
+		r.dot.StrokeWidth = 1
+	} else {
+		r.dot.StrokeWidth = 0
 	}
 	r.Layout(r.s.Size())
 	r.ring.Refresh()

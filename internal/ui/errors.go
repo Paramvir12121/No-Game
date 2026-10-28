@@ -165,13 +165,13 @@ func strictText(u *UI, e *app.StrictError) string {
 // spokenDur is a short wait for a sentence: "45 s", "2 min", "1 h 5 min".
 func spokenDur(d time.Duration) string {
 	s := int(max(d, time.Second).Seconds() + 0.5)
-	switch {
-	case s < 60:
+	if s < 60 {
 		return fmt.Sprintf("%d s", s)
-	case s < 3600:
-		return fmt.Sprintf("%d min", (s+59)/60)
 	}
 	m := (s + 59) / 60
+	if m < 60 {
+		return fmt.Sprintf("%d min", m)
+	}
 	if m%60 == 0 {
 		return fmt.Sprintf("%d h", m/60)
 	}

@@ -49,9 +49,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
-	idleHelp.Wrapping = fyne.TextWrapWord
-	idleHelp.Importance = widget.LowImportance
+	idleHelp := p.help("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
 	p.idleErr = widget.NewLabel("")
 	p.idleErr.Importance = widget.DangerImportance
 	p.idleErr.Hide()
@@ -96,11 +94,9 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	p.neverEntry.OnSubmitted = func(string) { addNever() }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
 
-	siteHelp := widget.NewLabel("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
+	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
 		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
 		"no site is recorded.")
-	siteHelp.Wrapping = fyne.TextWrapWord
-	siteHelp.Importance = widget.LowImportance
 	check := widget.NewButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
