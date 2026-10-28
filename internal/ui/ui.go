@@ -259,6 +259,7 @@ func (u *UI) navTapped(i int) {
 }
 
 func (u *UI) showPage(i int) {
+	u.dash.closeMore() // More's column belongs to Home
 	if i == u.current {
 		u.pages[i].refresh()
 		return
@@ -441,6 +442,8 @@ func (u *UI) typedKey(e *fyne.KeyEvent) {
 		}
 	case fyne.KeyEscape:
 		switch {
+		case u.dash.moreOpen && u.w.Canvas().Overlays().Top() == u.dash.moreLayer:
+			u.dash.closeMore()
 		case u.w.Canvas().Overlays().Top() != nil && u.w.Canvas().Overlays().Top() != u.sheet.obj: // a dialog's own
 		case u.sheetOpen(): // Block or Settings first, then full screen
 			u.closeSheet()

@@ -335,7 +335,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.dash.resetLayout()
 		u.showPage(pageDash)
 	})
-	layoutHelp := p.help("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. More → Lock the panels in place, in the dock, stops changes.")
+	layoutHelp := p.help("Drag panels by their background or the dots on top; resize from any corner. Click a panel to move it with the arrow keys. More → Lock, in the dock, stops changes.")
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Accent colour", p.accent.obj),
 		fi("", p.followBg),

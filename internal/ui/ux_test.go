@@ -140,7 +140,7 @@ func TestDockNamesMoreAndMusicToAdd(t *testing.T) {
 			t.Errorf("%s has no caption", p.key)
 		}
 	}
-	if d.more.label != "More" || moreItem(t, d, "Lock the panels in place") == nil || moreItem(t, d, "Help for Home (F1)") == nil {
+	if d.more.label != "More" || moreItem(t, d, "Lock") == nil || moreItem(t, d, "Help") == nil {
 		t.Fatal("More: the lock, full screen, reset and help")
 	}
 	var music *dockPanel
@@ -155,6 +155,79 @@ func TestDockNamesMoreAndMusicToAdd(t *testing.T) {
 	test.Tap(music.btn)
 	if u.w.Canvas().Overlays().Top() == nil || music.obj.Visible() {
 		t.Fatal("the music button opens the song list")
+	}
+}
+
+// More opens a column of round buttons over it, as the dock's are, each
+// with an icon and a short name; the lock and full screen are filled
+// while on. A tap on one, beside the column or on More again, Esc or
+// another page closes it.
+func TestMoreColumn(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1300, 860))
+	d := u.dash
+	abs := func(o fyne.CanvasObject) fyne.Position {
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
+	}
+	open := func() {
+		t.Helper()
+		test.Tap(d.more)
+		if !d.moreOpen || u.w.Canvas().Overlays().Top() != d.moreLayer || !d.more.selected {
+			t.Fatal("More opens its column, filled while it is open")
+		}
+	}
+	closed := func(how string) {
+		t.Helper()
+		if d.moreOpen || d.more.selected || u.w.Canvas().Overlays().Top() != nil {
+			t.Fatalf("%s should close More's column", how)
+		}
+	}
+
+	open()
+	var names []string
+	for _, b := range d.moreBtns {
+		if b.icon == nil || len([]rune(b.label)) > 11 || b.d != d.more.d || b.selected {
+			t.Errorf("%q: an icon, a short name, the dock's size, nothing on", b.label)
+		}
+		names = append(names, b.label)
+	}
+	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
+		t.Fatalf("More's column: %s", got)
+	}
+	col := d.moreLayer.Objects[1]
+	cp, cs, mp := abs(col), col.Size(), abs(d.more)
+	mid := mp.X + d.more.Size().Width/2
+	if cp.Y+cs.Height > mp.Y || cp.X > mid || cp.X+cs.Width < mid || cp.X+cs.Width > u.w.Canvas().Size().Width {
+		t.Fatalf("the column at %v, %v should stand over More at %v", cp, cs, mp)
+	}
+	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[3]).Y+d.moreBtns[3].Size().Height > cp.Y+cs.Height {
+		t.Fatal("the buttons are on the column's panel")
+	}
+	test.Tap(d.more)
+	closed("More again")
+	open()
+	test.Tap(d.moreLayer.Objects[0].(*tapAway))
+	closed("a tap beside it")
+	open()
+	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	closed("Esc")
+	open()
+	u.showPage(pageTasks)
+	closed("another page")
+	u.showPage(pageDash)
+
+	moreAction(t, d, "Lock")
+	if b := moreItem(t, d, "Lock"); !d.board.locked || !b.selected || b.icon != iconLock {
+		t.Fatal("Lock locks the panels, and is filled with a closed lock while they are")
+	}
+	moreAction(t, d, "Lock")
+	if b := moreItem(t, d, "Lock"); d.board.locked || b.selected || b.icon != iconUnlock {
+		t.Fatal("Lock again unlocks them")
+	}
+	moreAction(t, d, "Help")
+	if dialogShown(u) == nil || d.moreOpen {
+		t.Fatal("Help opens Home's help")
 	}
 }
 

@@ -25,17 +25,21 @@ import (
 // the right, today's status top-left and a big clock bottom-left.
 
 type dashPage struct {
-	u       *UI
-	root    *fyne.Container
-	board   *board
-	panels  []*dockPanel
-	notes   *keyEntry // the Home note's text (dashnotes.go)
-	noteEd  *noteEditor
-	pick    *widget.Button // the Home note's name: a menu of the notes
-	sounds  *soundsPanel
-	music   *musicBar
-	more    *navButton      // the dock's other actions: the layout lock, full screen, reset
-	dockRow *fyne.Container // the dock buttons and the music player
+	u      *UI
+	root   *fyne.Container
+	board  *board
+	panels []*dockPanel
+	notes  *keyEntry // the Home note's text (dashnotes.go)
+	noteEd *noteEditor
+	pick   *widget.Button // the Home note's name: a menu of the notes
+	sounds *soundsPanel
+	music  *musicBar
+	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
+	// More's column of buttons, over the window while moreOpen
+	moreBtns  []*navButton
+	moreLayer *fyne.Container
+	moreOpen  bool
+	dockRow   *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -157,6 +161,7 @@ func newDashPage(u *UI) *dashPage {
 	p.more = newNavButton(theme.MoreHorizontalIcon(), "More", p.showMore)
 	p.more.d, p.more.fit = 48, true
 	p.more.onHover = func() { p.board.clearHot() }
+	p.buildMore()
 
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
@@ -264,22 +269,6 @@ func (p *dashPage) setLocked(on bool) {
 			}
 		}
 	}
-}
-
-// moreMenu is the dock's More: the layout lock, full screen, the panels
-// put back where they started, and Home's instructions.
-func (p *dashPage) moreMenu() *fyne.Menu {
-	lock := fyne.NewMenuItem("Lock the panels in place", p.toggleLock)
-	lock.Checked = p.board.locked
-	full := fyne.NewMenuItem("Full screen (F11)", p.u.toggleFullScreen)
-	full.Checked = p.u.w.FullScreen()
-	reset := fyne.NewMenuItem("Put the panels back where they started", p.resetLayout)
-	help := fyne.NewMenuItem("Help for Home (F1)", func() { p.u.showHelp("home") })
-	return fyne.NewMenu("", lock, full, fyne.NewMenuItemSeparator(), reset, fyne.NewMenuItemSeparator(), help)
-}
-
-func (p *dashPage) showMore() {
-	widget.ShowPopUpMenuAtRelativePosition(p.moreMenu(), p.u.w.Canvas(), fyne.NewPos(0, 0), p.more)
 }
 
 // showMusicBar shows the music player if its dock button is on and there

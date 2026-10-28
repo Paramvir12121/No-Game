@@ -508,8 +508,8 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 		}
 	}
 
-	// Locked (More → Lock the panels in place): nothing moves, no grips.
-	moreAction(t, d, "Lock the panels in place")
+	// Locked (More → Lock): nothing moves, no grips.
+	moreAction(t, d, "Lock")
 	before2 := at(d, "today")
 	test.Drag(u.w.Canvas(), grab("today"), 50, 50)
 	test.MoveMouse(u.w.Canvas(), grab("today"))
@@ -521,7 +521,7 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if !locked {
 		t.Fatal("the lock should be remembered")
 	}
-	moreAction(t, d, "Lock the panels in place")
+	moreAction(t, d, "Lock")
 
 	d.resetLayout()
 	if p := at(d, "today"); p != (fyne.Position{}) {
@@ -816,9 +816,9 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	}
 
 	// More, F11 and Esc switch full screen; the choice is remembered, and
-	// More ticks it.
-	moreAction(t, d, "Full screen (F11)")
-	if !u.w.FullScreen() || !moreItem(t, d, "Full screen (F11)").Checked {
+	// More's button for it is filled.
+	moreAction(t, d, "Full screen")
+	if !u.w.FullScreen() || !moreItem(t, d, "Full screen").selected {
 		t.Fatal("More goes full screen")
 	}
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
@@ -826,7 +826,7 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 		t.Fatal("full screen is remembered")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
-	if u.w.FullScreen() || moreItem(t, d, "Full screen (F11)").Checked {
+	if u.w.FullScreen() || moreItem(t, d, "Full screen").selected {
 		t.Fatal("Esc leaves full screen")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
@@ -1285,20 +1285,30 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	}
 }
 
-// moreItem is the item of the dock's More menu labelled label.
-func moreItem(t *testing.T, d *dashPage, label string) *fyne.MenuItem {
+// moreItem is the button of the dock's More column labelled label, as
+// the column would show it now.
+func moreItem(t *testing.T, d *dashPage, label string) *navButton {
 	t.Helper()
-	for _, it := range d.moreMenu().Items {
-		if it.Label == label {
-			return it
+	d.syncMore()
+	for _, b := range d.moreBtns {
+		if b.label == label {
+			return b
 		}
 	}
 	t.Fatalf("More has no %q", label)
 	return nil
 }
 
-// moreAction picks label in the dock's More menu.
+// moreAction taps the dock's More, then label in its column.
 func moreAction(t *testing.T, d *dashPage, label string) {
 	t.Helper()
-	moreItem(t, d, label).Action()
+	test.Tap(d.more)
+	if !d.moreOpen {
+		t.Fatal("More opens no column")
+	}
+	b := moreItem(t, d, label)
+	test.Tap(b)
+	if d.moreOpen {
+		t.Fatalf("%q leaves More's column open", label)
+	}
 }
