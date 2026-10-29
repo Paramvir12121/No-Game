@@ -173,19 +173,10 @@ func TestChecklistUndo(t *testing.T) {
 	var expire func()
 	u.toast.after = func(_ time.Duration, f func()) { expire = f }
 
-	// Completing offers Undo; Undo reopens.
+	// Ticking off offers no Undo (TestTickingOffOffersNoUndo). Deleting
+	// (from the Tasks page) hides at once without asking; Undo brings it
+	// back.
 	alpha := d.items[0].Task
-	findAll[*widget.Check](d.sort.rows.Objects[0])[0].SetChecked(true)
-	if got, _ := u.svc.Task(alpha.ID); got.Status != model.TaskDone || !u.toast.bar.Visible() {
-		t.Fatal("ticking completes the task and shows the Undo bar")
-	}
-	u.toast.doUndo()
-	if got, _ := u.svc.Task(alpha.ID); got.Status != model.TaskTodo || u.toast.bar.Visible() {
-		t.Fatal("Undo should reopen the task and hide the bar")
-	}
-
-	// Deleting (from the Tasks page) hides at once without asking; Undo
-	// brings it back.
 	u.deleteTask(alpha, d.toastSpot)
 	if strings.Contains(titles(d), "Alpha") {
 		t.Fatal("deleted task should disappear at once")
@@ -451,21 +442,18 @@ func TestUndoStacksActions(t *testing.T) {
 	var expire func()
 	u.toast.after = func(_ time.Duration, f func()) { expire = f }
 	a, b, c := d.items[0].Task, d.items[1].Task, d.items[2].Task
-	u.completeTask(a, d.toastSpot)
+	u.deleteTask(a, d.toastSpot)
 	u.deleteTask(b, d.toastSpot)
 	u.deleteTask(c, d.toastSpot)
-	if got := u.toast.msg.Text; got != "Completed 1 · deleted 2 tasks" {
+	if got := u.toast.msg.Text; got != "Deleted 3 tasks" {
 		t.Fatalf("message %q", got)
 	}
-	if _, err := u.svc.Task(b.ID); err != nil {
+	if _, err := u.svc.Task(a.ID); err != nil {
 		t.Fatal("a second action must not make the first delete final")
 	}
 	u.toast.doUndo()
 	if titles(d) != "Alpha,Bravo,Charlie" {
 		t.Fatalf("Undo should revert all three: %s", titles(d))
-	}
-	if got, _ := u.svc.Task(a.ID); got.Status != model.TaskTodo {
-		t.Fatal("completion not undone")
 	}
 	// Two deletes become final together.
 	u.deleteTask(b, d.toastSpot)
@@ -506,7 +494,7 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 			}
 		}
 	}
-	u.completeTask(d.items[0].Task, d.toastSpot)
+	u.deleteTask(d.items[0].Task, d.toastSpot)
 	check("default layout")
 	u.toast.doUndo()
 
@@ -518,13 +506,13 @@ func TestUndoBarAvoidsPanels(t *testing.T) {
 		}
 	}
 	u.w.Resize(fyne.NewSize(900, 700))
-	u.completeTask(d.items[0].Task, d.toastSpot)
+	u.deleteTask(d.items[0].Task, d.toastSpot)
 	check("crowded window")
 	u.toast.doUndo()
 
 	// The Tasks page shows it inside its own panel.
 	u.showPage(pageTasks)
-	u.completeTask(u.tasks.shown[0], u.tasks.toastSpot)
+	u.deleteTask(u.tasks.shown[0], u.tasks.toastSpot)
 	bar, panel := u.toast.bar, u.tasks.panel
 	pp := abs(panel)
 	if bar.Position().Y+bar.Size().Height > pp.Y+panel.Size().Height || bar.Position().Y < pp.Y {
@@ -635,32 +623,41 @@ func TestBlockListQuickAddPrograms(t *testing.T) {
 	}
 }
 
-// Unticking a task withdraws its "Completed" from the Undo bar, so ticking
-// it again is still one task, and an action on the same task again
-// replaces the one already offered.
-func TestUndoBarDropsReopenedTasks(t *testing.T) {
+// Ticking a task off, on Home or the Tasks page, offers no Undo: it is
+// done at once, and unticking it takes it back. An action on the same
+// task again replaces the one already offered.
+func TestTickingOffOffersNoUndo(t *testing.T) {
 	u, d := newChecklistUI(t)
 	u.toast.after = func(time.Duration, func()) {}
 	alpha := d.items[0].Task
+	status := func(id int64) model.TaskStatus {
+		got, err := u.svc.Task(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.Status
+	}
 	chk := func() *widget.Check { return findAll[*widget.Check](d.sort.rows.Objects[0])[0] }
 	chk().SetChecked(true)
+	if u.toast.bar.Visible() || len(u.toast.pending) != 0 || status(alpha.ID) != model.TaskDone {
+		t.Fatalf("ticked off: done, nothing offered (%q)", u.toast.msg.Text)
+	}
 	chk().SetChecked(false)
-	if u.toast.bar.Visible() || len(u.toast.pending) != 0 {
-		t.Fatalf("after unticking, nothing is left to undo: %q", u.toast.msg.Text)
+	if status(alpha.ID) != model.TaskTodo {
+		t.Fatal("unticked: to do again")
 	}
-	chk().SetChecked(true)
-	if got := u.toast.msg.Text; got != "Completed “Alpha”" {
-		t.Fatalf("message %q, want one completed task", got)
+
+	u.showPage(pageTasks)
+	bravo := u.tasks.shown[0]
+	findAll[*widget.Check](u.tasks.sort.rows.Objects[0])[0].SetChecked(true)
+	if u.toast.bar.Visible() || status(bravo.ID) != model.TaskDone {
+		t.Fatal("ticked off on the Tasks page: done, nothing offered")
 	}
-	// Another task's completion stays when one is unticked.
-	u.completeTask(d.items[1].Task, d.toastSpot)
-	u.reopenTask(alpha.ID)
-	if got := u.toast.msg.Text; got != "Completed “Bravo”" || !u.toast.bar.Visible() {
-		t.Fatalf("message %q", got)
-	}
-	// The same task twice (ticked elsewhere) is counted once.
-	u.toast.show("Completed", d.items[1].Task.ID, "Bravo", nil, nil, nil)
-	if got := u.toast.msg.Text; got != "Completed “Bravo”" {
+
+	// The same task twice (deleted elsewhere) is counted once.
+	u.toast.show("Deleted", 7, "Bravo", nil, nil, nil)
+	u.toast.show("Deleted", 7, "Bravo", nil, nil, nil)
+	if got := u.toast.msg.Text; got != "Deleted “Bravo”" {
 		t.Fatalf("message %q", got)
 	}
 }

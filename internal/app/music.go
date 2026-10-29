@@ -83,8 +83,17 @@ func IsAudioFile(name string) bool {
 // MusicImport is what ImportMusic did.
 type MusicImport struct {
 	Added    []model.MusicTrack
-	Already  int      // songs already in the library
-	Problems []string // one line per file that wasn't added
+	Already  int           // songs already in the library
+	Problems []string      // one line per file that wasn't added
+	Songs    []int64       // the songs of the files given (not in folders), added or already there
+	Folders  []MusicFolder // the folders given, with their songs
+}
+
+// MusicFolder is a folder of music added: the name its playlist would
+// have, and its songs (added or already there), in order.
+type MusicFolder struct {
+	Name  string
+	Songs []int64
 }
 
 // MusicDir is where the library's songs and covers are kept.
@@ -119,14 +128,15 @@ func (s *Service) MusicTracks() []model.MusicTrack {
 func (s *Service) ImportMusic(paths []string, progress func(done, total int)) MusicImport {
 	var res MusicImport
 	var files []string
-	for _, p := range paths {
+	var from []int // for each file, the folder given it was found in (its place in paths), or -1
+	for pi, p := range paths {
 		st, err := os.Stat(p)
 		if err != nil {
 			res.Problems = append(res.Problems, fmt.Sprintf("%s: %v", filepath.Base(p), errors.Unwrap(err)))
 			continue
 		}
 		if !st.IsDir() {
-			files = append(files, p)
+			files, from = append(files, p), append(from, -1)
 			continue
 		}
 		found := 0
@@ -139,7 +149,7 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 					res.Problems = append(res.Problems, fmt.Sprintf("%s: only the first %d songs were added", filepath.Base(p), musicMaxFiles))
 					return filepath.SkipAll
 				}
-				files = append(files, path)
+				files, from = append(files, path), append(from, pi)
 			}
 			return nil
 		})
@@ -183,6 +193,7 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 		close(ready)
 	}()
 	next, done, lastEmit := 0, 0, time.Now()
+	songs := make([]int64, len(files)) // each file's song in the library, 0 for none
 	for r := range ready {
 		done++
 		results[r.i] = r
@@ -195,10 +206,12 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 			switch {
 			case errors.Is(r.err, store.ErrDuplicate):
 				res.Already++
+				songs[next], _ = s.st.MusicTrackIDByHash(r.t.Hash) // the earlier copy's
 			case r.err != nil:
 				res.Problems = append(res.Problems, filepath.Base(files[next])+": "+r.err.Error())
 			default:
 				res.Added = append(res.Added, r.t)
+				songs[next] = r.t.ID
 			}
 			next++
 		}
@@ -209,6 +222,25 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 		if len(res.Added) > 0 && time.Since(lastEmit) > 2*time.Second {
 			s.emit(Event{Kind: EvMusic})
 			lastEmit = time.Now()
+		}
+	}
+	// The songs of the files, and of each folder, go back to the caller,
+	// to put in playlists as asked.
+	group := func(folder int) []int64 {
+		var ids []int64
+		seen := map[int64]bool{}
+		for i, id := range songs {
+			if from[i] == folder && id != 0 && !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		return ids
+	}
+	res.Songs = group(-1)
+	for pi, p := range paths {
+		if ids := group(pi); len(ids) > 0 {
+			res.Folders = append(res.Folders, MusicFolder{Name: MusicFolderName(p), Songs: ids})
 		}
 	}
 	if len(res.Added) > 0 {

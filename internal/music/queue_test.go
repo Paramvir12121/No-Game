@@ -10,7 +10,7 @@ func newTestQueue(ids ...int64) *Queue {
 	q := NewQueue()
 	r := rand.New(rand.NewPCG(1, 2))
 	q.rnd = r.IntN
-	q.SetLibrary(ids, nil)
+	q.SetLibrary(ids)
 	return q
 }
 
@@ -94,37 +94,26 @@ func TestLibraryChanges(t *testing.T) {
 	q.SetShuffle(true)
 	q.Start()
 	cur := q.Current()
-	q.SetLibrary([]int64{1, 2, 3, 4, 5}, nil)
+	q.SetLibrary([]int64{1, 2, 3, 4, 5})
 	if q.Current() != cur || q.Len() != 5 {
 		t.Fatal("added songs join the queue; the current one stays")
 	}
-	q.SetLibrary([]int64{10, 11}, nil) // everything replaced
+	q.SetLibrary([]int64{10, 11}) // everything replaced
 	if q.Len() != 2 || q.Next(false) == cur {
 		t.Fatalf("after replacing the library: %d songs", q.Len())
 	}
-	q.SetLibrary(nil, nil)
+	q.SetLibrary(nil)
 	if q.Next(true) != 0 || q.Start() != 0 {
 		t.Fatal("an empty library plays nothing")
 	}
 }
 
-func TestFavouritesOnly(t *testing.T) {
-	q := newTestQueue(1, 2, 3, 4)
-	q.SetFavouritesOnly(true)
-	if q.Len() != 4 {
-		t.Fatal("with no favourites, all songs play")
-	}
-	q.SetLibrary([]int64{1, 2, 3, 4}, map[int64]bool{2: true, 4: true, 3: false})
-	if got := play(q, 10); !slices.Equal(got, []int64{2, 4}) {
-		t.Fatalf("favourites: %v", got)
-	}
-	// A song picked from the list plays even if it isn't a favourite.
+// A song picked that isn't one of the songs played from (from another
+// list) plays; the queue goes on from its start after it.
+func TestPickedFromElsewhere(t *testing.T) {
+	q := newTestQueue(2, 4)
 	q.Select(3)
 	if q.Current() != 3 || q.Next(false) != 2 {
-		t.Fatal("after a picked song, the queue goes on")
-	}
-	q.SetFavouritesOnly(false)
-	if q.Len() != 4 {
-		t.Fatal("all again")
+		t.Fatal("after a song picked elsewhere, the queue goes on")
 	}
 }

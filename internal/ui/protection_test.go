@@ -14,57 +14,77 @@ import (
 	"nogame/internal/model"
 )
 
-// A change to Flow's timer asks nothing (no unlock, even with a password
-// set): it counts down the wait set in Settings in a dialog, then applies
-// at once. Cancel makes no change; with no wait there is no dialog.
-func TestFlowChangeCountsDown(t *testing.T) {
-	u := newTestUI(t)
-	u.Show()
+// A change to Flow's timer with its arrows on Home that loosens it (a
+// longer break) asks the timer's unlock: its countdown, not blocking's
+// password. Cancel puts the values back; a tighter change, or one at No
+// restriction, is made at once.
+func TestFlowChangeAsksTheTimer(t *testing.T) {
+	u, c := newFlowUI(t)
 	st := u.svc.Settings()
-	st.ChallengeLen, st.LimitsNextDay, st.FlowChangeWaitSec = 10, true, 3
-	st.Password, st.RequirePassword = "1234", true
+	st.ChallengeLen, st.Password, st.RequirePassword = 10, "1234", true // blocking asks a lot
+	st.TimerLevel, st.TimerWaitSec = model.LevelWait, 5
 	st.TimerMode = model.TimerFlow
 	if err := u.svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
 	var ticks []func()
 	confirmTick = func(f func()) { ticks = append(ticks, f) }
+	run := func(n int) {
+		for i := 0; i < n && len(ticks) > 0; i++ {
+			f := ticks[len(ticks)-1]
+			ticks = ticks[:len(ticks)-1]
+			f()
+		}
+	}
 	was := u.svc.Settings().FlowLongBreakMin
 	test.Tap(u.dash.flow.steppers[0].up) // Long break: longer
 	top := u.w.Canvas().Overlays().Top()
-	if top == nil || len(deepFind[*noPasteEntry](top)) > 0 {
-		t.Fatal("a countdown, and no unlock")
+	if top == nil || len(deepFind[*noPasteEntry](top)) > 0 || !strings.Contains(labelsText(top), "Timer restriction · Wait") {
+		t.Fatalf("the timer's countdown, no characters or password: %q", labelsText(top))
 	}
-	makeBtn := dialogButton(t, u, "Make the change")
-	if !makeBtn.Disabled() || !strings.Contains(labelsText(top), "in 3 s") {
-		t.Fatalf("counting down: %q", labelsText(top))
+	ok := dialogButton(t, u, "Confirm")
+	if !ok.Disabled() {
+		t.Fatal("counting down")
 	}
-	for i := 0; i < 3; i++ {
-		ticks[len(ticks)-1]()
+	c.run(u, 5*time.Second)
+	run(5)
+	test.Tap(ok)
+	if got := u.svc.Settings().FlowLongBreakMin; got != was+5 {
+		t.Fatalf("made: %d", got)
 	}
-	if makeBtn.Disabled() {
-		t.Fatal("the wait is over")
-	}
-	test.Tap(makeBtn)
-	if got := u.svc.Settings().FlowLongBreakMin; got != was+5 || len(u.svc.PendingChanges()) != 0 {
-		t.Fatalf("made at once: %d, pending %v", got, u.svc.PendingChanges())
-	}
-	// Cancel: no change.
+	// Cancel: no change, the arrows' value put back.
 	test.Tap(u.dash.flow.steppers[0].up)
 	test.Tap(dialogButton(t, u, "Cancel"))
-	if u.svc.Settings().FlowLongBreakMin != was+5 {
+	if u.svc.Settings().FlowLongBreakMin != was+5 || u.dash.flow.steppers[0].pending != nil {
 		t.Fatal("Cancel makes no change")
 	}
-	// No wait: no dialog.
+	// Tighter: at once.
+	test.Tap(u.dash.flow.steppers[0].down)
+	if dialogShown(u) != nil || u.svc.Settings().FlowLongBreakMin != was {
+		t.Fatal("a shorter break is made at once")
+	}
+	// No restriction: at once.
 	st = u.svc.Settings()
-	st.FlowChangeWaitSec = 0
-	if err := u.svc.SaveSettings(st, ""); err != nil {
+	st.TimerLevel = model.LevelNone
+	if err := u.svc.SaveSettings(st, unlockTimer(t, u, c)); err != nil {
 		t.Fatal(err)
 	}
 	test.Tap(u.dash.flow.steppers[0].up)
-	if u.w.Canvas().Overlays().Top() != nil || u.svc.Settings().FlowLongBreakMin != was+10 {
-		t.Fatal("with no wait, the change is made at once")
+	if dialogShown(u) != nil || u.svc.Settings().FlowLongBreakMin != was+5 {
+		t.Fatal("with no restriction, the change is made at once")
 	}
+}
+
+// unlockTimer is a token for loosening the timer, its countdown waited.
+func unlockTimer(t *testing.T, u *UI, c *flowClock) string {
+	t.Helper()
+	ch := u.svc.NewChallenge(app.ActLoosenTimer)
+	c.run(u, ch.Wait)
+	tok, err := u.svc.Unlock(app.ActLoosenTimer, "", ch.Text, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
 
 // labelsText is the text of the labels in o, joined.
@@ -162,16 +182,18 @@ func TestListChangeThatWaits(t *testing.T) {
 }
 
 // The Flow arrows change the numbers shown at once, with no question; once
-// they rest, one question covers every change made. Cancel puts the
-// numbers back.
+// they rest, one question (the timer's unlock, as they loosen it) covers
+// every change made, saying what they are. Cancel puts the numbers back.
 func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
-	u := newTestUI(t)
-	u.Show()
+	u, c := newFlowUI(t)
 	st := u.svc.Settings()
 	st.TimerMode = model.TimerFlow
+	st.TimerLevel, st.TimerWaitSec = model.LevelWait, 5 // loosening the timer asks: one question
 	if err := u.svc.SaveSettings(st, ""); err != nil {
 		t.Fatal(err)
 	}
+	var ticks []func()
+	confirmTick = func(f func()) { ticks = append(ticks, f) }
 	var rests []func()
 	u.dash.flow.after = func(_ time.Duration, f func()) { rests = append(rests, f) }
 	f := &u.dash.flow
@@ -202,7 +224,13 @@ func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
 		!strings.Contains(labelsText(top), "1 min break per: 5 → 4 min focus") {
 		t.Fatalf("one question for both: %q", labelsText(top))
 	}
-	test.Tap(dialogButton(t, u, "Make the change"))
+	c.run(u, 5*time.Second)
+	for len(ticks) > 0 {
+		f := ticks[len(ticks)-1]
+		ticks = ticks[:len(ticks)-1]
+		f()
+	}
+	test.Tap(dialogButton(t, u, "Confirm"))
 	if got := u.svc.Settings(); got.FlowLongBreakMin != was.FlowLongBreakMin+15 || got.FlowEarnEveryMin != was.FlowEarnEveryMin-1 {
 		t.Fatalf("made: %d %d", got.FlowLongBreakMin, got.FlowEarnEveryMin)
 	}
@@ -224,7 +252,7 @@ func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
 	p := u.settings
 	p.reload()
 	p.goal.SetText("150") // an edit of its own
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("dirty")
 	}
 	st := u.svc.Settings() // meanwhile, elsewhere
@@ -240,7 +268,7 @@ func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
 	if got.DailyGoalMin != 150 || got.MaxOverrideMin != 29 {
 		t.Fatalf("goal %d (want 150), longest pause %d (want 29, kept)", got.DailyGoalMin, got.MaxOverrideMin)
 	}
-	if p.saveBtn.dirty {
+	if p.unsaved() {
 		t.Fatal("saved: not dirty")
 	}
 }

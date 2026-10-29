@@ -18,7 +18,7 @@ import (
 const toastFor = 8 * time.Second
 
 // toast is the bar that offers Undo for a few seconds after tasks are
-// completed or deleted, instead of asking first. Actions taken while it
+// deleted or notes trashed, instead of asking first. Actions taken while it
 // shows stack up ("Deleted 2 tasks"): Undo reverts them all, and they all
 // become final together when the offer ends.
 type toast struct {
@@ -46,7 +46,7 @@ type toastPlace func(bar fyne.Size) fyne.Position
 
 type undoAction struct {
 	noun   string // what id is: "task" or "note"
-	verb   string // "Completed" or "Deleted"
+	verb   string // "Deleted" or "Moved to trash"
 	id     int64  // the task
 	title  string
 	undo   func()
@@ -122,21 +122,6 @@ func (t *toast) offer(a undoAction, place toastPlace) {
 	})
 }
 
-// drop withdraws the action verb on task id from the offer, e.g.
-// "Completed" when the task is unticked again: there is nothing left to
-// undo. The bar goes when nothing else is offered.
-func (t *toast) drop(verb string, id int64) {
-	if !t.remove("task", verb, id) {
-		return
-	}
-	if len(t.pending) == 0 {
-		t.gen++ // the running timer has nothing to make final
-		t.bar.Hide()
-		return
-	}
-	t.msg.SetText(t.message())
-}
-
 // remove takes the action verb on the noun id out of the pending ones,
 // without running it, and reports whether there was one.
 func (t *toast) remove(noun, verb string, id int64) bool {
@@ -151,8 +136,9 @@ func (t *toast) remove(noun, verb string, id int64) bool {
 	return found
 }
 
-// message is "Completed “Essay”" for one action and a count for several,
-// e.g. "Completed 1 · deleted 2 tasks" ("items" when tasks and notes mix).
+// message is "Deleted “Essay”" for one action and a count for several,
+// e.g. "Deleted 2 tasks", "Deleted 1 · moved to trash 1 items" (tasks and
+// notes mixed).
 func (t *toast) message() string {
 	if len(t.pending) == 1 {
 		a := t.pending[0]
@@ -237,21 +223,14 @@ func (*toastLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} 
 
 // ---------------------------------------------------------------- task actions
 
-// completeTask ticks a task and offers Undo; place says where the Undo bar
-// goes (near the list it came from).
-func (u *UI) completeTask(t model.Task, place toastPlace) {
-	c, err := u.svc.CompleteTaskUndoable(t.ID)
-	if err != nil {
-		showErr(u.w, err)
-		return
-	}
-	u.toast.show("Completed", t.ID, t.Title, func() { showErr(u.w, u.svc.UndoComplete(c)) }, nil, place)
+// completeTask ticks a task off. It offers no Undo: unticking it takes
+// it back.
+func (u *UI) completeTask(t model.Task) {
+	showErr(u.w, u.svc.CompleteTask(t.ID))
 }
 
-// reopenTask unticks a task. Its "Completed" leaves the Undo bar: there
-// is nothing left to undo, and ticking it again must count it once.
+// reopenTask unticks a task.
 func (u *UI) reopenTask(id int64) {
-	u.toast.drop("Completed", id)
 	showErr(u.w, u.svc.ReopenTask(id))
 }
 

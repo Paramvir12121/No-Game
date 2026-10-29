@@ -324,6 +324,15 @@ type MusicTrack struct {
 	AddedAt   time.Time
 }
 
+// MusicPlaylist is a named list of songs from the library, in its own
+// order. A song can be in several playlists; deleting one keeps its songs.
+type MusicPlaylist struct {
+	ID     int64
+	Name   string
+	Tracks []int64   // the songs, in the playlist's order
+	UsedAt time.Time // made or last played: the most recent come first
+}
+
 // Note is a note: a title (may be empty) and plain text. A note in the
 // trash has DeletedAt set; it is deleted for good after a while.
 type Note struct {

@@ -63,8 +63,8 @@ type Notifier interface {
 var (
 	ErrStrict        = errors.New("a strict block is active; it can't be weakened or stopped until it ends")
 	ErrPassword      = errors.New("wrong password")
-	ErrNoOverrides   = errors.New("overrides are turned off in Settings")
-	ErrBudget        = errors.New("you have used all of today's overrides")
+	ErrNoOverrides   = errors.New("pausing blocks is turned off in Settings → Blocking → Protection")
+	ErrBudget        = errors.New("you have used all of today's pauses")
 	ErrNothingActive = errors.New("nothing is being blocked right now")
 )
 
@@ -107,6 +107,7 @@ type Service struct {
 
 	unlock unlockState // the challenge shown, unlocks made, wrong passwords
 	clock  *clockGuard // nil with a test's clock
+	fresh  bool        // the first run: a new user (see FirstRun)
 
 	// away: a running Flow session is paused once no input came for
 	// FlowAwayMin (see watchAway). Only the loop uses it.
@@ -178,6 +179,7 @@ func New(o Options) (*Service, error) {
 	if err != nil {
 		return nil, fmt.Errorf("seed: %w", err)
 	}
+	s.fresh = fresh
 	s.FirstUse() // saved now on first run, worked out once for older databases
 	if err := s.reload(); err != nil {
 		return nil, err
@@ -306,6 +308,10 @@ func (s *Service) seed() (bool, error) {
 	}
 	return true, s.st.SetKV(kvSeeded, "1")
 }
+
+// FirstRun reports whether this run made the database: a new user, whom
+// the window greets with the getting-started guide.
+func (s *Service) FirstRun() bool { return s.fresh }
 
 // reload refreshes the in-memory copies used by the resolver.
 func (s *Service) reload() error {
@@ -740,6 +746,9 @@ func (s *Service) Settings() model.Settings {
 //   - a looser restriction (a lower ProtectionLevel, a shorter countdown,
 //     the password no longer asked for, a looser setting of it): at once,
 //     with the unlock, and not at all while a strict block is protected;
+//   - a looser timer (a lower TimerLevel, a shorter countdown, shorter
+//     focus or longer breaks, Pomodoro's or Flow's): at once, with the
+//     timer's unlock (see timerLoosened);
 //   - looser limits (pauses allowed, longer, more of them): from the next
 //     day (LimitsNextDay), at least CoolOffMin;
 //   - not starting with Windows, no watchdog, a slower check: CoolOffMin,
@@ -747,12 +756,9 @@ func (s *Service) Settings() model.Settings {
 //   - weaker focus blocking while it blocks: CoolOffMin, and not at all
 //     while strict.
 //
-// Flow's timer changes at once: the UI counts FlowChangeWaitSec down
-// before it saves the change, and that is its only check.
-//
-// Setting a password for the first time turns on asking for it. Strict
-// needs a password (ErrNeedPassword); going to it drops a removal of the
-// password waiting.
+// Setting a password for the first time turns on asking for it. Password
+// only and Strict need a password (ErrNeedPassword); going to one drops a
+// removal of the password waiting.
 func (s *Service) SaveSettings(st model.Settings, token string) error {
 	s.setMu.Lock()
 	defer s.setMu.Unlock()
@@ -786,9 +792,12 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	strictNow := s.strictProtected()
 	if restrictionLoosened(old, st) {
 		if strictNow {
-			return ErrStrict
+			return s.strictErr(anyStrict)
 		}
 		add("protection_level", "Loosen the restriction", 0, ActProtection) // at once, with the unlock
+	}
+	if timerLoosened(old, st) {
+		add("timer_level", "Loosen the timer", 0, ActLoosenTimer) // at once, with the timer's unlock
 	}
 	switch {
 	case old.Password != "" && st.Password == "":
@@ -809,8 +818,6 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		}
 		add("daily_override_budget", label, limitsDue, ActProtection)
 	}
-	// Flow's timer isn't checked here: a change to it counts down first
-	// (Settings.FlowChangeWaitSec, in the UI), then applies at once.
 	system := []struct {
 		key, label string
 		looser     bool
@@ -822,7 +829,7 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	for _, f := range system {
 		if f.looser {
 			if strictNow {
-				return ErrStrict
+				return s.strictErr(anyStrict)
 			}
 			add(f.key, f.label, cool, ActProtection)
 		}
@@ -841,21 +848,31 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			add("block_during_breaks", "Don't block during breaks", cool, ActChange)
 		}
 		if len(loose) > n && s.Policy().Strict() {
-			return ErrStrict
+			return s.strictErr(anyStrict)
 		}
 	}
 	// Changes that don't loosen anything apply now, as do loosening ones
 	// with no wait; the others are kept as they are until they're due.
 	// One unlock covers them all: for the protection itself if any is.
-	need, a := false, ActChange
+	// A looser timer alone asks the timer's unlock; with blocking loosened
+	// too, the stronger of the two restrictions'.
+	need, a, timer, blocking := false, ActChange, false, false
 	for _, c := range loose {
 		if c.action == "" {
 			continue
 		}
 		need = true
-		if c.action == ActProtection {
-			a = ActProtection
+		switch c.action {
+		case ActLoosenTimer:
+			timer = true
+		case ActProtection:
+			a, blocking = ActProtection, true
+		default:
+			blocking = true
 		}
+	}
+	if timer && unlockFor(old, blocking, timer).timer {
+		a = ActLoosenTimer
 	}
 	if need {
 		if err := s.proof(token, a); err != nil {
@@ -880,9 +897,9 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			s.dropPending(model.PendingSetting, 0, key)
 		}
 	}
-	// Strict asks for the password: a change waiting to take it away goes
-	// (a new password waiting stays).
-	if st.ProtectionLevel == model.LevelStrict && old.ProtectionLevel != model.LevelStrict {
+	// Password only and Strict ask for the password: a change waiting to
+	// take it away goes (a new password waiting stays).
+	if needsPassword(st.ProtectionLevel) && !needsPassword(old.ProtectionLevel) {
 		for _, p := range s.PendingChanges() {
 			if p.Kind == model.PendingSetting && (p.Key == "password" && p.Payload == `""` || p.Key == "require_password") {
 				s.st.DeletePending(p.ID)
@@ -960,7 +977,7 @@ func (s *Service) focusBlocking() bool {
 // unlock.
 func (s *Service) CanQuit(token string) error {
 	if s.strictProtected() {
-		return ErrStrict
+		return s.strictErr(anyStrict)
 	}
 	return s.proof(token, ActQuit)
 }

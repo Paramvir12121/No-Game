@@ -239,3 +239,24 @@ func TestClosingAPanelRefreshesNothing(t *testing.T) {
 		}
 	}
 }
+
+// The panel follows the window as it is resized while open (the window
+// lays its overlays out before its content): it stays in the page area,
+// as big as it may be there.
+func TestPanelFollowsAResize(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1400, 950))
+	u.showPage(pageSettings)
+	panel := u.sheet.obj.Objects[2]
+	for _, size := range []fyne.Size{fyne.NewSize(1000, 720), fyne.NewSize(1400, 950)} {
+		u.w.Resize(size)
+		d := fyne.CurrentApp().Driver()
+		at, area := d.AbsolutePositionForObject(u.pageArea), u.pageArea.Size()
+		p, s := d.AbsolutePositionForObject(panel), panel.Size()
+		want := fyne.NewSize(min(sheetMaxW, area.Width-2*sheetMargin), min(sheetMaxH, area.Height-2*sheetMargin))
+		if s != want || p.X != at.X+(area.Width-s.Width)/2 || p.Y != at.Y+(area.Height-s.Height)/2 {
+			t.Fatalf("window %v: panel %v at %v, want %v in the page area %v at %v", size, s, p, want, area, at)
+		}
+	}
+}

@@ -31,10 +31,18 @@ type musicPrefs struct {
 	PosMs   int64   `json:"pos_ms"`
 	Shuffle bool    `json:"shuffle"`
 	Repeat  int     `json:"repeat"`
-	FavOnly bool    `json:"fav_only"`
+	Source  int64   `json:"source,omitempty"`   // what it plays from (musicCtl.src)
+	FavOnly bool    `json:"fav_only,omitempty"` // before playlists: Favourites as the source
 	Volume  float64 `json:"volume"`
 	Muted   bool    `json:"muted"`
 }
+
+// The sources the player plays from that aren't playlists (whose ids are
+// above 0).
+const (
+	srcAll        int64 = 0  // every song
+	srcFavourites int64 = -1 // the starred songs
+)
 
 const (
 	musicPrefKey     = "music.state"
@@ -47,11 +55,13 @@ const (
 // the volume. The bar on Home and the tray menu show it and call it. It
 // lives on the UI thread.
 type musicCtl struct {
-	u   *UI
-	pl  musicPlayer
-	q   *music.Queue
-	lib map[int64]model.MusicTrack
-	ids []int64 // library order
+	u     *UI
+	pl    musicPlayer
+	q     *music.Queue
+	lib   map[int64]model.MusicTrack
+	ids   []int64 // library order
+	lists []model.MusicPlaylist
+	src   int64 // what it plays from: srcAll, srcFavourites or a playlist's id
 
 	cur         int64  // the current song (0 for none)
 	loaded      uint64 // the player's id for cur once it is loaded, else 0
@@ -87,7 +97,10 @@ func newMusicCtl(u *UI) *musicCtl {
 	c.vol, c.muted = min(max(p.Volume, 0), 1), p.Muted
 	c.remember()
 	c.q.SetShuffle(p.Shuffle)
-	c.q.SetFavouritesOnly(p.FavOnly)
+	c.src = p.Source
+	if p.FavOnly && p.Source == srcAll { // "Play favourites only" was on
+		c.src = srcFavourites
+	}
 	c.q.Repeat = music.Repeat(min(max(p.Repeat, 0), 2))
 	c.reload()
 	// The timer acts from its next change: a session already running when
@@ -194,18 +207,21 @@ func (c *musicCtl) changed() {
 	}
 }
 
-// reload reads the library again (songs added, removed or starred).
+// reload reads the library and the playlists again (songs added, removed
+// or starred, playlists changed).
 func (c *musicCtl) reload() {
 	tracks := c.u.svc.MusicTracks()
 	c.lib = map[int64]model.MusicTrack{}
 	c.ids = c.ids[:0]
-	fav := map[int64]bool{}
 	for _, t := range tracks {
 		c.lib[t.ID] = t
 		c.ids = append(c.ids, t.ID)
-		fav[t.ID] = t.Favourite
 	}
-	c.q.SetLibrary(c.ids, fav)
+	c.lists = c.u.svc.MusicPlaylists()
+	if _, ok := c.playlist(c.src); c.src > 0 && !ok {
+		c.src = srcAll // deleted
+	}
+	c.q.SetLibrary(c.songsOf(c.src))
 	if _, ok := c.lib[c.cur]; !ok && c.loadedTrack != c.cur {
 		// Removed, and not playing: the queue forgets it too, or it
 		// would offer it again.
@@ -218,12 +234,82 @@ func (c *musicCtl) reload() {
 }
 
 // tracks returns the library in its order.
-func (c *musicCtl) tracks() []model.MusicTrack {
-	out := make([]model.MusicTrack, 0, len(c.ids))
-	for _, id := range c.ids {
+func (c *musicCtl) tracks() []model.MusicTrack { return c.tracksOf(srcAll) }
+
+// songsOf are the songs of source src, in its order: the library's, the
+// starred ones, or a playlist's.
+func (c *musicCtl) songsOf(src int64) []int64 {
+	var out []int64
+	switch src {
+	case srcAll:
+		out = append(out, c.ids...)
+	case srcFavourites:
+		for _, id := range c.ids {
+			if c.lib[id].Favourite {
+				out = append(out, id)
+			}
+		}
+	default:
+		p, _ := c.playlist(src)
+		for _, id := range p.Tracks {
+			if _, ok := c.lib[id]; ok {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
+}
+
+// tracksOf are the songs of source src.
+func (c *musicCtl) tracksOf(src int64) []model.MusicTrack {
+	ids := c.songsOf(src)
+	out := make([]model.MusicTrack, 0, len(ids))
+	for _, id := range ids {
 		out = append(out, c.lib[id])
 	}
 	return out
+}
+
+// playlist is the playlist with id.
+func (c *musicCtl) playlist(id int64) (model.MusicPlaylist, bool) {
+	for _, p := range c.lists {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return model.MusicPlaylist{}, false
+}
+
+// setSource plays from src from the next song on; the song playing plays
+// on. A playlist played counts as used: it comes first among the recent.
+func (c *musicCtl) setSource(src int64) {
+	if src > 0 {
+		c.u.svc.PlayedMusicPlaylist(src)
+	}
+	if src == c.src {
+		return
+	}
+	c.src = src
+	c.q.SetLibrary(c.songsOf(src))
+	c.save()
+	c.changed()
+}
+
+// playSource plays src from its start (a random song with shuffle on);
+// nothing happens when it has no songs.
+func (c *musicCtl) playSource(src int64) {
+	c.setSource(src)
+	c.q.Select(0)
+	if id := c.q.Start(); id != 0 {
+		c.pick(id)
+	}
+}
+
+// pickFrom plays song id, picked from source src's list: src goes on after
+// it.
+func (c *musicCtl) pickFrom(src, id int64) {
+	c.setSource(src)
+	c.pick(id)
 }
 
 // track is the current song.
@@ -248,6 +334,9 @@ func (c *musicCtl) play() {
 	}
 	if c.cur == 0 {
 		c.cur = c.q.Start()
+	}
+	if c.cur == 0 {
+		return // what it plays from has no songs
 	}
 	c.playing = true
 	if c.loaded == 0 || c.loadedTrack != c.cur {
@@ -404,7 +493,7 @@ func (c *musicCtl) failed(err error) {
 	c.loaded, c.loadedTrack = 0, 0
 	c.stopTicker()
 	c.changed()
-	showErr(c.u.w, err)
+	showErrAt(c.u.w, "Play the song", err)
 }
 
 // position is how far the current song has played, and its length.
@@ -508,12 +597,6 @@ func (c *musicCtl) cycleRepeat() {
 	c.changed()
 }
 
-func (c *musicCtl) setFavouritesOnly(on bool) {
-	c.q.SetFavouritesOnly(on)
-	c.save()
-	c.changed()
-}
-
 // toggleFavourite stars or unstars a song (the library event redraws).
 func (c *musicCtl) toggleFavourite(id int64) {
 	t, ok := c.lib[id]
@@ -535,7 +618,7 @@ func (c *musicCtl) remove(id int64) {
 	}
 	c.u.background(func() {
 		err := c.u.svc.RemoveMusicTrack(id)
-		fyne.Do(func() { showErr(c.u.w, err) })
+		fyne.Do(func() { showErrAt(c.u.w, "Remove the song", err) })
 	})
 }
 
@@ -547,13 +630,16 @@ func (c *musicCtl) libraryChanged() {
 		c.unload()
 	}
 	c.changed()
+	if c.u.dash != nil {
+		c.u.dash.showMusicBar() // shown once there is music, hidden with none
+	}
 }
 
 // save remembers the player's state.
 func (c *musicCtl) save() {
 	pos, _ := c.position()
 	p := musicPrefs{Track: c.cur, PosMs: pos.Milliseconds(), Shuffle: c.q.Shuffle(), Repeat: int(c.q.Repeat),
-		FavOnly: c.q.FavouritesOnly(), Volume: c.vol, Muted: c.muted}
+		Source: c.src, Volume: c.vol, Muted: c.muted}
 	if err := c.u.svc.SavePref(musicPrefKey, p); err != nil {
 		fyne.LogError("saving the music player's state", err)
 	}

@@ -50,11 +50,14 @@ type UI struct {
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
 
-	toast *toast
-	tips  *tipLayer // tooltips (tips.go)
-	sound soundPlayer
-	cues  *cuePlayer
-	music *musicCtl
+	toast     *toast
+	tips      *tipLayer              // tooltips (tips.go)
+	shortcuts map[appShortcut]func() // the window's keyboard shortcuts (shortcuts.go)
+	instr     instructions           // Settings → Instructions (help.go)
+	guideDue  bool                   // the getting-started guide waits for the window (guide.go)
+	sound     soundPlayer
+	cues      *cuePlayer
+	music     *musicCtl
 	// songList is the song list while it is open.
 	songList *songList
 
@@ -120,6 +123,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	u.w = a.NewWindow("No-Game")
+	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.w.SetCloseIntercept(u.hide)
@@ -167,7 +171,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	// Only the page shown is in the window: a new accent colour redraws
 	// every widget in it, so a page left out costs nothing until it is
 	// shown (see showPage).
-	u.pageArea = container.NewStack(u.pages[0].content())
+	u.pageArea = container.New(pageLayout{u}, u.pages[0].content())
 	u.pageLook = make([]look, len(u.pages))
 	for i := range u.pageLook {
 		u.pageLook[i] = currentLook()
@@ -184,11 +188,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.w.SetOnDropped(u.onDropped)
 	u.w.Canvas().SetOnTypedKey(u.typedKey)
 	u.dash.board.onKey = u.typedKey
+	u.addShortcuts()
 	var full bool
 	svc.LoadPref("window.fullscreen", &full)
 	if full {
 		u.w.SetFullScreen(true)
-		u.dash.showFullScreen(true)
 	}
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
@@ -255,6 +259,7 @@ func (u *UI) navTapped(i int) {
 }
 
 func (u *UI) showPage(i int) {
+	u.dash.dropMore() // More's column belongs to Home
 	if i == u.current {
 		u.pages[i].refresh()
 		return
@@ -306,7 +311,7 @@ func currentLook() look { return look{chosenAccent} }
 func (u *UI) chooseBackground() {
 	fd := dialog.NewFileOpen(func(r fyne.URIReadCloser, err error) {
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Open the image", err)
 			return
 		}
 		if r == nil { // cancelled
@@ -336,7 +341,7 @@ func (u *UI) chooseBackground() {
 func (u *UI) setBackground(path string) {
 	u.background(func() {
 		err := u.svc.SetBackground(path)
-		fyne.Do(func() { showErr(u.w, err) })
+		fyne.Do(func() { showErrAt(u.w, "Set the background", err) })
 	})
 }
 
@@ -368,7 +373,7 @@ func (u *UI) onDropped(_ fyne.Position, uris []fyne.URI) {
 		}
 	}
 	if len(songs) > 0 {
-		u.importMusic(songs)
+		u.importMusic(songs, 0)
 	}
 }
 
@@ -414,20 +419,31 @@ func shownBackground(st model.Settings) string {
 // taskbar, or puts it back in a window. The choice is remembered.
 func (u *UI) setFullScreen(on bool) {
 	u.w.SetFullScreen(on)
-	u.dash.showFullScreen(on)
 	showErr(u.w, u.svc.SavePref("window.fullscreen", on))
 }
 
 func (u *UI) toggleFullScreen() { u.setFullScreen(!u.w.FullScreen()) }
 
 // typedKey handles the window's own keys: F11 switches full screen on and
-// off, and Esc leaves it (unless a dialog is open).
+// off, and Esc leaves it (unless a dialog is open); F1 opens the page's
+// instructions, and Space starts, pauses or resumes the timer (with no
+// text field to type it in).
 func (u *UI) typedKey(e *fyne.KeyEvent) {
 	switch e.Name {
 	case fyne.KeyF11:
 		u.toggleFullScreen()
+	case fyne.KeyF1:
+		if !u.dialogOpen() {
+			u.showHelp(pageHelp[u.current])
+		}
+	case fyne.KeySpace:
+		if !u.dialogOpen() {
+			u.trayFocusAction()
+		}
 	case fyne.KeyEscape:
 		switch {
+		case u.dash.moreOpen && u.w.Canvas().Overlays().Top() == u.dash.moreLayer:
+			u.dash.closeMore()
 		case u.w.Canvas().Overlays().Top() != nil && u.w.Canvas().Overlays().Top() != u.sheet.obj: // a dialog's own
 		case u.sheetOpen(): // Block or Settings first, then full screen
 			u.closeSheet()
@@ -447,6 +463,10 @@ func (u *UI) Show() {
 	if u.awayPending {
 		u.askAway()
 	}
+	if u.guideDue { // a new user: the window opens on the getting-started guide
+		u.guideDue = false
+		u.showGuide()
+	}
 }
 
 func (u *UI) hide() {
@@ -459,6 +479,9 @@ func (u *UI) hide() {
 
 // Run starts the event loop (blocking).
 func (u *UI) Run(startHidden bool) {
+	var seen bool
+	u.svc.LoadPref("guide.done", &seen)
+	u.guideDue = u.svc.FirstRun() && !seen
 	if !startHidden {
 		u.Show()
 	}
@@ -540,6 +563,7 @@ func (u *UI) onEvent(e app.Event) {
 		u.welcomeBack(e.Away)
 	case app.EvPending:
 		u.settings.refreshPending()
+		u.dash.refreshGuard()
 	case app.EvNotes: // window open or not: Home's note follows the Notes page
 		u.notes.refresh()
 		u.dash.notesChanged()
@@ -550,6 +574,7 @@ func (u *UI) onEvent(e app.Event) {
 		u.applyAppearance()
 		u.applyVolume(u.svc.Settings())
 		u.settings.refreshAppearance()
+		u.dash.refreshGuard()
 		// Settings saved elsewhere (an import, the timer's steppers…): show
 		// them, keeping the form's own edits, so a later Save can't put back
 		// what they replaced.
@@ -863,13 +888,13 @@ func (u *UI) requestQuit() {
 		u.Show()
 		showUnlock(u.w, u.svc, need.Action, "Quit No-Game", func(tok string) {
 			if err := u.svc.CanQuit(tok); err != nil {
-				showErr(u.w, err)
+				showErrAt(u.w, "Quit No-Game", err)
 				return
 			}
 			u.quit()
 		})
 	default:
-		showErr(u.w, err)
+		showErrAt(u.w, "Quit No-Game", err)
 	}
 }
 

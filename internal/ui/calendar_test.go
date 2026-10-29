@@ -8,6 +8,8 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
@@ -62,8 +64,8 @@ func TestCalendarPage(t *testing.T) {
 	if strings.Join(times, " ") != "14:00 15:00" || len(checked) != 1 || !checked["Wed"] {
 		t.Fatalf("times %v, days %v", times, checked)
 	}
-	// The colour is two rows of swatches, not a drop-down.
-	if n := len(deepFind[*colorSwatch](top)); n < 16 || n != 2*colorRow {
+	// The colour is a swatch opening two rows of them, not a drop-down.
+	if n := len(deepFind[*colorSwatch](top)); n != 1 {
 		t.Fatalf("%d swatches", n)
 	}
 	if len(deepFind[*widget.Select](top)) != 2 { // the block list and the action, no colour
@@ -163,25 +165,37 @@ func TestCalendarDrawing(t *testing.T) {
 	}
 }
 
+// The colour chosen shows as one swatch; tapping it opens the palette, two
+// rows, and a colour picked there closes it.
 func TestColorPicker(t *testing.T) {
 	test.NewTempApp(t)
 	var got string
 	p := newColorPicker(func(c string) { got = c })
+	w := test.NewWindow(container.NewVBox(p.obj, layout.NewSpacer()))
+	defer w.Close()
+	w.Resize(fyne.NewSize(500, 300))
 	p.SetSelected("#123456") // not in the palette: kept, nothing ringed
 	for _, s := range p.swatches {
 		if s.chosen {
 			t.Fatal("nothing chosen")
 		}
 	}
-	test.Tap(p.swatches[colorRow+3])
-	if got != userColors[colorRow+3] || p.Selected != got || !p.swatches[colorRow+3].chosen {
-		t.Fatalf("picked %q", got)
+	if p.current.hex != "#123456" {
+		t.Fatal("the colour chosen shows")
 	}
-	w := test.NewWindow(p.obj)
-	defer w.Close()
-	w.Resize(p.obj.MinSize())
+	test.Tap(p.current)
+	if w.Canvas().Overlays().Top() == nil {
+		t.Fatal("the palette opens")
+	}
 	if a, b := p.swatches[0].Position().Y, p.swatches[colorRow].Position().Y; b <= a {
 		t.Fatal("two rows")
+	}
+	test.Tap(p.swatches[colorRow+3])
+	if got != userColors[colorRow+3] || p.Selected != got || !p.swatches[colorRow+3].chosen || p.current.hex != got {
+		t.Fatalf("picked %q", got)
+	}
+	if w.Canvas().Overlays().Top() != nil {
+		t.Fatal("picking closes it")
 	}
 }
 

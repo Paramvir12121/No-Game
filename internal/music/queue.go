@@ -1,6 +1,6 @@
 // Package music decides what the music player plays next: the order of
-// the library, shuffle, repeat and favourites. It is pure: no files, no
-// audio.
+// the songs it plays from (the library, or a playlist), shuffle and
+// repeat. It is pure: no files, no audio.
 package music
 
 import "math/rand/v2"
@@ -18,13 +18,10 @@ const (
 func (r Repeat) Next() Repeat { return (r + 1) % 3 }
 
 // Queue is the order songs play in. Shuffle plays every song once in a
-// random order before any plays again; favourites only plays the starred
-// songs (all of them while none is starred).
+// random order before any plays again.
 type Queue struct {
-	lib     []int64 // the library, in its order
-	fav     map[int64]bool
+	lib     []int64 // the songs it plays from, in their order
 	shuffle bool
-	favOnly bool
 	Repeat  Repeat
 
 	order []int64 // what plays, in play order
@@ -33,25 +30,18 @@ type Queue struct {
 }
 
 // NewQueue returns an empty queue.
-func NewQueue() *Queue { return &Queue{fav: map[int64]bool{}, rnd: rand.IntN} }
+func NewQueue() *Queue { return &Queue{rnd: rand.IntN} }
 
-// SetLibrary sets the songs (in library order) and which are favourites.
-// The song playing stays, even if it was removed (it plays to its end),
-// and a shuffled order keeps the songs it had.
-func (q *Queue) SetLibrary(ids []int64, fav map[int64]bool) {
+// SetLibrary sets the songs it plays from, in their order. The song
+// playing stays, even if it isn't one of them (it plays to its end), and
+// a shuffled order keeps the songs it had.
+func (q *Queue) SetLibrary(ids []int64) {
 	q.lib = append([]int64(nil), ids...)
-	q.fav = map[int64]bool{}
-	for id, on := range fav {
-		if on {
-			q.fav[id] = true
-		}
-	}
 	q.rebuild(false)
 }
 
-// Shuffle and FavouritesOnly report the modes.
-func (q *Queue) Shuffle() bool        { return q.shuffle }
-func (q *Queue) FavouritesOnly() bool { return q.favOnly }
+// Shuffle reports whether shuffle is on.
+func (q *Queue) Shuffle() bool { return q.shuffle }
 
 // SetShuffle turns shuffle on (a new random order after the current song)
 // or off (the library order).
@@ -62,14 +52,6 @@ func (q *Queue) SetShuffle(on bool) {
 	}
 }
 
-// SetFavouritesOnly plays only the starred songs, or all.
-func (q *Queue) SetFavouritesOnly(on bool) {
-	if q.favOnly != on {
-		q.favOnly = on
-		q.rebuild(false)
-	}
-}
-
 // Len is the number of songs that play.
 func (q *Queue) Len() int { return len(q.order) }
 
@@ -77,7 +59,7 @@ func (q *Queue) Len() int { return len(q.order) }
 func (q *Queue) Current() int64 { return q.cur }
 
 // Select makes id the current song (picked from the list). It plays even
-// if it isn't a favourite; the next song comes from the queue.
+// if it isn't one of the songs; the next song comes from the queue.
 func (q *Queue) Select(id int64) { q.cur = id }
 
 // Start returns the song to play when Play is pressed with none current:
@@ -152,21 +134,8 @@ func (q *Queue) index(id int64) int {
 	return -1
 }
 
-// eligible are the songs that play, in library order.
-func (q *Queue) eligible() []int64 {
-	if q.favOnly && len(q.fav) > 0 {
-		var out []int64
-		for _, id := range q.lib {
-			if q.fav[id] {
-				out = append(out, id)
-			}
-		}
-		if len(out) > 0 {
-			return out
-		}
-	}
-	return append([]int64(nil), q.lib...)
-}
+// eligible are the songs that play, in their order.
+func (q *Queue) eligible() []int64 { return append([]int64(nil), q.lib...) }
 
 // rebuild recomputes the play order. fresh makes a new shuffle; otherwise
 // a shuffled order keeps its songs where they are, and new ones go in at

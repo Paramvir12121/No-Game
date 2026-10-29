@@ -104,7 +104,7 @@ func newNotesPage(u *UI) *notesPage {
 	p.trashBtn = widget.NewButtonWithIcon("Trash", theme.DeleteIcon(), p.toggleTrash)
 	p.emptyBtn = widget.NewButton("Empty trash", p.emptyTrash)
 	p.emptyBtn.Importance = widget.DangerImportance
-	p.root = u.newPageFrame("Notes", "", container.NewHBox(p.emptyBtn, p.trashBtn, p.newBtn), split)
+	p.root = u.newPageFrame("Notes", "", container.NewHBox(p.emptyBtn, p.trashBtn, p.newBtn, u.helpButton("notes")), split)
 	p.showNote(model.Note{})
 	return p
 }
@@ -130,7 +130,7 @@ func (p *notesPage) refresh() {
 		p.shown, err = p.u.svc.Notes(p.search.Text)
 	}
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the notes", err)
 		return
 	}
 	setVisible(p.emptyBtn, p.trash)

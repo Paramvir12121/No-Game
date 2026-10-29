@@ -7,6 +7,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
@@ -129,6 +130,23 @@ func (l sheetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 }
 
 func (sheetLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+
+// pageLayout lays the page out over the whole page area, then the panel
+// open over it: as the window is resized it lays its overlays out before
+// its content, so the panel, placed by the page area, would keep the old
+// one's size and place.
+type pageLayout struct{ u *UI }
+
+func (l pageLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	layout.NewStackLayout().Layout(objs, size)
+	if s := l.u.sheet; s != nil && s.on {
+		s.obj.Layout.Layout(s.obj.Objects, s.obj.Size())
+	}
+}
+
+func (pageLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	return layout.NewStackLayout().MinSize(objs)
+}
 
 // railPass is the clear strip over the rail while a panel is open: the
 // rail's buttons answer clicks and pointing as they do without it (a

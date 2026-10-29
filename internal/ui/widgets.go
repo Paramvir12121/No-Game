@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"errors"
 	"fmt"
 	"image/color"
 	"strconv"
@@ -16,7 +15,6 @@ import (
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
-	"nogame/internal/app"
 	"nogame/internal/model"
 )
 
@@ -26,13 +24,39 @@ func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.Ne
 
 // card is a titled frosted-glass panel.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
-	var body fyne.CanvasObject = content
-	if title != "" {
-		h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
-		h.Truncation = fyne.TextTruncateEllipsis
-		body = container.NewBorder(h, nil, nil, nil, content)
+	return glass(titled(title, content))
+}
+
+// Settings' room on the left and right: inside its cards, and between
+// them and the panel's sides beyond a page's own margins.
+const (
+	settingsPad    = 24
+	settingsMargin = 16
+)
+
+// settingsCard is card with Settings' wider room inside.
+func settingsCard(title string, content fyne.CanvasObject) fyne.CanvasObject {
+	return glassPad(titled(title, content), 8, 8, settingsPad, settingsPad)
+}
+
+// titled puts a card's heading over its content ("" for none).
+func titled(title string, content fyne.CanvasObject) fyne.CanvasObject {
+	if title == "" {
+		return content
 	}
-	return glass(body)
+	h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
+	h.Truncation = fyne.TextTruncateEllipsis
+	return container.NewBorder(h, nil, nil, nil, content)
+}
+
+// shortSelect is a choice as wide as its usual choices, not the card.
+func shortSelect(sel fyne.CanvasObject) fyne.CanvasObject {
+	return container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), sel))
+}
+
+// shortField is a number field a few digits wide, what it counts after it.
+func shortField(field fyne.CanvasObject, unit string) fyne.CanvasObject {
+	return container.NewHBox(container.NewGridWrap(fyne.NewSize(80, 36), field), widget.NewLabel(unit))
 }
 
 // statTile is a hero number with a label. Labels use muted ink, not
@@ -96,21 +120,6 @@ var userColors = []string{
 func nextColor(n int) string {
 	order := []int{9, 1, 5, 2, 15, 6, 12, 0, 8, 13}
 	return userColors[order[n%len(order)]]
-}
-
-func showErr(w fyne.Window, err error) {
-	if err == nil {
-		return
-	}
-	msg := err.Error()
-	if len(msg) > 0 {
-		msg = strings.ToUpper(msg[:1]) + msg[1:]
-	}
-	if errors.Is(err, app.ErrQueued) { // not a refusal: it waits
-		showInfo("The change waits", msg+".", w)
-		return
-	}
-	showInfo("Can't do that", msg, w)
 }
 
 // clock renders a countdown "MM:SS" or "H:MM:SS".
@@ -203,11 +212,15 @@ type keyEntry struct {
 	onSave func()               // Ctrl+S, if set
 }
 
-// TypedShortcut takes Ctrl+S for onSave; the rest goes to the entry.
+// TypedShortcut takes Ctrl+S for onSave and passes the window's shortcuts
+// on (see shortcuts.go); the rest goes to the entry.
 func (e *keyEntry) TypedShortcut(s fyne.Shortcut) {
 	if cs, ok := s.(*desktop.CustomShortcut); ok && e.onSave != nil && cs.KeyName == fyne.KeyS &&
 		cs.Modifier == fyne.KeyModifierShortcutDefault {
 		e.onSave()
+		return
+	}
+	if passShortcut(e, s) {
 		return
 	}
 	e.Entry.TypedShortcut(s)
@@ -285,9 +298,9 @@ func (e *keyDateEntry) TypedKey(k *fyne.KeyEvent) {
 	}
 }
 
-// isWindowKey is a key the window handles itself: F11 and Esc.
+// isWindowKey is a key the window handles itself: F11, F1 and Esc.
 func isWindowKey(k *fyne.KeyEvent) bool {
-	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyEscape
+	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyF1 || k.Name == fyne.KeyEscape
 }
 
 // passWindowKey gives a window key typed in text field o to the window's

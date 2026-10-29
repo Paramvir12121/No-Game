@@ -111,6 +111,6 @@ func buildAttributions() fyne.CanvasObject {
 	for _, b := range app.BuiltinBackgrounds {
 		images.Add(creditLine(imageCredits[b.File]))
 	}
-	return container.NewVBox(intro, card("Sounds", sounds), card("Images", images), card("Fonts", lines(fontCredits)),
-		card("Libraries", container.NewVBox(lines(libraryCredits), caption("…and the libraries they use, under their own licenses."))))
+	return container.NewVBox(intro, settingsCard("Sounds", sounds), settingsCard("Images", images), settingsCard("Fonts", lines(fontCredits)),
+		settingsCard("Libraries", container.NewVBox(lines(libraryCredits), caption("…and the libraries they use, under their own licenses."))))
 }

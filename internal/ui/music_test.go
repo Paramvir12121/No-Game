@@ -245,9 +245,9 @@ func TestMusicResumeVolumeAndFavourite(t *testing.T) {
 	if tr, _ := c.track(); !tr.Favourite || !b.star.lit {
 		t.Fatal("the star marks the song a favourite")
 	}
-	c.setFavouritesOnly(true)
+	c.setSource(srcFavourites)
 	if c.q.Len() != 1 {
-		t.Fatal("favourites only")
+		t.Fatal("Favourites plays the starred song only")
 	}
 }
 
@@ -632,7 +632,7 @@ func TestMusicImportWithOnlyProblems(t *testing.T) {
 	u, _ := musicUI(t)
 	junk := filepath.Join(t.TempDir(), "notes.mp3")
 	os.WriteFile(junk, []byte("not music"), 0o644)
-	u.importMusic([]string{junk})
+	u.importMusic([]string{junk}, 0)
 	if u.toast.noteBar.Visible() {
 		t.Fatalf("notice %q left showing", u.toast.noteMsg.Text)
 	}
@@ -863,12 +863,12 @@ func TestMusicTimerInSettings(t *testing.T) {
 		t.Fatalf("defaults: on %v, disabled %v, %q", p.musicTimer.Checked, p.musicWhen.Disabled(), p.musicWhen.Selected)
 	}
 	p.musicTimer.SetChecked(true)
-	if p.musicWhen.Disabled() || !p.saveBtn.dirty {
+	if p.musicWhen.Disabled() || !p.unsaved() {
 		t.Fatal("ticking it enables the choice and is a change to save")
 	}
 	p.musicWhen.SetSelected("While focusing and on breaks")
 	p.save()
-	if st := u.svc.Settings(); !st.MusicWithTimer || st.MusicWhen != model.MusicWhenFocusBreaks || p.saveBtn.dirty {
+	if st := u.svc.Settings(); !st.MusicWithTimer || st.MusicWhen != model.MusicWhenFocusBreaks || p.unsaved() {
 		t.Fatalf("saved %v %q", st.MusicWithTimer, st.MusicWhen)
 	}
 	p.reload()

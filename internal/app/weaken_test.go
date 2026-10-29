@@ -374,3 +374,47 @@ func TestPausedBlockCutShort(t *testing.T) {
 		t.Fatalf("cutting a paused block short: %v", err)
 	}
 }
+
+// A strict block's refusal says which block, and until when; it can have
+// the change made then: with an unlock now, it waits until the block is
+// over, and is made at the next check after that.
+func TestStrictRefusalOffersLater(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	protect(t, e)
+	sc, err := e.s.SaveSchedule(model.Schedule{Title: "Exam", DaysMask: model.AllDays, StartMin: 9 * 60, EndMin: 11 * 60, BlockListID: g.ID, Enabled: true, Strict: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	x := sc
+	x.EndMin = 10 * 60
+	_, err = e.s.SaveSchedule(x, e.unlockFor(t, ActChange))
+	var se *StrictError
+	if !errors.As(err, &se) || se.Block != "Exam" || se.Until.Hour() != 11 || se.Until.Minute() != 0 || se.Later == nil {
+		t.Fatalf("refused: %v (%+v)", err, se)
+	}
+	if err := se.Later(""); !errors.As(err, new(*NeedUnlock)) {
+		t.Fatalf("an unlock first: %v", err)
+	}
+	var q *Queued
+	if err := se.Later(e.unlockFor(t, ActChange)); !errors.As(err, &q) || !q.Due.Equal(se.Until) {
+		t.Fatalf("queued for the end: %v", err)
+	}
+	e.now = se.Until.Add(-time.Minute)
+	e.s.applyDue(e.now)
+	if got, _ := e.s.schedule(sc.ID); got.EndMin != 11*60 {
+		t.Fatal("made while the block is on")
+	}
+	e.now = se.Until.Add(time.Minute)
+	e.s.applyDue(e.now)
+	if got, _ := e.s.schedule(sc.ID); got.EndMin != 10*60 {
+		t.Fatalf("made once it is over: ends %d", got.EndMin)
+	}
+	// Refusals with nothing to make later (pausing, quitting) still say
+	// until when.
+	e.now = time.Date(2026, 10, 7, 9, 30, 0, 0, time.Local)
+	err = e.s.CanQuit(e.unlockFor(t, ActQuit))
+	if !errors.As(err, &se) || se.Later != nil || se.Until.Hour() != 10 {
+		t.Fatalf("quit: %v", err)
+	}
+}

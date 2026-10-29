@@ -76,14 +76,13 @@ func TestFlowOnHome(t *testing.T) {
 	if !f.idle.Visible() || f.pomoIdle.Visible() || d.startBtn.Text != "START FLOW" {
 		t.Fatalf("idle Flow: steppers %v, Pomodoro's %v, %q", f.idle.Visible(), f.pomoIdle.Visible(), d.startBtn.Text)
 	}
-	// A stepper changes the setting, once its wait has counted down.
+	// A stepper changes the setting (at No restriction for the timer: at
+	// once).
 	test.Tap(f.steppers[2].up)
-	test.Tap(dialogButton(t, u, "Make the change"))
 	if u.svc.Settings().FlowEarnEveryMin != 6 {
 		t.Fatalf("earn every %d", u.svc.Settings().FlowEarnEveryMin)
 	}
 	test.Tap(f.steppers[2].down)
-	test.Tap(dialogButton(t, u, "Make the change"))
 
 	test.Tap(d.startBtn)
 	c.run(u, 4*time.Minute)
@@ -196,11 +195,10 @@ func TestFlowSettings(t *testing.T) {
 	p.flowMaxFocus.SetText("90")
 	p.flowEarn.SetText("4")
 	p.schedTimer.SetSelected("Flow")
-	if !p.saveBtn.dirty {
+	if !p.unsaved() {
 		t.Fatal("not dirty")
 	}
-	p.save()
-	test.Tap(dialogButton(t, u, "Make the change")) // a Flow change: counted down first
+	p.save() // a looser Flow (shorter sessions), at No restriction for the timer: at once
 	st := u.svc.Settings()
 	if st.FlowMaxFocusMin != 90 || st.FlowEarnEveryMin != 4 || st.ScheduleTimer != model.TimerFlow {
 		t.Fatalf("saved %+v", st)

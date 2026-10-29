@@ -84,7 +84,7 @@ func (ed *noteEditor) changed() {
 		}
 		n, err := ed.u.svc.NewNote(title, ed.body.Text)
 		if err != nil {
-			showErr(ed.u.w, err)
+			showErrAt(ed.u.w, "Save the note", err)
 			return
 		}
 		ed.id = n.ID
@@ -123,7 +123,7 @@ func (ed *noteEditor) flush() {
 	case err != nil:
 		ed.dirty = true // kept, to try again on the next key or flush
 		ed.setStatus("Not saved")
-		showErr(ed.u.w, err)
+		showErrAt(ed.u.w, "Save the note", err)
 	default:
 		ed.setStatus("Saved")
 	}
@@ -143,7 +143,7 @@ func (ed *noteEditor) leave(notify bool) {
 	}
 	ed.id = 0 // first: the deletion's event finds no note here
 	if _, err := ed.u.svc.DropIfEmpty(id); err != nil {
-		showErr(ed.u.w, err)
+		showErrAt(ed.u.w, "Save the note", err)
 	}
 	if notify && ed.onGone != nil {
 		ed.onGone()

@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -38,7 +39,8 @@ type tasksPage struct {
 	u    *UI
 	root fyne.CanvasObject
 
-	view     *widget.RadioGroup
+	view     *viewTabs
+	pick     quickPickers // under the add field (quickpick.go)
 	quick    *keyEntry
 	hint     *widget.Label
 	addArea  fyne.CanvasObject
@@ -61,8 +63,7 @@ func newTasksPage(u *UI) *tasksPage {
 	p := &tasksPage{u: u}
 	// Defaults are set before callbacks are attached: SetSelected fires
 	// OnChanged, and the page is not fully built yet.
-	p.view = widget.NewRadioGroup([]string{viewDaily, viewTodos, viewHistory}, nil)
-	p.view.Horizontal = true
+	p.view = newViewTabs([]string{viewDaily, viewTodos, viewHistory}, []fyne.Resource{theme.ViewRefreshIcon(), theme.ListIcon(), theme.HistoryIcon()})
 	p.view.SetSelected(viewTodos)
 	p.view.OnChanged = func(string) {
 		p.quick.SetText("")
@@ -77,8 +78,11 @@ func newTasksPage(u *UI) *tasksPage {
 	p.hint.Importance = widget.LowImportance
 	p.hint.Wrapping = fyne.TextWrapWord
 	// While typing, the hint becomes a preview of the task.
-	p.quick.OnChanged = func(s string) { p.updateHint() }
-	p.addArea = container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.quick), p.hint)
+	p.quick.OnChanged = func(s string) {
+		p.updateHint()
+		p.offerTags()
+	}
+	p.addArea = container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.quick), p.buildPickers(), p.hint)
 
 	p.rows = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
@@ -93,10 +97,10 @@ func newTasksPage(u *UI) *tasksPage {
 	p.footer.Importance = widget.LowImportance
 	p.showDone = widget.NewCheck("Show completed", func(bool) { p.refresh() })
 
-	top := container.NewVBox(p.view, p.addArea)
+	top := container.NewVBox(p.view.obj, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
 	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
-	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", nil, p.panel)
+	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", u.helpButton("tasks"), p.panel)
 	return p
 }
 
@@ -151,7 +155,7 @@ func (p *tasksPage) addTask(s string) {
 	}
 	t, err := add(s)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Add the task", err)
 		return
 	}
 	p.quick.SetText("")
@@ -179,6 +183,7 @@ func (p *tasksPage) refresh() {
 	p.addArea.Show()
 	p.showDone.Hidden = p.view.Selected != viewTodos
 	p.showDone.Refresh()
+	p.showPickers()
 	p.updateHint()
 
 	svc := p.u.svc
@@ -188,6 +193,11 @@ func (p *tasksPage) refresh() {
 		return
 	}
 	now := svc.Now()
+	titles := make([]string, len(all))
+	for i, t := range all {
+		titles[i] = t.Title
+	}
+	p.pick.known = tasks.Tags(titles)
 	p.steps, _ = svc.SubtaskCounts()
 	p.doneToday, _ = svc.DailyDone(now)
 	p.week = p.lastWeek(all, now)
@@ -315,7 +325,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	check.SetChecked(done)
 	check.OnChanged = func(on bool) {
 		if on {
-			p.u.completeTask(t, p.toastSpot) // offers Undo
+			p.u.completeTask(t)
 		} else {
 			p.u.reopenTask(t.ID)
 		}
@@ -324,12 +334,12 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if !onToday && !done {
 		check.Disable() // not one of its days
 	}
-	name := t.Title
-	if t.Priority > 0 {
-		name = strings.Repeat("!", t.Priority) + " " + name
-	}
 	title := newStrikeText()
-	title.set(name, done && !t.Daily())
+	title.set(t.Title, done && !t.Daily())
+	var head fyne.CanvasObject = title
+	if t.Priority > 0 {
+		head = container.NewBorder(nil, nil, container.NewCenter(priorityChip(t.Priority)), nil, title)
+	}
 
 	var parts []string
 	if t.Daily() {
@@ -386,7 +396,24 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		grip.setHeld(on)
 	}
 	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons,
-		container.NewVBox(title, meta)))
+		container.NewVBox(head, meta)))
+}
+
+// priorityNames name a task's priority, 1 to 3.
+var priorityNames = []string{"", "Low", "Medium", "High"}
+
+// priorityChip is a task's priority as a small pill: High in the error
+// colour, Medium in the warning one, Low grey.
+func priorityChip(pr int) fyne.CanvasObject {
+	ink := map[int]fyne.ThemeColorName{1: theme.ColorNamePlaceHolder, 2: theme.ColorNameWarning, 3: theme.ColorNameError}[pr]
+	c := theme.Color(ink)
+	r, g, b, _ := c.RGBA()
+	bg := canvas.NewRectangle(color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 0x30})
+	bg.CornerRadius = 8
+	t := canvas.NewText(priorityNames[pr], c)
+	t.TextSize = theme.CaptionTextSize()
+	t.TextStyle.Bold = true
+	return container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(1, 1, 7, 7), t))
 }
 
 // ---------------------------------------------------------------- history
@@ -397,7 +424,7 @@ func (p *tasksPage) refreshHistory() {
 	svc := p.u.svc
 	entries, err := svc.TaskHistory(historyDays)
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the history", err)
 		return
 	}
 	now := svc.Now()
@@ -566,7 +593,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	fill = func() {
 		box.RemoveAll()
 		steps, err := p.u.svc.Subtasks(taskID)
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the steps", err)
 		for _, st := range steps {
 			st := st
 			txt := newStrikeText()
@@ -587,7 +614,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	}
 	entry.OnSubmitted = func(s string) {
 		if _, err := p.u.svc.AddSubtask(taskID, s); err != nil {
-			showErr(p.u.w, err)
+			showErrAt(p.u.w, "Add the step", err)
 			return
 		}
 		entry.SetText("")

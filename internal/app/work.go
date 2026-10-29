@@ -38,8 +38,9 @@ func (s *Service) FocusPause() { s.timer.Pause() }
 // FocusResume resumes.
 func (s *Service) FocusResume() { s.timer.Resume() }
 
-// FocusSkip skips the current/next phase. Ending a phase that is blocking
-// needs an unlock, as stopping "Focus now" does.
+// FocusSkip skips the current/next phase. Ending a focus session asks the
+// timer's restriction, and a phase that blocks blocking's (see
+// guardFocus).
 func (s *Service) FocusSkip(token string) error {
 	if err := s.guardFocus(token); err != nil {
 		return err
@@ -48,16 +49,15 @@ func (s *Service) FocusSkip(token string) error {
 	return nil
 }
 
-// FocusStop stops with an interruption reason. Stopping a phase that is
-// blocking needs an unlock, as stopping "Focus now" does; so does stopping
-// a Flow break when Flow's focus blocks: it ends the session, and taking
-// the break needed nothing.
+// FocusStop stops with an interruption reason, with the unlock guardFocus
+// says; stopping a Flow break when Flow's focus blocks asks blocking's
+// too: it ends the session, and taking the break needed nothing.
 func (s *Service) FocusStop(reason, token string) error {
 	if err := s.guardFocus(token); err != nil {
 		return err
 	}
 	if s.flowBreakOfBlocking() {
-		if err := s.proof(token, ActStopFocus); err != nil {
+		if err := s.proof(token, ActStopSession); err != nil {
 			return err
 		}
 	}
@@ -73,13 +73,19 @@ func (s *Service) flowBreakOfBlocking() bool {
 	return fs.Mode == focus.ModeFlow && fs.Active() && fs.Phase.IsBreak() && s.Settings().FocusBlockListID != 0
 }
 
-// guardFocus asks for an unlock when the timer's phase is blocking.
+// guardFocus asks for the unlock ending the timer's phase needs: a focus
+// session the timer's restriction (blocking's when the session blocks and
+// that one is stronger), a break that blocks blocking's (restrictionFor).
 func (s *Service) guardFocus(token string) error {
-	if s.focusBlocking() {
-		return s.proof(token, ActStopFocus)
+	if s.inFocus() || s.focusBlocking() {
+		return s.proof(token, ActStopSession)
 	}
 	return nil
 }
+
+// inFocus reports whether the timer runs a focus session (Pomodoro's or
+// Flow's), paused or not.
+func (s *Service) inFocus() bool { return s.timer.State().Phase == model.PhaseFocus }
 
 // FocusFlow reports what Flow offers now: the break time saved up, and
 // whether a break can be taken.

@@ -30,9 +30,16 @@ const taskFieldGap = 8
 // Sounds): the same for all, well above body text, as the clock's date.
 const panelTitleText = 17
 
-// panelTitle is a Home panel's title.
+// panelTitle is a Home panel's title, in capitals, in the middle of its
+// row's height. It is drawn text, not a Label in a theme override: Fyne
+// remakes the renderers of a panel hidden a while, and a remade Label's
+// text forgets the override, so Sounds' title (hidden at first) shrank.
 func panelTitle(text string) fyne.CanvasObject {
-	return container.NewThemeOverride(widget.NewLabelWithStyle(text, fyne.TextAlignLeading, headingStyle), textSized(panelTitleText))
+	t := canvas.NewText(strings.ToUpper(text), cInk())
+	t.TextSize = panelTitleText
+	t.TextStyle = headingStyle
+	pad := theme.InnerPadding() // where a Label's text starts
+	return container.New(layout.NewCustomPaddedLayout(0, 0, pad, pad), t)
 }
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
@@ -54,12 +61,17 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.addEntry = newKeyEntry(p.u.typedKey)
 	p.addEntry.SetPlaceHolder("Create new task")
 	p.addEntry.OnSubmitted = func(string) { p.addTask() }
+	p.addHint = widget.NewLabel("")
+	p.addHint.Wrapping = fyne.TextWrapWord
+	p.addHint.Hide()
+	p.addEntry.OnChanged = p.previewAdd
 
 	bottom := container.New(layout.NewCustomPaddedLayout(0, taskFieldGap, 0, 0), container.NewVBox(
 		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
 		p.addEntry,
+		p.addHint,
 	))
-	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), boardPadTop)
+	return glassTop(container.NewBorder(head, bottom, nil, nil, p.sort.scroll), titledPadTop)
 }
 
 // ---------------------------------------------------------------- preview
@@ -125,7 +137,7 @@ func (p *dashPage) refreshChecklist() {
 	svc := p.u.svc
 	all, err := svc.Checklist()
 	if err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Show the tasks", err)
 		return
 	}
 	now := svc.Now()
@@ -179,7 +191,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	chk.SetChecked(it.Done)
 	chk.OnChanged = func(on bool) {
 		if on {
-			p.u.completeTask(t, p.toastSpot)
+			p.u.completeTask(t)
 		} else {
 			p.u.reopenTask(t.ID)
 		}

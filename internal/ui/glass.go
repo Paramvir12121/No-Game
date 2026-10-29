@@ -232,6 +232,7 @@ type navButton struct {
 	onHover  func()    // optional, called when the pointer enters
 	tips     *tipLayer // optional, with tip: a tooltip for a button with no caption
 	tip      string
+	fit      bool // as wide as its circle or caption (the dock's), not the rail's width
 }
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
@@ -351,20 +352,31 @@ func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 func (r *navRenderer) Layout(size fyne.Size) {
 	d := r.b.d
 	x := (size.Width - d) / 2
+	y := max((size.Height-r.MinSize().Height)/2, 0) // taller than it needs (a dock row): in the middle
 	pad := d * 0.27
-	r.circle.Move(fyne.NewPos(x, 2))
+	r.circle.Move(fyne.NewPos(x, y+2))
 	r.circle.Resize(fyne.NewSize(d, d))
-	r.img.Move(fyne.NewPos(x+pad, 2+pad))
+	r.img.Move(fyne.NewPos(x+pad, y+2+pad))
 	r.img.Resize(fyne.NewSize(d-2*pad, d-2*pad))
-	r.lbl.Move(fyne.NewPos(0, d+4))
+	r.lbl.Move(fyne.NewPos(0, y+d+4))
 	r.lbl.Resize(fyne.NewSize(size.Width, r.lbl.TextSize+2))
 }
 
 func (r *navRenderer) MinSize() fyne.Size {
-	if r.b.label == "" { // dock buttons have no caption
+	if r.b.label == "" { // named by a tooltip
 		return fyne.NewSize(r.b.d+8, r.b.d+4)
 	}
-	return fyne.NewSize(64, r.b.d+r.lbl.TextSize+8)
+	w := float32(64)
+	if r.b.fit {
+		w = max(r.b.d+8, r.lbl.MinSize().Width+8)
+	}
+	return fyne.NewSize(w, r.b.d+r.lbl.TextSize+8)
+}
+
+// circleMid is how far below the button's top its circle's middle is,
+// laid out h high.
+func (b *navButton) circleMid(h float32) float32 {
+	return max((h-b.MinSize().Height)/2, 0) + 2 + b.d/2
 }
 
 func (r *navRenderer) Refresh() {

@@ -25,18 +25,25 @@ import (
 // the right, today's status top-left and a big clock bottom-left.
 
 type dashPage struct {
-	u       *UI
-	root    *fyne.Container
-	board   *board
-	panels  []*dockPanel
-	notes   *keyEntry // the Home note's text (dashnotes.go)
-	noteEd  *noteEditor
-	pick    *widget.Button // the Home note's name: a menu of the notes
-	sounds  *soundsPanel
-	music   *musicBar
-	lock    *navButton
-	full    *navButton      // full screen on and off
-	dockRow *fyne.Container // the dock buttons and the music player
+	u      *UI
+	root   *fyne.Container
+	board  *board
+	panels []*dockPanel
+	notes  *keyEntry // the Home note's text (dashnotes.go)
+	noteEd *noteEditor
+	pick   *widget.Button // the Home note's name: a menu of the notes
+	sounds *soundsPanel
+	music  *musicBar
+	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
+	// More's column of buttons (dashmore.go): open, or sliding in, while
+	// moreUp; moreShown is how far out it is, 0 to 1
+	moreBtns  []*navButton
+	moreLayer *fyne.Container
+	moreOpen  bool
+	moreUp    bool
+	moreShown float32
+	moreAnim  *fyne.Animation
+	dockRow   *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -46,7 +53,8 @@ type dashPage struct {
 	countdown *canvas.Text
 	workingOn *canvas.Text
 	cycle     *chart
-	cycleView cycleKey // what the cycle shows, to redraw it only when that changes
+	cycleView cycleKey     // what the cycle shows, to redraw it only when that changes
+	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
 	startBtn  *widget.Button
 	pauseBtn  *widget.Button
@@ -61,6 +69,7 @@ type dashPage struct {
 	doneBar  *chart
 	doneLbl  *widget.Label
 	addEntry *keyEntry
+	addHint  *widget.Label // what the text typed will add, while it is typed
 
 	// Clock
 	clock                                          fyne.CanvasObject
@@ -74,6 +83,7 @@ type dashPage struct {
 	statGrid  *fyne.Container // the tiles in a row (tileRow)
 	blockRows *fyne.Container
 	next      *widget.Label
+	guard     guardLines // the restrictions and what waits (dashstatus.go)
 }
 
 // Default arrangement: timer and checklist in a 370px column on the right,
@@ -112,13 +122,13 @@ func newDashPage(u *UI) *dashPage {
 	// Panels the bottom docks show and hide (like the reference app): the
 	// clock, sounds and music on the left, the rest on the right.
 	p.panels = []*dockPanel{
-		{key: "tasks", icon: iconTasksDock, on: true},
-		{key: "timer", icon: iconTomato, on: true},
-		{key: "today", icon: theme.CalendarIcon(), on: true},
-		{key: "notes", icon: theme.DocumentCreateIcon(), on: false},
-		{key: "clock", icon: iconBreak, on: true, left: true},
-		{key: "sounds", icon: iconSoundsDock, on: false, left: true},
-		{key: "music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
+		{key: "tasks", name: "Tasks", icon: iconTasksDock, on: true},
+		{key: "timer", name: "Timer", icon: iconTomato, on: true},
+		{key: "today", name: "Today", icon: theme.CalendarIcon(), on: true},
+		{key: "notes", name: "Notes", icon: theme.DocumentCreateIcon(), on: false},
+		{key: "clock", name: "Clock", icon: iconBreak, on: true, left: true},
+		{key: "sounds", name: "Sounds", icon: iconSoundsDock, on: false, left: true},
+		{key: "music", name: "Music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
 	}
 	saved := map[string]bool{}
 	u.svc.LoadPref("dash.panels", &saved)
@@ -131,8 +141,8 @@ func newDashPage(u *UI) *dashPage {
 		if v, ok := saved[dp.key]; ok {
 			dp.on = v
 		}
-		dp.btn = newNavButton(dp.icon, "", func() { p.toggle(dp) })
-		dp.btn.d = 48
+		dp.btn = newNavButton(dp.icon, dp.name, func() { p.toggle(dp) })
+		dp.btn.d, dp.btn.fit = 48, true
 		dp.btn.onHover = func() { p.board.clearHot() }
 		dp.btn.setSelected(dp.on)
 		if !dp.on {
@@ -145,17 +155,17 @@ func newDashPage(u *UI) *dashPage {
 		}
 	}
 
-	// The lock keeps panels from being moved or resized by accident.
-	p.lock = newNavButton(iconUnlock, "", p.toggleLock)
-	p.lock.d = 36
-	p.lock.onHover = func() { p.board.clearHot() }
+	p.showMusicBar()
+	// The dock's other actions are under More: the lock that keeps panels
+	// from being moved or resized by accident, full screen, and putting the
+	// panels back.
 	var locked bool
 	u.svc.LoadPref("dash.locked", &locked)
 	p.setLocked(locked)
-
-	p.full = newNavButton(theme.ViewFullScreenIcon(), "", u.toggleFullScreen)
-	p.full.d = 36
-	p.full.onHover = func() { p.board.clearHot() }
+	p.more = newNavButton(theme.MoreHorizontalIcon(), "More", p.showMore)
+	p.more.d, p.more.fit = 48, true
+	p.more.onHover = func() { p.board.clearHot() }
+	p.buildMore()
 
 	positions := map[string]anchor{}
 	u.svc.LoadPref("dash.layout", &positions)
@@ -168,10 +178,10 @@ func newDashPage(u *UI) *dashPage {
 
 	// A 10px margin to the window edge.
 	p.dockRow = container.New(layout.NewCustomPaddedLayout(dockGap, 0, 0, 0),
-		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(container.NewCenter(p.lock),
-			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 10), dock), container.NewCenter(p.full)),
+		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(
+			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock), container.NewCenter(p.more)),
 			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
-	p.root = container.NewStack(p.board.catcher,
+	p.root = container.New(stackThen{p.placeMore}, p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
 			container.NewBorder(nil, p.dockRow, nil, nil, p.board.obj)))
 	return p
@@ -181,11 +191,12 @@ func newDashPage(u *UI) *dashPage {
 // above the dock row.
 const dashMargin, dockGap = 10, 8
 
-// dockMid is how far the middle of the dock buttons (centred in the dock
-// row) is above the bottom of the page area, on any page: the rail puts
-// Settings level with them.
+// dockMid is how far the middle of the dock buttons' circles (centred in
+// the dock row, their captions under them) is above the bottom of the page
+// area, on any page: the rail puts Settings level with them.
 func (p *dashPage) dockMid() float32 {
-	return dashMargin + (p.dockRow.MinSize().Height-dockGap)/2
+	row := p.dockRow.MinSize().Height - dockGap
+	return dashMargin + row - p.panels[0].btn.circleMid(row)
 }
 
 // dashPlace is where a panel goes until it is dragged somewhere else.
@@ -253,9 +264,7 @@ func (p *dashPage) toggleLock() {
 
 func (p *dashPage) setLocked(on bool) {
 	p.board.setLocked(on)
-	p.lock.setSelected(on)
 	if on {
-		p.lock.icon = iconLock
 		if c := p.u.w.Canvas(); c != nil {
 			for _, it := range p.board.items {
 				if c.Focused() == fyne.Focusable(it.surface) {
@@ -263,10 +272,18 @@ func (p *dashPage) setLocked(on bool) {
 				}
 			}
 		}
-	} else {
-		p.lock.icon = iconUnlock
 	}
-	p.lock.Refresh()
+}
+
+// showMusicBar shows the music player if its dock button is on and there
+// is music: with none, the button opens the song list to add some.
+func (p *dashPage) showMusicBar() {
+	for _, dp := range p.panels {
+		if dp.key == "music" {
+			setVisible(dp.obj, dp.on && !p.u.music.empty())
+			dp.btn.setSelected(dp.on && !p.u.music.empty())
+		}
+	}
 }
 
 // minBoardSize is the room the default arrangement needs: the left and
@@ -309,18 +326,6 @@ func (p *dashPage) minBoardSize() fyne.Size {
 	return fyne.NewSize(w, max(lh, rh))
 }
 
-// showFullScreen shows on the full-screen button whether the window fills
-// the screen; tapping it then goes back to a window.
-func (p *dashPage) showFullScreen(on bool) {
-	p.full.setSelected(on)
-	if on {
-		p.full.icon = theme.ViewRestoreIcon()
-	} else {
-		p.full.icon = theme.ViewFullScreenIcon()
-	}
-	p.full.Refresh()
-}
-
 // resetLayout puts every panel back in its default place.
 func (p *dashPage) resetLayout() {
 	p.board.restore(nil)
@@ -333,6 +338,7 @@ func (p *dashPage) resetLayout() {
 // panel that isn't on the board (the music bar).
 type dockPanel struct {
 	key  string
+	name string // under its button
 	icon fyne.Resource
 	obj  fyne.CanvasObject
 	btn  *navButton
@@ -342,6 +348,10 @@ type dockPanel struct {
 
 // toggle shows or hides a panel and remembers the choice.
 func (p *dashPage) toggle(dp *dockPanel) {
+	if dp.key == "music" && p.u.music.empty() {
+		p.u.showMusicList() // nothing to play yet: add some
+		return
+	}
 	dp.on = !dp.on
 	dp.btn.setSelected(dp.on)
 	if dp.on {
@@ -373,7 +383,8 @@ func (p *dashPage) content() fyne.CanvasObject { return p.root }
 
 // ---------------------------------------------------------------- Pomodoro
 
-// stepper is one "Session / Short break / Long break / Repeat" column.
+// stepper is one "Focus / Short break / Long break / Long break after"
+// column: named as in Settings.
 type stepper struct {
 	value    *canvas.Text
 	up, down *chevButton
@@ -453,10 +464,10 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 
 func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.steppers = []*stepper{
-		p.newStepper("Session", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
+		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
 		p.newStepper("Short break", "min", 1, 1, 60, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }),
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
-		p.newStepper("Repeat", "times", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
+		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
 	}
 	cols := make([]fyne.CanvasObject, len(p.steppers))
 	for i, s := range p.steppers {
@@ -496,6 +507,8 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.controls.Hide()
 
 	p.cycle = newChart(fyne.NewSize(260, 40), nil)
+	p.stepLbl = smallGrey("")
+	p.stepLbl.Alignment = fyne.TextAlignCenter
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
 
@@ -508,7 +521,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	bottom := container.New(maxStack{}, p.startBtn, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
-	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, bottom, p.cycle), nil, nil, top), boardPadTop)
+	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
 }
 
 // topFill puts its first object on top at its height and gives the second
@@ -627,6 +640,18 @@ func cycleDraw(n int, fs focusView) drawFunc {
 	}
 }
 
+// stepName names step i of a cycle of n sessions (see focusView): "focus
+// session 2 of 4", "short break", "long break".
+func stepName(i, n int) string {
+	switch {
+	case i == 2*n-1:
+		return "long break"
+	case i%2 == 1:
+		return "short break"
+	}
+	return fmt.Sprintf("focus session %d of %d", i/2+1, n)
+}
+
 // progressFill is the filled part of a w×h step tile at progress (0–1):
 // as wide as the progress, 2 px inside the tile's outline. While it is
 // narrower than the inner corners' rounding, it is shortened to stay inside
@@ -709,13 +734,38 @@ func cycleState(cycle int, phase, next model.Phase, n int) focusView {
 
 // ---------------------------------------------------------------- Checklist
 
+// previewAdd says what the text typed in Home's field will add, as the
+// Tasks page does: the to-do, its due date, priority and pomodoros.
+func (p *dashPage) previewAdd(s string) {
+	s = strings.TrimSpace(s)
+	shown := p.addHint.Visible()
+	defer func() {
+		if p.addHint.Visible() != shown { // a line more or less under the field
+			p.board.item("tasks").content.Refresh()
+		}
+	}()
+	if s == "" {
+		p.addHint.Hide()
+		return
+	}
+	parsed, err := p.u.svc.QuickAddPreview(s)
+	p.addHint.Importance = widget.LowImportance
+	if err != nil {
+		p.addHint.Importance = widget.DangerImportance
+		p.addHint.SetText(capitalize(err.Error()))
+	} else {
+		p.addHint.SetText(previewText(parsed, p.u.svc.Now()))
+	}
+	p.addHint.Show()
+}
+
 func (p *dashPage) addTask() {
 	text := strings.TrimSpace(p.addEntry.Text)
 	if text == "" {
 		return
 	}
 	if _, err := p.u.svc.QuickAdd(text); err != nil {
-		showErr(p.u.w, err)
+		showErrAt(p.u.w, "Add the task", err)
 		return
 	}
 	p.addEntry.SetText("")
@@ -902,7 +952,7 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	p.next = widget.NewLabel("")
 	p.next.Wrapping = fyne.TextWrapWord
 	p.next.Importance = widget.LowImportance
-	return glassTop(container.NewVBox(p.statGrid, p.blockRows, p.next), boardPadTop)
+	return glassTop(container.NewVBox(p.statGrid, p.blockRows, p.next, p.buildGuard()), boardPadTop)
 }
 
 // ---------------------------------------------------------------- refresh
@@ -930,6 +980,7 @@ func (p *dashPage) refreshToday() {
 	if t, err := svc.Today(); err == nil {
 		p.showToday(t, st)
 	}
+	p.refreshGuard()
 	// The next block, if it starts later today (one on now shows above).
 	p.next.Hide()
 	if sc, w, ok := svc.NextBlock(); ok && dayNumber(w.Start) == dayNumber(svc.Now()) {
@@ -1143,6 +1194,14 @@ func (p *dashPage) tick(now time.Time) {
 			p.flow.barKey = ""
 			p.cycle.setDraw(cycleDraw(n, v))
 		}
+		p.stepLbl.Text = "Next: " + stepName(v.currentStep, n)
+		if fs.Active() {
+			p.stepLbl.Text = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
+		}
+		p.stepLbl.Show()
+		p.stepLbl.Refresh()
+	} else {
+		p.stepLbl.Hide()
 	}
 
 	if fs.Active() {

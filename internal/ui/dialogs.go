@@ -39,6 +39,8 @@ type modal struct {
 	lastErr  error             // what it says
 	content  fyne.CanvasObject // walked for the fields to focus and submit
 	buttons  *fyne.Container
+	top      *fyne.Container // the title row
+	heading  *canvas.Text
 }
 
 // dialogMaxH is the share of the window a dialog may take; taller content
@@ -74,6 +76,7 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	minW := canvas.NewRectangle(color.Transparent)
 	minW.SetMinSize(fyne.NewSize(dialogMinW, 0))
 	top := container.New(layout.NewCustomPaddedLayout(0, dialogGap, 0, 0), heading)
+	m.top, m.heading = top, heading
 	bottom := container.NewVBox(m.errText, container.New(layout.NewCustomPaddedLayout(dialogGap, 0, 0, 0), buttons))
 	// The title, the error and the buttons stay put; the content scrolls
 	// when the window is too short for it.
@@ -208,6 +211,20 @@ func (m *modal) answer(ok bool) {
 	if m.callback != nil {
 		m.callback(ok)
 	}
+}
+
+// headRight puts o at the right end of the title row: an action for the
+// whole dialog (the Music dialog's Add songs).
+func (m *modal) headRight(o fyne.CanvasObject) {
+	m.top.Objects = []fyne.CanvasObject{container.NewBorder(nil, nil, nil, o, m.heading)}
+	m.top.Refresh()
+}
+
+// footLeft puts o at the left end of the buttons' row: a line about the
+// content (the Music dialog's song count) instead of one under it.
+func (m *modal) footLeft(o fyne.CanvasObject) {
+	m.buttons.Objects = append([]fyne.CanvasObject{o}, m.buttons.Objects...)
+	m.buttons.Refresh()
 }
 
 // showError shows why a checked form can't be saved yet, under the form.

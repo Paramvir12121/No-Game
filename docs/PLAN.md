@@ -7,7 +7,7 @@ A Windows productivity app that blocks distracting apps and also gives you a Pom
 
 ## Status
 
-Phases 0–5 are implemented. See the README for features, how to build, and the code layout. Where the build differs from the plan:
+Phases 0–5 are implemented. See the README for how to install and build, and the code layout; the features are explained in the app (Settings → Instructions). Where the build differs from the plan:
 
 - **UI toolkit:** Fyne in place of Wails/React (see above). This removed the Go↔JS bridge and the tray spike, because Fyne has a system tray and notifications built in.
 - **Notifications:** Fyne's built-in notifications in place of a separate toast library. On Windows Fyne shows them through PowerShell; that is acceptable because they are rare and rate-limited per app.

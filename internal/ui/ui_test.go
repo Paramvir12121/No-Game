@@ -304,7 +304,8 @@ func TestDockTogglesPanelsAndRemembers(t *testing.T) {
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
 	d2 := u2.dash
 	for _, p := range d2.panels {
-		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true, "music": true}[p.key]
+		// The music bar waits for music: with none, it doesn't show.
+		want := map[string]bool{"tasks": false, "timer": false, "today": true, "notes": true, "clock": true, "music": false}[p.key]
 		if p.obj.Visible() != want || p.btn.selected != want {
 			t.Errorf("%s visible=%v want %v", p.key, p.obj.Visible(), want)
 		}
@@ -507,8 +508,8 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 		}
 	}
 
-	// Locked: nothing moves, no grips.
-	test.Tap(d.lock)
+	// Locked (More → Lock): nothing moves, no grips.
+	moreAction(t, d, "Lock")
 	before2 := at(d, "today")
 	test.Drag(u.w.Canvas(), grab("today"), 50, 50)
 	test.MoveMouse(u.w.Canvas(), grab("today"))
@@ -520,7 +521,7 @@ func TestDashboardPanelsDragAndRemember(t *testing.T) {
 	if !locked {
 		t.Fatal("the lock should be remembered")
 	}
-	test.Tap(d.lock)
+	moreAction(t, d, "Lock")
 
 	d.resetLayout()
 	if p := at(d, "today"); p != (fyne.Position{}) {
@@ -732,7 +733,7 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	d := u.dash
 	timer := d.board.item("timer")
-	if m := timer.content.MinSize().Height; m > 235 { // with the Pomodoro | Flow tabs on top
+	if m := timer.content.MinSize().Height; m > 252 { // with the Pomodoro | Flow tabs on top, the step named under the cycle
 		t.Fatalf("the Pomodoro panel needs %v px; it should be compact", m)
 	}
 	abs := func(o fyne.CanvasObject) fyne.Position {
@@ -785,9 +786,8 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	// Sounds, clock and music sit at the bottom left; the rest, the lock
-	// and the full-screen button at the bottom right, full screen in the
-	// corner.
+	// Sounds, clock and music sit at the bottom left; the rest at the
+	// bottom right, More (the lock, full screen) in the corner.
 	mid := u.w.Canvas().Size().Width / 2
 	for _, p := range d.panels {
 		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock" || p.key == "music") {
@@ -795,8 +795,8 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 		}
 	}
 	for _, p := range d.panels {
-		if abs(p.btn).X >= abs(d.full).X {
-			t.Errorf("%s button is right of the full-screen button", p.key)
+		if abs(p.btn).X >= abs(d.more).X {
+			t.Errorf("%s button is right of More", p.key)
 		}
 	}
 	clockX, soundsX := float32(0), float32(0)
@@ -811,21 +811,22 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	if clockX >= soundsX {
 		t.Error("the clock button comes first, then sounds")
 	}
-	if abs(d.lock).X < mid {
-		t.Error("the lock stays on the right")
+	if abs(d.more).X < mid {
+		t.Error("More stays on the right")
 	}
 
-	// The button, F11 and Esc switch full screen; the choice is remembered.
-	test.Tap(d.full)
-	if !u.w.FullScreen() || !d.full.selected {
-		t.Fatal("the button goes full screen")
+	// More, F11 and Esc switch full screen; the choice is remembered, and
+	// More's button for it is filled.
+	moreAction(t, d, "Full screen")
+	if !u.w.FullScreen() || !moreItem(t, d, "Full screen").selected {
+		t.Fatal("More goes full screen")
 	}
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
-	if !u2.w.FullScreen() || !u2.dash.full.selected {
+	if !u2.w.FullScreen() {
 		t.Fatal("full screen is remembered")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
-	if u.w.FullScreen() || d.full.selected {
+	if u.w.FullScreen() || moreItem(t, d, "Full screen").selected {
 		t.Fatal("Esc leaves full screen")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
@@ -891,7 +892,7 @@ func TestTouchingPanelsMoveTogether(t *testing.T) {
 }
 
 // Every page but Home has margins and a header drawn on the backdrop (no
-// frosted panel), and no footer.
+// frosted panel), and no footer. Settings' margins on the sides are wider.
 func TestPagesHaveMarginAndHeader(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -902,16 +903,21 @@ func TestPagesHaveMarginAndHeader(t *testing.T) {
 	for i, pg := range u.pages[1:] {
 		u.showPage(i + 1)
 		frame := pg.content()
+		at, size := abs(frame), frame.Size()
+		left, right := float32(pageMarginLeft), float32(pageMarginSide)
+		if frame == u.settings.root {
+			frame = frame.(*fyne.Container).Objects[0]
+			left, right = left+settingsMargin, right+settingsMargin
+		}
 		border := frame.(*fyne.Container).Objects[0].(*fyne.Container)
 		body, head := border.Objects[0], border.Objects[1]
-		at, size := abs(frame), frame.Size()
-		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+pageMarginLeft || p.X+head.Size().Width != at.X+size.Width-pageMarginSide {
+		if p := abs(head); p.Y != at.Y+pageMarginTop || p.X != at.X+left || p.X+head.Size().Width != at.X+size.Width-right {
 			t.Errorf("page %d: header at %v, size %v", i+1, p, head.Size())
 		}
 		if blurs := deepFind[*canvas.Blur](head); len(blurs) != 0 {
 			t.Errorf("page %d: the header has a frosted background", i+1)
 		}
-		if p := abs(body); p.X != at.X+pageMarginLeft || p.X+body.Size().Width != at.X+size.Width-pageMarginSide ||
+		if p := abs(body); p.X != at.X+left || p.X+body.Size().Width != at.X+size.Width-right ||
 			p.Y+body.Size().Height != at.Y+size.Height-pageMarginBottom {
 			t.Errorf("page %d: body at %v, size %v", i+1, p, body.Size())
 		}
@@ -929,7 +935,7 @@ func TestSettingsScrollBarHasAGutter(t *testing.T) {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
 	frame := u.settings.content()
-	right := abs(frame).X + frame.Size().Width
+	right := abs(frame).X + frame.Size().Width - settingsMargin // inside Settings' wider margin
 	scroll := deepFind[*container.Scroll](frame)[0]
 	cards := scroll.Content.(*fyne.Container).Objects[0]
 	if r := abs(scroll).X + scroll.Size().Width; r != right-pageMarginSide+scrollGap {
@@ -1236,7 +1242,7 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 		t.Fatalf("Settings: a %v circle with caption %q", set.d, set.label)
 	}
 	mid := func(b *navButton) float32 {
-		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + 2 + b.d/2 // the circle's middle
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + b.circleMid(b.Size().Height) // the circle's middle
 	}
 	for _, h := range []float32{800, 560} {
 		u.w.Resize(fyne.NewSize(1200, h))
@@ -1277,4 +1283,33 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	if got, want := mid(set), area-u.dash.dockMid(); got != want {
 		t.Fatalf("on Settings: middle at %v, want %v", got, want)
 	}
+}
+
+// moreItem is the button of the dock's More column labelled label, as
+// the column would show it now.
+func moreItem(t *testing.T, d *dashPage, label string) *navButton {
+	t.Helper()
+	d.syncMore()
+	for _, b := range d.moreBtns {
+		if b.label == label {
+			return b
+		}
+	}
+	t.Fatalf("More has no %q", label)
+	return nil
+}
+
+// moreAction opens the dock's More, taps label in its column, which stays
+// open, and closes it.
+func moreAction(t *testing.T, d *dashPage, label string) {
+	t.Helper()
+	test.Tap(d.more)
+	if !d.moreOpen {
+		t.Fatal("More opens no column")
+	}
+	test.Tap(moreItem(t, d, label))
+	if !d.moreOpen {
+		t.Fatalf("%q closes More's column", label)
+	}
+	test.Tap(d.more)
 }

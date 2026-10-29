@@ -313,19 +313,19 @@ func ReadBackup(p string) (BackupInfo, error) {
 // as they are now (see keepProtection).
 func (s *Service) CanRestore(token string) error {
 	if s.strictProtected() {
-		return ErrStrict
+		return s.strictErr(anyStrict)
 	}
 	return s.proof(token, ActRestore)
 }
 
 // protectionKeys are the settings a restore keeps as they are now: an old
-// backup can't take the password away or loosen the protection, blocking's
-// limits or what keeps No-Game running. The level comes first: it sets
-// some of the others.
+// backup can't take the password away or loosen the protection, the
+// timer's restriction, blocking's limits or what keeps No-Game running.
+// The level comes first: it sets some of the others.
 var protectionKeys = []string{"protection_level", "wait_sec", "password", "require_password", "allow_overrides", "max_override_min",
 	"daily_override_budget", "protect_lead_min", "cool_off_min", "strict_cool_off_min", "limits_next_day",
 	"challenge_len", "challenge_max_len", "require_reason", "reason_min_words", "clock_guard",
-	"autostart", "watchdog", "poll_seconds"}
+	"autostart", "watchdog", "poll_seconds", "timer_level", "timer_wait_sec"}
 
 // keepProtection reads the protection of the database at p (its settings,
 // the unlocks so far, today's pauses and skips, and the clock guard's

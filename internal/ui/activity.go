@@ -49,15 +49,13 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	idleHelp := widget.NewLabel("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
-	idleHelp.Wrapping = fyne.TextWrapWord
-	idleHelp.Importance = widget.LowImportance
+	idleHelp := p.help("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
 	p.idleErr = widget.NewLabel("")
 	p.idleErr.Importance = widget.DangerImportance
 	p.idleErr.Hide()
 	fi := widget.NewFormItem
 	return container.NewVBox(
-		activityForm(fi("", p.track), fi("Idle after (min)", container.NewVBox(p.idle, p.idleErr)), fi("", idleHelp)),
+		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes (1–60)"), p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
 		caption("The category is used in Stats. The bin deletes an app's recorded time."),
 		p.apps,
@@ -80,7 +78,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	addNever := func() {
 		d, err := policy.NormalizeDomain(p.neverEntry.Text)
 		if err != nil {
-			showErr(u.w, err)
+			showErrAt(u.w, "Add the website", err)
 			return
 		}
 		for _, x := range p.never {
@@ -96,11 +94,9 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	p.neverEntry.OnSubmitted = func(string) { addNever() }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
 
-	siteHelp := widget.NewLabel("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
+	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
 		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
 		"no site is recorded.")
-	siteHelp.Wrapping = fyne.TextWrapWord
-	siteHelp.Importance = widget.LowImportance
 	check := widget.NewButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
@@ -246,7 +242,7 @@ func (p *settingsPage) renderUsage() {
 	u := p.u
 	apps, sites, err := u.svc.RecordedUsage()
 	if err != nil {
-		showErr(u.w, err)
+		showErrAt(u.w, "Show the recorded time", err)
 	}
 	cats := map[string]model.Category{}
 	if known, err := u.svc.Apps(); err == nil {

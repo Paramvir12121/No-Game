@@ -57,7 +57,7 @@ func TestTimerButtonsDontBypassThePassword(t *testing.T) {
 			t.Fatalf("%s without the password must leave the session running", name)
 		}
 	}
-	if err := e.s.FocusStop("phone", e.unlockFor(t, ActStopFocus)); err != nil || e.s.Focus().Active() {
+	if err := e.s.FocusStop("phone", e.unlockFor(t, ActStopSession)); err != nil || e.s.Focus().Active() {
 		t.Fatalf("stop with the password: %v", err)
 	}
 

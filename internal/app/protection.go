@@ -42,17 +42,25 @@ type Action string
 const (
 	ActPause      Action = "pause"      // Pause blocking
 	ActSkip       Action = "skip"       // skip a block today
-	ActStopFocus  Action = "stop_focus" // stop or skip a focus phase, or Focus now
+	ActStopFocus  Action = "stop_focus" // stop Focus now (or, recorded before, a focus phase)
 	ActChange     Action = "change"     // weaken a block, a list or focus blocking
 	ActProtection Action = "protection" // loosen the protection settings
 	ActQuit       Action = "quit"
 	ActRestore    Action = "restore" // replace the data: a backup, an import
+	// The timer's (see TimerAction).
+	ActStopSession Action = "stop_session" // stop or skip a Pomodoro or Flow focus session
+	ActLoosenTimer Action = "loosen_timer" // loosen the timer's settings, or its restriction
 )
 
 // actionWeight scales the characters to type: a bigger step, more.
 var actionWeight = map[Action]float64{
 	ActPause: 1, ActSkip: 1.5, ActStopFocus: 1, ActChange: 1.5, ActProtection: 2, ActQuit: 2, ActRestore: 2,
+	ActStopSession: 1, ActLoosenTimer: 1.5,
 }
+
+// TimerAction reports whether a is the timer's, which its restriction
+// (Settings.TimerLevel) asks for; the others are blocking's.
+func TimerAction(a Action) bool { return a == ActStopSession || a == ActLoosenTimer }
 
 // ActionLabel says what an action does, for people.
 func ActionLabel(a Action) string {
@@ -62,7 +70,11 @@ func ActionLabel(a Action) string {
 	case ActSkip:
 		return "Skip a block today"
 	case ActStopFocus:
-		return "Stop focusing"
+		return "Stop Focus now"
+	case ActStopSession:
+		return "Stop a focus session"
+	case ActLoosenTimer:
+		return "Loosen the timer"
 	case ActChange:
 		return "Weaken blocking"
 	case ActProtection:
@@ -126,7 +138,9 @@ type Challenge struct {
 	Reason      bool   // a reason is asked for
 	MinWords    int
 	LockedUntil time.Time // wrong passwords: no unlocking until then
-	Today       int       // unlocks so far today (the set grows with them)
+	Today       int       // unlocks so far today of this restriction (the set grows with them)
+	Timer       bool      // the timer's restriction asks it (else blocking's)
+	Level       string    // the restriction's level
 	// Wait is the countdown before the unlock can be confirmed, over at
 	// Ready (the service's clock); 0 when there is none.
 	Wait  time.Duration
@@ -165,10 +179,82 @@ type token struct {
 // passwordAsked reports whether unlocking asks for the password.
 func passwordAsked(st model.Settings) bool { return st.RequirePassword && st.Password != "" }
 
-// frictionOn reports whether loosening needs an unlock at all.
-func frictionOn(st model.Settings) bool {
-	return st.ChallengeLen > 0 || st.RequireReason || passwordAsked(st) || st.UnlockWait() > 0
+// restriction is what an unlock asks for: blocking's (ProtectionLevel and
+// its settings) or the timer's (TimerLevel: a countdown, or characters
+// to type, never the password).
+type restriction struct {
+	timer           bool
+	level           string
+	wait            time.Duration
+	chars, maxChars int // characters to type at first, and at most; 0: none
+	password        bool
+	reason          bool
+	words           int
 }
+
+func blockingRestriction(st model.Settings) restriction {
+	return restriction{level: st.ProtectionLevel, wait: st.UnlockWait(), chars: st.ChallengeLen, maxChars: st.ChallengeMaxLen,
+		password: passwordAsked(st), reason: st.RequireReason, words: st.ReasonMinWords}
+}
+
+func timerRestriction(st model.Settings) restriction {
+	r := restriction{timer: true, level: st.TimerLevel, wait: st.TimerUnlockWait()}
+	if st.TimerLevel == model.LevelStrict {
+		r.chars, r.maxChars = model.TimerChallengeLen, model.TimerChallengeMaxLen
+	}
+	return r
+}
+
+// on reports whether the restriction asks anything.
+func (r restriction) on() bool { return r.chars > 0 || r.reason || r.password || r.wait > 0 }
+
+// stronger reports whether r asks more than o: characters to type over a
+// countdown over the password alone; then the longer countdown, the more
+// characters, the password too.
+func (r restriction) stronger(o restriction) bool {
+	class := func(x restriction) int {
+		switch {
+		case x.chars > 0:
+			return 3
+		case x.wait > 0:
+			return 2
+		case x.password || x.reason:
+			return 1
+		}
+		return 0
+	}
+	if a, b := class(r), class(o); a != b {
+		return a > b
+	}
+	if r.wait != o.wait {
+		return r.wait > o.wait
+	}
+	if r.chars != o.chars {
+		return r.chars > o.chars
+	}
+	return r.password && !o.password
+}
+
+// restrictionFor is the restriction an unlock for a asks: the timer's for
+// its actions, blocking's for the others. Stopping or skipping a focus
+// session that blocks asks blocking's when that is the stronger (or the
+// timer's restriction would be a way round blocking); a break that blocks
+// asks blocking's.
+func (s *Service) restrictionFor(a Action) restriction {
+	st := s.Settings()
+	b := blockingRestriction(st)
+	if !TimerAction(a) {
+		return b
+	}
+	t := timerRestriction(st)
+	if a == ActStopSession && (s.focusBlocking() || s.flowBreakOfBlocking()) && (!s.inFocus() || !t.stronger(b)) {
+		return b
+	}
+	return t
+}
+
+// frictionOn reports whether loosening blocking needs an unlock at all.
+func frictionOn(st model.Settings) bool { return blockingRestriction(st).on() }
 
 // FrictionOn reports whether loosening blocking needs an unlock.
 func (s *Service) FrictionOn() bool { return frictionOn(s.Settings()) }
@@ -182,16 +268,16 @@ func (s *Service) NewChallenge(a Action) Challenge { return s.challenge(a, true)
 func (s *Service) NewSet(a Action) Challenge { return s.challenge(a, false) }
 
 func (s *Service) challenge(a Action, restart bool) Challenge {
-	st := s.Settings()
-	n := s.unlocksToday()
-	c := Challenge{Action: a, Password: passwordAsked(st), Reason: st.RequireReason, MinWords: st.ReasonMinWords, Today: n}
-	if st.ChallengeLen > 0 {
+	r := s.restrictionFor(a)
+	n := s.unlocksToday(r.timer)
+	c := Challenge{Action: a, Password: r.password, Reason: r.reason, MinWords: r.words, Today: n, Timer: r.timer, Level: r.level}
+	if r.chars > 0 {
 		w := actionWeight[a]
 		if w == 0 {
 			w = 1
 		}
-		l := int(math.Round(float64(st.ChallengeLen) * w * (1 + 0.5*float64(n))))
-		c.Text = randomSet(min(max(l, st.ChallengeLen), max(st.ChallengeMaxLen, st.ChallengeLen)))
+		l := int(math.Round(float64(r.chars) * w * (1 + 0.5*float64(n))))
+		c.Text = randomSet(min(max(l, r.chars), max(r.maxChars, r.chars)))
 	}
 	u := &s.unlock
 	u.mu.Lock()
@@ -199,7 +285,7 @@ func (s *Service) challenge(a Action, restart bool) Challenge {
 		u.started = s.now()
 	}
 	u.text, u.action = c.Text, a
-	if c.Wait = st.UnlockWait(); c.Wait > 0 {
+	if c.Wait = r.wait; c.Wait > 0 {
 		c.Ready = u.started.Add(c.Wait)
 	}
 	c.LockedUntil = u.locked
@@ -226,7 +312,7 @@ func randomSet(n int) string {
 // for a couple of minutes. The unlock is recorded, labelled label, with
 // the reason.
 func (s *Service) Unlock(a Action, label, typed, password, reason string) (string, error) {
-	st := s.Settings()
+	st, r := s.Settings(), s.restrictionFor(a)
 	now := s.now()
 	u := &s.unlock
 	u.mu.Lock()
@@ -237,7 +323,7 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 	}
 	text, action, started := u.text, u.action, u.started
 	u.mu.Unlock()
-	if w := st.UnlockWait(); w > 0 {
+	if w := r.wait; w > 0 {
 		if action != a || started.IsZero() { // no countdown for a yet
 			return "", &WaitError{Until: s.NewChallenge(a).Ready}
 		}
@@ -245,11 +331,11 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 			return "", &WaitError{Until: ready}
 		}
 	}
-	if st.ChallengeLen > 0 && (action != a || text == "" || strings.Join(strings.Fields(typed), "") != text) {
+	if r.chars > 0 && (action != a || text == "" || strings.Join(strings.Fields(typed), "") != text) {
 		s.NewSet(a)
 		return "", ErrMistyped
 	}
-	if passwordAsked(st) && password != st.Password {
+	if r.password && password != st.Password {
 		u.mu.Lock()
 		if now.Sub(u.lastFail) > time.Hour {
 			u.fails = 0
@@ -266,8 +352,8 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 		return "", ErrPassword
 	}
 	reason = strings.TrimSpace(reason)
-	if st.RequireReason && len(strings.Fields(reason)) < st.ReasonMinWords {
-		return "", &ReasonError{MinWords: st.ReasonMinWords}
+	if r.reason && len(strings.Fields(reason)) < r.words {
+		return "", &ReasonError{MinWords: r.words}
 	}
 	tok := make([]byte, 16)
 	rand.Read(tok)
@@ -287,17 +373,21 @@ func (s *Service) Unlock(a Action, label, typed, password, reason string) (strin
 	if label == "" {
 		label = ActionLabel(a)
 	}
-	if _, err := s.st.AddUnlock(model.Unlock{At: now, Action: string(a), Label: label, Reason: reason}); err != nil {
+	rec := a
+	if a == ActStopSession && !r.timer {
+		rec = ActStopFocus // blocking's restriction was asked: one of its unlocks
+	}
+	if _, err := s.st.AddUnlock(model.Unlock{At: now, Action: string(rec), Label: label, Reason: reason}); err != nil {
 		s.log.Error("record unlock", "err", err)
 	}
 	s.emit(Event{Kind: EvUnlocks})
 	return id, nil
 }
 
-// proof lets action a go ahead: with no friction set up, or with a token
-// from Unlock for a that hasn't run out.
+// proof lets action a go ahead: with its restriction asking nothing, or
+// with a token from Unlock for a that hasn't run out.
 func (s *Service) proof(tok string, a Action) error {
-	if !s.FrictionOn() {
+	if !s.restrictionFor(a).on() {
 		return nil
 	}
 	if tok != "" {
@@ -312,14 +402,22 @@ func (s *Service) proof(tok string, a Action) error {
 	return &NeedUnlock{Action: a}
 }
 
-// unlocksToday counts the unlocks since midnight.
-func (s *Service) unlocksToday() int {
+// unlocksToday counts the unlocks since midnight, the timer's or
+// blocking's (by the restriction asked): one doesn't make the other's set
+// longer.
+func (s *Service) unlocksToday(timer bool) int {
 	us, err := s.st.UnlocksSince(stats.StartOfDay(s.now()))
 	if err != nil {
 		s.log.Error("unlocks", "err", err)
 		return 0
 	}
-	return len(us)
+	n := 0
+	for _, u := range us {
+		if TimerAction(Action(u.Action)) == timer {
+			n++
+		}
+	}
+	return n
 }
 
 // Unlocks returns the unlocks since from, newest first.
@@ -327,14 +425,17 @@ func (s *Service) Unlocks(from time.Time) ([]model.Unlock, error) { return s.st.
 
 // ---------------------------------------------------------------- the level
 
-// ErrNeedPassword: Strict asks for the password, so it needs one set.
-var ErrNeedPassword = errors.New("Strict asks for the password, so one has to be set")
+// ErrNeedPassword: Password only and Strict ask for the password, so they
+// need one set.
+var ErrNeedPassword = errors.New("this restriction asks for the password, so one has to be set")
 
 // LevelLabel names a level, for people.
 func LevelLabel(l string) string {
 	switch l {
 	case model.LevelNone:
 		return "No restriction"
+	case model.LevelPassword:
+		return "Password only"
 	case model.LevelWait:
 		return "Wait"
 	case model.LevelStrict:
@@ -343,8 +444,35 @@ func LevelLabel(l string) string {
 	return "Custom"
 }
 
-// levelRank orders the levels set by the slider: higher is harder.
-var levelRank = map[string]int{model.LevelNone: 0, model.LevelWait: 1, model.LevelStrict: 2}
+// levelRank orders blocking's levels set by the slider: higher is harder.
+var levelRank = map[string]int{model.LevelPassword: 0, model.LevelWait: 1, model.LevelStrict: 2}
+
+// timerRank orders the timer's levels.
+var timerRank = map[string]int{model.LevelNone: 0, model.LevelWait: 1, model.LevelStrict: 2}
+
+// timerLoosened reports whether st loosens the timer old has: a lower
+// level or a shorter countdown; or the timer itself looser: shorter focus
+// or longer breaks (Pomodoro's and Flow's), the long break sooner, Flow's
+// break time earned faster, sooner or kept longer, or away time counted
+// longer as focus.
+func timerLoosened(old, st model.Settings) bool {
+	if timerRank[st.TimerLevel] < timerRank[old.TimerLevel] ||
+		st.TimerLevel == old.TimerLevel && st.TimerUnlockWait() < old.TimerUnlockWait() {
+		return true
+	}
+	away := func(m int) int { // never paused counts all away time as focus
+		if m == 0 {
+			return math.MaxInt
+		}
+		return m
+	}
+	return st.FocusMin < old.FocusMin || st.ShortBreakMin > old.ShortBreakMin || st.LongBreakMin > old.LongBreakMin ||
+		st.LongBreakEvery < old.LongBreakEvery ||
+		st.FlowMaxFocusMin < old.FlowMaxFocusMin || st.FlowMaxBreakMin > old.FlowMaxBreakMin ||
+		st.FlowEarnEveryMin < old.FlowEarnEveryMin || st.FlowMinFocusMin < old.FlowMinFocusMin ||
+		st.FlowLongBreakMin > old.FlowLongBreakMin || st.FlowLongAfterMin < old.FlowLongAfterMin ||
+		st.FlowKeepHours > old.FlowKeepHours || away(st.FlowAwayMin) > away(old.FlowAwayMin)
+}
 
 // restrictionLoosened reports whether st loosens the restriction old has:
 // a lower level, or one of its settings made looser (the countdown, asking
@@ -437,17 +565,18 @@ func keyLooser(k string, old, st model.Settings) bool {
 	return false
 }
 
-// ProtectionCost is what saving the restriction st has would take now:
-// it is made at once, after the unlock if one is needed.
+// ProtectionCost is what saving the restrictions st has (blocking's, the
+// timer's) would take now: it is made at once, after the unlock if one is
+// needed.
 type ProtectionCost struct {
 	Looser bool  // it loosens the restriction (and the unlock is asked for, if any)
 	Unlock bool  // an unlock first (of the restriction there is now)
 	Err    error // it can't be made now (ErrStrict, ErrNeedPassword)
 }
 
-// CostOf says what saving st would take, as far as the restriction goes
-// (the level, its countdown and settings, asking for the password), so
-// the UI can say so before it is asked for.
+// CostOf says what saving st would take, as far as the restrictions go
+// (a level, its countdown and settings, asking for the password, the
+// timer's settings), so the UI can say so before it is asked for.
 func (s *Service) CostOf(st model.Settings) ProtectionCost {
 	old := s.Settings()
 	if old.Password == "" && st.Password != "" {
@@ -457,20 +586,34 @@ func (s *Service) CostOf(st model.Settings) ProtectionCost {
 	if err := needPassword(old, st); err != nil {
 		return ProtectionCost{Err: err}
 	}
-	if !restrictionLoosened(old, st) {
+	blocking, timer := restrictionLoosened(old, st), timerLoosened(old, st)
+	if !blocking && !timer {
 		return ProtectionCost{}
 	}
-	if s.strictProtected() {
+	if blocking && s.strictProtected() {
 		return ProtectionCost{Looser: true, Err: ErrStrict}
 	}
-	return ProtectionCost{Looser: true, Unlock: frictionOn(old)}
+	return ProtectionCost{Looser: true, Unlock: unlockFor(old, blocking, timer).on()}
 }
 
-// needPassword refuses Strict with no password: going to it, or taking
-// the password away at it.
+// unlockFor is the restriction a save loosening blocking's or the timer's
+// restriction (or both: the stronger) asks, with old in force.
+func unlockFor(old model.Settings, blocking, timer bool) restriction {
+	b, t := blockingRestriction(old), timerRestriction(old)
+	if timer && (!blocking || t.stronger(b)) {
+		return t
+	}
+	return b
+}
+
+// needsPassword reports whether blocking's level l asks for the password.
+func needsPassword(l string) bool { return l == model.LevelPassword || l == model.LevelStrict }
+
+// needPassword refuses Password only or Strict with no password: going to
+// one, or taking the password away at one.
 func needPassword(old, st model.Settings) error {
-	if st.ProtectionLevel == model.LevelStrict && st.Password == "" &&
-		(old.ProtectionLevel != model.LevelStrict || old.Password != "") {
+	if needsPassword(st.ProtectionLevel) && st.Password == "" &&
+		(!needsPassword(old.ProtectionLevel) || old.Password != "") {
 		return ErrNeedPassword
 	}
 	return nil
@@ -570,7 +713,7 @@ func (s *Service) coolOff(strict bool) time.Duration {
 var ErrQueued = errors.New("the change waits before it takes effect")
 
 // Queued is returned for a change that waits: it takes effect at Due
-// unless cancelled first (Settings → Protection).
+// unless cancelled first (Settings → Blocking → Protection).
 type Queued struct {
 	Label string
 	Due   time.Time
@@ -583,7 +726,7 @@ func (e *Queued) Error() string {
 	if e.More > 0 {
 		s += fmt.Sprintf(" (and %d more)", e.More)
 	}
-	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Protection until then", s, dueText(e.Due, e.At))
+	return fmt.Sprintf("%s: takes effect %s. You can cancel it in Settings → Blocking → Protection until then", s, dueText(e.Due, e.At))
 }
 func (e *Queued) Is(target error) bool { return target == ErrQueued }
 
