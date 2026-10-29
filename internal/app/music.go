@@ -82,11 +82,18 @@ func IsAudioFile(name string) bool {
 
 // MusicImport is what ImportMusic did.
 type MusicImport struct {
-	Added     []model.MusicTrack
-	Already   int      // songs already in the library
-	Problems  []string // one line per file that wasn't added
-	Songs     []int64  // the songs of the files given (not in folders), added or already there
-	Playlists []string // the playlists the folders given went into
+	Added    []model.MusicTrack
+	Already  int           // songs already in the library
+	Problems []string      // one line per file that wasn't added
+	Songs    []int64       // the songs of the files given (not in folders), added or already there
+	Folders  []MusicFolder // the folders given, with their songs
+}
+
+// MusicFolder is a folder of music added: the name its playlist would
+// have, and its songs (added or already there), in order.
+type MusicFolder struct {
+	Name  string
+	Songs []int64
 }
 
 // MusicDir is where the library's songs and covers are kept.
@@ -217,8 +224,8 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 			lastEmit = time.Now()
 		}
 	}
-	// The files' songs go back to the caller; each folder's go into a
-	// playlist named after it.
+	// The songs of the files, and of each folder, go back to the caller,
+	// to put in playlists as asked.
 	group := func(folder int) []int64 {
 		var ids []int64
 		seen := map[int64]bool{}
@@ -232,21 +239,12 @@ func (s *Service) ImportMusic(paths []string, progress func(done, total int)) Mu
 	}
 	res.Songs = group(-1)
 	for pi, p := range paths {
-		ids := group(pi)
-		if len(ids) == 0 {
-			continue
-		}
-		name, err := s.folderPlaylist(folderName(p), ids)
-		if err != nil {
-			res.Problems = append(res.Problems, filepath.Base(p)+": no playlist made: "+err.Error())
-		} else if !slices.Contains(res.Playlists, name) {
-			res.Playlists = append(res.Playlists, name)
+		if ids := group(pi); len(ids) > 0 {
+			res.Folders = append(res.Folders, MusicFolder{Name: MusicFolderName(p), Songs: ids})
 		}
 	}
 	if len(res.Added) > 0 {
 		s.log.Info("music added", "songs", len(res.Added), "already", res.Already, "problems", len(res.Problems))
-	}
-	if len(res.Added) > 0 || len(res.Playlists) > 0 {
 		s.emit(Event{Kind: EvMusic})
 	}
 	return res

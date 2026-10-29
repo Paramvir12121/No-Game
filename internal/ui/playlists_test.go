@@ -262,11 +262,12 @@ func TestMusicDialogPlaylistActions(t *testing.T) {
 		t.Fatal("deleted: All songs shown, the songs kept")
 	}
 
-	// A folder added becomes a playlist, shown.
+	// A folder added as a new playlist: it is shown.
 	dir := filepath.Join(t.TempDir(), "Lo-fi")
 	os.Mkdir(dir, 0o755)
 	writeTestTone(t, filepath.Join(dir, "four.wav"), 520)
 	u.importMusic([]string{dir}, 0)
+	folderAnswer(t, u, "A new playlist, “Lo-fi”", "Add")
 	p, ok := u.music.playlist(l.view)
 	if !ok || p.Name != "Lo-fi" || len(p.Tracks) != 1 {
 		t.Fatalf("the folder's playlist shown: %+v", p)
@@ -278,5 +279,102 @@ func TestMusicDialogPlaylistActions(t *testing.T) {
 	refresh()
 	if p, _ := u.music.playlist(l.view); len(p.Tracks) != 2 {
 		t.Fatalf("added while Lo-fi is open: %v", p.Tracks)
+	}
+}
+
+// folderAnswer picks choice in the question asked for folders being
+// added, and taps button.
+func folderAnswer(t *testing.T, u *UI, choice, button string) {
+	t.Helper()
+	radios := deepFind[*widget.RadioGroup](u.w.Canvas().Overlays().Top())
+	if len(radios) != 1 || !slices.Contains(radios[0].Options, choice) {
+		t.Fatalf("no %q to pick", choice)
+	}
+	radios[0].SetSelected(choice)
+	test.Tap(dialogButton(t, u, button))
+}
+
+// Adding folders asks where their songs go besides All songs: a new
+// playlist named after each, the current playlist (the one open in Music,
+// else the one playing) or nowhere else. The last answer is offered first;
+// Cancel adds nothing.
+func TestMusicFolderAsksWhere(t *testing.T) {
+	u, _ := musicUI(t)
+	_, mix := threeSongs(t, u)
+	c := u.music
+	folder := func(name string, freq float64) string {
+		dir := filepath.Join(t.TempDir(), name)
+		os.Mkdir(dir, 0o755)
+		writeTestTone(t, filepath.Join(dir, name+".wav"), freq)
+		return dir
+	}
+	options := func() []string {
+		t.Helper()
+		radios := deepFind[*widget.RadioGroup](u.w.Canvas().Overlays().Top())
+		if len(radios) != 1 {
+			t.Fatal("no question asked")
+		}
+		return append(radios[0].Options, "selected: "+radios[0].Selected)
+	}
+	names := func() (out []string) {
+		for _, p := range u.svc.MusicPlaylists() {
+			out = append(out, p.Name)
+		}
+		slices.Sort(out)
+		return out
+	}
+
+	// Mix open in Music: it is the current playlist.
+	u.showMusicList()
+	u.songList.showView(mix)
+	u.importMusic([]string{folder("Lo-fi", 500)}, 0)
+	if got := strings.Join(options(), " | "); got != "A new playlist, “Lo-fi” | The current playlist, “Mix” | All songs only | selected: A new playlist, “Lo-fi”" {
+		t.Fatalf("asked: %s", got)
+	}
+	folderAnswer(t, u, "The current playlist, “Mix”", "Add")
+	if p, _ := c.playlist(mix); len(p.Tracks) != 3 || !slices.Equal(names(), []string{"Mix"}) {
+		t.Fatalf("into Mix: %v, playlists %v", p.Tracks, names())
+	}
+	if u.toast.noteMsg.Text != "Added 1 song · in the playlist “Mix”" {
+		t.Fatalf("notice %q", u.toast.noteMsg.Text)
+	}
+
+	// The last answer comes first; All songs only makes no playlist.
+	u.importMusic([]string{folder("Rainy", 540)}, 0)
+	if got := options(); got[len(got)-1] != "selected: The current playlist, “Mix”" {
+		t.Fatalf("the last answer first: %v", got)
+	}
+	folderAnswer(t, u, "All songs only", "Add")
+	if p, _ := c.playlist(mix); len(c.tracks()) != 5 || len(p.Tracks) != 3 || len(names()) != 1 {
+		t.Fatalf("All songs only: %d songs, Mix %v, playlists %v", len(c.tracks()), p.Tracks, names())
+	}
+	if u.toast.noteMsg.Text != "Added 1 song" {
+		t.Fatalf("notice %q", u.toast.noteMsg.Text)
+	}
+
+	// Cancel adds nothing.
+	u.importMusic([]string{folder("Night", 580)}, 0)
+	test.Tap(dialogButton(t, u, "Cancel"))
+	if len(c.tracks()) != 5 {
+		t.Fatal("cancelled: nothing added")
+	}
+
+	// Music closed, All songs playing: no current playlist. Two folders,
+	// each its own playlist; a folder named as a playlist is goes in it.
+	closeDialogs(u)
+	u.songList, c.listChanged = nil, nil
+	c.setSource(srcAll)
+	u.importMusic([]string{folder("Dawn", 620), folder("Dusk", 660)}, 0)
+	if got := strings.Join(options(), " | "); got != "A new playlist for each folder, named after it | All songs only | selected: All songs only" {
+		t.Fatalf("asked: %s", got)
+	}
+	folderAnswer(t, u, "A new playlist for each folder, named after it", "Add")
+	if !slices.Equal(names(), []string{"Dawn", "Dusk", "Mix"}) || u.toast.noteMsg.Text != "Added 2 songs · in 2 playlists" {
+		t.Fatalf("a playlist each: %v, %q", names(), u.toast.noteMsg.Text)
+	}
+	u.importMusic([]string{folder("Mix", 700)}, 0)
+	folderAnswer(t, u, "The playlist “Mix” (named after the folder)", "Add")
+	if p, _ := c.playlist(mix); len(p.Tracks) != 4 || len(names()) != 3 {
+		t.Fatalf("into the playlist named as the folder: %v, %v", p.Tracks, names())
 	}
 }

@@ -325,7 +325,8 @@ func TestImportMusicNamesOpusAndFLAC(t *testing.T) {
 	}
 }
 
-// A folder of music added becomes a playlist named after it, in its order;
+// A folder of music added comes back with its songs, in order, under the
+// name its playlist would have; FolderPlaylist makes that playlist, and
 // added again it gets the new songs only. The songs of the files given
 // come back for the caller. Names are tidied, and refused empty, too long
 // or taken.
@@ -337,11 +338,19 @@ func TestMusicPlaylistsFromFolders(t *testing.T) {
 	copyTestSong(t, "tone-22k-mono.ogg", folder, "2.ogg")
 	loose := copyTestSong(t, "tone-48k-mono.mp3", src, "loose.mp3")
 	res := s.ImportMusic([]string{folder, loose}, nil)
-	if len(res.Added) != 3 || !slices.Equal(res.Playlists, []string{"Lo-fi"}) || len(res.Songs) != 1 || res.Songs[0] != res.Added[2].ID {
-		t.Fatalf("added %d, playlists %v, songs %v", len(res.Added), res.Playlists, res.Songs)
+	if len(res.Added) != 3 || len(res.Songs) != 1 || res.Songs[0] != res.Added[2].ID || len(res.Folders) != 1 {
+		t.Fatalf("added %d, songs %v, folders %+v", len(res.Added), res.Songs, res.Folders)
+	}
+	f := res.Folders[0]
+	if f.Name != "Lo-fi" || !slices.Equal(f.Songs, []int64{res.Added[0].ID, res.Added[1].ID}) || len(s.MusicPlaylists()) != 0 {
+		t.Fatalf("the folder: %+v; no playlist made by itself", f)
+	}
+	lofiPl, err := s.FolderPlaylist(f.Name, f.Songs)
+	if err != nil || lofiPl.Name != "Lo-fi" {
+		t.Fatal(lofiPl, err)
 	}
 	pls := s.MusicPlaylists()
-	if len(pls) != 1 || pls[0].Name != "Lo-fi" || !slices.Equal(pls[0].Tracks, []int64{res.Added[0].ID, res.Added[1].ID}) {
+	if len(pls) != 1 || !slices.Equal(pls[0].Tracks, f.Songs) {
 		t.Fatalf("the folder's playlist: %+v", pls)
 	}
 	lofi := pls[0].ID
@@ -349,8 +358,11 @@ func TestMusicPlaylistsFromFolders(t *testing.T) {
 	// Again, with the loose song now in the folder too: no song twice.
 	copyTestSong(t, "tone-48k-mono.mp3", folder, "3.mp3")
 	res = s.ImportMusic([]string{folder}, nil)
-	if len(res.Added) != 0 || res.Already != 3 || !slices.Equal(res.Playlists, []string{"Lo-fi"}) {
-		t.Fatalf("again: added %d, already %d, playlists %v", len(res.Added), res.Already, res.Playlists)
+	if len(res.Added) != 0 || res.Already != 3 || len(res.Folders) != 1 || len(res.Folders[0].Songs) != 3 {
+		t.Fatalf("again: added %d, already %d, folders %+v", len(res.Added), res.Already, res.Folders)
+	}
+	if again, err := s.FolderPlaylist("lo-fi", res.Folders[0].Songs); err != nil || again.ID != lofi {
+		t.Fatalf("the same playlist, case aside: %+v %v", again, err)
 	}
 	loo := s.MusicTracks()[2].ID
 	if got := s.MusicPlaylists()[0].Tracks; len(got) != 3 || got[2] != loo {
@@ -392,14 +404,14 @@ func TestMusicPlaylistsFromFolders(t *testing.T) {
 	}
 }
 
-func TestFolderName(t *testing.T) {
+func TestMusicFolderName(t *testing.T) {
 	for in, want := range map[string]string{
 		filepath.Join("music", "Lo-fi") + string(filepath.Separator): "Lo-fi",
 		string(filepath.Separator):                                   "Folder",
 		strings.Repeat("y", 50):                                      strings.Repeat("y", 40),
 	} {
-		if got := folderName(in); got != want {
-			t.Errorf("folderName(%q) = %q, want %q", in, got, want)
+		if got := MusicFolderName(in); got != want {
+			t.Errorf("MusicFolderName(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

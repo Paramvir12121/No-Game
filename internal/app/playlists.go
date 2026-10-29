@@ -12,9 +12,9 @@ import (
 )
 
 // Playlists are named lists of songs from the library, each in its own
-// order; a song can be in several. A folder of music added becomes a
-// playlist named after it (added to it again, the playlist gets the new
-// songs).
+// order; a song can be in several. A folder of music added can become a
+// playlist named after it (FolderPlaylist; added again, the playlist gets
+// the new songs).
 
 // playlistNameMax is the longest a playlist's name may be, in characters.
 const playlistNameMax = 40
@@ -139,32 +139,34 @@ func (s *Service) PlayedMusicPlaylist(id int64) {
 	}
 }
 
-// folderPlaylist puts songs in the playlist called name, made if there is
-// none, and returns its name as it is.
-func (s *Service) folderPlaylist(name string, songs []int64) (string, error) {
+// FolderPlaylist puts a folder's songs in the playlist called name (the
+// folder's), made if there is none, and returns the playlist.
+func (s *Service) FolderPlaylist(name string, songs []int64) (model.MusicPlaylist, error) {
 	name, err := playlistName(name)
 	if err != nil {
-		return "", err
+		return model.MusicPlaylist{}, err
 	}
-	var id int64
-	for _, p := range s.MusicPlaylists() {
-		if strings.EqualFold(p.Name, name) {
-			id, name = p.ID, p.Name
+	var p model.MusicPlaylist
+	for _, x := range s.MusicPlaylists() {
+		if strings.EqualFold(x.Name, name) {
+			p = x
 		}
 	}
-	if id == 0 {
-		p, err := s.st.AddMusicPlaylist(name, s.now())
-		if err != nil {
-			return "", err
+	if p.ID == 0 {
+		if p, err = s.st.AddMusicPlaylist(name, s.now()); err != nil {
+			return p, err
 		}
-		id = p.ID
 	}
-	return name, s.st.AddToMusicPlaylist(id, songs)
+	if err := s.st.AddToMusicPlaylist(p.ID, songs); err != nil {
+		return p, err
+	}
+	s.emit(Event{Kind: EvMusic})
+	return p, nil
 }
 
-// folderName is the name a folder's playlist gets: the folder's own, cut
+// MusicFolderName is the name a folder's playlist gets: the folder's own, cut
 // to fit; "Folder" for a drive's top.
-func folderName(path string) string {
+func MusicFolderName(path string) string {
 	name := strings.Trim(filepath.Base(filepath.Clean(path)), `\/:. `)
 	if name == "" {
 		return "Folder"

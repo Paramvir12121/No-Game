@@ -147,7 +147,7 @@ func (u *UI) showMusicList() {
 	add = widget.NewButtonWithIcon("Add songs", theme.ContentAddIcon(), func() {
 		menu := fyne.NewMenu("",
 			fyne.NewMenuItem("A song file…", func() { u.chooseMusicFile(max(l.view, 0)) }),
-			fyne.NewMenuItem("A folder, as a playlist…", u.chooseMusicFolder))
+			fyne.NewMenuItem("A folder…", u.chooseMusicFolder))
 		widget.ShowPopUpMenuAtRelativePosition(menu, u.w.Canvas(), fyne.NewPos(0, add.Size().Height), add)
 	})
 	m.headRight(add)
@@ -393,8 +393,8 @@ func (u *UI) chooseMusicFile(into int64) {
 	fd.Resize(fyne.NewSize(820, 560)) // only after Show (see chooseBackground)
 }
 
-// chooseMusicFolder adds the music in a folder (and its subfolders), as a
-// playlist named after it.
+// chooseMusicFolder adds the music in a folder (and its subfolders),
+// asking where its songs go (askFolders).
 func (u *UI) chooseMusicFolder() {
 	fd := dialog.NewFolderOpen(func(l fyne.ListableURI, err error) {
 		if err != nil {
@@ -413,10 +413,101 @@ func (u *UI) chooseMusicFolder() {
 	fd.Resize(fyne.NewSize(820, 560))
 }
 
-// importMusic adds songs off the UI thread (each is decoded once) and says
-// how it went. The files' songs go in playlist into too, if it isn't 0;
-// each folder's go in a playlist named after it.
+// folderChoice is where the songs of folders being added go, besides All
+// songs. It is asked as they are added (askFolders); the last answer is
+// offered first the next time.
+type folderChoice string
+
+const (
+	folderPlaylist folderChoice = "playlist" // a playlist named after each folder
+	folderCurrent  folderChoice = "current"  // the current playlist
+	folderLibrary  folderChoice = "library"  // All songs only
+
+	folderChoicePref = "music.folders"
+)
+
+// importMusic adds songs: files, and the music in folders. With folders
+// among them, it asks first where their songs go (askFolders); Cancel adds
+// nothing. The files' songs go in playlist into too, if it isn't 0.
 func (u *UI) importMusic(paths []string, into int64) {
+	var folders []string
+	for _, p := range paths {
+		if st, err := os.Stat(p); err == nil && st.IsDir() {
+			folders = append(folders, p)
+		}
+	}
+	if len(folders) == 0 {
+		u.runImport(paths, into, folderLibrary, 0)
+		return
+	}
+	cur, ok := u.currentPlaylist(into)
+	u.askFolders(folders, cur, ok, func(choice folderChoice) { u.runImport(paths, into, choice, cur.ID) })
+}
+
+// currentPlaylist is the playlist the current one is, for songs being
+// added: into, or the one open in the Music dialog, or the one playing.
+func (u *UI) currentPlaylist(into int64) (model.MusicPlaylist, bool) {
+	c, open := u.music, int64(0)
+	if u.songList != nil {
+		open = u.songList.view
+	}
+	for _, id := range []int64{into, open, c.src} {
+		if p, ok := c.playlist(id); ok && id > 0 {
+			return p, true
+		}
+	}
+	return model.MusicPlaylist{}, false
+}
+
+// askFolders asks where the songs of folders being added go, besides All
+// songs: a playlist named after each folder, the current playlist cur (if
+// there is one, ok), or nowhere else. then gets the answer; Cancel adds
+// nothing.
+func (u *UI) askFolders(folders []string, cur model.MusicPlaylist, ok bool, then func(folderChoice)) {
+	choices := []folderChoice{folderPlaylist}
+	var labels []string
+	title, intro := fmt.Sprintf("Add %d folders", len(folders)), "Where should the songs of these folders go?"
+	if len(folders) == 1 {
+		name := app.MusicFolderName(folders[0])
+		title, intro = "Add a folder", "Where should the songs of “"+name+"” go?"
+		label := "A new playlist, “" + name + "”"
+		for _, p := range u.music.lists {
+			if strings.EqualFold(p.Name, name) {
+				label = "The playlist “" + p.Name + "” (named after the folder)"
+			}
+		}
+		labels = append(labels, label)
+	} else {
+		labels = append(labels, "A new playlist for each folder, named after it")
+	}
+	if ok {
+		choices, labels = append(choices, folderCurrent), append(labels, "The current playlist, “"+cur.Name+"”")
+	}
+	choices, labels = append(choices, folderLibrary), append(labels, "All songs only")
+
+	radio := widget.NewRadioGroup(labels, nil)
+	radio.Required = true
+	var last string
+	u.svc.LoadPref(folderChoicePref, &last)
+	radio.SetSelected(labels[max(slices.Index(choices, folderChoice(last)), 0)])
+	m := newModal(title, "Add", "Cancel", container.NewVBox(
+		dialogText(intro+" They are in All songs either way."), radio), func(add bool) {
+		if !add {
+			return
+		}
+		choice := choices[max(slices.Index(labels, radio.Selected), 0)]
+		if err := u.svc.SavePref(folderChoicePref, string(choice)); err != nil {
+			fyne.LogError("saving where folders' songs go", err)
+		}
+		then(choice)
+	}, u.w)
+	m.Show()
+}
+
+// runImport adds songs off the UI thread (each is decoded once) and says
+// how it went. The files' songs go in playlist into too, if it isn't 0;
+// the folders' go as choice says, cur being the current playlist.
+func (u *UI) runImport(paths []string, into int64, choice folderChoice, cur int64) {
 	u.toast.noteUntilReplaced("Adding music…")
 	u.background(func() {
 		res := u.svc.ImportMusic(paths, func(done, total int) {
@@ -424,18 +515,44 @@ func (u *UI) importMusic(paths []string, into int64) {
 				fyne.Do(func() { u.toast.noteUntilReplaced(fmt.Sprintf("Adding songs… %d of %d", done, total)) })
 			}
 		})
-		if into > 0 && len(res.Songs) > 0 {
-			if err := u.svc.AddToMusicPlaylist(into, res.Songs...); err != nil {
+		var lists []int64 // the playlists the songs went in, a folder's first
+		put := func(id int64, songs []int64) {
+			if id == 0 || len(songs) == 0 {
+				return
+			}
+			if err := u.svc.AddToMusicPlaylist(id, songs...); err != nil {
 				res.Problems = append(res.Problems, "Putting the songs in the playlist: "+err.Error())
+			} else if !slices.Contains(lists, id) {
+				lists = append(lists, id)
 			}
 		}
-		fyne.Do(func() { u.musicAdded(res) })
+		switch choice {
+		case folderCurrent:
+			songs := res.Songs
+			for _, f := range res.Folders {
+				songs = append(songs, f.Songs...)
+			}
+			put(cur, songs)
+		case folderPlaylist:
+			for _, f := range res.Folders {
+				if p, err := u.svc.FolderPlaylist(f.Name, f.Songs); err != nil {
+					res.Problems = append(res.Problems, f.Name+": no playlist made: "+err.Error())
+				} else if !slices.Contains(lists, p.ID) {
+					lists = append(lists, p.ID)
+				}
+			}
+			put(into, res.Songs)
+		default:
+			put(into, res.Songs)
+		}
+		fyne.Do(func() { u.musicAdded(res, lists) })
 	})
 }
 
-// musicAdded reports an import: a notice for what was added, and a dialog
-// listing what wasn't.
-func (u *UI) musicAdded(res app.MusicImport) {
+// musicAdded reports an import: a notice for what was added (and into
+// which playlists), and a dialog listing what wasn't. The Music dialog,
+// open, shows the playlist the songs went in.
+func (u *UI) musicAdded(res app.MusicImport, lists []int64) {
 	var parts []string
 	if n := len(res.Added); n > 0 {
 		parts = append(parts, "Added "+plural(n, "song"))
@@ -443,19 +560,15 @@ func (u *UI) musicAdded(res app.MusicImport) {
 	if res.Already > 0 {
 		parts = append(parts, fmt.Sprintf("%s already in your music", plural(res.Already, "song")))
 	}
-	switch n := len(res.Playlists); {
-	case n == 1:
-		parts = append(parts, "in the playlist “"+res.Playlists[0]+"”")
-	case n > 1:
-		parts = append(parts, "in "+plural(n, "playlist"))
-	}
-	// The Music dialog, open, shows the folder's playlist.
-	if l := u.songList; l != nil && len(res.Playlists) > 0 {
-		u.music.libraryChanged() // now: its event comes later
-		for _, p := range u.music.lists {
-			if p.Name == res.Playlists[0] {
-				l.showView(p.ID)
-			}
+	if len(lists) > 0 {
+		u.music.libraryChanged() // now: the playlists' events come later
+		if p, ok := u.music.playlist(lists[0]); ok && len(lists) == 1 {
+			parts = append(parts, "in the playlist “"+p.Name+"”")
+		} else if len(lists) > 1 {
+			parts = append(parts, "in "+plural(len(lists), "playlist"))
+		}
+		if l := u.songList; l != nil {
+			l.showView(lists[0])
 		}
 	}
 	if len(parts) == 0 && len(res.Problems) == 0 {
