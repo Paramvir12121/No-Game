@@ -21,7 +21,6 @@ The getting-started guide walks through these three: it opens by itself the firs
 • Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
 • Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.
 • "Create new task" adds a to-do as you press Enter; the line under it says what it will add.
-• Sky (the star button): each Pomodoro finished and each Flow session of 10 minutes or more lights a star, a long session a brighter one. Each month's brightest stars form its constellation. The panel shows this month; tap it for the whole year, its months around the rim.
 • Music: drop music files or folders onto the window to add songs. For a folder you choose where its songs go besides All songs: a new playlist named after it, the current playlist, or nowhere else. The list button on the player opens Music: All songs, Favourites (the starred songs) and your playlists along the top, the most recent first. Click a song to play it, drag it to change the order, and use its playlist button to put it in a playlist. Songs are copied into No-Game's data folder, so they play on if the originals move.`},
 
 	{"timer", "The Pomodoro timer", `Focus, then a short break; after the set number of focus sessions, a long break.

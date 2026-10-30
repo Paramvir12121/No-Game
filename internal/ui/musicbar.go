@@ -193,7 +193,7 @@ const (
 	musicBtnD     = 30
 	musicPlayD    = 38
 	musicSliderW  = 96
-	musicTextMinW = 66 // the default window (1100 px) keeps the name, shuffle and repeat
+	musicTextMinW = 90
 	musicGap      = 6
 )
 

@@ -37,15 +37,13 @@ type dashPage struct {
 	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
 	// More's column of buttons (dashmore.go): open, or sliding in, while
 	// moreUp; moreShown is how far out it is, 0 to 1
-	moreBtns   []*navButton
-	moreLayer  *fyne.Container
-	moreOpen   bool
-	moreUp     bool
-	moreShown  float32
-	moreAnim   *fyne.Animation
-	dockRow    *fyne.Container // the dock buttons and the music player
-	skyV       *skyView        // the Sky panel's sky (skyview.go)
-	skyCaption *canvas.Text    // its month and stars
+	moreBtns  []*navButton
+	moreLayer *fyne.Container
+	moreOpen  bool
+	moreUp    bool
+	moreShown float32
+	moreAnim  *fyne.Animation
+	dockRow   *fyne.Container // the dock buttons and the music player
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -102,11 +100,12 @@ func newDashPage(u *UI) *dashPage {
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize
 	right := func(float32, float32) float32 { return dashRightW }
-	left := func(w, _ float32) float32 { return min(480, w-dashRightW-dashColGap-p.middleW()) }
-	// The sky: the middle column, between the left one and the timer.
-	middle := func(w, m float32) float32 {
-		room := w - dashRightW - 2*dashColGap - min(480, w-dashRightW-dashColGap-p.middleW())
-		return max(m, min(dashSkyW, room))
+	left := func(w, _ float32) float32 {
+		room := w - dashRightW - dashColGap
+		if p.clockBeside(p.board.size.Height) { // leave the clock its column
+			room -= p.board.item("clock").content.MinSize().Width + dashColGap
+		}
+		return min(480, room)
 	}
 	tasks := p.board.add("tasks", p.buildChecklist(), right)
 	tasks.fill, tasks.fillMin = true, 300
@@ -115,7 +114,6 @@ func newDashPage(u *UI) *dashPage {
 	p.board.add("today", p.buildStatus(), left).resizable(p.board, true, false)
 	p.board.add("notes", p.buildNotes(), left).resizable(p.board, true, true)
 	p.board.add("sounds", p.buildSounds(), left).resizable(p.board, true, true)
-	p.board.add("sky", p.buildSky(), middle).resizable(p.board, true, true)
 	p.board.add("clock", p.buildClock(), func(_, m float32) float32 { return max(m, p.clockWidth()) })
 
 	// The music player sits in the dock row, between the docks.
@@ -128,7 +126,6 @@ func newDashPage(u *UI) *dashPage {
 		{key: "timer", name: "Timer", icon: iconTomato, on: true},
 		{key: "today", name: "Today", icon: theme.CalendarIcon(), on: true},
 		{key: "notes", name: "Notes", icon: theme.DocumentCreateIcon(), on: false},
-		{key: "sky", name: "Sky", icon: iconStar, on: false},
 		{key: "clock", name: "Clock", icon: iconBreak, on: true, left: true},
 		{key: "sounds", name: "Sounds", icon: iconSoundsDock, on: false, left: true},
 		{key: "music", name: "Music", icon: theme.MediaMusicIcon(), on: true, left: true, obj: p.music.obj},
@@ -221,11 +218,15 @@ func dashPlace(b *board, it *boardItem, w, h float32) fyne.Position {
 		return fyne.NewPos(0, below("today"))
 	case "sounds":
 		return fyne.NewPos(0, below("today")+below("notes"))
-	case "sky": // the middle column's top
-		return fyne.NewPos(leftColumnW(b, H)+dashColGap, 0)
 	case "clock":
-		if dashClockBeside(b, H) { // no room under the left column: in the middle one, at the foot
-			return fyne.NewPos(leftColumnW(b, H)+dashColGap, H-h)
+		if dashClockBeside(b, H) { // no room under the left column
+			var leftW float32
+			for _, k := range []string{"today", "notes", "sounds"} {
+				if o := b.item(k); o.obj.Visible() && (o.saved == nil || b.defaults) {
+					leftW = max(leftW, b.sizeOf(o, 0).Width)
+				}
+			}
+			return fyne.NewPos(leftW+dashColGap, H-h)
 		}
 		return fyne.NewPos(0, H-h)
 	}
@@ -252,42 +253,6 @@ func dashClockBeside(b *board, H float32) bool {
 }
 
 func (p *dashPage) clockBeside(H float32) bool { return dashClockBeside(p.board, H) }
-
-// dashSkyW is the Sky panel's width until it is resized.
-const dashSkyW = 400
-
-// middleW is the room the middle column takes in the default
-// arrangement: the sky's, and the clock's when it goes beside the left
-// column (0 with neither).
-func (p *dashPage) middleW() float32 {
-	var w float32
-	if it := p.board.item("sky"); it != nil && it.obj.Visible() && (it.saved == nil || p.board.defaults) {
-		w = it.content.MinSize().Width
-	}
-	if p.clockBeside(p.board.size.Height) {
-		w = max(w, p.board.item("clock").content.MinSize().Width)
-	}
-	if w > 0 {
-		w += dashColGap
-	}
-	return w
-}
-
-// leftColumnW is how wide the left column is in the default arrangement:
-// its widest panel there (the clock too, when it is under it).
-func leftColumnW(b *board, H float32) float32 {
-	keys := []string{"today", "notes", "sounds"}
-	if !dashClockBeside(b, H) {
-		keys = append(keys, "clock")
-	}
-	var w float32
-	for _, k := range keys {
-		if o := b.item(k); o != nil && o.obj.Visible() && (o.saved == nil || b.defaults) {
-			w = max(w, b.sizeOf(o, 0).Width)
-		}
-	}
-	return w
-}
 
 // toggleLock locks or unlocks the layout and remembers it.
 func (p *dashPage) toggleLock() {
@@ -346,31 +311,19 @@ func (p *dashPage) minBoardSize() fyne.Size {
 	}
 	lw, lh := column("today", "notes", "sounds", "clock")
 	rw, rh := column("timer", "tasks")
-	mw, mh := column("sky") // the middle column
 	// With notes and sounds shown, the clock under the left column would
 	// make it the tallest, too tall for small screens (1080p at 150% leaves
 	// about 700 px): the clock then takes a column of its own between the
 	// other two (see dashPlace), trading height for width.
 	if sw, sh := column("today", "notes", "sounds"); sw > 0 && lh > rh && p.board.item("clock").obj.Visible() {
-		cw, ch := column("clock") // beside the left column: in the middle one, under the sky
-		lw, lh = sw, sh
-		if mw > 0 {
-			mw, mh = max(mw, cw), mh+dashGap+ch
-		} else {
-			mw, mh = cw, ch
-		}
+		cw, ch := column("clock")
+		lw, lh = sw+dashColGap+cw, max(sh, ch)
 	}
-	w, n := float32(0), 0
-	for _, c := range []float32{lw, mw, max(rw, dashRightW*float32(min(rw, 1)))} {
-		if c > 0 {
-			w += c
-			n++
-		}
+	w := lw + rw
+	if lw > 0 && rw > 0 {
+		w = lw + dashColGap + max(rw, dashRightW)
 	}
-	if n > 1 {
-		w += float32(n-1) * dashColGap
-	}
-	return fyne.NewSize(w, max(lh, mh, rh))
+	return fyne.NewSize(w, max(lh, rh))
 }
 
 // resetLayout puts every panel back in its default place.
