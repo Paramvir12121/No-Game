@@ -35,7 +35,7 @@ The getting-started guide walks through these three: it opens by itself the firs
 
 • A break can be taken once a session has run 10 minutes, and lasts as long as the break time saved up (at most 20 minutes). Ending a break early keeps the rest for the next one.
 • Break time not taken is lost 12 hours after the session that earned it.
-• The long break opens after 90 minutes of focus since the last one, over several sessions if need be.
+• The long break opens after 90 minutes of focus since the last one, over several sessions if need be. While a session runs, LONG fills up from the left as that focus adds up; its tooltip says how much is left.
 • A session ends at 120 minutes. After 15 minutes away from the keyboard, mouse and game controller it pauses itself; coming back asks whether that time counts.
 • Flow blocks as a Pomodoro session does, and its time counts as focus everywhere.
 • Changing Flow's numbers in a way that loosens it (shorter sessions, longer breaks, breaks earned faster) asks the timer restriction; a tighter change is made at once. All of it is under Settings → Timers → Flow.`},

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -137,6 +138,55 @@ func TestFlowOnHome(t *testing.T) {
 	u.updateTray()
 	if trayHas(u, u.trayBreak) {
 		t.Fatal("no break item when no Flow session runs")
+	}
+}
+
+// LONG fills up toward the long break: the accent lights the part done and
+// the inactive look covers the rest, shrinking as focus adds up; until it
+// is full, taps do nothing and its tooltip says how much focus is left;
+// then it starts the long break.
+func TestFlowLongFills(t *testing.T) {
+	u, c := newFlowUI(t)
+	d, l := u.dash, u.dash.flow.long
+	st := u.svc.Settings()
+	st.FlowLongAfterMin = 20
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	shows := func(p float32, left string) {
+		t.Helper()
+		d.tick(c.now())
+		w := l.Size().Width
+		x := l.cut.Position().X
+		if !l.Disabled() || l.progress != p || !l.cut.Visible() || !l.block.Visible() || w == 0 ||
+			math.Abs(float64(x-w*p)) > 1 || l.cut.Size().Width != w-x || l.lit.Size().Width != x || l.shade.Position().X != -x || l.shade.Size() != l.Size() {
+			t.Fatalf("at %v: ready %v, %v filled, the inactive look from %v of %v (%v wide, its copy at %v)",
+				p, !l.Disabled(), l.progress, x, w, l.cut.Size().Width, l.shade.Position().X)
+		}
+		if want := "after " + left + " more focus"; !strings.Contains(l.block.tip, want) {
+			t.Fatalf("tip %q, want %q", l.block.tip, want)
+		}
+	}
+	// 5 of the session's 10 minutes before any break, 5 of the 20 toward
+	// the long one: a quarter, the further off.
+	c.run(u, 5*time.Minute)
+	shows(0.25, "15 min")
+	test.Tap(l.block)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseFocus {
+		t.Fatalf("a tap before it's full: %+v", fs)
+	}
+	c.run(u, 10*time.Minute)
+	shows(0.75, "5 min")
+	c.run(u, 5*time.Minute)
+	d.tick(c.now())
+	if l.Disabled() || l.progress != 1 || l.cut.Visible() || l.block.Visible() || l.lit.Size() != l.Size() {
+		t.Fatalf("full: ready %v, %v, inactive look %v, lit %v of %v", !l.Disabled(), l.progress, l.cut.Visible(), l.lit.Size(), l.Size())
+	}
+	test.Tap(l.btn)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseLongBreak {
+		t.Fatalf("LONG when full: %+v", fs)
 	}
 }
 
