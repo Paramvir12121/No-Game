@@ -1,0 +1,4 @@
+# The Impeccable skill's launchers (.claude/skills/impeccable/scripts): the
+# shell one breaks with CRLF, and cmd.exe needs CRLF in the batch one.
+.claude/skills/impeccable/scripts/impeccable text eol=lf
+.claude/skills/impeccable/scripts/*.cmd text eol=crlf
