@@ -42,6 +42,7 @@ const (
 	EvPending                    // changes waiting to take effect changed
 	EvUnlocks                    // an unlock was made
 	EvNotes                      // notes changed
+	EvSky                        // the stars added to try the sky out changed
 )
 
 // Event is delivered to subscribers. Handlers run on a service goroutine:

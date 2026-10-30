@@ -77,6 +77,7 @@ internal/colors/     colour codes, HSL, contrast, a picture's main colour (the a
 internal/video/      background video frames: Windows Media Foundation (MP4, MOV, WMV, WebM), animated GIF in Go
 internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume), music (MP3/Ogg/WAV decoding, resampling, read-ahead) and the timer's synthesized sound cues, on the audio device
 internal/music/      the music player's queue: the order of the list it plays from (All songs, Favourites or a playlist), shuffle, repeat
+internal/sky/        the night sky focus builds: a star for each Pomodoro finished or Flow session of 10+ minutes, placed for good in its year's chart, each month's brightest joined into its constellation, painted in linear light (the UI's shader makes them twinkle)
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
 assets/             app and tray icons, fonts (Inter and JetBrains Mono, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)

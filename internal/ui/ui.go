@@ -76,6 +76,8 @@ type UI struct {
 	bg          *backdrop
 
 	dash     *dashPage
+	skyFull  *skyFull       // the whole year's sky, while it is open
+	skySeen  map[int64]bool // the stars seen: others light up when the sky is next on screen
 	tasks    *tasksPage
 	notes    *notesPage
 	sched    *schedPage
@@ -460,6 +462,7 @@ func (u *UI) Show() {
 	u.w.RequestFocus()
 	u.refreshAll()
 	u.video.update()
+	u.refreshSky()
 	if u.awayPending {
 		u.askAway()
 	}
@@ -475,6 +478,7 @@ func (u *UI) hide() {
 	u.visible = false
 	u.w.Hide()
 	u.video.update() // nothing to see: paused
+	u.updateSkyMotion()
 }
 
 // Run starts the event loop (blocking).
@@ -549,6 +553,8 @@ func (u *UI) onEvent(e app.Event) {
 	switch e.Kind {
 	case app.EvMusic:
 		u.music.libraryChanged()
+	case app.EvSky:
+		u.refreshSky()
 	case app.EvFocus: // the music (and a background video) follow the timer, window open or not
 		fs := e.Focus
 		if fs.Phase == "" { // an event without the timer's state
@@ -557,6 +563,9 @@ func (u *UI) onEvent(e app.Event) {
 		u.music.followTimer(fs)
 		u.video.followTimer(fs)
 		u.video.update()
+		if tr := e.Transition; tr != nil && tr.From == model.PhaseFocus { // a session ended: a star, maybe
+			u.refreshSky()
+		}
 	case app.EvSettings:
 		u.music.timerSettingChanged()
 	case app.EvAway:
@@ -657,6 +666,7 @@ func (u *UI) clock() {
 		minute = now.Truncate(time.Minute)
 		fyne.Do(func() {
 			if u.visible {
+				u.updateSkyMotion() // a dialog opened over Home, the battery…
 				for _, p := range []page{u.dash, u.stats} {
 					if tk, ok := p.(ticker); ok {
 						tk.tick(now)

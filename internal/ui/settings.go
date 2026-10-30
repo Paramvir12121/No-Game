@@ -364,7 +364,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
-	looks := container.NewVBox(appearance, volume)
+	looks := container.NewVBox(appearance, volume, p.buildSkyTest())
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
