@@ -937,3 +937,30 @@ func TestTaskRowsAfterTheirRenderersAreRemade(t *testing.T) {
 		t.Fatalf("the title shows %q", got)
 	}
 }
+
+// While the checklist scrolls, its rows keep clear of the scroll bar
+// (which Fyne draws over the content), so the bar doesn't cover a selected
+// row's outline and its button; with nothing to scroll they use the whole
+// width.
+func TestChecklistRowsClearTheScrollBar(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	right := func() (rows, view float32) {
+		d.refreshChecklist()
+		sc := d.sort.scroll
+		sc.Refresh()
+		return d.sort.rows.Size().Width, sc.Size().Width
+	}
+	u.svc.QuickAdd("One task")
+	if rows, view := right(); rows != view {
+		t.Fatalf("one task, nothing to scroll: rows %v wide in a %v view", rows, view)
+	}
+	for i := 0; i < 30; i++ {
+		u.svc.QuickAdd(fmt.Sprintf("Task %02d", i))
+	}
+	if rows, view := right(); rows != view-scrollGap {
+		t.Fatalf("31 tasks, scrolling: rows %v wide in a %v view, want %v clear for the bar", rows, view, scrollGap)
+	}
+}

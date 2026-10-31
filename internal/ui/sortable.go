@@ -44,9 +44,29 @@ type sortDrag struct {
 
 func newSortable(enabled func() bool, onDrop func(keys []int64, key int64, to int)) *sortable {
 	l := &sortable{rows: newRowsBody(), enabled: enabled, onDrop: onDrop}
-	l.scroll = container.NewVScroll(l.rows)
+	room := &scrollRoom{}
+	l.scroll = container.NewVScroll(container.New(room, l.rows))
+	room.scroll = l.scroll
 	return l
 }
+
+// scrollRoom lays the rows out with room on their right for the scroll
+// bar, which Fyne draws over the content, while there is more to scroll
+// to than shows; with nothing to scroll there is no bar, and no room is
+// kept. Without it the bar covers the end of a row: a selected row's
+// outline and its button.
+type scrollRoom struct{ scroll *container.Scroll }
+
+func (l *scrollRoom) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	w := size.Width
+	if l.scroll != nil && objs[0].MinSize().Height > l.scroll.Size().Height {
+		w -= scrollGap
+	}
+	objs[0].Move(fyne.NewPos(0, 0))
+	objs[0].Resize(fyne.NewSize(max(w, 0), size.Height))
+}
+
+func (l *scrollRoom) MinSize(objs []fyne.CanvasObject) fyne.Size { return objs[0].MinSize() }
 
 // deferRefresh holds back a refresh while a row is held, so the rows are
 // not rebuilt under the pointer; it runs after the drop. It reports
