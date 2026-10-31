@@ -21,7 +21,7 @@ func TestWidgetsDrawnAgainAfterTheirRenderersAreRemade(t *testing.T) {
 	for name, w := range map[string]fyne.Widget{
 		"chevron":      newChevButton(iconTarget, func() {}),
 		"nav button":   newNavButton(iconTarget, "Home", func() {}),
-		"dock switch":  flatNav(newNavButton(iconTarget, "Tasks", func() {})),
+		"rail page":    flatNav(newNavButton(iconTarget, "Tasks", func() {})),
 		"music button": newMusicButton(iconTarget, 32, func() {}),
 		"sound button": newSoundButton("rain", func() {}),
 		"tabs":         newSegTabs([]string{"Pomodoro", "Flow"}, nil),
@@ -40,7 +40,7 @@ func TestWidgetsDrawnAgainAfterTheirRenderersAreRemade(t *testing.T) {
 	}
 }
 
-// flatNav makes b a dock's switch.
+// flatNav makes b one of the rail's pages.
 func flatNav(b *navButton) *navButton {
 	b.flat, b.fit, b.dimOff, b.selected = true, true, true, true
 	return b

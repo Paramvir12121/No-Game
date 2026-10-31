@@ -1232,17 +1232,18 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 }
 
 // Settings isn't one of the pages: it sits apart at the foot of the rail,
-// the same round button as the pages', level with the dock buttons on Home
-// whatever the window's height, and named by a tooltip. Block sits just
-// above it.
+// in the pages' style (an icon over its name, on a strip of glass), its
+// icon level with the dock buttons on Home whatever the window's height,
+// with a tooltip (which says "Close Settings" while it is open). Block
+// sits just above it.
 func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	u := newTestUI(t)
 	set, stats := u.navs[pageSettings], u.navs[pageStats]
-	if set.d != stats.d || set.label != "" {
-		t.Fatalf("Settings: a %v circle with caption %q", set.d, set.label)
+	if !set.flat || !stats.flat || set.label != "Settings" {
+		t.Fatalf("Settings: flat %v (Stats %v), caption %q", set.flat, stats.flat, set.label)
 	}
 	mid := func(b *navButton) float32 {
-		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + b.circleMid(b.Size().Height) // the circle's middle
+		return fyne.CurrentApp().Driver().AbsolutePositionForObject(b).Y + b.circleMid(b.Size().Height) // the icon's (circle's) middle
 	}
 	for _, h := range []float32{800, 560} {
 		u.w.Resize(fyne.NewSize(1200, h))

@@ -19,7 +19,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 
 	{"home", "Home", `Home is made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
-• The switches at the bottom show and hide each panel (a dot under one means its panel is shown); the round buttons on the left go to pages. More opens Lock (keeps the panels in place), Full screen (F11), Reset (puts the panels back where they started) and Help.
+• The round buttons at the bottom show and hide each panel. More opens Lock (keeps the panels in place), Full screen (F11), Reset (puts the panels back where they started) and Help.
 • Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
 • Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.
 • "Create new task" adds a to-do as you press Enter; the line under it says what it will add.

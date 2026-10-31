@@ -32,7 +32,7 @@ func (p *dashPage) buildMore() {
 			do()
 			p.syncMore()
 		})
-		b.flat, b.fit = true, true
+		b.d, b.fit = p.more.d, true
 		return b
 	}
 	p.moreBtns = []*navButton{ // top to bottom

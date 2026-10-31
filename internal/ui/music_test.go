@@ -292,9 +292,9 @@ func TestMusicMuteInBothLayouts(t *testing.T) {
 	test.Tap(b.speaker) // muted here, and seen in the narrow bar
 
 	// Narrow: the speaker opens a slider and a mute button.
-	u.w.Resize(fyne.NewSize(1040, 760))
+	u.w.Resize(fyne.NewSize(1100, 760))
 	if b.sliderShown {
-		t.Fatal("1040 px has no room for the slider")
+		t.Fatal("1100 px has no room for the slider")
 	}
 	test.Tap(b.speaker)
 	if b.pop == nil || !b.pop.Visible() || !c.muted {
@@ -407,16 +407,11 @@ func TestMusicBarOnANarrowWindow(t *testing.T) {
 	if !b.prev.Visible() || !b.next.Visible() {
 		t.Fatal("previous and next come back with room for them")
 	}
-	// The default window has room for everything; a little narrower it
-	// keeps the name, shuffle and repeat, and the speaker opens a volume
-	// slider.
+	// The default window keeps the name, shuffle and repeat; the speaker
+	// opens a volume slider.
 	u.w.Resize(fyne.NewSize(1100, 760))
-	if !b.title.Visible() || !b.shuffle.Visible() || !b.repeat.Visible() || !b.vol.Visible() {
-		t.Fatal("at 1100 px: everything")
-	}
-	u.w.Resize(fyne.NewSize(1040, 760))
 	if !b.title.Visible() || !b.shuffle.Visible() || !b.repeat.Visible() || b.vol.Visible() {
-		t.Fatal("at 1040 px: name, shuffle and repeat, no slider")
+		t.Fatal("at 1100 px: name, shuffle and repeat, no slider")
 	}
 	u.w.Resize(fyne.NewSize(1280, 760))
 	if !b.vol.Visible() || !b.shuffle.Visible() {

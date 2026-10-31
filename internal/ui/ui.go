@@ -144,16 +144,17 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	icons := []fyne.Resource{theme.HomeIcon(), theme.ListIcon(), theme.DocumentIcon(), theme.CalendarIcon(),
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
-	// Block and Settings aren't pages you work in: they sit apart at the
-	// foot of the rail, Settings level with the dock buttons on Home and
-	// named by a tooltip. The rail is padded, so its foot is that much
-	// above the page area's bottom.
-	rail := container.New(railLayout{feet: 2, footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }})
+	// The rail: the pages on a strip of glass at the top, each an icon
+	// over its name, the one shown bright with a dot under it. Block and
+	// Settings aren't pages you work in: they sit apart on a strip at the
+	// foot, Settings level with the dock buttons on Home. The rail is
+	// padded, so its foot is that much above the page area's bottom.
 	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
+		nb.flat, nb.dimOff = true, true
 		if i == pageSettings {
-			nb.label, nb.tips, nb.tip = "", u.tips, names[i]
+			nb.tips, nb.tip = u.tips, names[i] // "Close Settings" while it is open
 		}
 		nb.onHover = func() {
 			if u.dash != nil {
@@ -162,13 +163,16 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		}
 		u.navs = append(u.navs, nb)
 	}
+	pages, feet := container.NewVBox(), container.NewVBox(u.navs[pageLists], u.navs[pageSettings])
 	for i, nb := range u.navs {
 		if i != pageLists && i != pageSettings {
-			rail.Add(nb)
+			pages.Add(nb)
 		}
 	}
-	rail.Add(u.navs[pageLists])
-	rail.Add(u.navs[pageSettings])
+	const stripPad = 4
+	rail := container.New(railStrips{settings: u.navs[pageSettings], footTop: stripPad,
+		footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }},
+		glassPad(pages, stripPad, stripPad, 2, 2), glassPad(feet, stripPad, stripPad, 2, 2))
 	// Only the page shown is in the window: a new accent colour redraws
 	// every widget in it, so a page left out costs nothing until it is
 	// shown (see showPage).
