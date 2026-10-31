@@ -16,49 +16,11 @@ import (
 	"nogame/internal/model"
 )
 
-// The window is a backdrop (background image or gradient, plus a dim layer).
-// Home's panels float on it as frosted glass, a window onto the scene; they
-// are registered so a theme or appearance change can recolor them in place.
-// Everything else is solid: pages, their cards, sheets, dialogs and popups
-// sit on the "blue hour" ink below, so that a page reads the same whatever
-// the background, and the scene belongs to Home.
+// The window is a backdrop (background image or gradient, plus a dim layer)
+// with frosted-glass panels floating on it. Panels are registered so a theme
+// or appearance change can recolor them in place.
 
 const glassRadius = 12
-
-// The ink: fixed, not tinted by the accent (they are the night the scene
-// is seen from).
-var (
-	inkGround  = hex(0x141821)                                   // a page's ground: Block and Settings' panel, the veil over the scene
-	inkSurface = hex(0x1c2230)                                   // a page's panels and cards
-	inkRaised  = hex(0x252c3c)                                   // what floats over them: dialogs, menus, the Undo bar
-	inkButton  = hex(0x30384c)                                   // a button, above any of them
-	inkField   = hex(0x161b26)                                   // a field, set into them
-	inkLine    = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c} // the edge of what floats (a card's step from the ground is edge enough)
-)
-
-// solid is a page's panel or card: the ink surface, nothing blurred.
-func solid(content fyne.CanvasObject) fyne.CanvasObject { return solidPad(content, 8, 8, 10, 10) }
-
-// solidPad is solid with chosen inner padding (top, bottom, left, right).
-func solidPad(content fyne.CanvasObject, top, bottom, left, right float32) fyne.CanvasObject {
-	return inked(inkSurface, nil, content, top, bottom, left, right)
-}
-
-// raisedPad is a panel floating over the others (a menu, the Undo bar),
-// with chosen inner padding.
-func raisedPad(content fyne.CanvasObject, top, bottom, left, right float32) fyne.CanvasObject {
-	return inked(inkRaised, inkLine, content, top, bottom, left, right)
-}
-
-// inked is content on a rounded panel of fill, edged with edge (nil: none).
-func inked(fill, edge color.Color, content fyne.CanvasObject, top, bottom, left, right float32) fyne.CanvasObject {
-	bg := canvas.NewRectangle(fill)
-	bg.CornerRadius = glassRadius
-	if edge != nil {
-		bg.StrokeColor, bg.StrokeWidth = edge, 1
-	}
-	return container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(top, bottom, left, right), content))
-}
 
 var (
 	glassFills []*canvas.Rectangle
@@ -145,7 +107,6 @@ type backdrop struct {
 	glow     *canvas.RadialGradient
 	img      *canvas.Image
 	dim      *canvas.Rectangle
-	veil     *canvas.Rectangle // the ink over the scene on every page but Home (veiled)
 	path     string
 	player   *videoPlayer // a background video, on img (videobg.go)
 	video    string       // the video loaded
@@ -157,29 +118,13 @@ func newBackdrop() *backdrop {
 		glow:     canvas.NewRadialGradient(nil, color.NRGBA{}),
 		img:      &canvas.Image{FillMode: canvas.ImageFillCover, ScaleMode: canvas.ImageScaleSmooth},
 		dim:      canvas.NewRectangle(color.NRGBA{A: 0x40}),
-		veil:     canvas.NewRectangle(withAlpha(inkGround, 0xd6)),
 	}
-	b.veil.Hide()
 	b.glow.CenterOffsetX, b.glow.CenterOffsetY = -0.25, 0.3
 	b.recolor()
 	b.img.Hide()
 	b.player = newVideoPlayer(b.img)
-	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim, b.veil)
+	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim)
 	return b
-}
-
-// veiled draws the ink almost over the scene behind a page, where it would
-// only compete with the page's work, or takes it away (Home: the scene is
-// its own).
-func (b *backdrop) veiled(on bool) {
-	if on == b.veil.Visible() {
-		return
-	}
-	if on {
-		b.veil.Show()
-	} else {
-		b.veil.Hide()
-	}
 }
 
 // recolor gives the built-in dusk gradient and its glow the accent's hue.

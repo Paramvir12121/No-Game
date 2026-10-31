@@ -13,7 +13,7 @@ import (
 )
 
 // Block and Settings aren't pages you work in: they open over the page
-// shown, in a solid panel in the middle of the page area over a dimmed
+// shown, in a frosted panel in the middle of the page area over a dimmed
 // backdrop, and the page stays where it is underneath. The rail stays as
 // it is: its buttons close the panel, as ✕, Esc and a click beside the
 // panel do, asking first about changes not saved (see showPage). The
@@ -59,13 +59,13 @@ func newSheetLayer(u *UI) *sheetLayer {
 	return s
 }
 
-// show puts page i's panel up, its content on the ink ground (solid).
+// show puts page i's panel up, its content in a frosted panel.
 func (s *sheetLayer) show(i int, content fyne.CanvasObject) {
 	p, ok := s.panels[i]
 	if !ok {
 		g := &sheetGuard{}
 		g.ExtendBaseWidget(g)
-		p = container.NewStack(g, inked(inkGround, inkLine, content, 0, 0, 0, 0))
+		p = container.NewStack(g, glassPad(content, 0, 0, 0, 0))
 		s.panels[i] = p
 	}
 	u := s.u
@@ -90,7 +90,7 @@ func (s *sheetLayer) hide() {
 	// The Undo bar and the tooltips back over the window's content, under
 	// the cursor shield on top. Laid out only, as show's Remove does: a
 	// Refresh would refresh everything in the window, the background image
-	// read from its file again and every frosted Home panel's blur redone, which
+	// read from its file again and every frosted panel's blur redone, which
 	// held up closing the panel.
 	n := len(u.root.Objects)
 	u.root.Objects = append(u.root.Objects[:n-1:n-1], u.toast.obj, u.tips.obj, u.root.Objects[n-1])

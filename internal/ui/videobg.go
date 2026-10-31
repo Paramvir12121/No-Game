@@ -290,12 +290,11 @@ func timerWants(st model.Settings, fs focus.State) bool {
 }
 
 // wanted reports whether the video should play now. Nothing plays it with
-// the window hidden, away from Home (the scene is veiled behind the other
-// pages) or with another app full screen; on battery (if set so) and with
-// Windows' animation effects off it waits for the button.
+// the window hidden or another app full screen; on battery (if set so)
+// and with Windows' animation effects off it waits for the button.
 func (c *videoCtl) wanted() bool {
 	svc := c.u.svc
-	if c.u.bg.video == "" || !c.u.visible || c.u.current != pageDash || svc.OtherFullScreen() {
+	if c.u.bg.video == "" || !c.u.visible || svc.OtherFullScreen() {
 		return false
 	}
 	if c.manual != nil {

@@ -94,8 +94,8 @@ func newNotesPage(u *UI) *notesPage {
 	hint.Alignment = fyne.TextAlignCenter
 	p.none = container.NewCenter(hint)
 
-	left := solid(container.NewBorder(p.search, nil, nil, nil, p.list))
-	right := solid(container.NewStack(p.editor, p.none))
+	left := glass(container.NewBorder(p.search, nil, nil, nil, p.list))
+	right := glass(container.NewStack(p.editor, p.none))
 	split := container.NewHSplit(left, right)
 	split.Offset = 0.34
 

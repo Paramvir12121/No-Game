@@ -262,7 +262,7 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 		help.Importance = widget.LowImportance
 		r.rows.Add(help)
 	}
-	r.obj = solidPad(r.rows, 8, 8, settingsPad, settingsPad) // a Settings card
+	r.obj = glassPad(r.rows, 8, 8, settingsPad, settingsPad) // a Settings card
 	return r
 }
 

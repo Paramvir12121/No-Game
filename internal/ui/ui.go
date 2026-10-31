@@ -291,8 +291,6 @@ func (u *UI) showPage(i int) {
 	u.navs[u.current].setSelected(false)
 	u.current = i
 	u.navs[i].setSelected(true)
-	u.bg.veiled(i != pageDash)
-	u.video.update() // it plays on Home only
 	u.pageArea.Objects = []fyne.CanvasObject{u.pages[i].content()}
 	u.pageArea.Refresh()
 	// The theme changed while the page was out of the window: draw it
