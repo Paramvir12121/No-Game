@@ -6,22 +6,23 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 )
 
 // waitButton is a button that something builds up to, like Flow's long
-// break: the part done is lit with the accent, as the app's progress bars
-// are, and the inactive look covers the part still to go, shrinking like a
-// bar as the progress grows. Once full it can be used.
+// break: until it can be used, a darker inactive look covers the part
+// still to go, from the right, and shrinks like a bar as the progress
+// grows. (An inactive button has the same background as an active one,
+// only greyer text, so the part to go is darker too, for the bar to show.)
 type waitButton struct {
 	widget.BaseWidget
 	btn      *widget.Button    // the button itself
-	glow     *canvas.Rectangle // the accent, over the part done
-	lit      *cutBox           // shows the glow up to the progress
-	shade    *widget.Button    // a disabled copy of the button: the inactive look
-	cut      *cutBox           // shows the shade from the progress on
+	dark     *canvas.Rectangle // the darker background of the part to go…
+	shade    *widget.Button    // …and a disabled copy of the button's text and icon on it
+	cut      *cutBox           // shows them from the progress on
 	block    *waitBlock        // over it all while it can't be used
 	progress float32           // 0..1
 	ready    bool
@@ -29,12 +30,12 @@ type waitButton struct {
 
 func newWaitButton(tips *tipLayer, text string, icon fyne.Resource, tapped func()) *waitButton {
 	b := &waitButton{btn: widget.NewButtonWithIcon(text, icon, tapped), shade: widget.NewButtonWithIcon(text, icon, nil),
-		glow: canvas.NewRectangle(nil)}
+		dark: canvas.NewRectangle(nil)}
+	b.shade.Importance = widget.LowImportance // no background of its own: dark is it
 	b.shade.Disable()
-	b.glow.FillColor = accentA(0x5c)
-	b.lit, b.cut = &cutBox{content: b.glow}, &cutBox{content: b.shade}
-	b.lit.ExtendBaseWidget(b.lit)
+	b.cut = &cutBox{content: container.NewStack(b.dark, b.shade)}
 	b.cut.ExtendBaseWidget(b.cut)
+	b.restyle()
 	b.block = &waitBlock{tips: tips}
 	b.block.ExtendBaseWidget(b.block)
 	b.ExtendBaseWidget(b)
@@ -64,6 +65,14 @@ func (b *waitButton) set(progress float64, ready bool, tip string) {
 	b.Refresh()
 }
 
+// restyle takes the darker background from the theme: an inactive
+// button's, darker.
+func (b *waitButton) restyle() {
+	th := b.btn.Theme()
+	b.dark.FillColor = darker(th.Color(theme.ColorNameDisabledButton, fyne.CurrentApp().Settings().ThemeVariant()), 0.55)
+	b.dark.CornerRadius = th.Size(theme.SizeNameButtonRadius)
+}
+
 // Disabled reports whether the button can't be used yet.
 func (b *waitButton) Disabled() bool { return !b.ready }
 
@@ -71,9 +80,9 @@ func (b *waitButton) CreateRenderer() fyne.WidgetRenderer { return waitButtonRen
 
 type waitButtonRenderer struct{ b *waitButton }
 
-// Layout puts the glow and the shade where they lie over the button, the
-// glow seen up to the progress and the shade from there on (the edge on a
-// whole pixel, so it doesn't blur).
+// Layout puts the inactive look where it lies over the button, seen
+// through the cut from the progress on (the edge on a whole pixel, so it
+// doesn't blur).
 func (r waitButtonRenderer) Layout(s fyne.Size) {
 	b := r.b
 	b.btn.Move(fyne.NewPos(0, 0))
@@ -82,14 +91,10 @@ func (r waitButtonRenderer) Layout(s fyne.Size) {
 	if c := fyne.CurrentApp().Driver().CanvasForObject(b); c != nil && c.Scale() > 0 && b.progress < 1 {
 		x = min(float32(math.Round(float64(x*c.Scale())))/c.Scale(), s.Width)
 	}
-	b.lit.Move(fyne.NewPos(0, 0))
-	b.lit.Resize(fyne.NewSize(x, s.Height))
-	b.glow.Move(fyne.NewPos(0, 0))
-	b.glow.Resize(s)
 	b.cut.Move(fyne.NewPos(x, 0))
 	b.cut.Resize(fyne.NewSize(s.Width-x, s.Height))
-	b.shade.Move(fyne.NewPos(-x, 0))
-	b.shade.Resize(s)
+	b.cut.content.Move(fyne.NewPos(-x, 0))
+	b.cut.content.Resize(s)
 	b.block.Move(fyne.NewPos(0, 0))
 	b.block.Resize(s)
 }
@@ -98,17 +103,16 @@ func (r waitButtonRenderer) MinSize() fyne.Size { return r.b.btn.MinSize() }
 
 func (r waitButtonRenderer) Refresh() {
 	b := r.b
-	b.glow.FillColor = accentA(0x5c)
-	b.glow.CornerRadius = b.btn.Theme().Size(theme.SizeNameButtonRadius)
+	b.restyle()
 	r.Layout(b.Size())
 	b.btn.Refresh()
 	b.shade.Refresh()
-	b.glow.Refresh()
+	b.dark.Refresh()
 	canvas.Refresh(b.cut)
 }
 
 func (r waitButtonRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.b.btn, r.b.lit, r.b.cut, r.b.block}
+	return []fyne.CanvasObject{r.b.btn, r.b.cut, r.b.block}
 }
 
 func (r waitButtonRenderer) Destroy() {}
@@ -131,6 +135,12 @@ func (r cutBoxRenderer) Refresh()                     { r.c.content.Refresh() }
 func (r cutBoxRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.c.content} }
 func (cutBoxRenderer) Destroy()                       {}
 func (cutBoxRenderer) IsClip()                        {}
+
+// darker is c with its light cut to the share k (0..1).
+func darker(c color.Color, k float64) color.Color {
+	n := color.NRGBAModel.Convert(c).(color.NRGBA)
+	return color.NRGBA{R: uint8(float64(n.R) * k), G: uint8(float64(n.G) * k), B: uint8(float64(n.B) * k), A: n.A}
+}
 
 // waitBlock takes the taps and hovering of a waitButton that can't be used
 // yet, and says when it can be.

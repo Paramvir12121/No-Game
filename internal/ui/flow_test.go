@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"image/color"
 	"math"
 	"strings"
 	"sync"
@@ -9,6 +10,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/assets"
@@ -141,10 +143,10 @@ func TestFlowOnHome(t *testing.T) {
 	}
 }
 
-// LONG fills up toward the long break: the accent lights the part done and
-// the inactive look covers the rest, shrinking as focus adds up; until it
-// is full, taps do nothing and its tooltip says how much focus is left;
-// then it starts the long break.
+// LONG fills up toward the long break: a darker inactive look covers the
+// part still to go, shrinking as focus adds up; until it is full, taps do
+// nothing and its tooltip says how much focus is left; then it starts the
+// long break.
 func TestFlowLongFills(t *testing.T) {
 	u, c := newFlowUI(t)
 	d, l := u.dash, u.dash.flow.long
@@ -161,13 +163,17 @@ func TestFlowLongFills(t *testing.T) {
 		w := l.Size().Width
 		x := l.cut.Position().X
 		if !l.Disabled() || l.progress != p || !l.cut.Visible() || !l.block.Visible() || w == 0 ||
-			math.Abs(float64(x-w*p)) > 1 || l.cut.Size().Width != w-x || l.lit.Size().Width != x || l.shade.Position().X != -x || l.shade.Size() != l.Size() {
+			math.Abs(float64(x-w*p)) > 1 || l.cut.Size().Width != w-x || l.cut.content.Position().X != -x || l.cut.content.Size() != l.Size() {
 			t.Fatalf("at %v: ready %v, %v filled, the inactive look from %v of %v (%v wide, its copy at %v)",
-				p, !l.Disabled(), l.progress, x, w, l.cut.Size().Width, l.shade.Position().X)
+				p, !l.Disabled(), l.progress, x, w, l.cut.Size().Width, l.cut.content.Position().X)
 		}
 		if want := "after " + left + " more focus"; !strings.Contains(l.block.tip, want) {
 			t.Fatalf("tip %q, want %q", l.block.tip, want)
 		}
+	}
+	bg := color.NRGBAModel.Convert(theme.Color(theme.ColorNameDisabledButton)).(color.NRGBA)
+	if dk := color.NRGBAModel.Convert(l.dark.FillColor).(color.NRGBA); dk.A != 0xff || int(dk.R)+int(dk.G)+int(dk.B) >= int(bg.R)+int(bg.G)+int(bg.B) {
+		t.Fatalf("the part to go %v, an inactive button %v: darker, and solid", dk, bg)
 	}
 	// 5 of the session's 10 minutes before any break, 5 of the 20 toward
 	// the long one: a quarter, the further off.
@@ -181,8 +187,8 @@ func TestFlowLongFills(t *testing.T) {
 	shows(0.75, "5 min")
 	c.run(u, 5*time.Minute)
 	d.tick(c.now())
-	if l.Disabled() || l.progress != 1 || l.cut.Visible() || l.block.Visible() || l.lit.Size() != l.Size() {
-		t.Fatalf("full: ready %v, %v, inactive look %v, lit %v of %v", !l.Disabled(), l.progress, l.cut.Visible(), l.lit.Size(), l.Size())
+	if l.Disabled() || l.progress != 1 || l.cut.Visible() || l.block.Visible() {
+		t.Fatalf("full: ready %v, %v, inactive look %v", !l.Disabled(), l.progress, l.cut.Visible())
 	}
 	test.Tap(l.btn)
 	if fs := u.svc.Focus(); fs.Phase != model.PhaseLongBreak {
