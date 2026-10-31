@@ -99,7 +99,7 @@ func newTasksPage(u *UI) *tasksPage {
 
 	top := container.NewVBox(p.view.obj, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
-	p.panel = glass(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
+	p.panel = solid(container.NewBorder(top, bottom, nil, nil, container.NewStack(p.sort.scroll, p.histView)))
 	p.root = u.newPageFrame("Tasks", "Daily tasks repeat on the days you pick; to-dos are done once.", u.helpButton("tasks"), p.panel)
 	return p
 }

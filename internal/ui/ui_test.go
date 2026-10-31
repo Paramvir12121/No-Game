@@ -1068,9 +1068,16 @@ func TestFullScreenKeysWhileTyping(t *testing.T) {
 // theme to choose.
 func TestAlwaysDark(t *testing.T) {
 	u := newTestUI(t)
-	for _, n := range []fyne.ThemeColorName{theme.ColorNameBackground, theme.ColorNameForeground, theme.ColorNameInputBackground} {
+	for _, n := range []fyne.ThemeColorName{theme.ColorNameBackground, theme.ColorNameForeground} {
 		if got, want := (appTheme{}).Color(n, theme.VariantLight), theme.DefaultTheme().Color(n, theme.VariantDark); got != want {
 			t.Errorf("%s with Windows light: %v, want the dark %v", n, got, want)
+		}
+	}
+	// Controls are in the panels' ink, light Windows or not.
+	for n, want := range map[fyne.ThemeColorName]color.Color{theme.ColorNameInputBackground: inkField, theme.ColorNameButton: inkButton,
+		theme.ColorNameOverlayBackground: inkRaised} {
+		if got := (appTheme{}).Color(n, theme.VariantLight); got != want {
+			t.Errorf("%s with Windows light: %v, want the ink %v", n, got, want)
 		}
 	}
 	if got := panelFill(); got != tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}) {

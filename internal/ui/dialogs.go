@@ -90,16 +90,12 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	scroll := container.NewVScroll(content)
 	body := container.NewBorder(top, bottom, nil, nil, container.New(&cappedLayout{room: room}, scroll))
 
-	blur := canvas.NewBlur(16)
-	blur.CornerRadius = glassRadius
-	if !blurOn {
-		blur.Hide()
-	}
-	bg := canvas.NewRectangle(dialogFill())
+	// Solid, raised over the page: a dialog must read clearly whatever it
+	// covers.
+	bg := canvas.NewRectangle(inkRaised)
 	bg.CornerRadius = glassRadius
-	bg.StrokeColor = panelStroke()
-	bg.StrokeWidth = 1
-	panel := container.NewStack(blur, bg, minW,
+	bg.StrokeColor, bg.StrokeWidth = inkLine, 1
+	panel := container.NewStack(bg, minW,
 		container.New(layout.NewCustomPaddedLayout(dialogPadV, dialogPadV, dialogPadH, dialogPadH), body))
 	m.pop = widget.NewModalPopUp(panel, w.Canvas())
 	if m.confirm {
@@ -190,12 +186,6 @@ func firstField(o fyne.CanvasObject) fyne.Focusable {
 	}
 	walk(o)
 	return found
-}
-
-// dialogFill is a little more solid than a panel: a dialog sits over
-// everything else and must read clearly.
-func dialogFill() color.Color {
-	return tint(color.NRGBA{R: 30, G: 21, B: 42, A: 0xec})
 }
 
 func (m *modal) answer(ok bool) {

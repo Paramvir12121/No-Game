@@ -22,9 +22,9 @@ func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCen
 
 func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.NewHBox(items...) }
 
-// card is a titled frosted-glass panel.
+// card is a titled solid panel, on a page.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {
-	return glass(titled(title, content))
+	return solid(titled(title, content))
 }
 
 // Settings' room on the left and right: inside its cards, and between
@@ -36,7 +36,7 @@ const (
 
 // settingsCard is card with Settings' wider room inside.
 func settingsCard(title string, content fyne.CanvasObject) fyne.CanvasObject {
-	return glassPad(titled(title, content), 8, 8, settingsPad, settingsPad)
+	return solidPad(titled(title, content), 8, 8, settingsPad, settingsPad)
 }
 
 // titled puts a card's heading over its content ("" for none).

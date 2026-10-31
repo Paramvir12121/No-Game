@@ -47,7 +47,7 @@ func (p *dashPage) buildMore() {
 	}
 	away := &tapAway{onTap: p.closeMore}
 	away.ExtendBaseWidget(away)
-	p.moreLayer = container.New(moreLayout{p}, away, glassPad(newClipTop(col), 6, 6, 4, 4))
+	p.moreLayer = container.New(moreLayout{p}, away, raisedPad(newClipTop(col), 6, 6, 4, 4))
 }
 
 // syncMore shows the lock and full screen as they are.

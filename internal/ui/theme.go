@@ -26,6 +26,16 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
+	// Controls in the ink of the panels they sit on (glass.go), a step
+	// apart from them, rather than the default neutral greys: buttons
+	// above the raised ink of a dialog, fields below a card's surface, and
+	// menus and pop-ups as raised as dialogs.
+	case theme.ColorNameButton, theme.ColorNameDisabledButton:
+		return inkButton
+	case theme.ColorNameInputBackground:
+		return inkField
+	case theme.ColorNameOverlayBackground, theme.ColorNameMenuBackground:
+		return inkRaised
 	}
 	return theme.DefaultTheme().Color(n, v)
 }

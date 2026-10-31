@@ -261,7 +261,7 @@ func (b *musicBar) speakerTapped() {
 		b.popVol = b.newVolumeSlider()
 		b.popMute = newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute)
 		content := container.NewBorder(nil, nil, b.popMute, nil, b.popVol)
-		b.pop = widget.NewPopUp(glassPad(content, 4, 4, 6, 10), b.c.u.w.Canvas())
+		b.pop = widget.NewPopUp(raisedPad(content, 4, 4, 6, 10), b.c.u.w.Canvas())
 		b.update()
 	}
 	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.speaker)

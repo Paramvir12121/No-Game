@@ -59,11 +59,11 @@ func newToast() *toast {
 	t.msg.Truncation = fyne.TextTruncateEllipsis
 	btn := widget.NewButtonWithIcon("UNDO", theme.ContentUndoIcon(), t.doUndo)
 	btn.Importance = widget.HighImportance
-	t.bar = glass(container.NewBorder(nil, nil, nil, btn, t.msg))
+	t.bar = raisedPad(container.NewBorder(nil, nil, nil, btn, t.msg), 8, 8, 10, 10)
 	t.bar.Hide()
 	t.noteMsg = widget.NewLabel("")
 	t.noteMsg.Wrapping = fyne.TextWrapWord
-	t.noteBar = glass(t.noteMsg)
+	t.noteBar = raisedPad(t.noteMsg, 8, 8, 10, 10)
 	t.noteBar.Hide()
 	t.obj = container.New(&toastLayout{t: t}, t.bar, t.noteBar)
 	return t

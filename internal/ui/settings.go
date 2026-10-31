@@ -327,7 +327,7 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.accent.follow() // the background now, too
 		}
 	})
-	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
+	p.blur = widget.NewCheck("Frosted glass on Home's panels (blur the background behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
 	bgHelp := p.help("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")

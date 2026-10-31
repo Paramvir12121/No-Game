@@ -71,7 +71,7 @@ func newSchedPage(u *UI) *schedPage {
 	blocks := widget.NewButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
 	blocks.Importance = widget.HighImportance
 	p.root = u.newPageFrame("Calendar", "Your week: tasks done, not done and to come, time focused, and schedule blocks. Click an empty hour to schedule a block there.",
-		container.NewHBox(blocks, u.helpButton("calendar")), glass(p.body))
+		container.NewHBox(blocks, u.helpButton("calendar")), solid(p.body))
 	return p
 }
 

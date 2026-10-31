@@ -258,8 +258,8 @@ func (n *savedNote) set(on bool) {
 	}
 }
 
-// pageTabs is a row of tabs on a frosted panel, like the cards under it,
-// over the chosen tab's content: the chosen tab is filled with the accent.
+// pageTabs is a row of tabs over the chosen tab's content: the chosen tab
+// is filled with the accent.
 // It has the parts of container.AppTabs that Settings uses.
 type pageTabs struct {
 	Items      []*container.TabItem
@@ -279,8 +279,9 @@ func newPageTabs(items ...*container.TabItem) *pageTabs {
 	return t
 }
 
-// tabBar is the app's one look of tabs: a row of buttons on a frosted
-// panel, the chosen one filled with the accent (see markTab). Settings,
+// tabBar is the app's one look of tabs: a row of buttons, on the panel
+// they are in (not a box of their own), the chosen one filled with the
+// accent (see markTab). Settings,
 // the Tasks page and the block list editor use it. tab names and icons
 // tab i; tap is told the one tapped.
 func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]*widget.Button, fyne.CanvasObject) {
@@ -293,7 +294,7 @@ func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]
 		btns = append(btns, b)
 		row.Add(b)
 	}
-	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), row)
 }
 
 // markTab fills the chosen tab's button.
