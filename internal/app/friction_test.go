@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"nogame/internal/model"
 	"nogame/internal/store"
+	"nogame/internal/system"
 )
 
 // tune sets the protection's tuning (the env starts with all of it off).
@@ -488,6 +490,24 @@ func TestClockGuardNewBoot(t *testing.T) {
 	}
 	if c2.state().Boot != 8 {
 		t.Fatal("the boot ID isn't saved")
+	}
+}
+
+// Off Windows the uptime is the process's own, so a record from an earlier
+// run of the app can't be checked against it: each run starts afresh, and
+// the time the app was closed isn't taken for a change of the clock.
+func TestClockGuardEachRunOffWindows(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows' uptime is the system's")
+	}
+	id, ok := system.BootID()
+	if !ok || id == 0 {
+		t.Fatalf("this run's ID: %v %v", id, ok)
+	}
+	c := newClockGuard()
+	c.resume(clockState{Wall: time.Now().Add(-3 * time.Hour), Up: 0, Boot: id + 2}, true) // closed 3 hours ago
+	if jump := c.check(); jump != 0 || time.Since(c.now()).Abs() > time.Minute {
+		t.Fatalf("the 3 hours closed taken for a change of the clock: jump %v, now %v", jump, c.now())
 	}
 }
 

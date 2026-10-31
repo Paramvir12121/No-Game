@@ -290,20 +290,45 @@ func TestWelcomeBackWaitsForTheWindow(t *testing.T) {
 	}
 }
 
-// The Flow bar's times follow the clock's 12- or 24-hour choice.
+// The Flow bar's times follow the clock's 12- or 24-hour choice, and are
+// the computer's times even when the app's time is not (the clock was
+// changed, and the app took that out).
 func TestFlowBarTimesFollowTheClock(t *testing.T) {
 	now := time.Date(2026, 10, 6, 14, 50, 0, 0, time.Local)
-	fs := focus.State{Phase: model.PhaseShortBreak, Mode: focus.ModeFlow, StartedAt: now, EndsAt: now.Add(10 * time.Minute)}
-	st := model.DefaultSettings()
-	v := focus.FlowView{Break: 5 * time.Minute, Expiring: 5 * time.Minute, ExpiresAt: now.Add(2 * time.Hour)}
-	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 15:00" {
-		t.Fatalf("24-hour: %q", text)
+	for _, at := range []time.Time{now, now.Add(-3 * time.Hour)} {
+		fs := focus.State{Phase: model.PhaseShortBreak, Mode: focus.ModeFlow, StartedAt: at, EndsAt: at.Add(10 * time.Minute)}
+		st := model.DefaultSettings()
+		v := focus.FlowView{Break: 5 * time.Minute, Expiring: 5 * time.Minute, ExpiresAt: at.Add(2 * time.Hour)}
+		if _, text, _ := flowBar(fs, v, st, now, at); text != "Back to focus at 15:00" {
+			t.Fatalf("24-hour, the app at %v: %q", at, text)
+		}
+		st.Clock12h = true
+		if _, text, _ := flowBar(fs, v, st, now, at); text != "Back to focus at 3:00 PM" {
+			t.Fatalf("12-hour, the app at %v: %q", at, text)
+		}
+		if _, _, tip := flowBar(focus.State{Mode: focus.ModeFlow}, v, st, now, at); !strings.Contains(tip, "4:50 PM") {
+			t.Fatalf("break time lost at, the app at %v: %q", at, tip)
+		}
 	}
-	st.Clock12h = true
-	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 3:00 PM" {
-		t.Fatalf("12-hour: %q", text)
+}
+
+// The timer counts in the app's time, as the service does, not the
+// computer's: after the clock was changed (the app took the change out),
+// a Flow session shows the focus it has run, not the time since it began
+// by the clock.
+func TestTimerCountsInTheAppsTime(t *testing.T) {
+	u, c := newFlowUI(t)
+	d := u.dash
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	c.run(u, 5*time.Minute)
+	d.tick(c.now().Add(3 * time.Hour)) // the computer's clock, 3 hours on
+	if d.countdown.Text != "05:00" || d.flow.long.progress == 0 {
+		t.Fatalf("5 minutes in: shows %q, LONG at %v", d.countdown.Text, d.flow.long.progress)
 	}
-	if _, _, tip := flowBar(focus.State{Mode: focus.ModeFlow}, v, st, now); !strings.Contains(tip, "4:50 PM") {
-		t.Fatalf("break time lost at: %q", tip)
+	u.buildTrayMenu() // tests have no system tray to build it
+	u.updateTray()
+	if !strings.Contains(u.trayFocus.Label, "5 min in") {
+		t.Fatalf("tray %q", u.trayFocus.Label)
 	}
 }

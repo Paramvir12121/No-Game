@@ -1172,6 +1172,10 @@ func (p *dashPage) tick(now time.Time) {
 	svc := p.u.svc
 	fs := svc.Focus()
 	st := svc.Settings()
+	// The clock face shows the computer's time; the timer counts in the
+	// app's (at: the clock with a change of it taken out), as the timer
+	// itself does.
+	at := svc.Now()
 
 	textW := p.clockWidth() - clockPad
 	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
@@ -1188,7 +1192,7 @@ func (p *dashPage) tick(now time.Time) {
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
 	n := st.LongBreakEvery
 	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs
-	if v := cycleProgress(fs, n, now); !flow {
+	if v := cycleProgress(fs, n, at); !flow {
 		if key := (cycleKey{n, v.doneSteps, v.currentStep, int(v.progress * 1000)}); key != p.cycleView || p.cycle.draw == nil {
 			p.cycleView = key
 			p.flow.barKey = ""
@@ -1220,9 +1224,9 @@ func (p *dashPage) tick(now time.Time) {
 		p.phase.Text = label
 		p.phase.Color = cMuted()
 		p.phase.Refresh()
-		p.countdown.Text = clock(fs.Remaining(now))
+		p.countdown.Text = clock(fs.Remaining(at))
 		if flow && fs.Phase == model.PhaseFocus { // Flow focus counts up
-			p.countdown.Text = clock(fs.Elapsed(now))
+			p.countdown.Text = clock(fs.Elapsed(at))
 		}
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
@@ -1268,7 +1272,7 @@ func (p *dashPage) tick(now time.Time) {
 			p.startBtn.SetText("START SESSION")
 		}
 	}
-	p.tickFlow(fs, st, flow, now)
+	p.tickFlow(fs, st, flow, now, at)
 	p.board.refit() // a panel's content may have grown or shrunk
 }
 

@@ -13,7 +13,9 @@ var helpTopics = []helpTopic{
 • Choose how hard loosening is: the timer restriction at the top of Settings → Timers, and the blocking restriction at the top of Settings → Blocking.
 • Start a focus session: START SESSION on Home, or Space.
 
-The getting-started guide walks through these three: it opens by itself the first time, and again from Settings → Instructions.`},
+The getting-started guide walks through these three: it opens by itself the first time, and again from Settings → Instructions.
+
+Should the window stop changing (it can after the computer wakes from sleep, with some graphics drivers), Restart No-Game in the tray menu starts it afresh: the timer and blocking carry on.`},
 
 	{"home", "Home", `Home is made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 

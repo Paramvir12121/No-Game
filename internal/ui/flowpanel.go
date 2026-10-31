@@ -92,8 +92,9 @@ func (p *dashPage) buildFlow() {
 }
 
 // tickFlow shows the tabs, and the Flow side if flow (the timer on is
-// Flow): its steppers or buttons, and its bar.
-func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now time.Time) {
+// Flow): its steppers or buttons, and its bar. now is the computer's time,
+// at the app's (as dashPage.tick).
+func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now, at time.Time) {
 	f := &p.flow
 	if sel := timerTabs[map[bool]int{false: 0, true: 1}[flow]]; f.tabs.Selected != sel {
 		f.settingTabs = true
@@ -139,7 +140,7 @@ func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now ti
 		}
 	}
 
-	fill, text, tip := flowBar(fs, v, st, now)
+	fill, text, tip := flowBar(fs, v, st, now, at)
 	if key := fmt.Sprintf("%d|%s|%s", int(fill*1000), text, tip); key != f.barKey || p.cycle.draw == nil {
 		f.barKey = key
 		p.cycleView = cycleKey{steps: -1} // so that Pomodoro's cycle is drawn again when it is back
@@ -150,8 +151,8 @@ func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now ti
 // flowBar is what is under the Flow timer. Idle, a bar filling toward the
 // long break, with the break time saved up; while a phase runs, only a line
 // of text (fill < 0: no bar): the break time earned, or when the break
-// ends.
-func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time) (fill float64, text, tip string) {
+// ends. now is the computer's time, at the app's (as dashPage.tick).
+func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now, at time.Time) (fill float64, text, tip string) {
 	toward := func() float64 { return focusShare(v.LongIn, st.FlowLongAfterMin) }
 	longTip := fmt.Sprintf("Long break (%s) after %d min of focus", mins(v.Long), st.FlowLongAfterMin)
 	longLine := func() string {
@@ -166,9 +167,9 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min, once a session has run %d min · %s",
 			st.FlowEarnEveryMin, st.FlowMaxBreakMin, st.FlowMinFocusMin, longTip)
 	case fs.Active():
-		fill, text = -1, "Back to focus at "+hhmm(now.Add(fs.Remaining(now)), st.Clock12h)
+		fill, text = -1, "Back to focus at "+hhmm(now.Add(fs.Remaining(at)), st.Clock12h)
 		if fs.Paused {
-			text = mmss(fs.Remaining(now)) + " of break left"
+			text = mmss(fs.Remaining(at)) + " of break left"
 		}
 		tip = "End it early with Focus: what is left is kept for the next " + fs.Phase.Label()
 	default:
@@ -176,7 +177,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now time.Time)
 		switch {
 		case v.Break >= time.Second && !v.ExpiresAt.IsZero():
 			text = fmt.Sprintf("%s of break saved · %s", mmss(v.Break), longLine())
-			tip = fmt.Sprintf("%s of it is lost at %s if it isn't taken", mins(v.Expiring), hhmm(v.ExpiresAt, st.Clock12h))
+			tip = fmt.Sprintf("%s of it is lost at %s if it isn't taken", mins(v.Expiring), hhmm(v.ExpiresAt.Add(now.Sub(at)), st.Clock12h))
 		case v.LongIn == 0:
 			text, tip = "Long break ready", longTip
 		default:

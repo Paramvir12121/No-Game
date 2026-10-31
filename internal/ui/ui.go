@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image/color"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -642,12 +643,14 @@ func (u *UI) flushNotes() {
 }
 
 // clock updates countdowns once a second while the window is visible and
-// the tray text every few seconds.
+// the tray text every few seconds; after the computer slept it redraws the
+// window.
 func (u *UI) clock() {
 	t := time.NewTicker(time.Second)
 	defer t.Stop()
 	n := 0
 	minute := time.Now().Truncate(time.Minute)
+	last := time.Now()
 	for now := range t.C {
 		n++
 		// Decided here, not in the closure: it runs later on the UI thread,
@@ -655,7 +658,12 @@ func (u *UI) clock() {
 		tray := n%5 == 0
 		newMinute := !now.Truncate(time.Minute).Equal(minute)
 		minute = now.Truncate(time.Minute)
+		slept, woke := sleptBetween(last, now)
+		last = now
 		fyne.Do(func() {
+			if woke {
+				u.woke(slept)
+			}
 			if u.visible {
 				for _, p := range []page{u.dash, u.stats} {
 					if tk, ok := p.(ticker); ok {
@@ -672,6 +680,40 @@ func (u *UI) clock() {
 			}
 		})
 	}
+}
+
+// wakeGap: ticks this far apart mean the computer slept (or the app was
+// stopped) in between.
+const wakeGap = 30 * time.Second
+
+// sleptBetween reports how long the computer slept between two ticks, by
+// the clock (Go's timers can leave sleep out), and whether it did.
+func sleptBetween(prev, now time.Time) (time.Duration, bool) {
+	d := now.Round(0).Sub(prev.Round(0))
+	return d, d > wakeGap
+}
+
+// woke redraws the whole window after the computer slept, as a change of
+// theme does: cached text and pictures are drawn again, since a graphics
+// driver can lose them while it sleeps and the window would then stay as
+// it was whatever happens. Should it still not change, Restart No-Game in
+// the tray starts the app afresh.
+func (u *UI) woke(slept time.Duration) {
+	slog.Info("the computer woke", "after", slept.Round(time.Second), "window shown", u.visible)
+	u.a.Settings().SetTheme(appTheme{})
+}
+
+// restartFresh starts No-Game again: the way out should its window stop
+// changing (a graphics driver can lose it while the computer sleeps). It is
+// in the tray, which works on. Unlike quitting it asks nothing: the new
+// instance blocks as this one did, at once.
+func (u *UI) restartFresh() {
+	if err := u.relaunch(); err != nil {
+		slog.Error("restart", "err", err)
+		u.a.SendNotification(fyne.NewNotification("No-Game couldn't restart itself", err.Error()))
+		return
+	}
+	u.quit()
 }
 
 // everyMinute redraws the task list on screen, so due dates move on at
@@ -731,6 +773,10 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 	u.trayBreak = fyne.NewMenuItem("Take a break", func() { u.svc.FocusTakeBreak(false) })
 	quit := fyne.NewMenuItem("Quit No-Game", u.requestQuit)
 	quit.IsQuit = true
+	end := []*fyne.MenuItem{quit}
+	if u.relaunch != nil {
+		end = []*fyne.MenuItem{fyne.NewMenuItem("Restart No-Game", u.restartFresh), quit}
+	}
 	u.trayItems = []*fyne.MenuItem{
 		fyne.NewMenuItem("Open No-Game", u.Show),
 		fyne.NewMenuItemSeparator(),
@@ -743,8 +789,8 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 		u.trayMusic,
 		u.trayNext,
 		fyne.NewMenuItemSeparator(),
-		quit,
 	}
+	u.trayItems = append(u.trayItems, end...)
 	u.trayMenu = fyne.NewMenu("No-Game")
 	u.music.onChange(u.updateTray)
 	u.updateTray()
@@ -767,12 +813,12 @@ func (u *UI) updateTray() {
 	if u.trayMenu == nil {
 		return
 	}
-	now := time.Now()
+	now, at := time.Now(), u.svc.Now() // the computer's time, the app's (see dashPage.tick)
 	pol := u.svc.Policy()
 	status := "Nothing blocked"
 	if len(pol.Active) > 0 {
 		src := pol.Active[0]
-		status = fmt.Sprintf("Blocking: %s until %s", src.Title, src.Until.Format("15:04"))
+		status = fmt.Sprintf("Blocking: %s until %s", src.Title, src.Until.Add(now.Sub(at)).Format("15:04"))
 		if len(pol.Active) > 1 {
 			status = "Blocking: " + plural(len(pol.Active), "source")
 		}
@@ -784,9 +830,9 @@ func (u *UI) updateTray() {
 	flowFocus := fs.Mode == focus.ModeFlow && fs.Phase == model.PhaseFocus
 	switch {
 	case fs.Running() && flowFocus:
-		focusLabel = fmt.Sprintf("Pause %s (%d min in)", fs.Phase.Label(), int(fs.Elapsed(now).Minutes()))
+		focusLabel = fmt.Sprintf("Pause %s (%d min in)", fs.Phase.Label(), int(fs.Elapsed(at).Minutes()))
 	case fs.Running():
-		focusLabel = fmt.Sprintf("Pause %s (%d min left)", fs.Phase.Label(), int(fs.Remaining(now).Minutes()+0.99))
+		focusLabel = fmt.Sprintf("Pause %s (%d min left)", fs.Phase.Label(), int(fs.Remaining(at).Minutes()+0.99))
 	case fs.Active():
 		focusLabel = "Resume " + fs.Phase.Label()
 	case fs.Next.IsBreak():
