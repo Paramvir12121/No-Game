@@ -733,7 +733,7 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	d := u.dash
 	timer := d.board.item("timer")
-	if m := timer.content.MinSize().Height; m > 252 { // with the Pomodoro | Flow tabs on top, the step named under the cycle
+	if m := timer.content.MinSize().Height; m > 256 { // with the Pomodoro | Flow tabs on top, the step named under the cycle, captions at 10
 		t.Fatalf("the Pomodoro panel needs %v px; it should be compact", m)
 	}
 	abs := func(o fyne.CanvasObject) fyne.Position {
@@ -742,7 +742,7 @@ func TestPomodoroPanelResizesVertically(t *testing.T) {
 	before := timer.obj.Size()
 	br := timer.handles[3] // bottom-right corner
 	test.Drag(u.w.Canvas(), abs(br).AddXY(4, 4), 0, 120)
-	if s := timer.obj.Size(); s.Height < before.Height+100 {
+	if s := timer.obj.Size(); s.Height < before.Height+80 { // as far as the task list under it can give way, 760 px high
 		t.Fatalf("timer %v → %v, want it taller", before, s)
 	}
 	noOverlap(t, d, "timer made taller")
@@ -1073,7 +1073,7 @@ func TestAlwaysDark(t *testing.T) {
 			t.Errorf("%s with Windows light: %v, want the dark %v", n, got, want)
 		}
 	}
-	if got := panelFill(); got != tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}) {
+	if got := panelFill(); got != tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xd0}) {
 		t.Fatalf("glass %v, not the dark glass", got)
 	}
 	for _, f := range deepFind[*widget.Form](u.settings.root) {

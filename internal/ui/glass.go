@@ -29,8 +29,11 @@ var (
 	blurOn     = true
 )
 
+// panelFill is the glass's tint: enough of it (82%) that small text reads
+// on it over any part of a busy background, while the scene still shows
+// through.
 func panelFill() color.Color {
-	return tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc})
+	return tint(color.NRGBA{R: 26, G: 18, B: 36, A: 0xd0})
 }
 
 func panelStroke() color.Color {

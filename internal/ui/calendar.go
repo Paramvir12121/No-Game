@@ -321,6 +321,11 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		today := stats.StartOfDay(now)
 		end := stats.AddDays(w.Start, 7)
 
+		// The hours sit on a darker pane than the glass around them, so
+		// that the grid and the blocks read whatever the background.
+		pane := canvas.NewRectangle(tint(color.NRGBA{R: 14, G: 10, B: 20, A: 0x8c}))
+		pane.CornerRadius = 6
+		objs = append(objs, place(pane, calLeft, 0, size.Width-calLeft, 24*calHourH))
 		// Today's column is lit, and every hour is a slot to tap.
 		for i := 0; i < 7; i++ {
 			x := calLeft + float32(i)*colW
@@ -334,14 +339,14 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		}
 		for h := 0; h <= 24; h++ {
 			y := float32(h) * calHourH
-			objs = append(objs, hline(calLeft, size.Width, y, cGrid()))
+			objs = append(objs, hline(calLeft, size.Width, y, cHairline()))
 			if h > 0 && h < 24 {
 				objs = append(objs, place(text(fmt.Sprintf("%02d:00", h), cMuted(), capSize, fyne.TextAlignTrailing), 0, y-capSize/2-1, calLeft-8, capSize))
 			}
 		}
 		for i := 1; i < 7; i++ {
 			x := calLeft + float32(i)*colW
-			l := canvas.NewLine(cGrid())
+			l := canvas.NewLine(cHairline())
 			l.Position1, l.Position2 = fyne.NewPos(x, 0), fyne.NewPos(x, 24*calHourH)
 			objs = append(objs, l)
 		}

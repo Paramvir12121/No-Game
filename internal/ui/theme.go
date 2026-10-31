@@ -62,7 +62,7 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	case theme.SizeNameText:
 		return 12
 	case theme.SizeNameCaptionText:
-		return 9
+		return 10
 	case theme.SizeNameHeadingText:
 		return 22
 	case theme.SizeNameSubHeadingText:
@@ -130,7 +130,7 @@ var (
 	series1  = hex(0x3987e5) // focus time
 	series2  = hex(0xd95926) // blocks, distracting
 	series3  = hex(0x199e70) // productive, breaks
-	mutedInk = hex(0x898781)
+	mutedInk = hex(0xa5a29c) // secondary text: 4.5:1 or more on the glass over a bright background
 	grid     = hex(0x2c2c2a)
 	baseline = hex(0x383835)
 
@@ -149,6 +149,7 @@ func cProductive() color.Color  { return series3 }
 func cDistracting() color.Color { return series2 }
 func cNeutral() color.Color     { return mutedInk }
 func cGrid() color.Color        { return grid }
+func cHairline() color.Color    { return color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1a} } // a grid's lines on glass: light, so they show over any background
 func cBaseline() color.Color    { return baseline }
 func cMuted() color.Color       { return mutedInk }
 func cInk() color.Color         { return theme.Color(theme.ColorNameForeground) }
