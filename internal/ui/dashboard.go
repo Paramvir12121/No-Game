@@ -142,9 +142,10 @@ func newDashPage(u *UI) *dashPage {
 			dp.on = v
 		}
 		dp.btn = newNavButton(dp.icon, dp.name, func() { p.toggle(dp) })
-		dp.btn.d, dp.btn.fit = 48, true
+		dp.btn.flat, dp.btn.fit, dp.btn.dimOff = true, true, true
+		dp.btn.tips = u.tips
 		dp.btn.onHover = func() { p.board.clearHot() }
-		dp.btn.setSelected(dp.on)
+		p.markPanel(dp, dp.on)
 		if !dp.on {
 			dp.obj.Hide()
 		}
@@ -163,7 +164,7 @@ func newDashPage(u *UI) *dashPage {
 	u.svc.LoadPref("dash.locked", &locked)
 	p.setLocked(locked)
 	p.more = newNavButton(theme.MoreHorizontalIcon(), "More", p.showMore)
-	p.more.d, p.more.fit = 48, true
+	p.more.flat, p.more.fit = true, true
 	p.more.onHover = func() { p.board.clearHot() }
 	p.buildMore()
 
@@ -176,10 +177,15 @@ func newDashPage(u *UI) *dashPage {
 		}
 	}
 
-	// A 10px margin to the window edge.
+	// A 10px margin to the window edge. The panels' switches sit on two
+	// strips of glass, More at the end of the right one (a line apart).
+	sep := canvas.NewRectangle(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x22})
+	sep.SetMinSize(fyne.NewSize(1, 1))
+	dock.Add(container.New(layout.NewCustomPaddedLayout(12, 12, 3, 3), sep))
+	dock.Add(p.more)
+	strip := func(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCenter(glassPad(o, 0, 0, 4, 4)) }
 	p.dockRow = container.New(layout.NewCustomPaddedLayout(dockGap, 0, 0, 0),
-		container.NewBorder(nil, nil, container.NewCenter(leftDock), container.NewHBox(
-			container.New(layout.NewCustomPaddedLayout(0, 0, 10, 0), dock), container.NewCenter(p.more)),
+		container.NewBorder(nil, nil, strip(leftDock), strip(dock),
 			container.New(&musicSlot{}, p.music.obj, u.video.btn)))
 	p.root = container.New(stackThen{p.placeMore}, p.board.catcher,
 		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
@@ -281,7 +287,7 @@ func (p *dashPage) showMusicBar() {
 	for _, dp := range p.panels {
 		if dp.key == "music" {
 			setVisible(dp.obj, dp.on && !p.u.music.empty())
-			dp.btn.setSelected(dp.on && !p.u.music.empty())
+			p.markPanel(dp, dp.on && !p.u.music.empty())
 		}
 	}
 }
@@ -346,6 +352,26 @@ type dockPanel struct {
 	left bool // in the dock at the bottom left
 }
 
+// markPanel shows on a panel's switch whether the panel shows, and says
+// in its tooltip what a click does (the page of the same name is in the
+// rail).
+func (p *dashPage) markPanel(dp *dockPanel, on bool) {
+	what := "the " + dp.name + " panel"
+	switch {
+	case dp.key == "music" && p.u.music.empty():
+		dp.btn.tip = "Add music to play"
+	case dp.key == "music":
+		what = "the music player"
+	}
+	if dp.key != "music" || !p.u.music.empty() {
+		dp.btn.tip = "Show " + what
+		if on {
+			dp.btn.tip = "Hide " + what
+		}
+	}
+	dp.btn.setSelected(on)
+}
+
 // toggle shows or hides a panel and remembers the choice.
 func (p *dashPage) toggle(dp *dockPanel) {
 	if dp.key == "music" && p.u.music.empty() {
@@ -353,7 +379,7 @@ func (p *dashPage) toggle(dp *dockPanel) {
 		return
 	}
 	dp.on = !dp.on
-	dp.btn.setSelected(dp.on)
+	p.markPanel(dp, dp.on)
 	if dp.on {
 		dp.obj.Show()
 	} else {

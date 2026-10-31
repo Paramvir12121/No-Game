@@ -223,7 +223,10 @@ func setShadowText(fg, sh *canvas.Text, s string) {
 
 // ---------------------------------------------------------------- nav rail
 
-// navButton is a round glass icon button in the left rail.
+// navButton is a round glass icon button in the left rail: a page to go
+// to. Flat, it is a switch in a strip instead (Home's docks, More's
+// column): an icon over its name with no circle of its own, and a dot
+// under the icon while it is on.
 type navButton struct {
 	widget.BaseWidget
 	icon     fyne.Resource
@@ -236,7 +239,12 @@ type navButton struct {
 	tips     *tipLayer // optional, with tip: a tooltip for a button with no caption
 	tip      string
 	fit      bool // as wide as its circle or caption (the dock's), not the rail's width
+	flat     bool // a switch in a strip (see above)
+	dimOff   bool // flat and off: dimmed, as a panel's switch is while its panel is hidden
 }
+
+// A flat button's icon, and the room above it (the dot is under it).
+const flatIcon, flatTop = 22, 6
 
 func newNavButton(icon fyne.Resource, label string, onTap func()) *navButton {
 	b := &navButton{icon: icon, label: label, onTap: onTap, d: navD}
@@ -285,7 +293,8 @@ func (b *navButton) CreateRenderer() fyne.WidgetRenderer {
 	lbl := canvas.NewText(b.label, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0})
 	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
-	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl}
+	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl, glow: canvas.NewRectangle(color.Transparent), dot: canvas.NewCircle(color.Transparent)}
+	r.glow.CornerRadius = 8
 	r.Refresh()
 	return r
 }
@@ -295,6 +304,8 @@ type navRenderer struct {
 	circle *canvas.Circle
 	img    *canvas.Image
 	lbl    *canvas.Text
+	glow   *canvas.Rectangle // flat: behind it all while pointed at
+	dot    *canvas.Circle    // flat: under the icon while on
 }
 
 const navD = 40
@@ -353,6 +364,19 @@ func (l railLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 }
 
 func (r *navRenderer) Layout(size fyne.Size) {
+	if r.b.flat {
+		y := max((size.Height-r.MinSize().Height)/2, 0)
+		x := (size.Width - flatIcon) / 2
+		r.glow.Move(fyne.NewPos(1, y))
+		r.glow.Resize(fyne.NewSize(size.Width-2, r.MinSize().Height))
+		r.img.Move(fyne.NewPos(x, y+flatTop))
+		r.img.Resize(fyne.NewSize(flatIcon, flatIcon))
+		r.dot.Move(fyne.NewPos((size.Width-4)/2, y+flatTop+flatIcon+3))
+		r.dot.Resize(fyne.NewSize(4, 4))
+		r.lbl.Move(fyne.NewPos(0, y+flatTop+flatIcon+9))
+		r.lbl.Resize(fyne.NewSize(size.Width, r.lbl.TextSize+2))
+		return
+	}
 	d := r.b.d
 	x := (size.Width - d) / 2
 	y := max((size.Height-r.MinSize().Height)/2, 0) // taller than it needs (a dock row): in the middle
@@ -366,6 +390,9 @@ func (r *navRenderer) Layout(size fyne.Size) {
 }
 
 func (r *navRenderer) MinSize() fyne.Size {
+	if r.b.flat {
+		return fyne.NewSize(max(flatIcon+20, r.lbl.MinSize().Width+14), flatTop+flatIcon+9+r.lbl.TextSize+2+flatTop)
+	}
 	if r.b.label == "" { // named by a tooltip
 		return fyne.NewSize(r.b.d+8, r.b.d+4)
 	}
@@ -379,11 +406,38 @@ func (r *navRenderer) MinSize() fyne.Size {
 // circleMid is how far below the button's top its circle's middle is,
 // laid out h high.
 func (b *navButton) circleMid(h float32) float32 {
+	if b.flat { // its icon's middle
+		return max((h-b.MinSize().Height)/2, 0) + flatTop + flatIcon/2
+	}
 	return max((h-b.MinSize().Height)/2, 0) + 2 + b.d/2
 }
 
 func (r *navRenderer) Refresh() {
 	r.Layout(r.b.Size()) // a remade renderer is never laid out (see rowsRenderer)
+	if r.b.flat {
+		r.circle.Hide()
+		r.glow.Show()
+		r.dot.Show()
+		r.glow.FillColor = color.Transparent
+		if r.b.hovered {
+			r.glow.FillColor = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14}
+		}
+		r.dot.FillColor = color.Transparent
+		if r.b.selected {
+			r.dot.FillColor = theme.Color(theme.ColorNamePrimary)
+		}
+		r.img.Resource, r.lbl.Color = r.b.icon, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xe8}
+		if r.b.dimOff && !r.b.selected {
+			r.img.Resource, r.lbl.Color = theme.NewDisabledResource(r.b.icon), cMuted()
+		}
+		r.glow.Refresh()
+		r.dot.Refresh()
+		r.img.Refresh()
+		r.lbl.Refresh()
+		return
+	}
+	r.glow.Hide()
+	r.dot.Hide()
 	switch {
 	case r.b.selected:
 		r.circle.FillColor = theme.Color(theme.ColorNamePrimary)
@@ -404,6 +458,6 @@ func (r *navRenderer) Refresh() {
 }
 
 func (r *navRenderer) Objects() []fyne.CanvasObject {
-	return []fyne.CanvasObject{r.circle, r.img, r.lbl}
+	return []fyne.CanvasObject{r.glow, r.circle, r.img, r.dot, r.lbl}
 }
 func (r *navRenderer) Destroy() {}
