@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"os"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -110,9 +111,59 @@ type backdrop struct {
 	glow     *canvas.RadialGradient
 	img      *canvas.Image
 	dim      *canvas.Rectangle
+	mood     *canvas.Rectangle // the session's light over the scene (setMood)
+	moodNow  mood
+	moodAnim *fyne.Animation
 	path     string
 	player   *videoPlayer // a background video, on img (videobg.go)
 	video    string       // the video loaded
+}
+
+// mood is the scene's light, which follows the session as a lamp would:
+// in focus the scene dims a little and warms, on a break it cools, and
+// otherwise it is as chosen.
+type mood int
+
+const (
+	moodIdle mood = iota
+	moodFocus
+	moodBreak
+)
+
+// light is what mood lays over the scene.
+func (m mood) light() color.NRGBA {
+	switch m {
+	case moodFocus:
+		return color.NRGBA{R: 0x3a, G: 0x20, B: 0x04, A: 0x3c} // warmer, a little darker
+	case moodBreak:
+		return color.NRGBA{R: 0x06, G: 0x2c, B: 0x30, A: 0x30} // cooler
+	}
+	return color.NRGBA{R: 0x3a, G: 0x20, B: 0x04} // none (the focus light, faded out)
+}
+
+// setMood turns the scene's light to m: over a moment, or at once if
+// instant (Windows' animation effects off). Only a change does anything.
+func (b *backdrop) setMood(m mood, instant bool) {
+	if m == b.moodNow {
+		return
+	}
+	b.moodNow = m
+	if b.moodAnim != nil {
+		b.moodAnim.Stop()
+		b.moodAnim = nil
+	}
+	to := m.light()
+	if instant {
+		b.mood.FillColor = to
+		b.mood.Refresh()
+		return
+	}
+	b.moodAnim = canvas.NewColorRGBAAnimation(b.mood.FillColor, to, 1500*time.Millisecond, func(c color.Color) {
+		b.mood.FillColor = c
+		b.mood.Refresh()
+	})
+	b.moodAnim.Curve = fyne.AnimationEaseInOut
+	b.moodAnim.Start()
 }
 
 func newBackdrop() *backdrop {
@@ -121,12 +172,13 @@ func newBackdrop() *backdrop {
 		glow:     canvas.NewRadialGradient(nil, color.NRGBA{}),
 		img:      &canvas.Image{FillMode: canvas.ImageFillCover, ScaleMode: canvas.ImageScaleSmooth},
 		dim:      canvas.NewRectangle(color.NRGBA{A: 0x40}),
+		mood:     canvas.NewRectangle(moodIdle.light()),
 	}
 	b.glow.CenterOffsetX, b.glow.CenterOffsetY = -0.25, 0.3
 	b.recolor()
 	b.img.Hide()
 	b.player = newVideoPlayer(b.img)
-	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim)
+	b.obj = container.NewStack(b.gradient, b.glow, b.img, b.dim, b.mood)
 	return b
 }
 

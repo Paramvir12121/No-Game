@@ -124,19 +124,30 @@ func accentA(a uint8) color.Color { return withAlpha(accent(), a) }
 // (and, for a greyer accent, less colour). With the violet, it is c.
 func tint(c color.NRGBA) color.NRGBA { return colors.Retint(c, designAccent, chosenAccent) }
 
-// Palette: the validated reference categorical slots (blue, orange, aqua)
-// plus chart chrome, in their dark steps.
+// The session's colours: what a session is doing means the same colour
+// everywhere (the timer, its cycle, Today, the calendar, Stats), whatever
+// the accent, which is for actions and selection. Focus is amber, a break
+// (and time on productive apps, tasks done) sage, blocking (and
+// distractions, tasks not done) ember. As chart marks they are validated
+// for dark mode on the glass (#1c1626): OKLCH L 0.55-0.67, chroma 0.10 or
+// more, colour-blind ΔE 9 or more and normal-vision ΔE 16 or more between
+// any two, each 3:1 or more on the glass.
 var (
-	series1  = hex(0x3987e5) // focus time
-	series2  = hex(0xd95926) // blocks, distracting
-	series3  = hex(0x199e70) // productive, breaks
+	series1  = hex(0xbf881e) // focus time (amber)
+	series2  = hex(0xbd413d) // blocks, distracting, not done (ember)
+	series3  = hex(0x45a075) // breaks, productive, done (sage)
 	mutedInk = hex(0xa5a29c) // secondary text: 4.5:1 or more on the glass over a bright background
 	grid     = hex(0x2c2c2a)
 	baseline = hex(0x383835)
 
-	// Sequential blue ramp, 100 → 700.
-	blueRamp = []color.NRGBA{hex(0xcde2fb), hex(0xb7d3f6), hex(0x9ec5f4), hex(0x86b6ef), hex(0x6da7ec), hex(0x5598e7),
-		hex(0x3987e5), hex(0x2a78d6), hex(0x256abf), hex(0x1c5cab), hex(0x184f95), hex(0x104281), hex(0x0d366b)}
+	// The same three light enough for text on the glass (6:1 or more).
+	focusInk = hex(0xe5b568)
+	breakInk = hex(0x89d0aa)
+
+	// Sequential amber ramp for focus, light to dark: one hue, 0.06 or more
+	// apart in lightness, its darkest 2.6:1 on the glass.
+	amberRamp = []color.NRGBA{hex(0xffe6b4), hex(0xf5cd90), hex(0xe4b56b), hex(0xd39f46), hex(0xc38908), hex(0xab7600),
+		hex(0x926505), hex(0x795408)}
 )
 
 func hex(v uint32) color.NRGBA {
@@ -146,6 +157,7 @@ func hex(v uint32) color.NRGBA {
 func cFocus() color.Color       { return series1 }
 func cBlocks() color.Color      { return series2 }
 func cProductive() color.Color  { return series3 }
+func cBreak() color.Color       { return series3 }
 func cDistracting() color.Color { return series2 }
 func cNeutral() color.Color     { return mutedInk }
 func cGrid() color.Color        { return grid }
@@ -154,8 +166,9 @@ func cBaseline() color.Color    { return baseline }
 func cMuted() color.Color       { return mutedInk }
 func cInk() color.Color         { return theme.Color(theme.ColorNameForeground) }
 
-// seq maps 0..1 to the blue ramp: low values recede toward the dark
-// surface instead of glowing, 650 (low) → 300 (high).
+// seq maps 0..1 to the amber ramp: low values recede toward the dark
+// surface instead of glowing, its darkest step (low) to its lightest
+// (high).
 func seq(f float64) color.Color {
 	if f <= 0 {
 		return cGrid()
@@ -163,8 +176,8 @@ func seq(f float64) color.Color {
 	if f > 1 {
 		f = 1
 	}
-	lo, hi := 11, 4
-	return blueRamp[lo-int(f*float64(lo-hi)+0.5)]
+	lo := len(amberRamp) - 1
+	return amberRamp[lo-int(f*float64(lo)+0.5)]
 }
 
 // textSized is the app's theme with another text size, for one widget

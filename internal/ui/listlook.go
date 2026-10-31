@@ -108,7 +108,8 @@ func newPill() *pill {
 	return p
 }
 
-// set shows text, in the accent colour if strong, or hides the pill.
+// set shows text, in blocking's colour (ember) if strong, or hides the
+// pill.
 func (p *pill) set(text string, strong bool) {
 	if text == "" {
 		p.obj.Hide()
@@ -116,7 +117,7 @@ func (p *pill) set(text string, strong bool) {
 	}
 	p.txt.Text = text
 	if strong {
-		p.bg.FillColor, p.txt.Color = accent(), theme.Color(theme.ColorNameForegroundOnPrimary)
+		p.bg.FillColor, p.txt.Color = cBlocks(), theme.Color(theme.ColorNameForeground) // 5:1
 	} else {
 		p.bg.FillColor, p.txt.Color = tileFill(), cMuted()
 	}

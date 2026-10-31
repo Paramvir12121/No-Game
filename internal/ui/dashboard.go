@@ -580,15 +580,16 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			icon  fyne.Resource
 			units float32
 			tip   string
+			c     color.Color // the session's colour: focus or a break
 		}
 		var steps []step
 		for i := 0; i < n; i++ {
-			steps = append(steps, step{iconTomato, 2, fmt.Sprintf("Session %d", i+1)})
+			steps = append(steps, step{iconTomato, 2, fmt.Sprintf("Session %d", i+1), cFocus()})
 			if i < n-1 {
-				steps = append(steps, step{iconBreak, 1, "Short break"})
+				steps = append(steps, step{iconBreak, 1, "Short break", cBreak()})
 			}
 		}
-		steps = append(steps, step{iconStar, 2, "Long break"})
+		steps = append(steps, step{iconStar, 2, "Long break", cBreak()})
 		var units float32
 		for _, s := range steps {
 			units += s.units
@@ -606,10 +607,10 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
-				bg.FillColor = accentA(0x88)
+				bg.FillColor = withAlpha(s.c, 0x88)
 				state = "done"
 			case i == fs.currentStep:
-				bg.StrokeColor = accent()
+				bg.StrokeColor = s.c
 				bg.StrokeWidth = 2
 				state = "now"
 			}
@@ -617,7 +618,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			if i == fs.currentStep && fs.progress > 0 {
 				// The running step fills up from the left, inside the outline,
 				// from nothing at the start to the whole tile at the end.
-				if fill := progressFill(float32(fs.progress), w, h); fill != nil {
+				if fill := progressFill(float32(fs.progress), w, h, s.c); fill != nil {
 					fill.Move(fill.Position().AddXY(x, 0))
 					objs = append(objs, fill)
 				}
@@ -655,13 +656,14 @@ func stepName(i, n int) string {
 // progressFill is the filled part of a w×h step tile at progress (0–1):
 // as wide as the progress, 2 px inside the tile's outline. While it is
 // narrower than the inner corners' rounding, it is shortened to stay inside
-// them (as if the tile clipped it), so it grows smoothly from nothing.
-func progressFill(progress, w, h float32) *canvas.Rectangle {
+// them (as if the tile clipped it), so it grows smoothly from nothing. c
+// is the session's colour it fills with.
+func progressFill(progress, w, h float32, c color.Color) *canvas.Rectangle {
 	x, y, fw, fh, r, ok := progressRect(progress, w, h)
 	if !ok {
 		return nil
 	}
-	fill := canvas.NewRectangle(accentA(0x88))
+	fill := canvas.NewRectangle(withAlpha(c, 0x88))
 	fill.CornerRadius = r
 	return place(fill, x, y, fw, fh).(*canvas.Rectangle)
 }
@@ -918,7 +920,8 @@ func newFillTile(content fyne.CanvasObject) *fillTile {
 
 func (f *fillTile) set(frac float32) {
 	f.frac = min(max(frac, 0), 1)
-	f.fill.FillColor = accentA(0x88)
+	// Focus toward the day's goal or the streak's.
+	f.fill.FillColor = withAlpha(cFocus(), 0x88)
 	f.obj.Refresh() // laid out again: the fill's width
 }
 
@@ -1137,14 +1140,14 @@ func (p *dashPage) refreshBlocking() {
 	p.blockRows.Refresh()
 }
 
-// blockRow is a pill (icon and text; filled with the accent if on) and,
-// beside it, what it is about in grey.
+// blockRow is a pill (icon and text; ember, blocking's colour, if on)
+// and, beside it, what it is about in grey.
 func blockRow(icon fyne.Resource, text string, on bool, about string) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
 	bg.CornerRadius = 10
 	ink := theme.ColorNameForeground
 	if on {
-		bg.FillColor, ink = accent(), theme.ColorNameForegroundOnPrimary
+		bg.FillColor = cBlocks() // light text on it: 5:1
 	}
 	img := canvas.NewImageFromResource(theme.NewColoredResource(icon, ink))
 	img.SetMinSize(fyne.NewSize(14, 14))
@@ -1208,6 +1211,17 @@ func (p *dashPage) tick(now time.Time) {
 		p.stepLbl.Hide()
 	}
 
+	// The scene's light follows the session (as a lamp: warm in focus,
+	// cool on a break).
+	m := moodIdle
+	switch {
+	case !fs.Running():
+	case fs.Phase.IsBreak():
+		m = moodBreak
+	default:
+		m = moodFocus
+	}
+	p.u.bg.setMood(m, svc.ReduceMotion())
 	if fs.Active() {
 		p.idleView.Hide()
 		p.runView.Show()
@@ -1222,7 +1236,14 @@ func (p *dashPage) tick(now time.Time) {
 			label += " · PAUSED"
 		}
 		p.phase.Text = label
-		p.phase.Color = cMuted()
+		p.phase.Color = cMuted() // paused
+		switch {
+		case fs.Paused:
+		case fs.Phase.IsBreak():
+			p.phase.Color = breakInk
+		default:
+			p.phase.Color = focusInk
+		}
 		p.phase.Refresh()
 		p.countdown.Text = clock(fs.Remaining(at))
 		if flow && fs.Phase == model.PhaseFocus { // Flow focus counts up

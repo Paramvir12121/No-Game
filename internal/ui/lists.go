@@ -453,7 +453,7 @@ func (p *listsPage) showStatus() {
 	p.statusChange.Importance = widget.LowImportance
 	p.statusBg.FillColor, p.statusBg.StrokeColor = tileFill(), color.Transparent
 	if len(st.On) > 0 {
-		p.statusBg.FillColor, p.statusBg.StrokeColor = accentA(0x2a), accentA(0x80)
+		p.statusBg.FillColor, p.statusBg.StrokeColor = withAlpha(cBlocks(), 0x2a), withAlpha(cBlocks(), 0x80) // blocking's colour
 	}
 	p.statusNow.Refresh()
 	p.statusChange.Refresh()
