@@ -68,6 +68,7 @@ type dashPage struct {
 	rowCache *rowCache
 	doneBar  *chart
 	doneLbl  *widget.Label
+	doneRow  *fyne.Container // the bar and its count, hidden with no tasks
 	addEntry *keyEntry
 	addHint  *widget.Label // what the text typed will add, while it is typed
 

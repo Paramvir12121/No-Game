@@ -66,8 +66,9 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	p.addHint.Hide()
 	p.addEntry.OnChanged = p.previewAdd
 
+	p.doneRow = container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar)
 	bottom := container.New(layout.NewCustomPaddedLayout(0, taskFieldGap, 0, 0), container.NewVBox(
-		container.NewBorder(nil, nil, nil, p.doneLbl, p.doneBar),
+		p.doneRow,
 		p.addEntry,
 		p.addHint,
 	))
@@ -165,12 +166,14 @@ func (p *dashPage) refreshChecklist() {
 	}
 	p.sort.set(keys, objs)
 
-	p.doneLbl.SetText(fmt.Sprintf("%d/%d", done, len(p.items)))
-	frac := 0.0
-	if len(p.items) > 0 {
-		frac = float64(done) / float64(len(p.items))
+	// With nothing on the list there is no progress to show.
+	if len(p.items) == 0 {
+		p.doneRow.Hide()
+		return
 	}
-	p.doneBar.setDraw(barLine(frac))
+	p.doneRow.Show()
+	p.doneLbl.SetText(fmt.Sprintf("%d/%d", done, len(p.items)))
+	p.doneBar.setDraw(barLine(float64(done) / float64(len(p.items))))
 }
 
 // leftLabel is what a row shows after its title: the days left for an
