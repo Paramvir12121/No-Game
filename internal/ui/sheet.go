@@ -12,18 +12,18 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// Block and Settings aren't pages you work in: they open over the page
-// shown, in a frosted panel in the middle of the page area over a dimmed
-// backdrop, and the page stays where it is underneath. The rail stays as
-// it is: its buttons close the panel, as ✕, Esc and a click beside the
-// panel do, asking first about changes not saved (see showPage). The
-// panel's own button closes it too (navTapped): Settings' tooltip says so
-// while it is open.
+// Block and Settings aren't pages you work in: they open over the window,
+// in a frosted panel in its middle, over a backdrop that dims all of it,
+// the rail too; the page stays where it is underneath. ✕, Esc and a click
+// anywhere beside the panel close it and show that page again, asking
+// first about changes not saved (see showPage); so does the panel's own
+// shortcut again (Ctrl+B, Ctrl+, : navTapped).
 
-// The panel is at most this big, and keeps this far from the page area's
-// edges.
+// The panel is at most this big, keeps at least sheetSide from the
+// window's left and right and sheetMargin from its top and bottom.
 const (
-	sheetMaxW, sheetMaxH = 1100, 800
+	sheetMaxW, sheetMaxH = 960, 800
+	sheetSide            = 120
 	sheetMargin          = 24
 )
 
@@ -33,17 +33,14 @@ func isSheet(i int) bool { return i == pageLists || i == pageSettings }
 // sheetOpen reports whether a page shows over another now.
 func (u *UI) sheetOpen() bool { return isSheet(u.current) }
 
-// sheetLayer is the dimmed backdrop and the panel, over the page area. It
-// is an overlay on the window, as a dialog is, so the keyboard stays in it:
-// Tab can't reach the page under it, nor its keys move Home's panels. An
-// overlay takes every click, so a clear strip over the rail hands the
-// rail's clicks and pointing on to its buttons; and the Undo bar and the
-// tooltips, drawn over the window's content, come up into it while it is
-// open.
+// sheetLayer is the dimmed backdrop and the panel, over the window. It is
+// an overlay on the window, as a dialog is, so the keyboard stays in it:
+// Tab can't reach the page under it, nor its keys move Home's panels. The
+// Undo bar and the tooltips, drawn over the window's content, come up into
+// it while it is open.
 type sheetLayer struct {
 	u      *UI
-	obj    *fyne.Container // the overlay: rail strip, backdrop, panel, then the Undo bar and tooltips
-	rail   *railPass
+	obj    *fyne.Container // the overlay: backdrop, panel, then the Undo bar and tooltips
 	scrim  *scrim
 	panels map[int]fyne.CanvasObject // a page's panel, made the first time it opens
 	on     bool                      // in the window's overlays
@@ -53,9 +50,7 @@ func newSheetLayer(u *UI) *sheetLayer {
 	s := &sheetLayer{u: u, panels: map[int]fyne.CanvasObject{}}
 	s.scrim = &scrim{rect: canvas.NewRectangle(color.NRGBA{A: 0x80}), onTap: u.closeSheet}
 	s.scrim.ExtendBaseWidget(s.scrim)
-	s.rail = &railPass{u: u}
-	s.rail.ExtendBaseWidget(s.rail)
-	s.obj = container.New(sheetLayout{u}, s.rail, s.scrim)
+	s.obj = container.New(sheetLayout{}, s.scrim)
 	return s
 }
 
@@ -69,7 +64,7 @@ func (s *sheetLayer) show(i int, content fyne.CanvasObject) {
 		s.panels[i] = p
 	}
 	u := s.u
-	s.obj.Objects = []fyne.CanvasObject{s.rail, s.scrim, p, u.toast.obj, u.tips.obj}
+	s.obj.Objects = []fyne.CanvasObject{s.scrim, p, u.toast.obj, u.tips.obj}
 	if !s.on {
 		u.root.Remove(u.toast.obj)
 		u.root.Remove(u.tips.obj)
@@ -84,9 +79,8 @@ func (s *sheetLayer) hide() {
 		return
 	}
 	u := s.u
-	s.rail.MouseOut()
 	u.w.Canvas().Overlays().Remove(s.obj)
-	s.obj.Objects = []fyne.CanvasObject{s.rail, s.scrim}
+	s.obj.Objects = []fyne.CanvasObject{s.scrim}
 	// The Undo bar and the tooltips back over the window's content, under
 	// the cursor shield on top. Laid out only, as show's Remove does: a
 	// Refresh would refresh everything in the window, the background image
@@ -102,28 +96,23 @@ func (s *sheetLayer) hide() {
 // visible reports whether the panel is up.
 func (s *sheetLayer) visible() bool { return s.on }
 
-// sheetLayout lays the overlay out over the window: the rail strip over
-// the rail, the backdrop over the page area with the panel in its middle
-// (as big as it may be), and the Undo bar and tooltips over everything.
-type sheetLayout struct{ u *UI }
+// sheetLayout lays the overlay out over the window: the backdrop over all
+// of it, the panel in its middle (as big as it may be), and the Undo bar
+// and tooltips over everything.
+type sheetLayout struct{}
 
-func (l sheetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	d := fyne.CurrentApp().Driver()
-	at := d.AbsolutePositionForObject(l.u.pageArea).Subtract(d.AbsolutePositionForObject(objs[0]).Subtract(objs[0].Position()))
-	area := l.u.pageArea.Size()
+func (sheetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	objs[0].Move(fyne.Position{})
-	objs[0].Resize(fyne.NewSize(at.X, size.Height))
-	objs[1].Move(at)
-	objs[1].Resize(area)
-	if len(objs) < 3 {
+	objs[0].Resize(size)
+	if len(objs) < 2 {
 		return
 	}
-	min := objs[2].MinSize()
-	w := max(min.Width, fyne.Min(sheetMaxW, area.Width-2*sheetMargin))
-	h := max(min.Height, fyne.Min(sheetMaxH, area.Height-2*sheetMargin))
-	objs[2].Move(at.Add(fyne.NewPos((area.Width-w)/2, (area.Height-h)/2)))
-	objs[2].Resize(fyne.NewSize(w, h))
-	for _, o := range objs[3:] {
+	min := objs[1].MinSize()
+	w := max(min.Width, fyne.Min(sheetMaxW, size.Width-2*sheetSide))
+	h := max(min.Height, fyne.Min(sheetMaxH, size.Height-2*sheetMargin))
+	objs[1].Move(fyne.NewPos((size.Width-w)/2, (size.Height-h)/2))
+	objs[1].Resize(fyne.NewSize(w, h))
+	for _, o := range objs[2:] {
 		o.Move(fyne.Position{})
 		o.Resize(size)
 	}
@@ -148,68 +137,8 @@ func (pageLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 	return layout.NewStackLayout().MinSize(objs)
 }
 
-// railPass is the clear strip over the rail while a panel is open: the
-// rail's buttons answer clicks and pointing as they do without it (a
-// button closes the panel, see showPage).
-type railPass struct {
-	widget.BaseWidget
-	u   *UI
-	hot *navButton // the button pointed at
-}
-
-func (r *railPass) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
-}
-
-// navAt is the rail button at abs, a position in the window.
-func (r *railPass) navAt(abs fyne.Position) *navButton {
-	d := fyne.CurrentApp().Driver()
-	for _, nb := range r.u.navs {
-		p, s := d.AbsolutePositionForObject(nb), nb.Size()
-		if abs.X >= p.X && abs.Y >= p.Y && abs.X < p.X+s.Width && abs.Y < p.Y+s.Height {
-			return nb
-		}
-	}
-	return nil
-}
-
-func (r *railPass) Tapped(e *fyne.PointEvent) {
-	if nb := r.navAt(e.AbsolutePosition); nb != nil {
-		nb.Tapped(e)
-	}
-}
-
-func (r *railPass) MouseIn(e *desktop.MouseEvent) { r.MouseMoved(e) }
-
-func (r *railPass) MouseMoved(e *desktop.MouseEvent) {
-	nb := r.navAt(e.AbsolutePosition)
-	if nb == r.hot {
-		return
-	}
-	if r.hot != nil {
-		r.hot.MouseOut()
-	}
-	if r.hot = nb; nb != nil {
-		nb.MouseIn(e)
-	}
-}
-
-func (r *railPass) MouseOut() {
-	if r.hot != nil {
-		r.hot.MouseOut()
-		r.hot = nil
-	}
-}
-
-func (r *railPass) Cursor() desktop.Cursor {
-	if r.hot != nil {
-		return desktop.PointerCursor
-	}
-	return desktop.DefaultCursor
-}
-
-// scrim dims the page under a panel and keeps the pointer off it: a click
-// closes the panel; hovering, scrolling and dragging do nothing.
+// scrim dims the window under a panel and keeps the pointer off it: a
+// click closes the panel; hovering, scrolling and dragging do nothing.
 type scrim struct {
 	widget.BaseWidget
 	rect  *canvas.Rectangle
@@ -253,10 +182,6 @@ func (u *UI) openSheet(i int) {
 	u.navs[u.current].setSelected(false)
 	u.under, u.current = u.current, i
 	u.navs[i].setSelected(true)
-	u.navs[pageSettings].tip = "Settings"
-	if i == pageSettings {
-		u.navs[i].tip = "Close Settings"
-	}
 	u.sheet.show(i, u.pages[i].content())
 	if u.pageLook[i] != currentLook() {
 		u.a.Settings().SetTheme(appTheme{})
@@ -281,7 +206,6 @@ func (u *UI) dropSheet() {
 	u.navs[u.current].setSelected(false)
 	u.current = u.under
 	u.navs[u.current].setSelected(true)
-	u.navs[pageSettings].tip = "Settings"
 	u.sheet.hide()
 	u.pages[u.current].refresh()
 }

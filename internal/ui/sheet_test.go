@@ -6,14 +6,14 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
-	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
 
 // Block and Settings open over the page shown, in a panel in the middle of
-// the page area: ✕, Esc, a click beside the panel and the rail close it,
-// and the page under it shows again. A click on the panel itself doesn't.
+// the window over a backdrop that dims all of it: ✕, Esc and a click
+// anywhere beside the panel close it, and the page under it shows again.
+// A click on the panel itself doesn't.
 func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -38,11 +38,13 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	}
 
 	open(pageSettings)
-	panel := u.sheet.obj.Objects[2]
-	at, area := u.sheet.obj.Objects[1].Position(), u.pageArea.Size() // the backdrop, over the page area
+	panel, win := u.sheet.obj.Objects[1], u.w.Canvas().Size()
+	if b := u.sheet.obj.Objects[0]; b != u.sheet.scrim || b.Position() != (fyne.Position{}) || b.Size() != win {
+		t.Fatalf("the backdrop is %v at %v in a window of %v", b.Size(), b.Position(), win)
+	}
 	if s, p := panel.Size(), panel.Position(); s.Width != sheetMaxW || s.Height != sheetMaxH ||
-		p.X != at.X+(area.Width-s.Width)/2 || p.Y != at.Y+(area.Height-s.Height)/2 || u.sheet.obj.Objects[1].Size() != area {
-		t.Fatalf("panel %v at %v in %v at %v", s, p, area, at)
+		p.X != (win.Width-s.Width)/2 || p.Y != (win.Height-s.Height)/2 {
+		t.Fatalf("panel %v at %v in a window of %v", s, p, win)
 	}
 	test.Tap(deepFind[*sheetGuard](panel)[0]) // the panel's own background
 	if !u.sheet.visible() {
@@ -68,11 +70,11 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 	test.Tap(x)
 	closed("✕")
 
-	// Settings while Block is open: one swaps for the other; another page
-	// on the rail closes the panel and shows it.
+	// Settings while Block is open (Ctrl+,): one swaps for the other;
+	// another page (Ctrl+3) closes the panel and shows it.
 	open(pageLists)
 	u.showPage(pageSettings)
-	if u.current != pageSettings || u.under != pageTasks || u.sheet.obj.Objects[2] != u.sheet.panels[pageSettings] {
+	if u.current != pageSettings || u.under != pageTasks || u.sheet.obj.Objects[1] != u.sheet.panels[pageSettings] {
 		t.Fatal("Settings in place of Block, over Tasks")
 	}
 	u.showPage(pageNotes)
@@ -94,10 +96,11 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 }
 
 // The keyboard stays in the panel: Tab goes round its fields, never to
-// the page under it (Home's panels would take the arrow keys). The rail
-// still answers clicks and pointing through it, and the Undo bar and
-// tooltips show over it while it is open.
-func TestPanelKeepsTheKeyboardAndLetsTheRailThrough(t *testing.T) {
+// the page under it (Home's panels would take the arrow keys). The rail is
+// under the backdrop with the rest of the window: a click on it goes back
+// to the page under the panel, not to the rail's page. The Undo bar and
+// tooltips show over the panel while it is open.
+func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1400, 950))
@@ -125,16 +128,20 @@ func TestPanelKeepsTheKeyboardAndLetsTheRailThrough(t *testing.T) {
 		t.Fatal("the tooltips and the Undo bar are over the panel while it is open")
 	}
 
-	// Pointing at a rail button through the strip lights it; a click goes.
-	tasks := u.navs[pageTasks]
-	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(tasks).AddXY(5, 5)
-	u.sheet.rail.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{AbsolutePosition: at}})
-	if u.sheet.rail.hot != tasks || u.sheet.rail.Cursor() != desktop.PointerCursor {
-		t.Fatal("the rail button pointed at isn't lit")
+	// Every rail button is under the backdrop; a click there closes the
+	// panel, back to the page under it (Home).
+	d := fyne.CurrentApp().Driver()
+	b := u.sheet.scrim
+	for i, nb := range u.navs {
+		p, s := d.AbsolutePositionForObject(nb), nb.Size()
+		bp, bs := d.AbsolutePositionForObject(b), b.Size()
+		if p.X < bp.X || p.Y < bp.Y || p.X+s.Width > bp.X+bs.Width || p.Y+s.Height > bp.Y+bs.Height {
+			t.Fatalf("rail button %d at %v (%v) isn't under the backdrop at %v (%v)", i, p, s, bp, bs)
+		}
 	}
-	u.sheet.rail.Tapped(&fyne.PointEvent{AbsolutePosition: at})
-	if u.current != pageTasks || u.sheet.visible() || c.Overlays().Top() != nil {
-		t.Fatalf("a rail click through the strip: page %d, panel %v", u.current, u.sheet.visible())
+	test.Tap(b)
+	if u.current != pageDash || u.sheet.visible() || c.Overlays().Top() != nil {
+		t.Fatalf("a click over the rail: page %d, panel %v", u.current, u.sheet.visible())
 	}
 	if !holds(u.root.Objects, u.tips.obj) || !holds(u.root.Objects, u.toast.obj) || u.root.Objects[len(u.root.Objects)-1] != shield {
 		t.Fatal("the tooltips and the Undo bar are back over the window, under the cursor shield")
@@ -160,39 +167,27 @@ func holds(objs []fyne.CanvasObject, o fyne.CanvasObject) bool {
 	return false
 }
 
-// A panel's own button on the rail closes it, as ✕ does (asking first
-// about changes not saved); Settings' tooltip says so while it is open.
-func TestPanelsOwnButtonClosesIt(t *testing.T) {
+// A panel's own shortcut (Ctrl+B, Ctrl+,) closes it again, as ✕ does,
+// asking first about changes not saved.
+func TestPanelsOwnShortcutClosesIt(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1400, 950))
 	u.showPage(pageTasks)
-	click := func(i int) { // through the strip over the rail, as a click goes
-		t.Helper()
-		at := fyne.CurrentApp().Driver().AbsolutePositionForObject(u.navs[i]).AddXY(5, 5)
-		if u.sheet.visible() {
-			u.sheet.rail.Tapped(&fyne.PointEvent{AbsolutePosition: at})
-		} else {
-			test.Tap(u.navs[i])
-		}
-	}
 	for _, i := range []int{pageLists, pageSettings} {
-		click(i)
+		u.navTapped(i)
 		if u.current != i || !u.sheet.visible() {
 			t.Fatalf("page %d didn't open", i)
 		}
-		if tip := u.navs[pageSettings].tip; (i == pageSettings) != (tip == "Close Settings") {
-			t.Fatalf("page %d open: Settings' tooltip %q", i, tip)
-		}
-		click(i)
-		if u.current != pageTasks || u.sheet.visible() || u.navs[pageSettings].tip != "Settings" {
-			t.Fatalf("page %d's button again: page %d, panel %v", i, u.current, u.sheet.visible())
+		u.navTapped(i)
+		if u.current != pageTasks || u.sheet.visible() {
+			t.Fatalf("page %d's shortcut again: page %d, panel %v", i, u.current, u.sheet.visible())
 		}
 	}
-	click(pageSettings)
+	u.navTapped(pageSettings)
 	u.settings.tabs.SelectIndex(tabTimers)
 	u.settings.focus.SetText("50")
-	click(pageSettings)
+	u.navTapped(pageSettings)
 	if u.current != pageSettings || dialogShown(u) == nil {
 		t.Fatal("closing with a change not saved asks first")
 	}
@@ -240,23 +235,23 @@ func TestClosingAPanelRefreshesNothing(t *testing.T) {
 	}
 }
 
-// The panel follows the window as it is resized while open (the window
-// lays its overlays out before its content): it stays in the page area,
-// as big as it may be there.
+// The panel follows the window as it is resized while open: it stays in
+// the window's middle, as big as it may be there, the backdrop over all of
+// the window.
 func TestPanelFollowsAResize(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1400, 950))
 	u.showPage(pageSettings)
-	panel := u.sheet.obj.Objects[2]
+	panel := u.sheet.obj.Objects[1]
 	for _, size := range []fyne.Size{fyne.NewSize(1000, 720), fyne.NewSize(1400, 950)} {
 		u.w.Resize(size)
 		d := fyne.CurrentApp().Driver()
-		at, area := d.AbsolutePositionForObject(u.pageArea), u.pageArea.Size()
+		win := u.w.Canvas().Size()
 		p, s := d.AbsolutePositionForObject(panel), panel.Size()
-		want := fyne.NewSize(min(sheetMaxW, area.Width-2*sheetMargin), min(sheetMaxH, area.Height-2*sheetMargin))
-		if s != want || p.X != at.X+(area.Width-s.Width)/2 || p.Y != at.Y+(area.Height-s.Height)/2 {
-			t.Fatalf("window %v: panel %v at %v, want %v in the page area %v at %v", size, s, p, want, area, at)
+		want := fyne.NewSize(min(sheetMaxW, win.Width-2*sheetSide), min(sheetMaxH, win.Height-2*sheetMargin))
+		if s != want || p.X != (win.Width-s.Width)/2 || p.Y != (win.Height-s.Height)/2 || u.sheet.scrim.Size() != win {
+			t.Fatalf("window %v: panel %v at %v, want %v in its middle; backdrop %v", size, s, p, want, u.sheet.scrim.Size())
 		}
 	}
 }

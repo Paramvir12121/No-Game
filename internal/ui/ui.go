@@ -154,7 +154,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
 		nb.flat, nb.dimOff = true, true
 		if i == pageSettings {
-			nb.tips, nb.tip = u.tips, names[i] // "Close Settings" while it is open
+			nb.tips, nb.tip = u.tips, names[i]
 		}
 		nb.onHover = func() {
 			if u.dash != nil {
