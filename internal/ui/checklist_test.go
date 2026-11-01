@@ -374,10 +374,10 @@ func TestTasksPageDragReorder(t *testing.T) {
 		t.Fatalf("start %s", order())
 	}
 	rows := p.sort.rows.Objects
-	if len(findAll[*widget.Button](rows[0])) != 3 {
+	if len(findAll[*hoverButton](rows[0])) != 3 {
 		t.Fatal("rows have focus, edit and delete buttons (no up/down any more)")
 	}
-	charlie := findAll[*sortSurface](rows[2])[0]
+	charlie := rowSurface(rows[2])
 	if charlie.Cursor() != grabCursor {
 		t.Fatal("tasks show an open hand")
 	}
@@ -649,7 +649,7 @@ func TestTickingOffOffersNoUndo(t *testing.T) {
 
 	u.showPage(pageTasks)
 	bravo := u.tasks.shown[0]
-	findAll[*widget.Check](u.tasks.sort.rows.Objects[0])[0].SetChecked(true)
+	findAll[*hoverCheck](u.tasks.sort.rows.Objects[0])[0].SetChecked(true)
 	if u.toast.bar.Visible() || status(bravo.ID) != model.TaskDone {
 		t.Fatal("ticked off on the Tasks page: done, nothing offered")
 	}
@@ -782,17 +782,25 @@ func TestHomeDropStaysInItsGroup(t *testing.T) {
 	}
 }
 
+// rowSurface is the surface that picks up a row, lit on hover or not.
+func rowSurface(row fyne.CanvasObject) *sortSurface {
+	if s := findAll[*sortSurface](row); len(s) > 0 {
+		return s[0]
+	}
+	return &findAll[*litSurface](row)[0].sortSurface
+}
+
 // dragRow picks up row i of l by its middle, moves it by dy and drops it.
 // It returns the order shown while the row is held (each row's key named
 // by name).
 func dragRow(l *sortable, i int, dy float32, name func(key int64) string) string {
 	rowH := l.rows.Objects[0].Size().Height
-	s := findAll[*sortSurface](l.rows.Objects[i])[0]
+	s := rowSurface(l.rows.Objects[i])
 	s.Dragged(&fyne.DragEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(100, rowH/2)}})
 	s.Dragged(&fyne.DragEvent{Dragged: fyne.NewDelta(0, dy)})
 	var during []string
 	for _, o := range l.rows.Objects {
-		during = append(during, name(findAll[*sortSurface](o)[0].key))
+		during = append(during, name(rowSurface(o).key))
 	}
 	s.DragEnd()
 	return strings.Join(during, ",")

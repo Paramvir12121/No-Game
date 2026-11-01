@@ -321,7 +321,12 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if t.Daily() {
 		done = p.doneToday[t.ID]
 	}
-	check := widget.NewCheck("", nil)
+	// The row lights while the pointer is over it (see styleTaskRow).
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 6
+	isHeld, lit := false, false
+	hov := p.sort.hover(t.ID, func(on bool) { lit = on; styleTaskRow(bg, isHeld, lit) })
+	check := newHoverCheck(hov)
 	check.SetChecked(done)
 	check.OnChanged = func(on bool) {
 		if on {
@@ -383,8 +388,8 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		text = container.New(midLayout{h: text.MinSize().Height}, head)
 	}
 
-	btn := func(icon fyne.Resource, tap func()) *widget.Button {
-		b := widget.NewButtonWithIcon("", icon, tap)
+	btn := func(icon fyne.Resource, tap func()) *hoverButton {
+		b := newHoverButton(hov, icon, tap)
 		b.Importance = widget.LowImportance
 		return b
 	}
@@ -396,14 +401,29 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
 	grip := newRowGrip()
-	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
 	held := func(on bool) {
-		styleRow(bg, false, on)
+		isHeld = on
+		styleTaskRow(bg, isHeld, lit)
 		grip.setHeld(on)
 	}
-	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons,
-		text))
+	// Room above and below inside the outline, so it doesn't touch the
+	// details; a little more below, where the details' text sits lowest.
+	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
+	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, 0, 0), line))
+}
+
+// The room inside a Tasks page row, above and below its line.
+const rowPadTop, rowPadBottom = 4, 6
+
+// styleTaskRow outlines a Tasks page row in the accent while the pointer
+// is over it, as when it is held; holding it fills it a little more.
+func styleTaskRow(bg *canvas.Rectangle, held, lit bool) {
+	styleRow(bg, false, held)
+	if lit && !held {
+		bg.FillColor = accentA(0x40)
+		bg.StrokeColor, bg.StrokeWidth = accent(), 2
+		bg.Refresh()
+	}
 }
 
 // midLayout centres its one object down its height, which is at least h.

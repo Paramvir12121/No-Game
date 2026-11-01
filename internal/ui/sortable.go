@@ -97,6 +97,87 @@ func (l *sortable) row(key int64, bg *canvas.Rectangle, held func(bool), content
 	return s.box
 }
 
+// litRow is row for a row that also lights while the pointer is over it
+// (see rowHover); its controls are made with hov too.
+func (l *sortable) litRow(hov *rowHover, bg *canvas.Rectangle, held func(bool), content fyne.CanvasObject) fyne.CanvasObject {
+	s := &litSurface{hov: hov}
+	s.l, s.key, s.held = l, hov.key, held
+	s.ExtendBaseWidget(s)
+	s.box = container.NewStack(bg, s, content)
+	return s.box
+}
+
+// hover makes the pointer tracking for row key; on lights it and puts it out.
+func (l *sortable) hover(key int64, on func(bool)) *rowHover {
+	return &rowHover{l: l, key: key, on: on}
+}
+
+// rowHover lights a row while the pointer is over it: over its background
+// or over one of its controls, which take the pointer from the background
+// (hoverButton, hoverCheck tell the row). While a row is held the others
+// stay unlit as it passes over them.
+type rowHover struct {
+	l     *sortable
+	key   int64
+	n     int // the row's parts the pointer is over
+	shown bool
+	on    func(bool)
+}
+
+func (h *rowHover) in()  { h.n++; h.apply() }
+func (h *rowHover) out() { h.n = max(h.n-1, 0); h.apply() }
+
+func (h *rowHover) apply() {
+	want := h.n > 0 && (h.l.drag == nil || h.l.drag.s.key == h.key)
+	if want != h.shown {
+		h.shown = want
+		h.on(want)
+	}
+}
+
+// litSurface is a sortSurface that lights its row while the pointer is
+// over it. Moving over the row again after a drag lights it again.
+type litSurface struct {
+	sortSurface
+	hov *rowHover
+}
+
+func (s *litSurface) MouseIn(*desktop.MouseEvent)    { s.hov.in() }
+func (s *litSurface) MouseMoved(*desktop.MouseEvent) { s.hov.apply() }
+func (s *litSurface) MouseOut()                      { s.hov.out() }
+
+// hoverButton is a button on a lit row, which stays lit while the
+// pointer is over the button.
+type hoverButton struct {
+	widget.Button
+	hov *rowHover
+}
+
+func newHoverButton(hov *rowHover, icon fyne.Resource, tap func()) *hoverButton {
+	b := &hoverButton{hov: hov}
+	b.Icon, b.OnTapped = icon, tap
+	b.ExtendBaseWidget(b)
+	return b
+}
+
+func (b *hoverButton) MouseIn(e *desktop.MouseEvent) { b.Button.MouseIn(e); b.hov.in() }
+func (b *hoverButton) MouseOut()                     { b.Button.MouseOut(); b.hov.out() }
+
+// hoverCheck is a tick box on a lit row (see hoverButton).
+type hoverCheck struct {
+	widget.Check
+	hov *rowHover
+}
+
+func newHoverCheck(hov *rowHover) *hoverCheck {
+	c := &hoverCheck{hov: hov}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *hoverCheck) MouseIn(e *desktop.MouseEvent) { c.Check.MouseIn(e); c.hov.in() }
+func (c *hoverCheck) MouseOut()                     { c.Check.MouseOut(); c.hov.out() }
+
 // sortSurface lies under a row's controls and picks the row up when its
 // background is dragged. Tick boxes, buttons and fields on top still work.
 type sortSurface struct {

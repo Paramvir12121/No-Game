@@ -131,7 +131,7 @@ func TestTasksPageDailyTodosAndHistory(t *testing.T) {
 		}
 	}
 	u.toast.after = func(time.Duration, func()) {}
-	findAll[*widget.Check](p.sort.rows.Objects[row])[0].SetChecked(true)
+	findAll[*hoverCheck](p.sort.rows.Objects[row])[0].SetChecked(true)
 	if !p.doneToday[stretch.ID] {
 		t.Fatal("ticked today")
 	}
