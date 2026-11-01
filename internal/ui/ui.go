@@ -65,8 +65,9 @@ type UI struct {
 	pages       []page
 	navs        []*navButton
 	current     int
-	under       int         // with Block or Settings open over a page (sheet.go), that page
-	sheet       *sheetLayer // Block or Settings over the page shown
+	under       int               // with Block or Settings open over a page (sheet.go), that page
+	sheet       *sheetLayer       // Block or Settings over the page shown
+	railFoot    fyne.CanvasObject // the rail's strip of Block and Settings
 	visible     bool
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
@@ -154,7 +155,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
 		nb.flat, nb.dimOff = true, true
 		if i == pageSettings {
-			nb.tips, nb.tip = u.tips, names[i]
+			nb.tips, nb.tip = u.tips, names[i] // "Close Settings" while it is open
 		}
 		nb.onHover = func() {
 			if u.dash != nil {
@@ -170,9 +171,15 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		}
 	}
 	const stripPad = 4
+	u.railFoot = glassPad(feet, stripPad, stripPad, 2, 2)
 	rail := container.New(railStrips{settings: u.navs[pageSettings], footTop: stripPad,
-		footMid: func() float32 { return u.dash.dockMid() - theme.Padding() }},
-		glassPad(pages, stripPad, stripPad, 2, 2), glassPad(feet, stripPad, stripPad, 2, 2))
+		footMid: func() float32 { return u.dash.dockMid() - theme.Padding() },
+		moved: func() { // the panel's backdrop leaves the foot strip clear
+			if u.sheet != nil && u.sheet.on {
+				u.sheet.relayout()
+			}
+		}},
+		glassPad(pages, stripPad, stripPad, 2, 2), u.railFoot)
 	// Only the page shown is in the window: a new accent colour redraws
 	// every widget in it, so a page left out costs nothing until it is
 	// shown (see showPage).

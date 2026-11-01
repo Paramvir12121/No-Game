@@ -371,6 +371,7 @@ type railStrips struct {
 	settings *navButton // in the foot strip, its last
 	footTop  float32    // the foot strip's padding above its buttons
 	footMid  func() float32
+	moved    func() // after the strips are placed, if set
 }
 
 func (l railStrips) Layout(objs []fyne.CanvasObject, size fyne.Size) {
@@ -383,6 +384,9 @@ func (l railStrips) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	mid := l.footTop + s.Position().Y + s.circleMid(s.Size().Height)
 	y := max(size.Height-l.footMid()-mid, top.MinSize().Height+theme.Padding())
 	foot.Move(fyne.NewPos(0, y))
+	if l.moved != nil {
+		l.moved()
+	}
 }
 
 func (l railStrips) MinSize(objs []fyne.CanvasObject) fyne.Size {

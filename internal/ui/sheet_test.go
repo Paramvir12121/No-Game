@@ -6,6 +6,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
@@ -96,10 +97,12 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 }
 
 // The keyboard stays in the panel: Tab goes round its fields, never to
-// the page under it (Home's panels would take the arrow keys). The rail is
-// under the backdrop with the rest of the window: a click on it goes back
-// to the page under the panel, not to the rail's page. The Undo bar and
-// tooltips show over the panel while it is open.
+// the page under it (Home's panels would take the arrow keys). The pages'
+// rail is under the backdrop with the rest of the window: a click on it
+// goes back to the page under the panel, not to the rail's page. The
+// strip of Block and Settings stays clear, and its buttons switch from one
+// panel to the other. The Undo bar and tooltips show over the panel while
+// it is open.
 func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -128,20 +131,42 @@ func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 		t.Fatal("the tooltips and the Undo bar are over the panel while it is open")
 	}
 
-	// Every rail button is under the backdrop; a click there closes the
-	// panel, back to the page under it (Home).
+	// The clear strip is the rail's foot strip; the pages' buttons are
+	// shaded, Block and Settings clear.
 	d := fyne.CurrentApp().Driver()
 	b := u.sheet.scrim
+	if at := d.AbsolutePositionForObject(u.railFoot).Subtract(d.AbsolutePositionForObject(b)); at != b.holeAt || u.railFoot.Size() != b.holeSize {
+		t.Fatalf("clear strip %v (%v), the foot strip at %v (%v)", b.holeAt, b.holeSize, at, u.railFoot.Size())
+	}
+	click := func(nb *navButton) {
+		t.Helper()
+		abs := d.AbsolutePositionForObject(nb).AddXY(5, 5)
+		e := &fyne.PointEvent{AbsolutePosition: abs, Position: abs.Subtract(d.AbsolutePositionForObject(b))}
+		b.MouseMoved(&desktop.MouseEvent{PointEvent: *e})
+		b.Tapped(e)
+	}
 	for i, nb := range u.navs {
-		p, s := d.AbsolutePositionForObject(nb), nb.Size()
-		bp, bs := d.AbsolutePositionForObject(b), b.Size()
-		if p.X < bp.X || p.Y < bp.Y || p.X+s.Width > bp.X+bs.Width || p.Y+s.Height > bp.Y+bs.Height {
-			t.Fatalf("rail button %d at %v (%v) isn't under the backdrop at %v (%v)", i, p, s, bp, bs)
+		abs := d.AbsolutePositionForObject(nb).AddXY(5, 5)
+		if clear := b.inHole(abs.Subtract(d.AbsolutePositionForObject(b))); clear != (i == pageLists || i == pageSettings) {
+			t.Fatalf("rail button %d clear %v", i, clear)
 		}
 	}
-	test.Tap(b)
+	// Block from the strip, in place of Settings, over the same page; then
+	// pointing lights it.
+	click(u.navs[pageLists])
+	abs := d.AbsolutePositionForObject(u.navs[pageLists]).AddXY(6, 6)
+	b.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{AbsolutePosition: abs, Position: abs.Subtract(d.AbsolutePositionForObject(b))}})
+	if u.current != pageLists || u.under != pageDash || !u.sheet.visible() || b.hot != u.navs[pageLists] || b.Cursor() != desktop.PointerCursor {
+		t.Fatalf("Block from the strip: page %d over %d, lit %v", u.current, u.under, b.hot == u.navs[pageLists])
+	}
+	click(u.navs[pageSettings])
+	if u.current != pageSettings || u.under != pageDash || !u.sheet.visible() {
+		t.Fatalf("and back to Settings: page %d over %d", u.current, u.under)
+	}
+	// A page's button, shaded: back to the page under the panel (Home).
+	click(u.navs[pageTasks])
 	if u.current != pageDash || u.sheet.visible() || c.Overlays().Top() != nil {
-		t.Fatalf("a click over the rail: page %d, panel %v", u.current, u.sheet.visible())
+		t.Fatalf("a click over the pages' rail: page %d, panel %v", u.current, u.sheet.visible())
 	}
 	if !holds(u.root.Objects, u.tips.obj) || !holds(u.root.Objects, u.toast.obj) || u.root.Objects[len(u.root.Objects)-1] != shield {
 		t.Fatal("the tooltips and the Undo bar are back over the window, under the cursor shield")
