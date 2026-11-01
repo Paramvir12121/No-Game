@@ -161,3 +161,23 @@ func TestTodayPanel(t *testing.T) {
 		t.Fatalf("focus today while the timer runs: %s, then %s (fill %v)", before, after, d.stats[0].fill.frac)
 	}
 }
+
+// A focus session's block shows on the Today panel as its pill alone: the
+// clock's line and the timer already say a session is running (paused or
+// not), so "Focus session" isn't said a third time.
+func TestTodayPanelFocusBlockIsJustThePill(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	d := u.dash
+	u.svc.FocusStart(0)
+	u.svc.FocusPause()
+	u.onEvent(app.Event{Kind: app.EvPolicy})
+	var got []string
+	for _, c := range deepFind[*canvas.Text](d.blockRows) {
+		got = append(got, c.Text)
+	}
+	all := strings.Join(got, " | ")
+	if !strings.Contains(all, " · until ") || strings.Contains(all, "Focus session") {
+		t.Fatalf("focus block on the panel: %q", all)
+	}
+}

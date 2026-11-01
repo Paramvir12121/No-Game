@@ -7,6 +7,7 @@ import (
 	"image/color"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 
 	"fyne.io/fyne/v2"
@@ -40,6 +41,12 @@ type bgSettings struct {
 	quality   *widget.Select // the video's quality (videoQuality)
 	hardware  *widget.Check  // decoded on the graphics card
 	relayout  func()         // lays the page out again when rows change height
+
+	// The Appearance form these rows are in (see attach), all its rows, and
+	// the video's own rows: they show only once there is a video.
+	form *widget.Form
+	all  []*widget.FormItem
+	opts []*widget.FormItem
 
 	mu     sync.Mutex
 	thumbs map[string]image.Image // small copies, made once
@@ -123,15 +130,45 @@ func (b *bgSettings) items() []*widget.FormItem {
 		"player, on battery and when Windows' animation effects are off. Settings → Timers → Pomodoro can have the timer " +
 		"pause it too. Power saver shows smaller frames less often, for the least power; High, sharper and smoother ones, " +
 		"for more. On the graphics card a big video takes far less of the processor; turn it off if the video looks wrong.")
-	return []*widget.FormItem{
-		widget.NewFormItem("Recent images", b.recent),
-		widget.NewFormItem("Video", b.videoRow),
+	b.opts = []*widget.FormItem{
 		widget.NewFormItem("", b.battery),
 		widget.NewFormItem("Quality", container.NewGridWrap(fyne.NewSize(260, 36), b.quality)),
 		widget.NewFormItem("", b.hardware),
 		widget.NewFormItem("Show", b.showRow),
-		widget.NewFormItem("", help),
 	}
+	return append([]*widget.FormItem{
+		widget.NewFormItem("Recent images", b.recent),
+		widget.NewFormItem("Video", b.videoRow),
+	}, append(b.opts, widget.NewFormItem("", help))...)
+}
+
+// attach tells the rows which form they went into, so the video's own
+// rows can leave it while there is no video. (A form keeps a row's label
+// when its control is hidden, so hiding the control isn't enough.)
+func (b *bgSettings) attach(f *widget.Form) {
+	b.form, b.all = f, f.Items
+	b.showVideoRows(b.u.svc.Settings().BackgroundVideo != "")
+}
+
+// showVideoRows puts the video's own rows in the form, or takes them out.
+func (b *bgSettings) showVideoRows(on bool) {
+	if b.form == nil {
+		return
+	}
+	items := b.all
+	if !on {
+		items = nil
+		for _, it := range b.all {
+			if !slices.Contains(b.opts, it) {
+				items = append(items, it)
+			}
+		}
+	}
+	if len(items) == len(b.form.Items) {
+		return
+	}
+	b.form.Items = items
+	b.form.Refresh()
 }
 
 // refresh shows the saved settings.
@@ -146,13 +183,12 @@ func (b *bgSettings) refresh() {
 			b.quality.SetSelected(qualityLabels[i])
 		}
 	}
+	// With no video there is nothing to set about one: just Choose video.
+	b.showVideoRows(st.BackgroundVideo != "")
 	if st.BackgroundVideo == "" {
-		b.showRow.Hide() // nothing to choose between
+		b.showRow.Hide()
 		b.videoName.SetText("No video")
 		b.remove.Hide()
-		b.battery.Disable()
-		b.quality.Disable()
-		b.hardware.Disable()
 	} else {
 		b.showRow.Show()
 		sel := showLabels[0]
@@ -162,9 +198,6 @@ func (b *bgSettings) refresh() {
 		b.show.SetSelected(sel)
 		b.videoName.SetText("Your video")
 		b.remove.Show()
-		b.battery.Enable()
-		b.quality.Enable()
-		b.hardware.Enable()
 	}
 	var objs []fyne.CanvasObject
 	for _, p := range st.RecentBackgrounds {

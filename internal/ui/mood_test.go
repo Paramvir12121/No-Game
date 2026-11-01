@@ -48,23 +48,34 @@ func TestSessionColours(t *testing.T) {
 	}
 }
 
-// While a session runs the clock is its face: the session's time big, the
-// time of day small beside the date, and under it what the session is
-// doing in its colour, naming the list it blocks. Idle, it is the clock.
-func TestClockIsTheSessionsFace(t *testing.T) {
+// The clock is always the time of day. While a session runs one line
+// under it says what the session is doing, in its colour, naming the list
+// it blocks; the session's time and task are the timer panel's, so they
+// show once. Idle, the task chosen for the next session sits under it.
+func TestClockStaysTheTimeOfDay(t *testing.T) {
 	u, c := newFlowUI(t)
 	d := u.dash
+	if _, err := u.svc.QuickAdd("Essay draft"); err != nil {
+		t.Fatal(err)
+	}
+	all, _ := u.svc.Tasks()
+	u.svc.FocusSetTask(all[0].ID)
 	d.tick(c.now())
-	if d.stateLine.Visible() || d.timeFg.Text != c.now().Format("15:04") {
-		t.Fatalf("idle: the clock shows %q, state line %v", d.timeFg.Text, d.stateLine.Visible())
+	if d.stateLine.Visible() || d.timeFg.Text != c.now().Format("15:04") || !d.taskLine.Visible() {
+		t.Fatalf("idle: the clock shows %q, state line %v, task line %v", d.timeFg.Text, d.stateLine.Visible(), d.taskLine.Visible())
 	}
 	u.svc.SetTimerMode(model.TimerFlow)
-	u.svc.FocusStart(0)
+	u.svc.FocusStart(all[0].ID)
 	c.run(u, 12*time.Minute)
 	d.tick(c.now())
-	if d.timeFg.Text != "12:00" || !d.stateLine.Visible() || d.stateFg.Color != focusInk ||
-		!strings.HasPrefix(d.stateFg.Text, "Focus") || !strings.HasPrefix(d.dateFg.Text, c.now().Format("15:04")+" · ") {
-		t.Fatalf("focus: %q / %q / %q", d.dateFg.Text, d.timeFg.Text, d.stateFg.Text)
+	if d.timeFg.Text != c.now().Format("15:04") || d.dateFg.Text != c.now().Format(clockDate) {
+		t.Fatalf("focus: the clock shows %q / %q, not the time of day", d.dateFg.Text, d.timeFg.Text)
+	}
+	if !d.stateLine.Visible() || d.stateFg.Color != focusInk || !strings.HasPrefix(d.stateFg.Text, "Focus") {
+		t.Fatalf("focus line %q in %v", d.stateFg.Text, d.stateFg.Color)
+	}
+	if d.taskLine.Visible() || d.countdown.Text != "12:00" || !strings.Contains(d.workingOn.Text, all[0].Title) {
+		t.Fatalf("the timer panel has the time (%q) and task (%q), the clock not the task", d.countdown.Text, d.workingOn.Text)
 	}
 	if pol := u.svc.Policy(); len(pol.Active) > 0 {
 		l, _ := u.svc.BlockList(pol.Active[0].ListID)
@@ -84,7 +95,7 @@ func TestClockIsTheSessionsFace(t *testing.T) {
 	}
 	u.svc.FocusStop("", "")
 	d.tick(c.now())
-	if d.stateLine.Visible() || d.face != "" {
-		t.Fatal("stopped: the clock again")
+	if d.stateLine.Visible() || d.faceLine != "" {
+		t.Fatal("stopped: just the clock again")
 	}
 }

@@ -78,13 +78,12 @@ type dashPage struct {
 	ampmFg, ampmSh                                 *canvas.Text
 	ampm                                           fyne.CanvasObject
 	clockScale                                     float32
-	// While a session runs the clock is its face (see tick): face is the
-	// session's time it shows ("" when idle), and the line under it what
-	// the session is doing.
-	face             string
+	// While a session runs, a line under the clock says what it is doing
+	// ("" when idle); the timer panel has its time and task (see tick).
 	faceLine         string
 	stateFg, stateSh *canvas.Text
 	stateLine        fyne.CanvasObject
+	taskLine         fyne.CanvasObject // the task under the clock
 
 	// Status panel: today's numbers, what blocks now, the next block today
 	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
@@ -806,6 +805,7 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.dateFg, p.dateSh, d = shadowText("", 17, fyne.TextStyle{})
 	p.timeFg, p.timeSh, t = shadowText("", 76, headingStyle)
 	p.taskFg, p.taskSh, k = shadowText("", 17, fyne.TextStyle{})
+	p.taskLine = k
 	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, headingStyle)
 	p.stateFg, p.stateSh, p.stateLine = shadowText("", 17, fyne.TextStyle{})
 	p.ampm.Hide()
@@ -823,16 +823,10 @@ const clockPad = 6 + 6 + 2
 // clockWidth is just wide enough for today's date and the current time,
 // so the panel takes no room it doesn't need. It changes at most when the
 // hour gains a digit or the date changes. The task under the clock is
-// shortened to fit. While a session runs it fits the session's time, and
-// the time of day with the date over it.
+// shortened to fit; the line about a running session may widen it (up to
+// maxFaceLine).
 func (p *dashPage) clockWidth() float32 {
 	now := time.Now()
-	if p.face != "" {
-		w := fyne.MeasureText(p.face, p.timeFg.TextSize, headingStyle).Width
-		date := fyne.MeasureText(p.wallTime(now)+" · "+now.Format(clockDate), p.dateFg.TextSize, fyne.TextStyle{}).Width
-		line := min(fyne.MeasureText(p.faceLine, p.stateFg.TextSize, fyne.TextStyle{}).Width, maxFaceLine*p.clockScale)
-		return max(w, date, line) + clockPad
-	}
 	var w float32
 	if p.u.svc.Settings().Clock12h {
 		w = fyne.MeasureText(now.Format("3:04"), p.timeFg.TextSize, headingStyle).Width +
@@ -841,20 +835,19 @@ func (p *dashPage) clockWidth() float32 {
 		w = fyne.MeasureText(now.Format("15:04"), p.timeFg.TextSize, headingStyle).Width
 	}
 	date := fyne.MeasureText(now.Format(clockDate), p.dateFg.TextSize, fyne.TextStyle{}).Width
-	return max(w, date) + clockPad
+	var line float32
+	if p.faceLine != "" {
+		line = min(fyne.MeasureText(p.faceLine, p.stateFg.TextSize, fyne.TextStyle{}).Width, maxFaceLine*p.clockScale)
+	}
+	return max(w, date, line) + clockPad
 }
 
 // clockDate is the date line's format.
 const clockDate = "Monday January 2"
 
-// maxFaceLine is how wide the line under a session's time may make the
+// maxFaceLine is how wide the line about a running session may make the
 // clock (at its normal size); a longer one is shortened.
 const maxFaceLine = 380
-
-// wallTime is the time of day, in the clock's 12- or 24-hour style.
-func (p *dashPage) wallTime(now time.Time) string {
-	return hhmm(now, p.u.svc.Settings().Clock12h)
-}
 
 // sessionLine says what the session is doing, in its colour: in focus
 // what it blocks and until when, on a break when focus is back.
@@ -1173,6 +1166,9 @@ func (p *dashPage) refreshBlocking() {
 	var rows []fyne.CanvasObject
 	for _, src := range pol.Active {
 		about := src.Title
+		if src.Kind == model.SourceFocus {
+			about = "" // the clock and the timer say so
+		}
 		if src.Strict {
 			about += " · strict"
 		}
@@ -1236,36 +1232,27 @@ func (p *dashPage) tick(now time.Time) {
 	// itself does.
 	at := svc.Now()
 
-	// While a session runs the clock is its face: the session's time, big,
-	// with what it is doing under it in its colour; the time of day goes
-	// small, beside the date. Idle, it is the clock.
-	p.face, p.faceLine = "", ""
+	// The clock is the time of day. While a session runs, one line under
+	// it says what the session is doing, in its colour; its time and task
+	// are the timer panel's, so they show once.
+	p.faceLine = ""
 	var faceInk color.Color
 	if fs.Active() {
-		p.face = clock(fs.Remaining(at))
-		if fs.Mode == focus.ModeFlow && fs.Phase == model.PhaseFocus { // Flow focus counts up
-			p.face = clock(fs.Elapsed(at))
-		}
 		p.faceLine, faceInk = p.sessionLine(fs, now, at, st.Clock12h)
 	}
 	textW := p.clockWidth() - clockPad
-	if p.face != "" {
-		setShadowText(p.dateFg, p.dateSh, fitText(p.wallTime(now)+" · "+now.Format(clockDate), p.dateFg.TextSize, false, textW))
-		setShadowText(p.timeFg, p.timeSh, p.face)
-		p.ampm.Hide()
-		c := faceInk
+	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
+	if p.faceLine != "" {
 		setShadowText(p.stateFg, p.stateSh, fitText(p.faceLine, p.stateFg.TextSize, false, textW))
-		if p.stateFg.Color != c {
-			p.stateFg.Color = c
+		if p.stateFg.Color != faceInk {
+			p.stateFg.Color = faceInk
 			p.stateFg.Refresh()
 		}
 		p.stateLine.Show()
 	} else {
 		p.stateLine.Hide()
-		setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
 	}
 	switch {
-	case p.face != "":
 	case st.Clock12h:
 		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
 		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))
@@ -1274,9 +1261,15 @@ func (p *dashPage) tick(now time.Time) {
 		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
 		p.ampm.Hide()
 	}
-	// Under the clock: the current task, if one is chosen.
+	// Under the clock: the task chosen for the next session; once one
+	// runs, the timer panel says what you're working on.
 	task := svc.TaskTitle(fs.WorkTask()) // not one ticked off
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
+	if fs.Active() {
+		p.taskLine.Hide()
+	} else {
+		p.taskLine.Show()
+	}
 	n := st.LongBreakEvery
 	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs
 	if v := cycleProgress(fs, n, at); !flow {
