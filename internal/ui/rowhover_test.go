@@ -101,8 +101,9 @@ func TestTasksRowLightsOnHover(t *testing.T) {
 	}
 }
 
-// Inside a Tasks page row there is room above the title and below the
-// details, so the outline of a held or lit row doesn't touch them.
+// Inside a Tasks page row there is room above the title, below the
+// details and left of the grip, so the outline of a held or lit row
+// doesn't touch them.
 func TestTasksRowRoomInsideTheOutline(t *testing.T) {
 	u, _ := newChecklistUI(t)
 	u.showPage(pageTasks)
@@ -127,5 +128,8 @@ func TestTasksRowRoomInsideTheOutline(t *testing.T) {
 	above := absY(t, row, title)
 	if below < rowPadBottom || above < rowPadTop {
 		t.Fatalf("room above the title %v, below the details %v", above, below)
+	}
+	if left := absX(t, row, findAll[*rowGrip](row)[0]); left < rowPadLeft {
+		t.Fatalf("room left of the grip %v", left)
 	}
 }

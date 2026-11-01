@@ -406,14 +406,15 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		styleTaskRow(bg, isHeld, lit)
 		grip.setHeld(on)
 	}
-	// Room above and below inside the outline, so it doesn't touch the
-	// details; a little more below, where the details' text sits lowest.
+	// Room inside the outline, so it doesn't touch the details or the
+	// grip's dots; a little more below, where the details sit lowest.
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
-	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, 0, 0), line))
+	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), line))
 }
 
-// The room inside a Tasks page row, above and below its line.
-const rowPadTop, rowPadBottom = 4, 6
+// The room inside a Tasks page row: above and below its line, and on the
+// left of the grip.
+const rowPadTop, rowPadBottom, rowPadLeft = 4, 6, 6
 
 // styleTaskRow outlines a Tasks page row in the accent while the pointer
 // is over it, as when it is held; holding it fills it a little more.
