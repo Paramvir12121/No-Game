@@ -77,6 +77,13 @@ type dashPage struct {
 	ampmFg, ampmSh                                 *canvas.Text
 	ampm                                           fyne.CanvasObject
 	clockScale                                     float32
+	// While a session runs the clock is its face (see tick): face is the
+	// session's time it shows ("" when idle), and the line under it what
+	// the session is doing.
+	face             string
+	faceLine         string
+	stateFg, stateSh *canvas.Text
+	stateLine        fyne.CanvasObject
 
 	// Status panel: today's numbers, what blocks now, the next block today
 	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
@@ -799,10 +806,12 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.timeFg, p.timeSh, t = shadowText("", 76, headingStyle)
 	p.taskFg, p.taskSh, k = shadowText("", 17, fyne.TextStyle{})
 	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, headingStyle)
+	p.stateFg, p.stateSh, p.stateLine = shadowText("", 17, fyne.TextStyle{})
 	p.ampm.Hide()
+	p.stateLine.Hide()
 	// AM/PM sits small next to the time, on its baseline.
 	timeRow := container.NewHBox(t, container.NewVBox(layout.NewSpacer(), p.ampm, layout.NewSpacer()))
-	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, k))
+	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, p.stateLine, k))
 	p.applyClock(p.u.svc.Settings())
 	return p.clock
 }
@@ -813,9 +822,16 @@ const clockPad = 6 + 6 + 2
 // clockWidth is just wide enough for today's date and the current time,
 // so the panel takes no room it doesn't need. It changes at most when the
 // hour gains a digit or the date changes. The task under the clock is
-// shortened to fit.
+// shortened to fit. While a session runs it fits the session's time, and
+// the time of day with the date over it.
 func (p *dashPage) clockWidth() float32 {
 	now := time.Now()
+	if p.face != "" {
+		w := fyne.MeasureText(p.face, p.timeFg.TextSize, headingStyle).Width
+		date := fyne.MeasureText(p.wallTime(now)+" · "+now.Format(clockDate), p.dateFg.TextSize, fyne.TextStyle{}).Width
+		line := min(fyne.MeasureText(p.faceLine, p.stateFg.TextSize, fyne.TextStyle{}).Width, maxFaceLine*p.clockScale)
+		return max(w, date, line) + clockPad
+	}
 	var w float32
 	if p.u.svc.Settings().Clock12h {
 		w = fyne.MeasureText(now.Format("3:04"), p.timeFg.TextSize, headingStyle).Width +
@@ -830,6 +846,45 @@ func (p *dashPage) clockWidth() float32 {
 // clockDate is the date line's format.
 const clockDate = "Monday January 2"
 
+// maxFaceLine is how wide the line under a session's time may make the
+// clock (at its normal size); a longer one is shortened.
+const maxFaceLine = 380
+
+// wallTime is the time of day, in the clock's 12- or 24-hour style.
+func (p *dashPage) wallTime(now time.Time) string {
+	return hhmm(now, p.u.svc.Settings().Clock12h)
+}
+
+// sessionLine says what the session is doing, in its colour: in focus
+// what it blocks and until when, on a break when focus is back.
+func (p *dashPage) sessionLine(fs focus.State, now, at time.Time, h12 bool) (string, color.Color) {
+	blocked := ""
+	if pol := p.u.svc.Policy(); len(pol.Active) > 0 {
+		src := pol.Active[0]
+		what := src.Title // the list's name, as Today's pill has it
+		if l, ok := p.u.svc.BlockList(src.ListID); ok {
+			what = l.Name
+		}
+		if n := len(pol.Active); n > 1 {
+			what = fmt.Sprintf("%s and %d more", what, n-1)
+		}
+		blocked = what + " blocked until " + hhmm(src.Until.Add(now.Sub(at)), h12) // the app's time shown as the computer's
+	}
+	join := func(a, b string) string {
+		if b == "" {
+			return a
+		}
+		return a + " · " + b
+	}
+	switch {
+	case fs.Paused:
+		return join("Paused", blocked), cMuted()
+	case fs.Phase.IsBreak():
+		return "Break · back to focus at " + hhmm(now.Add(fs.Remaining(at)), h12), breakInk
+	}
+	return join("Focus", blocked), focusInk
+}
+
 // applyClock sets the clock's size from the settings.
 func (p *dashPage) applyClock(st model.Settings) {
 	scale := float32(st.ClockSize) / 100
@@ -840,7 +895,7 @@ func (p *dashPage) applyClock(st model.Settings) {
 	for _, x := range []struct {
 		t    []*canvas.Text
 		size float32
-	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
+	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh, p.stateFg, p.stateSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
 		for _, t := range x.t {
 			t.TextSize = x.size * scale
 			t.Refresh()
@@ -1180,13 +1235,41 @@ func (p *dashPage) tick(now time.Time) {
 	// itself does.
 	at := svc.Now()
 
+	// While a session runs the clock is its face: the session's time, big,
+	// with what it is doing under it in its colour; the time of day goes
+	// small, beside the date. Idle, it is the clock.
+	p.face, p.faceLine = "", ""
+	var faceInk color.Color
+	if fs.Active() {
+		p.face = clock(fs.Remaining(at))
+		if fs.Mode == focus.ModeFlow && fs.Phase == model.PhaseFocus { // Flow focus counts up
+			p.face = clock(fs.Elapsed(at))
+		}
+		p.faceLine, faceInk = p.sessionLine(fs, now, at, st.Clock12h)
+	}
 	textW := p.clockWidth() - clockPad
-	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
-	if st.Clock12h {
+	if p.face != "" {
+		setShadowText(p.dateFg, p.dateSh, fitText(p.wallTime(now)+" · "+now.Format(clockDate), p.dateFg.TextSize, false, textW))
+		setShadowText(p.timeFg, p.timeSh, p.face)
+		p.ampm.Hide()
+		c := faceInk
+		setShadowText(p.stateFg, p.stateSh, fitText(p.faceLine, p.stateFg.TextSize, false, textW))
+		if p.stateFg.Color != c {
+			p.stateFg.Color = c
+			p.stateFg.Refresh()
+		}
+		p.stateLine.Show()
+	} else {
+		p.stateLine.Hide()
+		setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
+	}
+	switch {
+	case p.face != "":
+	case st.Clock12h:
 		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
 		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))
 		p.ampm.Show()
-	} else {
+	default:
 		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
 		p.ampm.Hide()
 	}

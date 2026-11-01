@@ -20,6 +20,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 	{"home", "Home", `Home is made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
 • The round buttons at the bottom show and hide each panel. More opens Lock (keeps the panels in place), Full screen (F11), Reset (puts the panels back where they started) and Help.
+• While a session runs, the big clock shows the session's time instead, with what it blocks and until when (or, on a break, when focus is back) under it; the time of day moves up beside the date.
 • Colours mean the same everywhere: amber is focus, green a break (and time on productive apps, tasks done), red-orange blocking (and distractions, tasks not done). Your accent colour is for buttons and what is selected. While you focus the background warms a little, and on a break it cools.
 • Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
 • Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.

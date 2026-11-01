@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 	"testing"
 	"time"
 
@@ -44,5 +45,46 @@ func TestSessionColours(t *testing.T) {
 	// The session's colours are its own, not the accent's.
 	if cFocus() == accent() || cBlocks() == accent() || cBreak() == accent() {
 		t.Fatal("a session colour is the accent")
+	}
+}
+
+// While a session runs the clock is its face: the session's time big, the
+// time of day small beside the date, and under it what the session is
+// doing in its colour, naming the list it blocks. Idle, it is the clock.
+func TestClockIsTheSessionsFace(t *testing.T) {
+	u, c := newFlowUI(t)
+	d := u.dash
+	d.tick(c.now())
+	if d.stateLine.Visible() || d.timeFg.Text != c.now().Format("15:04") {
+		t.Fatalf("idle: the clock shows %q, state line %v", d.timeFg.Text, d.stateLine.Visible())
+	}
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	c.run(u, 12*time.Minute)
+	d.tick(c.now())
+	if d.timeFg.Text != "12:00" || !d.stateLine.Visible() || d.stateFg.Color != focusInk ||
+		!strings.HasPrefix(d.stateFg.Text, "Focus") || !strings.HasPrefix(d.dateFg.Text, c.now().Format("15:04")+" · ") {
+		t.Fatalf("focus: %q / %q / %q", d.dateFg.Text, d.timeFg.Text, d.stateFg.Text)
+	}
+	if pol := u.svc.Policy(); len(pol.Active) > 0 {
+		l, _ := u.svc.BlockList(pol.Active[0].ListID)
+		if !strings.Contains(d.stateFg.Text, l.Name+" blocked until") {
+			t.Fatalf("focus line %q doesn't name the list %q", d.stateFg.Text, l.Name)
+		}
+	}
+	u.svc.FocusTakeBreak(false)
+	d.tick(c.now())
+	if !strings.HasPrefix(d.stateFg.Text, "Break · back to focus at") || d.stateFg.Color != breakInk {
+		t.Fatalf("break: %q", d.stateFg.Text)
+	}
+	u.svc.FocusPause()
+	d.tick(c.now())
+	if !strings.HasPrefix(d.stateFg.Text, "Paused") || d.stateFg.Color != cMuted() {
+		t.Fatalf("paused: %q", d.stateFg.Text)
+	}
+	u.svc.FocusStop("", "")
+	d.tick(c.now())
+	if d.stateLine.Visible() || d.face != "" {
+		t.Fatal("stopped: the clock again")
 	}
 }
