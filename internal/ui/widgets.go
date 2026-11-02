@@ -320,6 +320,24 @@ func (e *keyDateEntry) TypedKey(k *fyne.KeyEvent) {
 	}
 }
 
+// keySlider is a widget.Slider that passes the window's keys on (see
+// keyEntry): with the slider focused, Esc still closes Settings.
+type keySlider struct{ widget.Slider }
+
+func newKeySlider(min, max float64) *keySlider {
+	s := &keySlider{}
+	s.Min, s.Max, s.Step = min, max, 1
+	s.Orientation = widget.Horizontal
+	s.ExtendBaseWidget(s)
+	return s
+}
+
+func (s *keySlider) TypedKey(k *fyne.KeyEvent) {
+	if !passWindowKey(s, k) {
+		s.Slider.TypedKey(k)
+	}
+}
+
 // isWindowKey is a key the window handles itself: F11, F1 and Esc.
 func isWindowKey(k *fyne.KeyEvent) bool {
 	return k.Name == fyne.KeyF11 || k.Name == fyne.KeyF1 || k.Name == fyne.KeyEscape

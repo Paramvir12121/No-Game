@@ -68,6 +68,7 @@ type UI struct {
 	under       int               // with Block or Settings open over a page (sheet.go), that page
 	sheet       *sheetLayer       // Block or Settings over the page shown
 	railFoot    fyne.CanvasObject // the rail's strip of Block and Settings
+	scalePct    int               // the Scale the window is drawn at (scale.go)
 	visible     bool
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
@@ -124,10 +125,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music = newMusicCtl(u)
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
+	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
 	u.w = a.NewWindow("No-Game")
 	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
-	u.w.Resize(fyne.NewSize(1100, 760))
+	u.w.Resize(fyne.NewSize(1100/f, 760/f)) // as big on the screen at any Scale
 	u.w.SetCloseIntercept(u.hide)
 
 	u.video = newVideoCtl(u) // its dock button sits by the music player
@@ -409,6 +411,7 @@ func (u *UI) applyAppearance() {
 		u.video.update()
 	}
 	restyleGlass(st.GlassBlur)
+	u.applyScale(st.UIScale)
 	// Another background: the accent colour follows it, if it should.
 	if shown := shownBackground(st); shown != u.bgShown {
 		u.bgShown = shown

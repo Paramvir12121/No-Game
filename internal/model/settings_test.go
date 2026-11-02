@@ -94,3 +94,16 @@ func TestLevelNoneMovesOn(t *testing.T) {
 		t.Errorf("timer countdown %v", s.TimerUnlockWait())
 	}
 }
+
+// Scale is 50–200 % in steps of 25; anything else (settings from before
+// it, or out of range) is the standard 150 %.
+func TestUIScaleRange(t *testing.T) {
+	for in, want := range map[int]int{0: 150, 50: 50, 75: 75, 125: 125, 200: 200, 225: 150, 40: 150, 110: 150} {
+		st := DefaultSettings()
+		st.UIScale = in
+		st.Sanitize()
+		if st.UIScale != want {
+			t.Errorf("%d: %d, want %d", in, st.UIScale, want)
+		}
+	}
+}

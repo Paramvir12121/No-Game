@@ -70,11 +70,13 @@ type settingsPage struct {
 	autostart, watchdog, track, checkU *widget.Check
 	idle, poll                         *keyEntry
 	bgName                             *widget.Label
-	dim                                *widget.Slider
+	dim                                *keySlider
 	blur                               *widget.Check
 	followBg                           *widget.Check // the accent follows the background
 	clock12                            *widget.Check
 	clockSize                          *widget.Select
+	scale                              *keySlider // Appearance: Scale
+	scaleLbl                           *widget.Label
 	apps                               *fyne.Container
 
 	saveBtn  *saveButton    // orange while the tab shown has unsaved changes
@@ -303,7 +305,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.bgName.Truncation = fyne.TextTruncateEllipsis
 	pickBg := widget.NewButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
 	resetBg := widget.NewButton("Use gradient", func() { showErr(u.w, u.svc.ClearBackground()) })
-	p.dim = widget.NewSlider(0, 80)
+	p.dim = newKeySlider(0, 80)
 	p.dim.Step = 5
 	p.dim.OnChanged = func(v float64) { // live preview
 		st := u.svc.Settings()
@@ -311,6 +313,17 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.bg.apply(st)
 	}
 	p.dim.OnChangeEnded = func(v float64) { p.saveAppearance(func(st *model.Settings) { st.BackgroundDim = int(v) }) }
+	// Scale shows its value while dragged and applies once let go: drawn
+	// bigger or smaller under the pointer, the slider would move away.
+	p.scaleLbl = widget.NewLabel("")
+	p.scale = newKeySlider(model.UIScaleMin, model.UIScaleMax)
+	p.scale.Step = model.UIScaleStep
+	p.scale.OnChanged = func(v float64) { p.scaleLbl.SetText(fmt.Sprintf("%d%%", int(v))) }
+	p.scale.OnChangeEnded = func(v float64) {
+		if pct := int(v); pct != u.svc.Settings().UIScale {
+			p.saveAppearance(func(st *model.Settings) { st.UIScale = pct })
+		}
+	}
 	p.clock12 = widget.NewCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
@@ -344,6 +357,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", bgHelp)}, append(p.bgs.items(),
 		fi("Darken background", p.dim),
 		fi("", p.blur),
+		fi("Scale", container.NewBorder(nil, nil, nil, p.scaleLbl, p.scale)),
+		fi("", p.help(fmt.Sprintf("Makes everything bigger or smaller, as Windows' Scale does. %d%% is the standard size; below it, more fits in the window.", model.UIScaleStd))),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
 	p.bgs.attach(appearanceForm)
@@ -473,6 +488,9 @@ func (p *settingsPage) refreshAppearance() {
 	p.volume.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
+	p.scale.Value = float64(st.UIScale)
+	p.scale.Refresh()
+	p.scaleLbl.SetText(fmt.Sprintf("%d%%", st.UIScale))
 	bcb := p.blur.OnChanged
 	p.blur.OnChanged = nil
 	p.blur.SetChecked(st.GlassBlur)

@@ -83,7 +83,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 • Unlocks lists each time the timer or blocking was loosened, and why.
 • The daily table and CSV export are at the end.`},
 
-	{"settings", "Settings", `• Appearance: colours, the background image or video, the clock, volume. Each change is saved as you make it.
+	{"settings", "Settings", `• Appearance: colours, the background image or video, Scale (how big everything is, 50% to 200%, as Windows' Scale; 150% is the standard size), the clock, volume. Each change is saved as you make it.
 • Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait for Save; Revert takes them back.
 • Blocking: the blocking restriction, then focus blocking, protection (the password, pauses, Advanced) and what keeps No-Game running. Changes wait for Save.
 • Tracking & data: app and website tracking, backup and restore, importing, updates.

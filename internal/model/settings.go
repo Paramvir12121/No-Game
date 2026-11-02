@@ -130,6 +130,10 @@ type Settings struct {
 	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
 	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
 	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
+	// UIScale is how big everything is, in % (Settings → Appearance), as
+	// Windows' Scale: UIScaleMin to UIScaleMax in UIScaleStep steps.
+	// UIScaleStd is No-Game's standard size.
+	UIScale int `json:"ui_scale"`
 }
 
 // How hard loosening is (ProtectionLevel for blocking, TimerLevel for the
@@ -207,6 +211,15 @@ const (
 	ClockLarge  = 130
 )
 
+// The Scale setting's range, in %. The standard size is what Windows at
+// 150 % shows: on such a screen the percentages are Windows' own.
+const (
+	UIScaleMin  = 50
+	UIScaleMax  = 200
+	UIScaleStep = 25
+	UIScaleStd  = 150
+)
+
 // DefaultSettings returns the settings used on first run.
 func DefaultSettings() Settings {
 	return Settings{
@@ -265,6 +278,7 @@ func DefaultSettings() Settings {
 		BackgroundDim:       25,
 		GlassBlur:           true,
 		ClockSize:           ClockMedium,
+		UIScale:             UIScaleStd,
 		PollSeconds:         1,
 		CheckUpdates:        true,
 
@@ -322,6 +336,9 @@ func (s *Settings) Sanitize() {
 	s.sanitizeLevel()
 	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
 		s.ClockSize = ClockMedium
+	}
+	if s.UIScale < UIScaleMin || s.UIScale > UIScaleMax || (s.UIScale-UIScaleMin)%UIScaleStep != 0 {
+		s.UIScale = UIScaleStd // also settings from before there was a Scale
 	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
