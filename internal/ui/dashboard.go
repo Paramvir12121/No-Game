@@ -68,6 +68,7 @@ type dashPage struct {
 	rowCache *rowCache
 	doneBar  *chart
 	doneLbl  *widget.Label
+	doneRow  *fyne.Container // the bar and its count, hidden with no tasks
 	addEntry *keyEntry
 	addHint  *widget.Label // what the text typed will add, while it is typed
 
@@ -77,6 +78,12 @@ type dashPage struct {
 	ampmFg, ampmSh                                 *canvas.Text
 	ampm                                           fyne.CanvasObject
 	clockScale                                     float32
+	// While a session runs, a line under the clock says what it is doing
+	// ("" when idle); the timer panel has its time and task (see tick).
+	faceLine         string
+	stateFg, stateSh *canvas.Text
+	stateLine        fyne.CanvasObject
+	taskLine         fyne.CanvasObject // the task under the clock
 
 	// Status panel: today's numbers, what blocks now, the next block today
 	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
@@ -580,15 +587,16 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			icon  fyne.Resource
 			units float32
 			tip   string
+			c     color.Color // the session's colour: focus or a break
 		}
 		var steps []step
 		for i := 0; i < n; i++ {
-			steps = append(steps, step{iconTomato, 2, fmt.Sprintf("Session %d", i+1)})
+			steps = append(steps, step{iconTomato, 2, fmt.Sprintf("Session %d", i+1), cFocus()})
 			if i < n-1 {
-				steps = append(steps, step{iconBreak, 1, "Short break"})
+				steps = append(steps, step{iconBreak, 1, "Short break", cBreak()})
 			}
 		}
-		steps = append(steps, step{iconStar, 2, "Long break"})
+		steps = append(steps, step{iconStar, 2, "Long break", cBreak()})
 		var units float32
 		for _, s := range steps {
 			units += s.units
@@ -606,10 +614,10 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
-				bg.FillColor = accentA(0x88)
+				bg.FillColor = withAlpha(s.c, 0x88)
 				state = "done"
 			case i == fs.currentStep:
-				bg.StrokeColor = accent()
+				bg.StrokeColor = s.c
 				bg.StrokeWidth = 2
 				state = "now"
 			}
@@ -617,7 +625,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 			if i == fs.currentStep && fs.progress > 0 {
 				// The running step fills up from the left, inside the outline,
 				// from nothing at the start to the whole tile at the end.
-				if fill := progressFill(float32(fs.progress), w, h); fill != nil {
+				if fill := progressFill(float32(fs.progress), w, h, s.c); fill != nil {
 					fill.Move(fill.Position().AddXY(x, 0))
 					objs = append(objs, fill)
 				}
@@ -655,13 +663,14 @@ func stepName(i, n int) string {
 // progressFill is the filled part of a w×h step tile at progress (0–1):
 // as wide as the progress, 2 px inside the tile's outline. While it is
 // narrower than the inner corners' rounding, it is shortened to stay inside
-// them (as if the tile clipped it), so it grows smoothly from nothing.
-func progressFill(progress, w, h float32) *canvas.Rectangle {
+// them (as if the tile clipped it), so it grows smoothly from nothing. c
+// is the session's colour it fills with.
+func progressFill(progress, w, h float32, c color.Color) *canvas.Rectangle {
 	x, y, fw, fh, r, ok := progressRect(progress, w, h)
 	if !ok {
 		return nil
 	}
-	fill := canvas.NewRectangle(accentA(0x88))
+	fill := canvas.NewRectangle(withAlpha(c, 0x88))
 	fill.CornerRadius = r
 	return place(fill, x, y, fw, fh).(*canvas.Rectangle)
 }
@@ -796,11 +805,14 @@ func (p *dashPage) buildClock() fyne.CanvasObject {
 	p.dateFg, p.dateSh, d = shadowText("", 17, fyne.TextStyle{})
 	p.timeFg, p.timeSh, t = shadowText("", 76, headingStyle)
 	p.taskFg, p.taskSh, k = shadowText("", 17, fyne.TextStyle{})
+	p.taskLine = k
 	p.ampmFg, p.ampmSh, p.ampm = shadowText("", 24, headingStyle)
+	p.stateFg, p.stateSh, p.stateLine = shadowText("", 17, fyne.TextStyle{})
 	p.ampm.Hide()
+	p.stateLine.Hide()
 	// AM/PM sits small next to the time, on its baseline.
 	timeRow := container.NewHBox(t, container.NewVBox(layout.NewSpacer(), p.ampm, layout.NewSpacer()))
-	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, k))
+	p.clock = container.New(layout.NewCustomPaddedLayout(boardPadTop, 6, 6, 6), container.NewVBox(d, timeRow, p.stateLine, k))
 	p.applyClock(p.u.svc.Settings())
 	return p.clock
 }
@@ -811,7 +823,8 @@ const clockPad = 6 + 6 + 2
 // clockWidth is just wide enough for today's date and the current time,
 // so the panel takes no room it doesn't need. It changes at most when the
 // hour gains a digit or the date changes. The task under the clock is
-// shortened to fit.
+// shortened to fit; the line about a running session may widen it (up to
+// maxFaceLine).
 func (p *dashPage) clockWidth() float32 {
 	now := time.Now()
 	var w float32
@@ -822,11 +835,49 @@ func (p *dashPage) clockWidth() float32 {
 		w = fyne.MeasureText(now.Format("15:04"), p.timeFg.TextSize, headingStyle).Width
 	}
 	date := fyne.MeasureText(now.Format(clockDate), p.dateFg.TextSize, fyne.TextStyle{}).Width
-	return max(w, date) + clockPad
+	var line float32
+	if p.faceLine != "" {
+		line = min(fyne.MeasureText(p.faceLine, p.stateFg.TextSize, fyne.TextStyle{}).Width, maxFaceLine*p.clockScale)
+	}
+	return max(w, date, line) + clockPad
 }
 
 // clockDate is the date line's format.
 const clockDate = "Monday January 2"
+
+// maxFaceLine is how wide the line about a running session may make the
+// clock (at its normal size); a longer one is shortened.
+const maxFaceLine = 380
+
+// sessionLine says what the session is doing, in its colour: in focus
+// what it blocks and until when, on a break when focus is back.
+func (p *dashPage) sessionLine(fs focus.State, now, at time.Time, h12 bool) (string, color.Color) {
+	blocked := ""
+	if pol := p.u.svc.Policy(); len(pol.Active) > 0 {
+		src := pol.Active[0]
+		what := src.Title // the list's name, as Today's pill has it
+		if l, ok := p.u.svc.BlockList(src.ListID); ok {
+			what = l.Name
+		}
+		if n := len(pol.Active); n > 1 {
+			what = fmt.Sprintf("%s and %d more", what, n-1)
+		}
+		blocked = what + " blocked until " + hhmm(src.Until.Add(now.Sub(at)), h12) // the app's time shown as the computer's
+	}
+	join := func(a, b string) string {
+		if b == "" {
+			return a
+		}
+		return a + " · " + b
+	}
+	switch {
+	case fs.Paused:
+		return join("Paused", blocked), cMuted()
+	case fs.Phase.IsBreak():
+		return "Break · back to focus at " + hhmm(now.Add(fs.Remaining(at)), h12), breakInk
+	}
+	return join("Focus", blocked), focusInk
+}
 
 // applyClock sets the clock's size from the settings.
 func (p *dashPage) applyClock(st model.Settings) {
@@ -838,7 +889,7 @@ func (p *dashPage) applyClock(st model.Settings) {
 	for _, x := range []struct {
 		t    []*canvas.Text
 		size float32
-	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
+	}{{[]*canvas.Text{p.dateFg, p.dateSh, p.taskFg, p.taskSh, p.stateFg, p.stateSh}, 17}, {[]*canvas.Text{p.timeFg, p.timeSh}, 76}, {[]*canvas.Text{p.ampmFg, p.ampmSh}, 24}} {
 		for _, t := range x.t {
 			t.TextSize = x.size * scale
 			t.Refresh()
@@ -918,7 +969,8 @@ func newFillTile(content fyne.CanvasObject) *fillTile {
 
 func (f *fillTile) set(frac float32) {
 	f.frac = min(max(frac, 0), 1)
-	f.fill.FillColor = accentA(0x88)
+	// Focus toward the day's goal or the streak's.
+	f.fill.FillColor = withAlpha(cFocus(), 0x88)
 	f.obj.Refresh() // laid out again: the fill's width
 }
 
@@ -1114,6 +1166,9 @@ func (p *dashPage) refreshBlocking() {
 	var rows []fyne.CanvasObject
 	for _, src := range pol.Active {
 		about := src.Title
+		if src.Kind == model.SourceFocus {
+			about = "" // the clock and the timer say so
+		}
 		if src.Strict {
 			about += " · strict"
 		}
@@ -1137,14 +1192,14 @@ func (p *dashPage) refreshBlocking() {
 	p.blockRows.Refresh()
 }
 
-// blockRow is a pill (icon and text; filled with the accent if on) and,
-// beside it, what it is about in grey.
+// blockRow is a pill (icon and text; ember, blocking's colour, if on)
+// and, beside it, what it is about in grey.
 func blockRow(icon fyne.Resource, text string, on bool, about string) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
 	bg.CornerRadius = 10
 	ink := theme.ColorNameForeground
 	if on {
-		bg.FillColor, ink = accent(), theme.ColorNameForegroundOnPrimary
+		bg.FillColor = cBlocks() // light text on it: 5:1
 	}
 	img := canvas.NewImageFromResource(theme.NewColoredResource(icon, ink))
 	img.SetMinSize(fyne.NewSize(14, 14))
@@ -1172,23 +1227,52 @@ func (p *dashPage) tick(now time.Time) {
 	svc := p.u.svc
 	fs := svc.Focus()
 	st := svc.Settings()
+	// The clock face shows the computer's time; the timer counts in the
+	// app's (at: the clock with a change of it taken out), as the timer
+	// itself does.
+	at := svc.Now()
 
+	// The clock is the time of day. While a session runs, one line under
+	// it says what the session is doing, in its colour; its time and task
+	// are the timer panel's, so they show once.
+	p.faceLine = ""
+	var faceInk color.Color
+	if fs.Active() {
+		p.faceLine, faceInk = p.sessionLine(fs, now, at, st.Clock12h)
+	}
 	textW := p.clockWidth() - clockPad
 	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
-	if st.Clock12h {
+	if p.faceLine != "" {
+		setShadowText(p.stateFg, p.stateSh, fitText(p.faceLine, p.stateFg.TextSize, false, textW))
+		if p.stateFg.Color != faceInk {
+			p.stateFg.Color = faceInk
+			p.stateFg.Refresh()
+		}
+		p.stateLine.Show()
+	} else {
+		p.stateLine.Hide()
+	}
+	switch {
+	case st.Clock12h:
 		setShadowText(p.timeFg, p.timeSh, now.Format("3:04"))
 		setShadowText(p.ampmFg, p.ampmSh, now.Format("PM"))
 		p.ampm.Show()
-	} else {
+	default:
 		setShadowText(p.timeFg, p.timeSh, now.Format("15:04"))
 		p.ampm.Hide()
 	}
-	// Under the clock: the current task, if one is chosen.
+	// Under the clock: the task chosen for the next session; once one
+	// runs, the timer panel says what you're working on.
 	task := svc.TaskTitle(fs.WorkTask()) // not one ticked off
 	setShadowText(p.taskFg, p.taskSh, fitText(task, p.taskFg.TextSize, false, textW))
+	if fs.Active() {
+		p.taskLine.Hide()
+	} else {
+		p.taskLine.Show()
+	}
 	n := st.LongBreakEvery
 	flow := fs.Mode == focus.ModeFlow // when idle, the timer chosen on the tabs
-	if v := cycleProgress(fs, n, now); !flow {
+	if v := cycleProgress(fs, n, at); !flow {
 		if key := (cycleKey{n, v.doneSteps, v.currentStep, int(v.progress * 1000)}); key != p.cycleView || p.cycle.draw == nil {
 			p.cycleView = key
 			p.flow.barKey = ""
@@ -1204,6 +1288,17 @@ func (p *dashPage) tick(now time.Time) {
 		p.stepLbl.Hide()
 	}
 
+	// The scene's light follows the session (as a lamp: warm in focus,
+	// cool on a break).
+	m := moodIdle
+	switch {
+	case !fs.Running():
+	case fs.Phase.IsBreak():
+		m = moodBreak
+	default:
+		m = moodFocus
+	}
+	p.u.bg.setMood(m, svc.ReduceMotion())
 	if fs.Active() {
 		p.idleView.Hide()
 		p.runView.Show()
@@ -1218,11 +1313,18 @@ func (p *dashPage) tick(now time.Time) {
 			label += " · PAUSED"
 		}
 		p.phase.Text = label
-		p.phase.Color = cMuted()
+		p.phase.Color = cMuted() // paused
+		switch {
+		case fs.Paused:
+		case fs.Phase.IsBreak():
+			p.phase.Color = breakInk
+		default:
+			p.phase.Color = focusInk
+		}
 		p.phase.Refresh()
-		p.countdown.Text = clock(fs.Remaining(now))
+		p.countdown.Text = clock(fs.Remaining(at))
 		if flow && fs.Phase == model.PhaseFocus { // Flow focus counts up
-			p.countdown.Text = clock(fs.Elapsed(now))
+			p.countdown.Text = clock(fs.Elapsed(at))
 		}
 		p.countdown.Color = theme.Color(theme.ColorNameForeground)
 		p.countdown.Refresh()
@@ -1268,7 +1370,7 @@ func (p *dashPage) tick(now time.Time) {
 			p.startBtn.SetText("START SESSION")
 		}
 	}
-	p.tickFlow(fs, st, flow, now)
+	p.tickFlow(fs, st, flow, now, at)
 	p.board.refit() // a panel's content may have grown or shrunk
 }
 

@@ -254,7 +254,7 @@ func newListsPage(u *UI) *listsPage {
 	split := container.NewHSplit(card("Lists", side), card("", p.editScroll))
 	split.Offset = 0.28
 	p.actions = newBlockActions(u)
-	p.root = u.newPageFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.",
+	p.root = u.newSheetFrame("Block lists", "Reusable groups of programs and websites. Schedules, focus sessions and “Focus now” each pick a list.",
 		container.NewHBox(p.actions.obj, u.helpButton("lists"), u.closeButton()), split)
 	return p
 }
@@ -453,7 +453,7 @@ func (p *listsPage) showStatus() {
 	p.statusChange.Importance = widget.LowImportance
 	p.statusBg.FillColor, p.statusBg.StrokeColor = tileFill(), color.Transparent
 	if len(st.On) > 0 {
-		p.statusBg.FillColor, p.statusBg.StrokeColor = accentA(0x2a), accentA(0x80)
+		p.statusBg.FillColor, p.statusBg.StrokeColor = withAlpha(cBlocks(), 0x2a), withAlpha(cBlocks(), 0x80) // blocking's colour
 	}
 	p.statusNow.Refresh()
 	p.statusChange.Refresh()

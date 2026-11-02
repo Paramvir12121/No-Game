@@ -13,11 +13,15 @@ var helpTopics = []helpTopic{
 • Choose how hard loosening is: the timer restriction at the top of Settings → Timers, and the blocking restriction at the top of Settings → Blocking.
 • Start a focus session: START SESSION on Home, or Space.
 
-The getting-started guide walks through these three: it opens by itself the first time, and again from Settings → Instructions.`},
+The getting-started guide walks through these three: it opens by itself the first time, and again from Settings → Instructions.
+
+Should the window stop changing (it can after the computer wakes from sleep, with some graphics drivers), Restart No-Game in the tray menu starts it afresh: the timer and blocking carry on.`},
 
 	{"home", "Home", `Home is made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
 • The round buttons at the bottom show and hide each panel. More opens Lock (keeps the panels in place), Full screen (F11), Reset (puts the panels back where they started) and Help.
+• While a session runs, a line under the big clock says what it blocks and until when (or, on a break, when focus is back), in the session's colour. The session's own time and task are on the timer.
+• Colours mean the same everywhere: amber is focus, green a break (and time on productive apps, tasks done), red-orange blocking (and distractions, tasks not done). Your accent colour is for buttons and what is selected. While you focus the background warms a little, and on a break it cools.
 • Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
 • Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.
 • "Create new task" adds a to-do as you press Enter; the line under it says what it will add.
@@ -35,7 +39,7 @@ The getting-started guide walks through these three: it opens by itself the firs
 
 • A break can be taken once a session has run 10 minutes, and lasts as long as the break time saved up (at most 20 minutes). Ending a break early keeps the rest for the next one.
 • Break time not taken is lost 12 hours after the session that earned it.
-• The long break opens after 90 minutes of focus since the last one, over several sessions if need be.
+• The long break opens after 90 minutes of focus since the last one, over several sessions if need be. While a session runs, LONG fills up from the left as that focus adds up; its tooltip says how much is left.
 • A session ends at 120 minutes. After 15 minutes away from the keyboard, mouse and game controller it pauses itself; coming back asks whether that time counts.
 • Flow blocks as a Pomodoro session does, and its time counts as focus everywhere.
 • Changing Flow's numbers in a way that loosens it (shorter sessions, longer breaks, breaks earned faster) asks the timer restriction; a tighter change is made at once. All of it is under Settings → Timers → Flow.`},

@@ -1,6 +1,8 @@
 package ui
 
 import (
+	"image/color"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -8,6 +10,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/assets"
@@ -140,6 +143,59 @@ func TestFlowOnHome(t *testing.T) {
 	}
 }
 
+// LONG fills up toward the long break: a darker inactive look covers the
+// part still to go, shrinking as focus adds up; until it is full, taps do
+// nothing and its tooltip says how much focus is left; then it starts the
+// long break.
+func TestFlowLongFills(t *testing.T) {
+	u, c := newFlowUI(t)
+	d, l := u.dash, u.dash.flow.long
+	st := u.svc.Settings()
+	st.FlowLongAfterMin = 20
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	shows := func(p float32, left string) {
+		t.Helper()
+		d.tick(c.now())
+		w := l.Size().Width
+		x := l.cut.Position().X
+		if !l.Disabled() || l.progress != p || !l.cut.Visible() || !l.block.Visible() || w == 0 ||
+			math.Abs(float64(x-w*p)) > 1 || l.cut.Size().Width != w-x || l.cut.content.Position().X != -x || l.cut.content.Size() != l.Size() {
+			t.Fatalf("at %v: ready %v, %v filled, the inactive look from %v of %v (%v wide, its copy at %v)",
+				p, !l.Disabled(), l.progress, x, w, l.cut.Size().Width, l.cut.content.Position().X)
+		}
+		if want := "after " + left + " more focus"; !strings.Contains(l.block.tip, want) {
+			t.Fatalf("tip %q, want %q", l.block.tip, want)
+		}
+	}
+	bg := color.NRGBAModel.Convert(theme.Color(theme.ColorNameDisabledButton)).(color.NRGBA)
+	if dk := color.NRGBAModel.Convert(l.dark.FillColor).(color.NRGBA); dk.A != 0xff || int(dk.R)+int(dk.G)+int(dk.B) >= int(bg.R)+int(bg.G)+int(bg.B) {
+		t.Fatalf("the part to go %v, an inactive button %v: darker, and solid", dk, bg)
+	}
+	// 5 of the session's 10 minutes before any break, 5 of the 20 toward
+	// the long one: a quarter, the further off.
+	c.run(u, 5*time.Minute)
+	shows(0.25, "15 min")
+	test.Tap(l.block)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseFocus {
+		t.Fatalf("a tap before it's full: %+v", fs)
+	}
+	c.run(u, 10*time.Minute)
+	shows(0.75, "5 min")
+	c.run(u, 5*time.Minute)
+	d.tick(c.now())
+	if l.Disabled() || l.progress != 1 || l.cut.Visible() || l.block.Visible() {
+		t.Fatalf("full: ready %v, %v, inactive look %v", !l.Disabled(), l.progress, l.cut.Visible())
+	}
+	test.Tap(l.btn)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseLongBreak {
+		t.Fatalf("LONG when full: %+v", fs)
+	}
+}
+
 func trayHas(u *UI, it *fyne.MenuItem) bool {
 	for _, x := range u.trayMenu.Items {
 		if x == it {
@@ -234,20 +290,45 @@ func TestWelcomeBackWaitsForTheWindow(t *testing.T) {
 	}
 }
 
-// The Flow bar's times follow the clock's 12- or 24-hour choice.
+// The Flow bar's times follow the clock's 12- or 24-hour choice, and are
+// the computer's times even when the app's time is not (the clock was
+// changed, and the app took that out).
 func TestFlowBarTimesFollowTheClock(t *testing.T) {
 	now := time.Date(2026, 10, 6, 14, 50, 0, 0, time.Local)
-	fs := focus.State{Phase: model.PhaseShortBreak, Mode: focus.ModeFlow, StartedAt: now, EndsAt: now.Add(10 * time.Minute)}
-	st := model.DefaultSettings()
-	v := focus.FlowView{Break: 5 * time.Minute, Expiring: 5 * time.Minute, ExpiresAt: now.Add(2 * time.Hour)}
-	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 15:00" {
-		t.Fatalf("24-hour: %q", text)
+	for _, at := range []time.Time{now, now.Add(-3 * time.Hour)} {
+		fs := focus.State{Phase: model.PhaseShortBreak, Mode: focus.ModeFlow, StartedAt: at, EndsAt: at.Add(10 * time.Minute)}
+		st := model.DefaultSettings()
+		v := focus.FlowView{Break: 5 * time.Minute, Expiring: 5 * time.Minute, ExpiresAt: at.Add(2 * time.Hour)}
+		if _, text, _ := flowBar(fs, v, st, now, at); text != "Back to focus at 15:00" {
+			t.Fatalf("24-hour, the app at %v: %q", at, text)
+		}
+		st.Clock12h = true
+		if _, text, _ := flowBar(fs, v, st, now, at); text != "Back to focus at 3:00 PM" {
+			t.Fatalf("12-hour, the app at %v: %q", at, text)
+		}
+		if _, _, tip := flowBar(focus.State{Mode: focus.ModeFlow}, v, st, now, at); !strings.Contains(tip, "4:50 PM") {
+			t.Fatalf("break time lost at, the app at %v: %q", at, tip)
+		}
 	}
-	st.Clock12h = true
-	if _, text, _ := flowBar(fs, v, st, now); text != "Back to focus at 3:00 PM" {
-		t.Fatalf("12-hour: %q", text)
+}
+
+// The timer counts in the app's time, as the service does, not the
+// computer's: after the clock was changed (the app took the change out),
+// a Flow session shows the focus it has run, not the time since it began
+// by the clock.
+func TestTimerCountsInTheAppsTime(t *testing.T) {
+	u, c := newFlowUI(t)
+	d := u.dash
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	c.run(u, 5*time.Minute)
+	d.tick(c.now().Add(3 * time.Hour)) // the computer's clock, 3 hours on
+	if d.countdown.Text != "05:00" || d.flow.long.progress == 0 {
+		t.Fatalf("5 minutes in: shows %q, LONG at %v", d.countdown.Text, d.flow.long.progress)
 	}
-	if _, _, tip := flowBar(focus.State{Mode: focus.ModeFlow}, v, st, now); !strings.Contains(tip, "4:50 PM") {
-		t.Fatalf("break time lost at: %q", tip)
+	u.buildTrayMenu() // tests have no system tray to build it
+	u.updateTray()
+	if !strings.Contains(u.trayFocus.Label, "5 min in") {
+		t.Fatalf("tray %q", u.trayFocus.Label)
 	}
 }

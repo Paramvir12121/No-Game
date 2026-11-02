@@ -32,7 +32,7 @@ func newDateField(w fyne.Window, placeholder string, pick func(e *keyEntry, d ti
 		if d, err := time.ParseInLocation(stats.DayLayout, strings.TrimSpace(e.Text), time.Local); err == nil {
 			start = d
 		}
-		cal := widget.NewCalendar(start, func(d time.Time) {
+		cal := widget.NewCalendar(noonOf(start), func(d time.Time) {
 			pick(e, d)
 			if pop != nil {
 				pop.Hide()
@@ -42,6 +42,15 @@ func newDateField(w fyne.Window, placeholder string, pick func(e *keyEntry, d ti
 		showUnder(pop, e, w)
 	})
 	return e
+}
+
+// noonOf is noon on t's day. A calendar picker opens on it: Fyne's
+// calendar gives a picked day the time and UTC offset it opened with, so
+// from midnight a day after the clocks go back came out as the day before;
+// from noon no clock change reaches another day.
+func noonOf(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 12, 0, 0, 0, t.Location())
 }
 
 // newTimeField is an entry for a time of day (HH:MM) with a picker of the

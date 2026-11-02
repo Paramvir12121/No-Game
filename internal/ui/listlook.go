@@ -108,7 +108,8 @@ func newPill() *pill {
 	return p
 }
 
-// set shows text, in the accent colour if strong, or hides the pill.
+// set shows text, in blocking's colour (ember) if strong, or hides the
+// pill.
 func (p *pill) set(text string, strong bool) {
 	if text == "" {
 		p.obj.Hide()
@@ -116,7 +117,7 @@ func (p *pill) set(text string, strong bool) {
 	}
 	p.txt.Text = text
 	if strong {
-		p.bg.FillColor, p.txt.Color = accent(), theme.Color(theme.ColorNameForegroundOnPrimary)
+		p.bg.FillColor, p.txt.Color = cBlocks(), theme.Color(theme.ColorNameForeground) // 5:1
 	} else {
 		p.bg.FillColor, p.txt.Color = tileFill(), cMuted()
 	}
@@ -144,9 +145,11 @@ func newListCard() *listCard {
 	small := theme.CaptionTextSize() + 1
 	c.name, c.holds, c.where = newLineText(0, true, false), newLineText(small, false, true), newLineText(small, false, true)
 	left := container.New(layout.NewCustomPaddedLayout(5, 0, 0, 4), container.NewVBox(c.swatch))
-	right := container.NewVBox(container.NewHBox(c.state.obj, c.warn))
+	// The pill sits beside the name only, so the lines under it have the
+	// card's whole width ("Used by focus sessions" isn't cut short).
+	head := container.NewBorder(nil, nil, nil, container.NewHBox(c.state.obj, c.warn), c.name)
 	c.content = container.New(layout.NewCustomPaddedLayout(6, 6, 2, 2),
-		container.NewBorder(nil, nil, left, right, container.NewVBox(c.name, c.holds, c.where)))
+		container.NewBorder(nil, nil, left, nil, container.NewVBox(head, c.holds, c.where)))
 	c.ExtendBaseWidget(c)
 	return c
 }

@@ -61,10 +61,13 @@ func shortField(field fyne.CanvasObject, unit string) fyne.CanvasObject {
 
 // statTile is a hero number with a label. Labels use muted ink, not
 // low-importance labels, which are too faint on the card background.
+// A caption of two parts ("a · b") takes two lines, so neither is cut short.
 type statTile struct {
 	label *canvas.Text
 	value *canvas.Text
-	sub   *fitLabel
+	sub   *fitLabel // the caption's first part
+	sub2  *fitLabel // its second, if any
+	keep  bool      // the second line's room is kept when empty
 	obj   fyne.CanvasObject
 }
 
@@ -74,10 +77,22 @@ func newStatTile(label string) *statTile {
 	v := canvas.NewText("–", theme.Color(theme.ColorNameForeground))
 	v.TextSize = theme.TextSize() * 1.9
 	v.TextStyle = headingStyle
-	sub := canvas.NewText("", cMuted())
-	sub.TextSize = theme.CaptionTextSize()
-	t := &statTile{label: l, value: v, sub: newFitLabel(false, sub)}
-	t.obj = card("", container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj))
+	caption := func() *fitLabel {
+		c := canvas.NewText("", cMuted())
+		c.TextSize = theme.CaptionTextSize()
+		return newFitLabel(false, c)
+	}
+	t := &statTile{label: l, value: v, sub: caption(), sub2: caption()}
+	t.sub2.obj.Hide()
+	t.obj = card("", container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj, t.sub2.obj))
+	return t
+}
+
+// twoLines keeps the tile two caption lines tall, so a caption that
+// sometimes has a second part doesn't move the tiles around it.
+func (t *statTile) twoLines() *statTile {
+	t.keep = true
+	t.sub2.obj.Show()
 	return t
 }
 
@@ -85,7 +100,14 @@ func (t *statTile) set(value, sub string) {
 	t.value.Text = value
 	t.value.Color = theme.Color(theme.ColorNameForeground)
 	t.value.Refresh()
-	t.sub.SetText(sub)
+	first, second, _ := strings.Cut(sub, " · ")
+	t.sub.SetText(first)
+	t.sub2.SetText(second)
+	if second != "" || t.keep {
+		t.sub2.obj.Show()
+	} else {
+		t.sub2.obj.Hide()
+	}
 }
 
 // swatch is a small colored square for list colors.

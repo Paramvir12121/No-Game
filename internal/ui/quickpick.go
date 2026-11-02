@@ -98,7 +98,7 @@ func (p *tasksPage) dueMenu() *fyne.Menu {
 // pickDate picks a due date on a calendar.
 func (p *tasksPage) pickDate() {
 	var m *modal
-	cal := widget.NewCalendar(p.u.svc.Now(), func(d time.Time) {
+	cal := widget.NewCalendar(noonOf(p.u.svc.Now()), func(d time.Time) {
 		m.Hide()
 		p.write(tasks.SetField(p.quick.Text, tasks.FieldDue, d.Format("2006-01-02")))
 	})

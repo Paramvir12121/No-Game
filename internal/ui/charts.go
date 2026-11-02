@@ -274,7 +274,7 @@ func (b barSpec) draw(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 	// Recessive grid: hairlines at round values.
 	for v := step; v <= max+step/2; v += step {
 		gy := y(v)
-		objs = append(objs, hline(left, left+plotW, gy, cGrid()))
+		objs = append(objs, hline(left, left+plotW, gy, cHairline()))
 		objs = append(objs, place(text(b.fmtY(v), cMuted(), cap, fyne.TextAlignTrailing), 0, gy-cap/2-2, left-6, cap))
 	}
 	objs = append(objs, hline(left, left+plotW, top+plotH, cBaseline()))

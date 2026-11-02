@@ -52,7 +52,7 @@ func TestAccentDefaultIsTheDesign(t *testing.T) {
 		t.Fatal("default")
 	}
 	u.a.Settings().SetTheme(appTheme{})
-	if got := panelFill(); got != (color.NRGBA{R: 26, G: 18, B: 36, A: 0xbc}) {
+	if got := panelFill(); got != (color.NRGBA{R: 26, G: 18, B: 36, A: 0xd0}) {
 		t.Fatalf("dark glass %v", got)
 	}
 	if got := theme.Color(theme.ColorNamePrimary); got != hex(0x7653bf) {

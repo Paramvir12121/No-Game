@@ -346,6 +346,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.blur),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
+	p.bgs.attach(appearanceForm)
 	appearance := settingsCard("Appearance", appearanceForm)
 	volume := settingsCard("Volume", p.volume.obj)
 

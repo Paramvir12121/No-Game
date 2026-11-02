@@ -25,17 +25,35 @@ const (
 // description and the page's buttons (actions, may be nil) on the right.
 // The header stays put while the body scrolls.
 func (u *UI) newPageFrame(title, subtitle string, actions, body fyne.CanvasObject) fyne.CanvasObject {
+	return pageFrame(title, subtitle, actions, body, false)
+}
+
+// newSheetFrame is newPageFrame for a panel over the window (Block), which
+// is narrower than a page: the description runs the panel's whole width
+// under the title and the buttons, not squeezed beside the buttons.
+func (u *UI) newSheetFrame(title, subtitle string, actions, body fyne.CanvasObject) fyne.CanvasObject {
+	return pageFrame(title, subtitle, actions, body, true)
+}
+
+func pageFrame(title, subtitle string, actions, body fyne.CanvasObject, subBelow bool) fyne.CanvasObject {
 	_, _, heading := shadowText(title, theme.Size(theme.SizeNameHeadingText), headingStyle)
+	var sub fyne.CanvasObject
 	if subtitle != "" {
-		sub, sh, _ := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
-		sub.Color = color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xc8}
-		heading = container.NewVBox(heading, newFitLabel(true, sh, sub).obj)
+		fg, sh, _ := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
+		fg.Color = color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xc8}
+		sub = newFitLabel(true, sh, fg).obj
+		if !subBelow {
+			heading, sub = container.NewVBox(heading, sub), nil
+		}
 	}
 	if actions == nil {
 		actions = layout.NewSpacer()
 	}
-	header := container.New(layout.NewCustomPaddedLayout(6, 0, 4, 0),
-		container.NewBorder(nil, nil, nil, container.NewCenter(actions), container.NewVBox(layout.NewSpacer(), heading, layout.NewSpacer())))
+	var header fyne.CanvasObject = container.NewBorder(nil, nil, nil, container.NewCenter(actions), container.NewVBox(layout.NewSpacer(), heading, layout.NewSpacer()))
+	if sub != nil {
+		header = container.NewVBox(header, sub)
+	}
+	header = container.New(layout.NewCustomPaddedLayout(6, 0, 4, 0), header)
 	return container.New(layout.NewCustomPaddedLayout(pageMarginTop, pageMarginBottom, pageMarginLeft, pageMarginSide),
 		container.NewBorder(container.New(layout.NewCustomPaddedLayout(0, pageGap, 0, 0), header), nil, nil, nil, body))
 }

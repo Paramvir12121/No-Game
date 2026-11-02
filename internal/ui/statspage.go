@@ -65,11 +65,11 @@ func newStatsPage(u *UI) *statsPage {
 	p.rng.SetSelected("30 days")
 	p.rng.OnChanged = func(string) { p.refresh() }
 
-	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average"), newStatTile("Pomodoros")
+	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average").twoLines(), newStatTile("Pomodoros")
 	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Times blocked")
 
 	p.daily = newChart(fyne.NewSize(chartMinW, 220), nil)
-	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day")
+	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day").twoLines()
 	p.productive = newChart(fyne.NewSize(chartMinW, 220), nil)
 	p.year = newChart(fyne.NewSize(chartMinW, 130), nil)
 	p.hours = newChart(fyne.NewSize(chartMinW, 190), nil)

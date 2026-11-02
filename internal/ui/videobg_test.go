@@ -407,6 +407,19 @@ func TestBackgroundSettings(t *testing.T) {
 	if len(b.recent.Objects) != 3 || b.showRow.Visible() {
 		t.Fatalf("recent %d, show row %v", len(b.recent.Objects), b.showRow.Visible())
 	}
+	// With no video, nothing about one but Choose video: no battery,
+	// quality, graphics card or Show rows (labels and all).
+	videoRows := func() (n int) {
+		for _, it := range b.form.Items {
+			if it.Widget == b.battery || it.Widget == b.hardware || it.Widget == b.showRow || it.Text == "Quality" || it.Text == "Show" {
+				n++
+			}
+		}
+		return n
+	}
+	if n := videoRows(); n != 0 {
+		t.Fatalf("no video, yet %d video rows", n)
+	}
 	oldest := u.svc.Settings().RecentBackgrounds[2]
 	test.Tap(deepFind[*tapArea](b.recent.Objects[2])[0])
 	if u.svc.Settings().BackgroundImage != oldest {
@@ -420,8 +433,8 @@ func TestBackgroundSettings(t *testing.T) {
 	}
 	u.svc.SetBackgroundVideo(testClip(t, 2))
 	b.refresh()
-	if !b.showRow.Visible() || b.show.Selected != "Video" || !b.battery.Checked {
-		t.Fatalf("with a video: %v %q %v", b.showRow.Visible(), b.show.Selected, b.battery.Checked)
+	if !b.showRow.Visible() || b.show.Selected != "Video" || !b.battery.Checked || videoRows() != 4 {
+		t.Fatalf("with a video: %v %q %v, %d video rows", b.showRow.Visible(), b.show.Selected, b.battery.Checked, videoRows())
 	}
 	b.show.SetSelected("Image")
 	if _, ok := u.svc.VideoShown(); ok {

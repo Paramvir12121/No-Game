@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"math"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
@@ -12,18 +13,20 @@ import (
 	"fyne.io/fyne/v2/widget"
 )
 
-// Block and Settings aren't pages you work in: they open over the page
-// shown, in a frosted panel in the middle of the page area over a dimmed
-// backdrop, and the page stays where it is underneath. The rail stays as
-// it is: its buttons close the panel, as ✕, Esc and a click beside the
-// panel do, asking first about changes not saved (see showPage). The
-// panel's own button closes it too (navTapped): Settings' tooltip says so
-// while it is open.
+// Block and Settings aren't pages you work in: they open over the window,
+// in a frosted panel in its middle, over a backdrop that dims all of it
+// but their own strip at the foot of the rail; the page stays where it is
+// underneath. Block's and Settings' buttons there switch between the two
+// (and the open one's closes it). ✕, Esc and a click anywhere else beside
+// the panel close it and show that page again, asking first about changes
+// not saved (see showPage); so does the panel's own shortcut again
+// (Ctrl+B, Ctrl+, : navTapped).
 
-// The panel is at most this big, and keeps this far from the page area's
-// edges.
+// The panel is at most this big, keeps at least sheetSide from the
+// window's left and right and sheetMargin from its top and bottom.
 const (
-	sheetMaxW, sheetMaxH = 1100, 800
+	sheetMaxW, sheetMaxH = 960, 800
+	sheetSide            = 120
 	sheetMargin          = 24
 )
 
@@ -33,17 +36,14 @@ func isSheet(i int) bool { return i == pageLists || i == pageSettings }
 // sheetOpen reports whether a page shows over another now.
 func (u *UI) sheetOpen() bool { return isSheet(u.current) }
 
-// sheetLayer is the dimmed backdrop and the panel, over the page area. It
-// is an overlay on the window, as a dialog is, so the keyboard stays in it:
-// Tab can't reach the page under it, nor its keys move Home's panels. An
-// overlay takes every click, so a clear strip over the rail hands the
-// rail's clicks and pointing on to its buttons; and the Undo bar and the
-// tooltips, drawn over the window's content, come up into it while it is
-// open.
+// sheetLayer is the dimmed backdrop and the panel, over the window. It is
+// an overlay on the window, as a dialog is, so the keyboard stays in it:
+// Tab can't reach the page under it, nor its keys move Home's panels. The
+// Undo bar and the tooltips, drawn over the window's content, come up into
+// it while it is open.
 type sheetLayer struct {
 	u      *UI
-	obj    *fyne.Container // the overlay: rail strip, backdrop, panel, then the Undo bar and tooltips
-	rail   *railPass
+	obj    *fyne.Container // the overlay: backdrop, panel, then the Undo bar and tooltips
 	scrim  *scrim
 	panels map[int]fyne.CanvasObject // a page's panel, made the first time it opens
 	on     bool                      // in the window's overlays
@@ -51,11 +51,9 @@ type sheetLayer struct {
 
 func newSheetLayer(u *UI) *sheetLayer {
 	s := &sheetLayer{u: u, panels: map[int]fyne.CanvasObject{}}
-	s.scrim = &scrim{rect: canvas.NewRectangle(color.NRGBA{A: 0x80}), onTap: u.closeSheet}
+	s.scrim = &scrim{u: u, onTap: u.closeSheet}
 	s.scrim.ExtendBaseWidget(s.scrim)
-	s.rail = &railPass{u: u}
-	s.rail.ExtendBaseWidget(s.rail)
-	s.obj = container.New(sheetLayout{u}, s.rail, s.scrim)
+	s.obj = container.New(sheetLayout{u}, s.scrim)
 	return s
 }
 
@@ -69,7 +67,7 @@ func (s *sheetLayer) show(i int, content fyne.CanvasObject) {
 		s.panels[i] = p
 	}
 	u := s.u
-	s.obj.Objects = []fyne.CanvasObject{s.rail, s.scrim, p, u.toast.obj, u.tips.obj}
+	s.obj.Objects = []fyne.CanvasObject{s.scrim, p, u.toast.obj, u.tips.obj}
 	if !s.on {
 		u.root.Remove(u.toast.obj)
 		u.root.Remove(u.tips.obj)
@@ -84,9 +82,9 @@ func (s *sheetLayer) hide() {
 		return
 	}
 	u := s.u
-	s.rail.MouseOut()
+	s.scrim.MouseOut()
 	u.w.Canvas().Overlays().Remove(s.obj)
-	s.obj.Objects = []fyne.CanvasObject{s.rail, s.scrim}
+	s.obj.Objects = []fyne.CanvasObject{s.scrim}
 	// The Undo bar and the tooltips back over the window's content, under
 	// the cursor shield on top. Laid out only, as show's Remove does: a
 	// Refresh would refresh everything in the window, the background image
@@ -102,34 +100,38 @@ func (s *sheetLayer) hide() {
 // visible reports whether the panel is up.
 func (s *sheetLayer) visible() bool { return s.on }
 
-// sheetLayout lays the overlay out over the window: the rail strip over
-// the rail, the backdrop over the page area with the panel in its middle
-// (as big as it may be), and the Undo bar and tooltips over everything.
+// relayout places the backdrop's clear strip and the panel again (the
+// rail's foot strip moved).
+func (s *sheetLayer) relayout() { s.obj.Layout.Layout(s.obj.Objects, s.obj.Size()) }
+
+// sheetLayout lays the overlay out over the window: the backdrop over all
+// of it, clear over the rail's foot strip, the panel in its middle (as big
+// as it may be), and the Undo bar and tooltips over everything.
 type sheetLayout struct{ u *UI }
 
 func (l sheetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
-	d := fyne.CurrentApp().Driver()
-	at := d.AbsolutePositionForObject(l.u.pageArea).Subtract(d.AbsolutePositionForObject(objs[0]).Subtract(objs[0].Position()))
-	area := l.u.pageArea.Size()
 	objs[0].Move(fyne.Position{})
-	objs[0].Resize(fyne.NewSize(at.X, size.Height))
-	objs[1].Move(at)
-	objs[1].Resize(area)
-	if len(objs) < 3 {
+	objs[0].Resize(size)
+	if sc, ok := objs[0].(*scrim); ok && l.u.railFoot != nil {
+		d := fyne.CurrentApp().Driver()
+		origin := d.AbsolutePositionForObject(objs[0])
+		sc.setHole(d.AbsolutePositionForObject(l.u.railFoot).Subtract(origin), l.u.railFoot.Size())
+	}
+	if len(objs) < 2 {
 		return
 	}
-	min := objs[2].MinSize()
-	w := max(min.Width, fyne.Min(sheetMaxW, area.Width-2*sheetMargin))
-	h := max(min.Height, fyne.Min(sheetMaxH, area.Height-2*sheetMargin))
-	objs[2].Move(at.Add(fyne.NewPos((area.Width-w)/2, (area.Height-h)/2)))
-	objs[2].Resize(fyne.NewSize(w, h))
-	for _, o := range objs[3:] {
+	min := objs[1].MinSize()
+	w := max(min.Width, fyne.Min(sheetMaxW, size.Width-2*sheetSide))
+	h := max(min.Height, fyne.Min(sheetMaxH, size.Height-2*sheetMargin))
+	objs[1].Move(fyne.NewPos((size.Width-w)/2, (size.Height-h)/2))
+	objs[1].Resize(fyne.NewSize(w, h))
+	for _, o := range objs[2:] {
 		o.Move(fyne.Position{})
 		o.Resize(size)
 	}
 }
 
-func (sheetLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+func (l sheetLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // pageLayout lays the page out over the whole page area, then the panel
 // open over it: as the window is resized it lays its overlays out before
@@ -148,83 +150,176 @@ func (pageLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 	return layout.NewStackLayout().MinSize(objs)
 }
 
-// railPass is the clear strip over the rail while a panel is open: the
-// rail's buttons answer clicks and pointing as they do without it (a
-// button closes the panel, see showPage).
-type railPass struct {
+// scrim dims the window under a panel and keeps the pointer off the page:
+// a click closes the panel; hovering, scrolling and dragging do nothing.
+// It leaves the rail's strip of Block and Settings clear (its hole, with
+// the strip's rounded corners), and there clicks and pointing go on to
+// those two buttons, to switch from one to the other.
+type scrim struct {
 	widget.BaseWidget
-	u   *UI
-	hot *navButton // the button pointed at
+	u        *UI
+	holeAt   fyne.Position // in the scrim
+	holeSize fyne.Size
+	onTap    func()
+	hot      *navButton // the button pointed at in the hole
 }
 
-func (r *railPass) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+// scrimShade is the backdrop's dimming.
+var scrimShade = color.NRGBA{A: 0x80}
+
+// setHole sets the clear strip.
+func (s *scrim) setHole(at fyne.Position, size fyne.Size) {
+	if at == s.holeAt && size == s.holeSize {
+		return
+	}
+	s.holeAt, s.holeSize = at, size
+	s.Refresh()
 }
 
-// navAt is the rail button at abs, a position in the window.
-func (r *railPass) navAt(abs fyne.Position) *navButton {
+// inHole reports whether p, a position in the scrim, is in the clear strip.
+func (s *scrim) inHole(p fyne.Position) bool {
+	a, z := s.holeAt, s.holeSize
+	return p.X >= a.X && p.Y >= a.Y && p.X < a.X+z.Width && p.Y < a.Y+z.Height
+}
+
+// navAt is Block's or Settings' button at abs, a position in the window.
+func (s *scrim) navAt(abs fyne.Position) *navButton {
 	d := fyne.CurrentApp().Driver()
-	for _, nb := range r.u.navs {
-		p, s := d.AbsolutePositionForObject(nb), nb.Size()
-		if abs.X >= p.X && abs.Y >= p.Y && abs.X < p.X+s.Width && abs.Y < p.Y+s.Height {
+	for _, nb := range []*navButton{s.u.navs[pageLists], s.u.navs[pageSettings]} {
+		p, z := d.AbsolutePositionForObject(nb), nb.Size()
+		if abs.X >= p.X && abs.Y >= p.Y && abs.X < p.X+z.Width && abs.Y < p.Y+z.Height {
 			return nb
 		}
 	}
 	return nil
 }
 
-func (r *railPass) Tapped(e *fyne.PointEvent) {
-	if nb := r.navAt(e.AbsolutePosition); nb != nil {
+func (s *scrim) Tapped(e *fyne.PointEvent) {
+	if !s.inHole(e.Position) {
+		s.onTap()
+		return
+	}
+	if nb := s.navAt(e.AbsolutePosition); nb != nil {
 		nb.Tapped(e)
 	}
 }
 
-func (r *railPass) MouseIn(e *desktop.MouseEvent) { r.MouseMoved(e) }
+func (s *scrim) TappedSecondary(*fyne.PointEvent) {}
+func (s *scrim) MouseIn(e *desktop.MouseEvent)    { s.MouseMoved(e) }
 
-func (r *railPass) MouseMoved(e *desktop.MouseEvent) {
-	nb := r.navAt(e.AbsolutePosition)
-	if nb == r.hot {
+func (s *scrim) MouseMoved(e *desktop.MouseEvent) {
+	var nb *navButton
+	if s.inHole(e.Position) {
+		nb = s.navAt(e.AbsolutePosition)
+	}
+	if nb == s.hot {
 		return
 	}
-	if r.hot != nil {
-		r.hot.MouseOut()
+	if s.hot != nil {
+		s.hot.MouseOut()
 	}
-	if r.hot = nb; nb != nil {
+	if s.hot = nb; nb != nil {
 		nb.MouseIn(e)
 	}
 }
 
-func (r *railPass) MouseOut() {
-	if r.hot != nil {
-		r.hot.MouseOut()
-		r.hot = nil
+func (s *scrim) MouseOut() {
+	if s.hot != nil {
+		s.hot.MouseOut()
+		s.hot = nil
 	}
 }
 
-func (r *railPass) Cursor() desktop.Cursor {
-	if r.hot != nil {
+func (s *scrim) Cursor() desktop.Cursor {
+	if s.hot != nil {
 		return desktop.PointerCursor
 	}
 	return desktop.DefaultCursor
 }
 
-// scrim dims the page under a panel and keeps the pointer off it: a click
-// closes the panel; hovering, scrolling and dragging do nothing.
-type scrim struct {
-	widget.BaseWidget
-	rect  *canvas.Rectangle
-	onTap func()
+func (s *scrim) Scrolled(*fyne.ScrollEvent) {}
+func (s *scrim) Dragged(*fyne.DragEvent)    {}
+func (s *scrim) DragEnd()                   {}
+
+func (s *scrim) CreateRenderer() fyne.WidgetRenderer {
+	r := &scrimRenderer{s: s}
+	for i := range r.bands {
+		r.bands[i] = canvas.NewRectangle(scrimShade)
+	}
+	for i := range r.corners {
+		r.corners[i] = canvas.NewRasterWithPixels(cornerShade(i))
+	}
+	return r
 }
 
-func (s *scrim) CreateRenderer() fyne.WidgetRenderer { return widget.NewSimpleRenderer(s.rect) }
-func (s *scrim) Tapped(*fyne.PointEvent)             { s.onTap() }
-func (s *scrim) TappedSecondary(*fyne.PointEvent)    {}
-func (s *scrim) MouseIn(*desktop.MouseEvent)         {}
-func (s *scrim) MouseMoved(*desktop.MouseEvent)      {}
-func (s *scrim) MouseOut()                           {}
-func (s *scrim) Scrolled(*fyne.ScrollEvent)          {}
-func (s *scrim) Dragged(*fyne.DragEvent)             {}
-func (s *scrim) DragEnd()                            {}
+// scrimRenderer shades the scrim around its hole: four bands, and in the
+// hole's corners the shade outside its rounding.
+type scrimRenderer struct {
+	s       *scrim
+	bands   [4]*canvas.Rectangle // above, below, left of and right of the hole
+	corners [4]*canvas.Raster    // top left, top right, bottom left, bottom right
+}
+
+func (r *scrimRenderer) Layout(size fyne.Size) {
+	a, z := r.s.holeAt, r.s.holeSize
+	if z.Width <= 0 || z.Height <= 0 { // no hole: shade it all
+		a, z = fyne.Position{}, fyne.Size{}
+	}
+	place := func(o fyne.CanvasObject, x, y, w, h float32) {
+		o.Move(fyne.NewPos(x, y))
+		o.Resize(fyne.NewSize(max(w, 0), max(h, 0)))
+	}
+	place(r.bands[0], 0, 0, size.Width, a.Y)
+	place(r.bands[1], 0, a.Y+z.Height, size.Width, size.Height-a.Y-z.Height)
+	place(r.bands[2], 0, a.Y, a.X, z.Height)
+	place(r.bands[3], a.X+z.Width, a.Y, size.Width-a.X-z.Width, z.Height)
+	if z.Width <= 0 {
+		place(r.bands[0], 0, 0, size.Width, size.Height)
+	}
+	c := min(float32(glassRadius), z.Width/2, z.Height/2)
+	place(r.corners[0], a.X, a.Y, c, c)
+	place(r.corners[1], a.X+z.Width-c, a.Y, c, c)
+	place(r.corners[2], a.X, a.Y+z.Height-c, c, c)
+	place(r.corners[3], a.X+z.Width-c, a.Y+z.Height-c, c, c)
+}
+
+func (r *scrimRenderer) MinSize() fyne.Size { return fyne.Size{} }
+
+func (r *scrimRenderer) Refresh() {
+	r.Layout(r.s.Size())
+	for _, b := range r.bands {
+		b.Refresh()
+	}
+	for _, c := range r.corners {
+		c.Refresh()
+	}
+}
+
+func (r *scrimRenderer) Objects() []fyne.CanvasObject {
+	return []fyne.CanvasObject{r.bands[0], r.bands[1], r.bands[2], r.bands[3],
+		r.corners[0], r.corners[1], r.corners[2], r.corners[3]}
+}
+
+func (r *scrimRenderer) Destroy() {}
+
+// cornerShade shades corner i of the hole (top left, top right, bottom
+// left, bottom right) outside a quarter circle as wide as the corner, its
+// edge smoothed, so the clear strip has the glass's rounded corners.
+func cornerShade(i int) func(x, y, w, h int) color.Color {
+	return func(x, y, w, h int) color.Color {
+		cx, cy := float64(w), float64(h) // the circle's middle: the corner's inner one
+		if i == 1 || i == 3 {
+			cx = 0
+		}
+		if i == 2 || i == 3 {
+			cy = 0
+		}
+		dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
+		out := math.Sqrt(dx*dx+dy*dy) - float64(w) + 0.5 // how far outside the circle, in pixels
+		cover := math.Min(math.Max(out, 0), 1)
+		return color.NRGBA{A: uint8(float64(scrimShade.A) * cover)}
+	}
+}
 
 // sheetGuard is under a panel's content: a click on the panel where there
 // is nothing to press stays there, and doesn't reach the backdrop (which

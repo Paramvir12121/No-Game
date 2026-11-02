@@ -321,7 +321,12 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if t.Daily() {
 		done = p.doneToday[t.ID]
 	}
-	check := widget.NewCheck("", nil)
+	// The row lights while the pointer is over it (see styleTaskRow).
+	bg := canvas.NewRectangle(color.Transparent)
+	bg.CornerRadius = 6
+	isHeld, lit := false, false
+	hov := p.sort.hover(t.ID, func(on bool) { lit = on; styleTaskRow(bg, isHeld, lit) })
+	check := newHoverCheck(hov)
 	check.SetChecked(done)
 	check.OnChanged = func(on bool) {
 		if on {
@@ -369,15 +374,22 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if t.Notes != "" {
 		parts = append(parts, strings.SplitN(t.Notes, "\n", 2)[0])
 	}
-	meta := widget.NewLabel(strings.Join(parts, "  ·  "))
-	meta.Importance = widget.LowImportance
-	meta.Truncation = fyne.TextTruncateEllipsis
+	// The details are muted ink (red when late), as on Home, flush with
+	// the title. A row without any is as tall, its title level with the box.
+	ink := cMuted()
 	if !done && !t.Daily() && !t.DueAt.IsZero() && dayNumber(t.DueAt) < dayNumber(now) {
-		meta.Importance = widget.DangerImportance // late
+		ink = theme.Color(theme.ColorNameError) // late
+	}
+	metaTxt := canvas.NewText(strings.Join(parts, "  ·  "), ink)
+	metaTxt.TextSize = theme.CaptionTextSize() + 1
+	meta := newFitLabel(false, metaTxt)
+	text := container.NewVBox(head, meta.obj)
+	if len(parts) == 0 {
+		text = container.New(midLayout{h: text.MinSize().Height}, head)
 	}
 
-	btn := func(icon fyne.Resource, tap func()) *widget.Button {
-		b := widget.NewButtonWithIcon("", icon, tap)
+	btn := func(icon fyne.Resource, tap func()) *hoverButton {
+		b := newHoverButton(hov, icon, tap)
 		b.Importance = widget.LowImportance
 		return b
 	}
@@ -389,14 +401,44 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
 	grip := newRowGrip()
-	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
 	held := func(on bool) {
-		styleRow(bg, false, on)
+		isHeld = on
+		styleTaskRow(bg, isHeld, lit)
 		grip.setHeld(on)
 	}
-	return p.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons,
-		container.NewVBox(head, meta)))
+	// Room inside the outline, so it doesn't touch the details or the
+	// grip's dots; a little more below, where the details sit lowest.
+	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
+	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), line))
+}
+
+// The room inside a Tasks page row: above and below its line, and on the
+// left of the grip.
+const rowPadTop, rowPadBottom, rowPadLeft = 4, 6, 6
+
+// styleTaskRow outlines a Tasks page row in the accent while the pointer
+// is over it, as when it is held; holding it fills it a little more.
+func styleTaskRow(bg *canvas.Rectangle, held, lit bool) {
+	styleRow(bg, false, held)
+	if lit && !held {
+		bg.FillColor = accentA(0x40)
+		bg.StrokeColor, bg.StrokeWidth = accent(), 2
+		bg.Refresh()
+	}
+}
+
+// midLayout centres its one object down its height, which is at least h.
+type midLayout struct{ h float32 }
+
+func (m midLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	h := objs[0].MinSize().Height
+	objs[0].Move(fyne.NewPos(0, (size.Height-h)/2))
+	objs[0].Resize(fyne.NewSize(size.Width, h))
+}
+
+func (m midLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	s := objs[0].MinSize()
+	return fyne.NewSize(s.Width, max(s.Height, m.h))
 }
 
 // priorityNames name a task's priority, 1 to 3.
