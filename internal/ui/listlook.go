@@ -424,6 +424,8 @@ func listStatusText(st app.ListStatus, h12 bool) (now, change string) {
 		change = "Saving adds items at once; taking items off needs an unlock, then waits " + wait + "."
 	case wait != "":
 		change = "Saving adds items at once; taking items off waits " + wait + "."
+	case st.Unlock && st.Timer:
+		change = "Focus sessions block this list: saving adds items at once; taking items off needs an unlock."
 	case st.Unlock:
 		change = "Saving adds items at once; taking items off needs an unlock."
 	default:

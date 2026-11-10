@@ -202,11 +202,11 @@ func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		test.Tap(long.up) // 15 → 30 min
 	}
-	test.Tap(earn.down) // 5 → 4 min
+	test.Tap(earn.down) // 5 → 4½ min
 	if u.w.Canvas().Overlays().Top() != nil {
 		t.Fatal("no question while the arrows are used")
 	}
-	if long.value.Text != fmt.Sprint(was.FlowLongBreakMin+15) || earn.value.Text != fmt.Sprint(was.FlowEarnEveryMin-1) {
+	if long.value.Text != fmt.Sprint(was.FlowLongBreakMin+15) || earn.value.Text != "4½" {
 		t.Fatalf("shown: %q %q", long.value.Text, earn.value.Text)
 	}
 	if u.svc.Settings().FlowLongBreakMin != was.FlowLongBreakMin {
@@ -221,7 +221,7 @@ func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
 	rests[len(rests)-1]()
 	top := u.w.Canvas().Overlays().Top()
 	if top == nil || !strings.Contains(labelsText(top), "Long break: 15 → 30 min") ||
-		!strings.Contains(labelsText(top), "1 min break per: 5 → 4 min focus") {
+		!strings.Contains(labelsText(top), "1 min break per: 5 → 4½ min focus") {
 		t.Fatalf("one question for both: %q", labelsText(top))
 	}
 	c.run(u, 5*time.Second)
@@ -231,8 +231,8 @@ func TestFlowArrowsAskOnceTheyRest(t *testing.T) {
 		f()
 	}
 	test.Tap(dialogButton(t, u, "Confirm"))
-	if got := u.svc.Settings(); got.FlowLongBreakMin != was.FlowLongBreakMin+15 || got.FlowEarnEveryMin != was.FlowEarnEveryMin-1 {
-		t.Fatalf("made: %d %d", got.FlowLongBreakMin, got.FlowEarnEveryMin)
+	if got := u.svc.Settings(); got.FlowLongBreakMin != was.FlowLongBreakMin+15 || got.FlowEarnEverySec != was.FlowEarnEverySec-30 {
+		t.Fatalf("made: %d %d", got.FlowLongBreakMin, got.FlowEarnEverySec)
 	}
 	// Cancel: the numbers go back.
 	test.Tap(long.up)

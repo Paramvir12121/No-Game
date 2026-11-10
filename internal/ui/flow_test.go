@@ -81,9 +81,10 @@ func TestFlowOnHome(t *testing.T) {
 	}
 	// A stepper changes the setting (at No restriction for the timer: at
 	// once).
+	// The earn rate goes in half minutes.
 	test.Tap(f.steppers[2].up)
-	if u.svc.Settings().FlowEarnEveryMin != 6 {
-		t.Fatalf("earn every %d", u.svc.Settings().FlowEarnEveryMin)
+	if u.svc.Settings().FlowEarnEverySec != 330 || f.steppers[2].value.Text != "5½" {
+		t.Fatalf("earn every %ds, shown %q", u.svc.Settings().FlowEarnEverySec, f.steppers[2].value.Text)
 	}
 	test.Tap(f.steppers[2].down)
 
@@ -256,8 +257,47 @@ func TestFlowSettings(t *testing.T) {
 	}
 	p.save() // a looser Flow (shorter sessions), at No restriction for the timer: at once
 	st := u.svc.Settings()
-	if st.FlowMaxFocusMin != 90 || st.FlowEarnEveryMin != 4 || st.ScheduleTimer != model.TimerFlow {
+	if st.FlowMaxFocusMin != 90 || st.FlowEarnEverySec != 240 || st.ScheduleTimer != model.TimerFlow {
 		t.Fatalf("saved %+v", st)
+	}
+}
+
+// The earn rate takes half minutes: typed 3.5, 3,5 or 3½, shown 3.5 and
+// on the timer 3½; anything else between whole minutes can't be saved.
+func TestFlowEarnInHalfMinutes(t *testing.T) {
+	for in, want := range map[string]int{"3.5": 210, "3,5": 210, "3½": 210, " 4 ": 240, "4.0": 240, "½": 30, ".5": 30} {
+		if got, ok := halfMinSec(in); !ok || got != want {
+			t.Errorf("%q: %d %v, want %d", in, got, ok, want)
+		}
+	}
+	for _, in := range []string{"3.25", "3.7", "abc", "", "-2", "3.5.5"} {
+		if _, ok := halfMinSec(in); ok {
+			t.Errorf("%q read", in)
+		}
+	}
+	if halfMinField(210) != "3.5" || halfMinField(300) != "5" || halfMin(210) != "3½" || halfMin(3600) != "60" {
+		t.Fatal("shown as")
+	}
+
+	u, _ := newFlowUI(t)
+	p := u.settings
+	p.reload()
+	p.flowEarn.SetText("2.5")
+	p.save()
+	if got := u.svc.Settings().FlowEarnEverySec; got != 150 {
+		t.Fatalf("saved %ds", got)
+	}
+	p.reload()
+	if p.flowEarn.Text != "2.5" {
+		t.Fatalf("shown %q", p.flowEarn.Text)
+	}
+	p.flowEarn.SetText("2.7")
+	if err := p.validate(); err == nil || !strings.Contains(err.Error(), "half minutes") {
+		t.Fatalf("2.7: %v", err)
+	}
+	p.flowEarn.SetText("0.5")
+	if p.validate() == nil {
+		t.Fatal("under a minute saved")
 	}
 }
 

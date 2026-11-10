@@ -28,7 +28,7 @@ const taskFieldGap = 8
 
 // panelTitleText is the size of Home's panel titles (Tasks, Notes,
 // Sounds): the same for all, well above body text, as the clock's date.
-const panelTitleText = 17
+const panelTitleText = 19
 
 // panelTitle is a Home panel's title, in capitals, in the middle of its
 // row's height. It is drawn text, not a Label in a theme override: Fyne

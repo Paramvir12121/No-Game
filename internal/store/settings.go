@@ -58,6 +58,7 @@ func (s *Store) Settings() (model.Settings, error) {
 	// they fit, those they lack being the defaults of then. A first run
 	// has the default.
 	st.ProtectionLevel, st.ChallengeLen, st.RequireReason = "", model.StrictChallengeLen, true
+	st.FlowEarnEverySec = 0 // from before half minutes: Sanitize takes the minutes
 	ok, err := s.GetJSON(settingsKey, &st)
 	if err != nil {
 		return model.DefaultSettings(), err

@@ -55,8 +55,9 @@ var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}
 
 func (t appTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
 
-// Size is a compact scale: every text size is 2 points smaller than Fyne's
-// default and spacing is a little tighter, with slightly rounder inputs.
+// Size is a compact scale: body text is 2 points smaller than Fyne's
+// default and spacing is a little tighter, with slightly rounder inputs;
+// titles stand well above the text.
 func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	switch n {
 	case theme.SizeNameText:
@@ -64,9 +65,9 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	case theme.SizeNameCaptionText:
 		return 10
 	case theme.SizeNameHeadingText:
-		return 22
+		return 28 // a page's title
 	case theme.SizeNameSubHeadingText:
-		return 16
+		return 16 // a card's title
 	case theme.SizeNamePadding:
 		return 3
 	case theme.SizeNameInnerPadding:

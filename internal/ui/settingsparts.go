@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -120,6 +121,10 @@ func (p *settingsPage) showChanges() {
 		switch f := m.field.(type) {
 		case *keyEntry:
 			changed = strings.TrimSpace(f.Text) != string(saved[m.key])
+			if f == p.flowEarn { // minutes, the setting seconds
+				sec, ok := halfMinSec(f.Text)
+				changed = !ok || strconv.Itoa(sec) != string(saved[m.key])
+			}
 		case *noPasteEntry:
 			changed = f.Text != ""
 		default:

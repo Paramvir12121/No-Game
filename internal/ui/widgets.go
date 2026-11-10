@@ -45,6 +45,7 @@ func titled(title string, content fyne.CanvasObject) fyne.CanvasObject {
 		return content
 	}
 	h := widget.NewLabelWithStyle(title, fyne.TextAlignLeading, headingStyle)
+	h.SizeName = theme.SizeNameSubHeadingText
 	h.Truncation = fyne.TextTruncateEllipsis
 	return container.NewBorder(h, nil, nil, nil, content)
 }

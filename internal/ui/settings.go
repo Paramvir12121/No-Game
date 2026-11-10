@@ -232,7 +232,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	flow := settingsCard("Flow", form(
 		fi("Longest session", unit(p.flowMaxFocus, "flow_max_focus_min", "minutes")),
 		fi("Longest break", unit(p.flowMaxBreak, "flow_max_break_min", "minutes (the most break time saved up)")),
-		fi("1 min break per", unit(p.flowEarn, "flow_earn_every_min", "minutes of focus")),
+		fi("1 min break per", unit(p.flowEarn, "flow_earn_every_sec", "minutes of focus (halves too: 3.5)")),
 		fi("Breaks after", unit(p.flowMinFocus, "flow_min_focus_min", "minutes of focus in a session")),
 		fi("Long break", unit(p.flowLong, "flow_long_break_min", "minutes")),
 		fi("Long break after", unit(p.flowLongAfter, "flow_long_after_min", "minutes of focus")),
@@ -583,7 +583,7 @@ func (p *settingsPage) fillTimers(st model.Settings) {
 	set(p.every, st.LongBreakEvery)
 	set(p.flowMaxFocus, st.FlowMaxFocusMin)
 	set(p.flowMaxBreak, st.FlowMaxBreakMin)
-	set(p.flowEarn, st.FlowEarnEveryMin)
+	p.flowEarn.SetText(halfMinField(st.FlowEarnEverySec))
 	set(p.flowMinFocus, st.FlowMinFocusMin)
 	set(p.flowLong, st.FlowLongBreakMin)
 	set(p.flowLongAfter, st.FlowLongAfterMin)
@@ -680,7 +680,9 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.LongBreakEvery = atoi(p.every.Text, st.LongBreakEvery)
 	st.FlowMaxFocusMin = atoi(p.flowMaxFocus.Text, st.FlowMaxFocusMin)
 	st.FlowMaxBreakMin = atoi(p.flowMaxBreak.Text, st.FlowMaxBreakMin)
-	st.FlowEarnEveryMin = atoi(p.flowEarn.Text, st.FlowEarnEveryMin)
+	if sec, ok := halfMinSec(p.flowEarn.Text); ok {
+		st.FlowEarnEverySec = sec
+	}
 	st.FlowMinFocusMin = atoi(p.flowMinFocus.Text, st.FlowMinFocusMin)
 	st.FlowLongBreakMin = atoi(p.flowLong.Text, st.FlowLongBreakMin)
 	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
@@ -807,29 +809,32 @@ func (p *settingsPage) checkDirty() {
 }
 
 // numberField is a number on the form, with its name and the values
-// model.Settings.Sanitize keeps.
+// model.Settings.Sanitize keeps. A half one is minutes in half minutes
+// (3.5), lo and hi whole minutes.
 type numberField struct {
 	e      *keyEntry
 	name   string
 	lo, hi int
+	half   bool
 }
 
 func (p *settingsPage) numberFields() []numberField {
 	return []numberField{
-		{p.focus, "Focus", 1, 240}, {p.short, "Short break", 1, 60}, {p.long, "Long break", 1, 120},
-		{p.every, "Long break after", 1, 12},
-		{p.flowMaxFocus, "Longest session", 5, 480}, {p.flowMaxBreak, "Longest break", 1, 120},
-		{p.flowEarn, "1 min break per", 1, 60}, {p.flowMinFocus, "Breaks after", 0, 120},
-		{p.flowLong, "Long break", 1, 120}, {p.flowLongAfter, "Long break after", 5, 24 * 60},
-		{p.flowKeep, "Keep break time for", 1, 48}, {p.flowAway, "Pause when away for", 0, 120},
-		{p.goal, "Daily focus goal", 0, 24 * 60},
-		{p.streak, "Streak day needs", 1, 24 * 60}, {p.maxOv, "Longest pause", 1, 24 * 60},
-		{p.budget, "Pauses per day", 0, 100}, {p.poll, "Check apps every", 1, 10},
-		{p.waitSec, "Countdown before an unlock", 0, model.WaitSecMax},
-		{p.lead, "Protect blocks starting within", 0, 24 * 60}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60},
-		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60},
-		{p.challengeLen, "Characters to type", 0, 200}, {p.challengeMax, "Up to", 0, 300},
-		{p.words, "Words in the reason", 1, 20},
+		{p.focus, "Focus", 1, 240, false}, {p.short, "Short break", 1, 60, false}, {p.long, "Long break", 1, 120, false},
+		{p.every, "Long break after", 1, 12, false},
+		{p.flowMaxFocus, "Longest session", 5, 480, false}, {p.flowMaxBreak, "Longest break", 1, 120, false},
+		{p.flowEarn, "1 min break per", model.FlowEarnMinSec / 60, model.FlowEarnMaxSec / 60, true},
+		{p.flowMinFocus, "Breaks after", 0, 120, false},
+		{p.flowLong, "Long break", 1, 120, false}, {p.flowLongAfter, "Long break after", 5, 24 * 60, false},
+		{p.flowKeep, "Keep break time for", 1, 48, false}, {p.flowAway, "Pause when away for", 0, 120, false},
+		{p.goal, "Daily focus goal", 0, 24 * 60, false},
+		{p.streak, "Streak day needs", 1, 24 * 60, false}, {p.maxOv, "Longest pause", 1, 24 * 60, false},
+		{p.budget, "Pauses per day", 0, 100, false}, {p.poll, "Check apps every", 1, 10, false},
+		{p.waitSec, "Countdown before an unlock", 0, model.WaitSecMax, false},
+		{p.lead, "Protect blocks starting within", 0, 24 * 60, false}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60, false},
+		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60, false},
+		{p.challengeLen, "Characters to type", 0, 200, false}, {p.challengeMax, "Up to", 0, 300, false},
+		{p.words, "Words in the reason", 1, 20, false},
 	}
 }
 
@@ -853,10 +858,65 @@ func withRange(unit string, lo, hi int) string {
 	return strings.TrimSpace(unit + " (" + r + ")")
 }
 
-// numberOK reports whether f holds a whole number in its range.
+// numberOK reports whether f holds a whole number in its range (a half
+// one: a number of half minutes).
 func numberOK(f numberField) bool {
+	if f.half {
+		sec, ok := halfMinSec(f.e.Text)
+		return ok && sec >= f.lo*60 && sec <= f.hi*60
+	}
 	v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
 	return err == nil && v >= f.lo && v <= f.hi
+}
+
+// numberRule is what f must hold, for its error: "a whole number from 1
+// to 240".
+func numberRule(f numberField) string {
+	if f.half {
+		return fmt.Sprintf("from %d to %d minutes, in whole or half minutes (3.5)", f.lo, f.hi)
+	}
+	return fmt.Sprintf("a whole number from %d to %d", f.lo, f.hi)
+}
+
+// halfMinSec reads minutes in half minutes, "3", "3.5", "3,5" or "3½",
+// as seconds.
+func halfMinSec(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	half := 0
+	switch {
+	case strings.HasSuffix(s, "½"):
+		s, half = strings.TrimSpace(strings.TrimSuffix(s, "½")), 30
+		if s == "" {
+			return half, true
+		}
+	case strings.ContainsAny(s, ".,"):
+		i := strings.IndexAny(s, ".,")
+		frac := strings.TrimRight(s[i+1:], "0")
+		switch frac {
+		case "":
+		case "5":
+			half = 30
+		default:
+			return 0, false
+		}
+		s = s[:i]
+		if s == "" {
+			s = "0"
+		}
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v*60 + half, true
+}
+
+// halfMinField is seconds as typed in a half-minute field: "3.5", "5".
+func halfMinField(sec int) string {
+	if (sec+15)/30%2 == 1 {
+		return fmt.Sprintf("%d.5", (sec+15)/60)
+	}
+	return fmt.Sprint((sec + 15) / 60)
 }
 
 // checkNumber says under f's row, as it is typed, why it can't be saved
@@ -868,7 +928,7 @@ func (p *settingsPage) checkNumber(f numberField) {
 	}
 	for _, g := range p.numberFields() {
 		if p.fieldErr[g.e] == l && !numberOK(g) {
-			l.SetText(fmt.Sprintf("“%s” must be a whole number from %d to %d.", g.name, g.lo, g.hi))
+			l.SetText(fmt.Sprintf("“%s” must be %s.", g.name, numberRule(g)))
 			if !l.Visible() {
 				l.Show()
 				p.relayoutTab(p.fieldTab[f.e])
@@ -936,9 +996,8 @@ func (p *settingsPage) validateTab(t int) error {
 		if p.fieldTab[f.e] != t {
 			continue
 		}
-		v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
-		if err != nil || v < f.lo || v > f.hi {
-			return fmt.Errorf("“%s” must be a whole number from %d to %d", f.name, f.lo, f.hi)
+		if !numberOK(f) {
+			return fmt.Errorf("“%s” must be %s", f.name, numberRule(f))
 		}
 	}
 	return nil

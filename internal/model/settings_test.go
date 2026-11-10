@@ -107,3 +107,24 @@ func TestUIScaleRange(t *testing.T) {
 		}
 	}
 }
+
+// Settings from before half minutes keep their earn rate: the minutes
+// become seconds, and the seconds go to the nearest half minute.
+func TestFlowEarnFromMinutes(t *testing.T) {
+	s := DefaultSettings()
+	s.FlowEarnEveryMin, s.FlowEarnEverySec = 7, 0
+	s.Sanitize()
+	if s.FlowEarnEverySec != 420 {
+		t.Fatalf("from minutes: %d", s.FlowEarnEverySec)
+	}
+	s.FlowEarnEverySec = 200
+	s.Sanitize()
+	if s.FlowEarnEverySec != 210 {
+		t.Fatalf("to half minutes: %d", s.FlowEarnEverySec)
+	}
+	s.FlowEarnEverySec = 9000
+	s.Sanitize()
+	if s.FlowEarnEverySec != FlowEarnMaxSec {
+		t.Fatalf("too long: %d", s.FlowEarnEverySec)
+	}
+}

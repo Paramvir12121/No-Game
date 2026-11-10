@@ -469,7 +469,7 @@ func timerLoosened(old, st model.Settings) bool {
 	return st.FocusMin < old.FocusMin || st.ShortBreakMin > old.ShortBreakMin || st.LongBreakMin > old.LongBreakMin ||
 		st.LongBreakEvery < old.LongBreakEvery ||
 		st.FlowMaxFocusMin < old.FlowMaxFocusMin || st.FlowMaxBreakMin > old.FlowMaxBreakMin ||
-		st.FlowEarnEveryMin < old.FlowEarnEveryMin || st.FlowMinFocusMin < old.FlowMinFocusMin ||
+		st.FlowEarnEverySec < old.FlowEarnEverySec || st.FlowMinFocusMin < old.FlowMinFocusMin ||
 		st.FlowLongBreakMin > old.FlowLongBreakMin || st.FlowLongAfterMin < old.FlowLongAfterMin ||
 		st.FlowKeepHours > old.FlowKeepHours || away(st.FlowAwayMin) > away(old.FlowAwayMin)
 }

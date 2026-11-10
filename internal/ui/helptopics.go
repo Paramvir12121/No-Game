@@ -107,6 +107,7 @@ A number out of range is said under its field. A change that loosens the timer o
 • A block is protected while it is on, while it is paused, and in the protected time before it starts. Weakening a protected block or the list it uses (turning it off, shortening it, taking items off its list) needs an unlock, then waits 15 minutes.
 • A strict block can't be weakened, paused or skipped while it is protected. Its refusal says until when, and a change to a block or list can be asked for then instead ("Do it then"): it waits until the block is over.
 • At other times, weakening a strict block waits a day, as changing or removing the password does.
+• What focus sessions block (Settings → Blocking → Focus sessions) is weakened only with an unlock, between sessions too: a list that blocks less or none, a weaker action, no blocking in breaks or between sessions, or items taken off the list they use. Between sessions it is made at once; during one it waits.
 • The changes waiting are listed in Settings → Blocking → Protection, each with Cancel; Home's Today panel says how many there are.`},
 
 	{"backup", "Backups and importing", `• Back up… (Settings → Tracking & data) saves one .zip file with all your data: tasks, history, block lists, schedules, settings, notes, music and the background.

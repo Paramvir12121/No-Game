@@ -66,9 +66,10 @@ func (p *dashPage) buildFlow() {
 	f.steppers = []*stepper{
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowLongBreakMin }, func(s *model.Settings, v int) { s.FlowLongBreakMin = v }),
 		p.newStepper("Long break after", "min focus", 10, 10, 600, func(s model.Settings) int { return s.FlowLongAfterMin }, func(s *model.Settings, v int) { s.FlowLongAfterMin = v }),
-		p.newStepper("1 min break per", "min focus", 1, 1, 60, func(s model.Settings) int { return s.FlowEarnEveryMin }, func(s *model.Settings, v int) { s.FlowEarnEveryMin = v }),
+		p.newStepper("1 min break per", "min focus", model.FlowEarnStepSec, model.FlowEarnMinSec, model.FlowEarnMaxSec, func(s model.Settings) int { return s.FlowEarnEverySec }, func(s *model.Settings, v int) { s.FlowEarnEverySec = v }),
 		p.newStepper("Breaks after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
 	}
+	f.steppers[2].format = halfMin // in seconds, shown in minutes
 	cols := make([]fyne.CanvasObject, len(f.steppers))
 	for i, s := range f.steppers {
 		s.flow = true
@@ -164,8 +165,8 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now, at time.T
 	switch {
 	case fs.Active() && fs.Phase == model.PhaseFocus:
 		fill, text = -1, "Break earned "+mmss(v.Break)
-		tip = fmt.Sprintf("1 min of break per %d min of focus, up to %d min, once a session has run %d min · %s",
-			st.FlowEarnEveryMin, st.FlowMaxBreakMin, st.FlowMinFocusMin, longTip)
+		tip = fmt.Sprintf("1 min of break per %s min of focus, up to %d min, once a session has run %d min · %s",
+			halfMin(st.FlowEarnEverySec), st.FlowMaxBreakMin, st.FlowMinFocusMin, longTip)
 	case fs.Active():
 		fill, text = -1, "Back to focus at "+hhmm(now.Add(fs.Remaining(at)), st.Clock12h)
 		if fs.Paused {
@@ -181,7 +182,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now, at time.T
 		case v.LongIn == 0:
 			text, tip = "Long break ready", longTip
 		default:
-			text = fmt.Sprintf("Focus earns 1 min of break per %d min", st.FlowEarnEveryMin)
+			text = fmt.Sprintf("Focus earns 1 min of break per %s min", halfMin(st.FlowEarnEverySec))
 			tip = longTip
 		}
 	}
@@ -248,6 +249,15 @@ func mmss(d time.Duration) string {
 		return fmt.Sprintf("%d:%02d:%02d", s/3600, s%3600/60, s%60)
 	}
 	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// halfMin is seconds as minutes, to the half minute: 210 is "3½".
+func halfMin(sec int) string {
+	half := (sec + 15) / 30
+	if half%2 == 0 {
+		return fmt.Sprint(half / 2)
+	}
+	return fmt.Sprintf("%d½", half/2)
 }
 
 // mins is a duration in whole minutes, rounded up: "53 min".
@@ -395,7 +405,7 @@ func (p *dashPage) askFlowChanges() {
 	var lines []string
 	for _, s := range p.flow.steppers {
 		if s.pending != nil {
-			lines = append(lines, fmt.Sprintf("%s: %d → %d %s", s.label, s.get(st), *s.pending, s.unit))
+			lines = append(lines, fmt.Sprintf("%s: %s → %s %s", s.label, s.text(s.get(st)), s.text(*s.pending), s.unit))
 		}
 	}
 	if len(lines) == 0 {

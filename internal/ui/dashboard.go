@@ -410,6 +410,15 @@ type stepper struct {
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
+	format      func(int) string // how a value shows (nil: as is)
+}
+
+// text is v as the stepper shows it.
+func (s *stepper) text(v int) string {
+	if s.format != nil {
+		return s.format(v)
+	}
+	return fmt.Sprint(v)
 }
 
 // shown is the value the stepper shows: the one chosen, if any, or the
@@ -423,7 +432,7 @@ func (s *stepper) shown(st model.Settings) int {
 
 // show draws the value, in the accent colour while it is only chosen.
 func (s *stepper) show(st model.Settings) {
-	s.value.Text = fmt.Sprint(s.shown(st))
+	s.value.Text = s.text(s.shown(st))
 	s.value.Color = theme.Color(theme.ColorNameForeground)
 	if s.pending != nil {
 		s.value.Color = accent()
@@ -433,7 +442,7 @@ func (s *stepper) show(st model.Settings) {
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get, label: label, unit: unit, set: set}
-	title := func(v int) string { return fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit) }
+	title := func(v int) string { return fmt.Sprintf("Set %s to %s %s", strings.ToLower(label), s.text(v), unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = 28
 	s.value.TextStyle = headingStyle

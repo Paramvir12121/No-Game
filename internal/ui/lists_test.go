@@ -186,10 +186,12 @@ func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
 	}
 	steam.x.MouseOut()
 
-	// The block ends: the card and the editor follow.
+	// The block ends: the card and the editor follow. Focus sessions block
+	// Games, so taking items off it still takes the unlock.
 	now = now.Add(time.Hour)
 	u.onEvent(app.Event{Kind: app.EvPolicy})
-	if p.statusNow.Text != "Not blocking now." || p.statusChange.Text != "Changes apply as soon as you save." || card().state.obj.Visible() {
+	if p.statusNow.Text != "Not blocking now." ||
+		p.statusChange.Text != "Focus sessions block this list: saving adds items at once; taking items off needs an unlock." || card().state.obj.Visible() {
 		t.Fatalf("after the block: %q / %q", p.statusNow.Text, p.statusChange.Text)
 	}
 	// Time passing alone, with no event, shows too: the next day's block.

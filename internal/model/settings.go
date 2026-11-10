@@ -52,8 +52,12 @@ type Settings struct {
 	// Flow
 	FlowMaxFocusMin  int `json:"flow_max_focus_min"`  // a focus session ends here
 	FlowMaxBreakMin  int `json:"flow_max_break_min"`  // the most short break time that can be saved up
-	FlowEarnEveryMin int `json:"flow_earn_every_min"` // 1 min of break per this much focus
-	FlowMinFocusMin  int `json:"flow_min_focus_min"`  // focus in a session before a break can be taken
+	FlowEarnEveryMin int `json:"flow_earn_every_min"` // before half minutes: FlowEarnEverySec's minutes
+	// FlowEarnEverySec: 1 min of break per this much focus, in seconds,
+	// in half minutes (3½ min: 210). Settings from before it have none:
+	// Sanitize takes FlowEarnEveryMin's.
+	FlowEarnEverySec int `json:"flow_earn_every_sec"`
+	FlowMinFocusMin  int `json:"flow_min_focus_min"` // focus in a session before a break can be taken
 	FlowLongBreakMin int `json:"flow_long_break_min"`
 	FlowLongAfterMin int `json:"flow_long_after_min"` // focus that unlocks the long break
 	FlowKeepHours    int `json:"flow_keep_hours"`     // break time not taken is lost after this
@@ -215,6 +219,14 @@ const (
 	ClockLarge  = 130
 )
 
+// The Flow earn rate's range (FlowEarnEverySec): 1 min of break per 1 to
+// 60 min of focus, in half minutes.
+const (
+	FlowEarnMinSec  = 60
+	FlowEarnMaxSec  = 3600
+	FlowEarnStepSec = 30
+)
+
 // The Scale setting's range, in %. The standard size is what Windows at
 // 150 % shows: on such a screen the percentages are Windows' own.
 const (
@@ -249,6 +261,7 @@ func DefaultSettings() Settings {
 		FlowMaxFocusMin:      120,
 		FlowMaxBreakMin:      20,
 		FlowEarnEveryMin:     5,
+		FlowEarnEverySec:     5 * 60,
 		FlowMinFocusMin:      10,
 		FlowLongBreakMin:     15,
 		FlowLongAfterMin:     90,
@@ -314,6 +327,10 @@ func (s *Settings) Sanitize() {
 	clamp(&s.FlowMaxFocusMin, 5, 480, d.FlowMaxFocusMin)
 	clamp(&s.FlowMaxBreakMin, 1, 120, d.FlowMaxBreakMin)
 	clamp(&s.FlowEarnEveryMin, 1, 60, d.FlowEarnEveryMin)
+	if s.FlowEarnEverySec <= 0 { // settings from before half minutes
+		s.FlowEarnEverySec = s.FlowEarnEveryMin * 60
+	}
+	s.FlowEarnEverySec = min(max((s.FlowEarnEverySec+15)/30*30, FlowEarnMinSec), FlowEarnMaxSec)
 	clamp(&s.FlowMinFocusMin, 0, 120, d.FlowMinFocusMin)
 	clamp(&s.FlowLongBreakMin, 1, 120, d.FlowLongBreakMin)
 	clamp(&s.FlowLongAfterMin, 5, 24*60, d.FlowLongAfterMin)

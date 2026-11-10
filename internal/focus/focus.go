@@ -36,7 +36,7 @@ func ConfigFrom(s model.Settings) Config {
 		Flow: FlowConfig{
 			MaxFocus:  time.Duration(s.FlowMaxFocusMin) * time.Minute,
 			MaxBreak:  time.Duration(s.FlowMaxBreakMin) * time.Minute,
-			EarnEvery: time.Duration(s.FlowEarnEveryMin) * time.Minute,
+			EarnEvery: time.Duration(s.FlowEarnEverySec) * time.Second,
 			MinFocus:  time.Duration(s.FlowMinFocusMin) * time.Minute,
 			Long:      time.Duration(s.FlowLongBreakMin) * time.Minute,
 			LongAfter: time.Duration(s.FlowLongAfterMin) * time.Minute,

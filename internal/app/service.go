@@ -835,23 +835,28 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 			add(f.key, f.label, cool, ActProtection)
 		}
 	}
-	// Focus blocking is weakened by a list without all of the old one's
-	// rules (or none), a weaker action, or no more blocking in breaks.
-	if s.focusBlocking() {
-		n := len(loose)
+	// The timer's blocking is weakened by a list without all of the old
+	// one's rules (or none), a weaker action, or no more blocking in breaks
+	// or between sessions. While it blocks, that waits; between sessions it
+	// is made at once, with the unlock all the same.
+	{
+		n, blocking, wait := len(loose), s.focusBlocking(), time.Duration(0)
+		if blocking {
+			wait = cool
+		}
 		if !s.listCovers(st.FocusBlockListID, old.FocusBlockListID) {
-			add("focus_block_list_id", "Focus sessions: a list that blocks less", cool, ActChange)
+			add("focus_block_list_id", "Focus sessions: a list that blocks less", wait, ActChange)
 		}
 		if st.FocusAction.Strength() < old.FocusAction.Strength() {
-			add("focus_action", "Focus sessions: a weaker action", cool, ActChange)
+			add("focus_action", "Focus sessions: a weaker action", wait, ActChange)
 		}
 		if old.BlockDuringBreaks && !st.BlockDuringBreaks {
-			add("block_during_breaks", "Don't block during breaks", cool, ActChange)
+			add("block_during_breaks", "Don't block during breaks", wait, ActChange)
 		}
 		if old.BlockBetweenSessions && !st.BlockBetweenSessions {
-			add("block_between_sessions", "Don't block between sessions", cool, ActChange)
+			add("block_between_sessions", "Don't block between sessions", wait, ActChange)
 		}
-		if len(loose) > n && s.Policy().Strict() {
+		if blocking && len(loose) > n && s.Policy().Strict() {
 			return s.strictErr(anyStrict)
 		}
 	}
