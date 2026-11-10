@@ -607,6 +607,7 @@ type listChip struct {
 	menu              func() *fyne.Menu
 	tips              *tipLayer // with tip: shown while the pointer is on it
 	tip               string
+	slim              bool // less room above and below the name (the Sounds panel's mixes)
 }
 
 func newListChip(icon fyne.Resource, name string, count int, onTap func()) *listChip {
@@ -662,6 +663,7 @@ type listChipRenderer struct {
 
 const (
 	chipPadH, chipPadV, chipGap = 12, 6, 6
+	chipSlimPadV                = 4
 	chipIcon, chipMark          = 16, 12
 )
 
@@ -710,7 +712,11 @@ func (r *listChipRenderer) MinSize() fyne.Size {
 			w, n = w+p, n+chipGap
 		}
 	}
-	return fyne.NewSize(w+max(n, 0), max(r.name.MinSize().Height, chipIcon)+2*chipPadV)
+	padV := float32(chipPadV)
+	if r.c.slim {
+		padV = chipSlimPadV
+	}
+	return fyne.NewSize(w+max(n, 0), max(r.name.MinSize().Height, chipIcon)+2*padV)
 }
 
 func (r *listChipRenderer) Refresh() {

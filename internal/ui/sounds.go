@@ -30,10 +30,10 @@ type soundPlayer interface {
 const (
 	soundDefaultVol = 0.6
 	soundCols       = 4  // tiles to a row
-	soundTileH      = 30 // a tile's height
+	soundTileH      = 28 // a tile's height
 	soundNameW      = 96 // a mixer line's name and icon
 	soundPctW       = 34 // a mixer line's percentage
-	soundMixGap     = 12 // between the mixes and the sounds
+	soundMixGap     = 10 // between the mixes and the sounds
 )
 
 // soundsPanel is the dashboard's ambient sound mixer. Each sound is a
@@ -139,7 +139,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	sp.saveMix = widget.NewButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
 	sp.saveMix.Importance = widget.LowImportance
 	sp.saveMix.Disable()
-	sp.chips.Layout = &wrapLayout{gap: 6, changed: sp.refit}
+	sp.chips.Layout = &wrapLayout{gap: 5, changed: sp.refit}
 	grid := container.New(&soundGrid{}, tiles...)
 	pad := theme.InnerPadding() // the tiles' edges under the title's text
 	body := container.New(layout.NewCustomPaddedLayout(2, 4, pad-4, pad-4),
@@ -407,6 +407,7 @@ func (sp *soundsPanel) buildChips() {
 	var objs []fyne.CanvasObject
 	for _, m := range sp.mixes {
 		c := &mixChip{chip: newListChip(nil, m.Name, -1, func() { sp.playMix(m) }), mix: m}
+		c.chip.slim = true
 		c.chip.tips, c.chip.tip = sp.u.tips, "Right-click to delete"
 		c.chip.menu = func() *fyne.Menu {
 			items := []*fyne.MenuItem{fyne.NewMenuItem("Delete mix", func() { sp.deleteMix(m.Name) })}
@@ -419,7 +420,9 @@ func (sp *soundsPanel) buildChips() {
 		objs = append(objs, c.chip)
 	}
 	if len(sp.mixes) == 0 {
-		objs = append(objs, newListChip(theme.ContentUndoIcon(), "Bring back the mixes", -1, sp.restoreMixes))
+		back := newListChip(theme.ContentUndoIcon(), "Bring back the mixes", -1, sp.restoreMixes)
+		back.slim = true
+		objs = append(objs, back)
 	}
 	sp.chips.Objects = objs
 	sp.chips.Refresh()
