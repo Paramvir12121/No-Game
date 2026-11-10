@@ -35,6 +35,7 @@ type statsPage struct {
 	topSites                                *chart
 	usageLegend, taskLegend                 *fyne.Container
 	unlocks                                 *fyne.Container   // each time blocking was loosened, and why
+	returns                                 *returnsCard      // coming back from breaks
 	tiles, numbers, empty                   fyne.CanvasObject // the tiles, the charts; what shows instead with nothing recorded
 	emptyText                               *widget.Label
 	table                                   *widget.Table
@@ -123,6 +124,7 @@ func newStatsPage(u *UI) *statsPage {
 	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
 
 	p.unlocks = container.NewVBox()
+	p.returns = newReturnsCard()
 	// Focus time and productive computer time side by side, then the rest.
 	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
 		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
@@ -138,6 +140,7 @@ func newStatsPage(u *UI) *statsPage {
 	p.emptyText = emptyText
 	p.numbers = container.NewVBox(
 		card("Focus time per day", p.daily),
+		p.returns.obj,
 		card("Productive time per day (apps and websites marked productive)", p.productive),
 		card("Last 12 months", p.year),
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
@@ -276,6 +279,13 @@ func (p *statsPage) refresh() {
 	}
 	goal := float64(p.u.svc.Settings().DailyGoalMin)
 	p.daily.setDraw(barSpec{values: vals, labels: labels, tips: tips, color: cFocus(), goal: goal, fmtY: minutesAxis, steps: minuteSteps}.draw)
+
+	// Coming back from breaks.
+	if rr, err := p.u.svc.ReturnReport(from, to); err != nil {
+		showErr(p.u.w, err)
+	} else {
+		p.returns.show(rr, n)
+	}
 
 	// Productive computer time, apart from focus time.
 	p.prodT.set(fmtDur(r.TotalProductiveSec), delta(r.TotalProductiveSec, prevVal(prev, func(x *stats.Report) int { return x.TotalProductiveSec })))

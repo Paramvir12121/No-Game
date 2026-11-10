@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"image/color"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -53,7 +54,7 @@ func isFormTab(i int) bool { return formTitles[i] != "" }
 // protection, what keeps No-Game running); the form's others are on
 // Timers.
 var blockingSettings = map[string]bool{
-	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true,
+	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true, "block_between_sessions": true,
 	"password": true, "require_password": true, "allow_overrides": true, "max_override_min": true,
 	"daily_override_budget": true, "protection_level": true, "wait_sec": true, "challenge_len": true,
 	"challenge_max_len": true, "require_reason": true, "reason_min_words": true, "protect_lead_min": true,
@@ -120,6 +121,13 @@ func (p *settingsPage) showChanges() {
 		switch f := m.field.(type) {
 		case *keyEntry:
 			changed = strings.TrimSpace(f.Text) != string(saved[m.key])
+			if f == p.flowEarn { // minutes, the setting seconds
+				sec, ok := halfMinSec(f.Text)
+				changed = !ok || strconv.Itoa(sec) != string(saved[m.key])
+			}
+			if raw := saved[m.key]; len(raw) > 0 && raw[0] == '"' { // text: as the form would save it
+				changed = string(form[m.key]) != string(raw)
+			}
 		case *noPasteEntry:
 			changed = f.Text != ""
 		default:

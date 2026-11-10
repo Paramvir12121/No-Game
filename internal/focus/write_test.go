@@ -93,6 +93,14 @@ func (s *syncStore) SaveFocusState(st State) error {
 	return s.m.SaveFocusState(st)
 }
 
+func (s *syncStore) RecordBreakReturn(r model.BreakReturn) error {
+	s.wait("return")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ops = append(s.ops, op{kind: "return"})
+	return s.m.RecordBreakReturn(r)
+}
+
 func (s *syncStore) log() []op {
 	s.mu.Lock()
 	defer s.mu.Unlock()

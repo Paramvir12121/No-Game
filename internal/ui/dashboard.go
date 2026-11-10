@@ -57,10 +57,17 @@ type dashPage struct {
 	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
 	startBtn  *widget.Button
-	pauseBtn  *widget.Button
-	skipBtn   *widget.Button
-	flow      flowParts         // the Flow timer's side (flowpanel.go)
-	lift      *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
+	// After a break: Start now and Done for now, and what coming back
+	// earns (the service's pitch, asked again now and then: it reads the
+	// day's numbers).
+	waitCtl  *fyne.Container
+	pitch    []string
+	pitchFor time.Time // the wait's break end it was asked for
+	pitchAt  time.Time
+	pauseBtn *widget.Button
+	skipBtn  *widget.Button
+	flow     flowParts         // the Flow timer's side (flowpanel.go)
+	lift     *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
 
 	// Task panel (checklist.go)
 	items    []app.ChecklistItem // shown, in order
@@ -403,6 +410,15 @@ type stepper struct {
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
+	format      func(int) string // how a value shows (nil: as is)
+}
+
+// text is v as the stepper shows it.
+func (s *stepper) text(v int) string {
+	if s.format != nil {
+		return s.format(v)
+	}
+	return fmt.Sprint(v)
 }
 
 // shown is the value the stepper shows: the one chosen, if any, or the
@@ -416,7 +432,7 @@ func (s *stepper) shown(st model.Settings) int {
 
 // show draws the value, in the accent colour while it is only chosen.
 func (s *stepper) show(st model.Settings) {
-	s.value.Text = fmt.Sprint(s.shown(st))
+	s.value.Text = s.text(s.shown(st))
 	s.value.Color = theme.Color(theme.ColorNameForeground)
 	if s.pending != nil {
 		s.value.Color = accent()
@@ -426,7 +442,7 @@ func (s *stepper) show(st model.Settings) {
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get, label: label, unit: unit, set: set}
-	title := func(v int) string { return fmt.Sprintf("Set %s to %d %s", strings.ToLower(label), v, unit) }
+	title := func(v int) string { return fmt.Sprintf("Set %s to %s %s", strings.ToLower(label), s.text(v), unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = 28
 	s.value.TextStyle = headingStyle
@@ -518,6 +534,10 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.stepLbl.Alignment = fyne.TextAlignCenter
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
+	startNow := widget.NewButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
+	startNow.Importance = widget.HighImportance
+	p.waitCtl = container.NewGridWithColumns(2, startNow, widget.NewButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
+	p.waitCtl.Hide()
 
 	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
 	// (with the current step filling up) and the controls. Each area keeps
@@ -525,7 +545,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	// When the panel is made taller, the top area takes the extra room and
 	// keeps its content centred.
 	top := container.New(topFill{gap: 3}, container.NewCenter(p.flow.tabs), container.New(maxStack{}, p.idleView, p.runView))
-	bottom := container.New(maxStack{}, p.startBtn, p.controls, p.flow.focusCtl, p.flow.breakCtl)
+	bottom := container.New(maxStack{}, p.startBtn, p.waitCtl, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
 	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
@@ -1013,7 +1033,7 @@ func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
 	p.applyClock(st)
-	p.sounds.refreshTheme()
+	p.sounds.refresh()
 	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.show(st)
 	}
@@ -1172,7 +1192,11 @@ func (p *dashPage) refreshBlocking() {
 		if src.Strict {
 			about += " · strict"
 		}
-		rows = append(rows, blockRow(iconLock, listName(src)+" · until "+hhmm(src.Until, h12), true, about))
+		until := " · until " + hhmm(src.Until, h12)
+		if src.Kind == model.SourceFocus && src.Title == policy.BetweenSessions {
+			until = " · until the next session"
+		}
+		rows = append(rows, blockRow(iconLock, listName(src)+until, true, about))
 	}
 	for _, src := range pol.Overridden {
 		rows = append(rows, blockRow(theme.MediaPauseIcon(), listName(src)+" · paused", false, src.Title))
@@ -1237,8 +1261,11 @@ func (p *dashPage) tick(now time.Time) {
 	// are the timer panel's, so they show once.
 	p.faceLine = ""
 	var faceInk color.Color
-	if fs.Active() {
+	switch {
+	case fs.Active():
 		p.faceLine, faceInk = p.sessionLine(fs, now, at, st.Clock12h)
+	case fs.Wait.On():
+		p.faceLine, faceInk = p.waitLine(fs, at)
 	}
 	textW := p.clockWidth() - clockPad
 	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
@@ -1292,6 +1319,8 @@ func (p *dashPage) tick(now time.Time) {
 	// cool on a break).
 	m := moodIdle
 	switch {
+	case fs.Wait.On() && fs.Wait.RestartAt.IsZero() && !fs.Active():
+		m = moodDrift // waiting after a break, with nothing to start it
 	case !fs.Running():
 	case fs.Phase.IsBreak():
 		m = moodBreak
@@ -1299,7 +1328,10 @@ func (p *dashPage) tick(now time.Time) {
 		m = moodFocus
 	}
 	p.u.bg.setMood(m, svc.ReduceMotion())
-	if fs.Active() {
+	if !fs.Active() && fs.Wait.On() {
+		p.showWait(fs, at)
+	} else if fs.Active() {
+		p.waitCtl.Hide()
 		p.idleView.Hide()
 		p.runView.Show()
 		label := strings.ToUpper(fs.Phase.Label())
@@ -1357,6 +1389,7 @@ func (p *dashPage) tick(now time.Time) {
 		p.startBtn.Hide()
 		p.controls.Show()
 	} else {
+		p.waitCtl.Hide()
 		p.runView.Hide()
 		p.idleView.Show()
 		p.controls.Hide()
@@ -1376,11 +1409,17 @@ func (p *dashPage) tick(now time.Time) {
 
 // vstack stacks objects at their minimum heights with a fixed gap, each as
 // wide as the container, and centres the stack vertically when there is
-// room to spare.
-type vstack struct{ gap float32 }
+// room to spare (or, top, keeps it at the top).
+type vstack struct {
+	gap float32
+	top bool
+}
 
 func (l vstack) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	y := (size.Height - l.MinSize(objs).Height) / 2
+	if l.top {
+		y = 0
+	}
 	for _, o := range objs {
 		if !o.Visible() {
 			continue
@@ -1408,6 +1447,68 @@ func (l vstack) MinSize(objs []fyne.CanvasObject) fyne.Size {
 		s.Height += float32(n-1) * l.gap
 	}
 	return s
+}
+
+// wrapLayout lays objects out left to right at their minimum sizes, as
+// many to a row as fit the width, each row as tall as its tallest. How
+// tall that is depends on the width, which MinSize isn't told: it takes
+// the width last laid out at (wrapWidth before any), and changed is called
+// when a layout finds the height is no longer that (the panel then takes
+// its new height).
+type wrapLayout struct {
+	gap     float32
+	width   float32 // laid out at last; 0: not yet
+	height  float32 // that needed then
+	changed func()
+}
+
+// wrapWidth is the width a wrapLayout is taken to have before it is laid out.
+const wrapWidth = 420
+
+// lay places objs in rows w wide (only if place) and returns the height.
+func (l *wrapLayout) lay(objs []fyne.CanvasObject, w float32, place bool) float32 {
+	var x, y, rowH float32
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+		m := o.MinSize()
+		if x > 0 && x+m.Width > w {
+			x, y, rowH = 0, y+rowH+l.gap, 0
+		}
+		if place {
+			o.Move(fyne.NewPos(x, y))
+			o.Resize(fyne.NewSize(min(m.Width, w), m.Height))
+		}
+		x += m.Width + l.gap
+		rowH = max(rowH, m.Height)
+	}
+	return y + rowH
+}
+
+func (l *wrapLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	h := l.lay(objs, size.Width, true)
+	l.width = size.Width
+	if h != l.height {
+		l.height = h
+		if l.changed != nil {
+			l.changed()
+		}
+	}
+}
+
+func (l *wrapLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var w float32
+	for _, o := range objs {
+		if o.Visible() {
+			w = max(w, o.MinSize().Width)
+		}
+	}
+	at := l.width
+	if at <= 0 {
+		at = wrapWidth
+	}
+	return fyne.NewSize(w, l.lay(objs, max(at, w), false))
 }
 
 // chevButton is a stepper's slim arrow button: as wide as the tile but

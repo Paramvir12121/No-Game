@@ -514,21 +514,31 @@ func TestHelpInTheApp(t *testing.T) {
 	}
 }
 
-// The getting-started guide picks the list a focus session blocks and the
-// two restrictions (a password for one that needs it), then starts a
-// session; it is marked seen, finished or skipped.
+// The getting-started guide asks the name and tone of the notifications,
+// picks the list a focus session blocks and the two restrictions (a
+// password for one that needs it), then starts a session; it is marked
+// seen, finished or skipped.
 func TestGettingStartedGuide(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.showGuide()
 	next := func() { t.Helper(); test.Tap(dialogButton(t, u, "Next")) }
-	if !strings.Contains(labelsText(u.w.Canvas().Overlays().Top()), "1 of 3") {
+	you := u.w.Canvas().Overlays().Top()
+	if !strings.Contains(labelsText(you), "1 of 4") {
 		t.Fatal("step 1")
+	}
+	test.Type(deepFind[*keyEntry](you)[0], "Sam")
+	for _, sel := range deepFind[*widget.Select](you) {
+		sel.SetSelected("Minimal")
+	}
+	next()
+	if st := u.svc.Settings(); st.UserName != "Sam" || st.NotifyTone != model.ToneMinimal {
+		t.Fatalf("about you: %q %q", st.UserName, st.NotifyTone)
 	}
 	next()
 	g := u.w.Canvas().Overlays().Top()
-	if !strings.Contains(labelsText(g), "2 of 3") {
-		t.Fatal("step 2")
+	if !strings.Contains(labelsText(g), "3 of 4") {
+		t.Fatal("step 3")
 	}
 	var timer, blocking *widget.Select
 	for _, sel := range deepFind[*widget.Select](g) {
@@ -557,8 +567,8 @@ func TestGettingStartedGuide(t *testing.T) {
 	if st := u.svc.Settings(); st.TimerLevel != model.LevelWait || st.ProtectionLevel != model.LevelStrict || st.Password != "1234" {
 		t.Fatalf("made: %q %q", st.TimerLevel, st.ProtectionLevel)
 	}
-	if !strings.Contains(labelsText(u.w.Canvas().Overlays().Top()), "3 of 3") {
-		t.Fatal("step 3")
+	if !strings.Contains(labelsText(u.w.Canvas().Overlays().Top()), "4 of 4") {
+		t.Fatal("step 4")
 	}
 	test.Tap(dialogButton(t, u, "Start a focus session"))
 	var seen bool

@@ -38,6 +38,9 @@ type settingsPage struct {
 	flowKeep, flowAway           *keyEntry
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
+	userName                     *keyEntry
+	tone                         *widget.Select
+	toneExample                  *widget.Label
 	topTask, nextTask            *widget.Check // the timer's task (FocusTakesTopTask, NextTaskOnDone)
 	musicTimer                   *widget.Check
 	musicWhen                    *widget.Select
@@ -49,6 +52,7 @@ type settingsPage struct {
 	focusList                    *listPicker
 	focusAction                  *widget.Select
 	breaks                       *widget.Check
+	between                      *widget.Check // block between sessions
 	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
 	removePw                     *widget.Button
@@ -70,11 +74,15 @@ type settingsPage struct {
 	autostart, watchdog, track, checkU *widget.Check
 	idle, poll                         *keyEntry
 	bgName                             *widget.Label
-	dim                                *widget.Slider
+	dim                                *keySlider
 	blur                               *widget.Check
 	followBg                           *widget.Check // the accent follows the background
 	clock12                            *widget.Check
 	clockSize                          *widget.Select
+	font, notesFont, notesSize         *widget.Select
+	fontKeys                           []string   // the app fonts p.font offers
+	scale                              *keySlider // Appearance: Scale
+	scaleLbl                           *widget.Label
 	apps                               *fyne.Container
 
 	saveBtn  *saveButton    // orange while the tab shown has unsaved changes
@@ -140,8 +148,15 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.schedTimer = widget.NewSelect(timerTabs, nil)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
-	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
+	p.autoFocus = widget.NewCheck("Start the next focus session on its own, a minute after a break ends", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
+	p.userName = newEntry()
+	p.userName.SetPlaceHolder("Optional")
+	p.toneExample = widget.NewLabel("")
+	p.toneExample.Wrapping = fyne.TextWrapWord
+	p.toneExample.Importance = widget.LowImportance
+	p.tone = widget.NewSelect(toneLabels(), func(string) { p.showToneExample() })
+	p.userName.OnChanged = func(string) { p.showToneExample() }
 	p.topTask = widget.NewCheck("Focus started with no task works on the top task", nil)
 	p.nextTask = widget.NewCheck("When the current task is ticked off, move on to the next one", nil)
 	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
@@ -154,6 +169,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
+	p.between = widget.NewCheck("Keep blocking after a break until the next session starts", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
 	p.removePw = widget.NewButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
@@ -228,7 +244,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	flow := settingsCard("Flow", form(
 		fi("Longest session", unit(p.flowMaxFocus, "flow_max_focus_min", "minutes")),
 		fi("Longest break", unit(p.flowMaxBreak, "flow_max_break_min", "minutes (the most break time saved up)")),
-		fi("1 min break per", unit(p.flowEarn, "flow_earn_every_min", "minutes of focus")),
+		fi("1 min break per", unit(p.flowEarn, "flow_earn_every_sec", "minutes of focus (halves too: 3.5)")),
 		fi("Breaks after", unit(p.flowMinFocus, "flow_min_focus_min", "minutes of focus in a session")),
 		fi("Long break", unit(p.flowLong, "flow_long_break_min", "minutes")),
 		fi("Long break after", unit(p.flowLongAfter, "flow_long_after_min", "minutes of focus")),
@@ -242,7 +258,17 @@ func newSettingsPage(u *UI) *settingsPage {
 	current := settingsCard("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
-		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks"))))
+		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks")),
+		fi("", mk(p.between, "block_between_sessions")),
+		fi("", p.help("After a break, what the focus session blocked stays blocked until the next one starts, or until Done for now "+
+			"(which asks for the unlock stopping a session does). Not after the long break: it ends a set."))))
+	notify := settingsCard("Notifications", form(
+		fi("Your name", container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), mk(p.userName, "user_name")))),
+		fi("Tone", shortSelect(mk(p.tone, "notify_tone"))),
+		fi("", p.toneExample),
+		fi("", p.help("The timer's notifications use your name (if you give one), name the task you worked on and mark "+
+			"the day: the first session, the daily goal reached, the streak kept and a new best streak. Calm is quiet, "+
+			"Encouraging cheers you on, Minimal gives just the facts."))))
 	goals := settingsCard("Goals", form(fi("Daily focus goal", unit(p.goal, "daily_goal_min", "minutes")),
 		fi("Streak day needs", unit(p.streak, "streak_min_min", "minutes of focus"))))
 	pwHelp := p.help("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
@@ -303,7 +329,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.bgName.Truncation = fyne.TextTruncateEllipsis
 	pickBg := widget.NewButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
 	resetBg := widget.NewButton("Use gradient", func() { showErr(u.w, u.svc.ClearBackground()) })
-	p.dim = widget.NewSlider(0, 80)
+	p.dim = newKeySlider(0, 80)
 	p.dim.Step = 5
 	p.dim.OnChanged = func(v float64) { // live preview
 		st := u.svc.Settings()
@@ -311,6 +337,17 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.bg.apply(st)
 	}
 	p.dim.OnChangeEnded = func(v float64) { p.saveAppearance(func(st *model.Settings) { st.BackgroundDim = int(v) }) }
+	// Scale shows its value while dragged and applies once let go: drawn
+	// bigger or smaller under the pointer, the slider would move away.
+	p.scaleLbl = widget.NewLabel("")
+	p.scale = newKeySlider(model.UIScaleMin, model.UIScaleMax)
+	p.scale.Step = model.UIScaleStep
+	p.scale.OnChanged = func(v float64) { p.scaleLbl.SetText(fmt.Sprintf("%d%%", int(v))) }
+	p.scale.OnChangeEnded = func(v float64) {
+		if pct := int(v); pct != u.svc.Settings().UIScale {
+			p.saveAppearance(func(st *model.Settings) { st.UIScale = pct })
+		}
+	}
 	p.clock12 = widget.NewCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
@@ -319,6 +356,30 @@ func newSettingsPage(u *UI) *settingsPage {
 			if l == sel && size != u.svc.Settings().ClockSize {
 				p.saveAppearance(func(st *model.Settings) { st.ClockSize = size })
 			}
+		}
+	})
+	var fontLabels []string
+	fontLabels, p.fontKeys = appFontLabels()
+	p.font = widget.NewSelect(fontLabels, func(string) {
+		if f := p.fontKeys[max(p.font.SelectedIndex(), 0)]; f != u.svc.Settings().Font {
+			p.saveAppearance(func(st *model.Settings) { st.Font = f })
+		}
+	})
+	var nfLabels, nsLabels []string
+	for _, f := range model.NotesFonts {
+		nfLabels = append(nfLabels, notesFontLabels[f])
+	}
+	for _, n := range model.NotesTextSizes {
+		nsLabels = append(nsLabels, notesSizeLabels[n])
+	}
+	p.notesFont = widget.NewSelect(nfLabels, func(string) {
+		if f := model.NotesFonts[max(p.notesFont.SelectedIndex(), 0)]; f != u.svc.Settings().NotesFont {
+			p.saveAppearance(func(st *model.Settings) { st.NotesFont = f })
+		}
+	})
+	p.notesSize = widget.NewSelect(nsLabels, func(string) {
+		if n := model.NotesTextSizes[max(p.notesSize.SelectedIndex(), 0)]; n != u.svc.Settings().NotesTextSize {
+			p.saveAppearance(func(st *model.Settings) { st.NotesTextSize = n })
 		}
 	})
 	p.followBg = widget.NewCheck("Match the background whenever it changes", func(on bool) {
@@ -344,6 +405,14 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", bgHelp)}, append(p.bgs.items(),
 		fi("Darken background", p.dim),
 		fi("", p.blur),
+		fi("Scale", container.NewBorder(nil, nil, nil, p.scaleLbl, p.scale)),
+		fi("", p.help(fmt.Sprintf("Makes everything bigger or smaller, as Windows' Scale does. %d%% is the standard size; below it, more fits in the window.", model.UIScaleStd))),
+		fi("Font", shortSelect(p.font)),
+		fi("Notes", container.NewHBox(container.NewGridWrap(fyne.NewSize(220, 36), p.notesFont),
+			container.NewGridWrap(fyne.NewSize(140, 36), p.notesSize))),
+		fi("", p.help("The font of the app's text; headings and the big numbers keep theirs. Atkinson Hyperlegible "+
+			"is made so that letters that look alike (I, l and 1; O and 0) are easy to tell apart. Notes, on the Notes page "+
+			"and on Home, can have a font and a text size of their own: PT Serif reads like a book.")),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
 	p.bgs.attach(appearanceForm)
@@ -369,7 +438,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
-	timers := container.NewVBox(p.timerStrip.obj, pomodoro, flow, current, goals)
+	timers := container.NewVBox(p.timerStrip.obj, pomodoro, flow, current, goals, notify)
 	blocking = container.NewVBox(p.restrict.obj, focusBlock, protection, sys)
 	relayout := func(tab int, c *fyne.Container) func() {
 		return func() {
@@ -473,6 +542,9 @@ func (p *settingsPage) refreshAppearance() {
 	p.volume.refresh()
 	p.dim.Value = float64(st.BackgroundDim)
 	p.dim.Refresh()
+	p.scale.Value = float64(st.UIScale)
+	p.scale.Refresh()
+	p.scaleLbl.SetText(fmt.Sprintf("%d%%", st.UIScale))
 	bcb := p.blur.OnChanged
 	p.blur.OnChanged = nil
 	p.blur.SetChecked(st.GlassBlur)
@@ -489,6 +561,16 @@ func (p *settingsPage) refreshAppearance() {
 	p.clockSize.OnChanged = nil
 	p.clockSize.SetSelected(clockSizes[st.ClockSize])
 	p.clockSize.OnChanged = scb
+	for _, sel := range []struct {
+		s *widget.Select
+		i int
+	}{{p.font, max(slices.Index(p.fontKeys, st.Font), 0)}, {p.notesFont, max(slices.Index(model.NotesFonts, st.NotesFont), 0)},
+		{p.notesSize, max(slices.Index(model.NotesTextSizes, st.NotesTextSize), 0)}} {
+		cb := sel.s.OnChanged
+		sel.s.OnChanged = nil
+		sel.s.SetSelectedIndex(sel.i)
+		sel.s.OnChanged = cb
+	}
 }
 
 // refresh shows the saved settings, but on a tab with changes not saved
@@ -560,13 +642,15 @@ func (p *settingsPage) fillTimers(st model.Settings) {
 	set(p.every, st.LongBreakEvery)
 	set(p.flowMaxFocus, st.FlowMaxFocusMin)
 	set(p.flowMaxBreak, st.FlowMaxBreakMin)
-	set(p.flowEarn, st.FlowEarnEveryMin)
+	p.flowEarn.SetText(halfMinField(st.FlowEarnEverySec))
 	set(p.flowMinFocus, st.FlowMinFocusMin)
 	set(p.flowLong, st.FlowLongBreakMin)
 	set(p.flowLongAfter, st.FlowLongAfterMin)
 	set(p.flowKeep, st.FlowKeepHours)
 	set(p.flowAway, st.FlowAwayMin)
 	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
+	p.userName.SetText(st.UserName)
+	p.tone.SetSelectedIndex(max(slices.Index(model.Tones, st.NotifyTone), 0))
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
 	p.topTask.SetChecked(st.FocusTakesTopTask)
@@ -588,6 +672,7 @@ func (p *settingsPage) fillBlocking(st model.Settings) {
 	p.focusList.load(p.u.svc.BlockLists(), st.FocusBlockListID)
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
+	p.between.SetChecked(st.BlockBetweenSessions)
 	p.password.SetText("")
 	if st.Password != "" {
 		p.password.SetPlaceHolder("Set: type a new one to change it")
@@ -656,12 +741,18 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.LongBreakEvery = atoi(p.every.Text, st.LongBreakEvery)
 	st.FlowMaxFocusMin = atoi(p.flowMaxFocus.Text, st.FlowMaxFocusMin)
 	st.FlowMaxBreakMin = atoi(p.flowMaxBreak.Text, st.FlowMaxBreakMin)
-	st.FlowEarnEveryMin = atoi(p.flowEarn.Text, st.FlowEarnEveryMin)
+	if sec, ok := halfMinSec(p.flowEarn.Text); ok {
+		st.FlowEarnEverySec = sec
+	}
 	st.FlowMinFocusMin = atoi(p.flowMinFocus.Text, st.FlowMinFocusMin)
 	st.FlowLongBreakMin = atoi(p.flowLong.Text, st.FlowLongBreakMin)
 	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
 	st.FlowKeepHours = atoi(p.flowKeep.Text, st.FlowKeepHours)
 	st.FlowAwayMin = atoi(p.flowAway.Text, st.FlowAwayMin)
+	st.UserName = strings.TrimSpace(p.userName.Text)
+	if i := p.tone.SelectedIndex(); i >= 0 {
+		st.NotifyTone = model.Tones[i]
+	}
 	st.ScheduleTimer = model.TimerPomodoro
 	if p.schedTimer.Selected == timerTabs[1] {
 		st.ScheduleTimer = model.TimerFlow
@@ -683,6 +774,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusBlockListID = p.focusList.selected()
 	st.FocusAction = actionFromLabel(p.focusAction.Selected)
 	st.BlockDuringBreaks = p.breaks.Checked
+	st.BlockBetweenSessions = p.between.Checked
 	st.DailyGoalMin = atoi(p.goal.Text, st.DailyGoalMin)
 	st.StreakMinMin = atoi(p.streak.Text, st.StreakMinMin)
 	if p.password.Text != "" { // empty keeps it
@@ -716,7 +808,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 // watchForChanges makes every field that waits for Save settings check
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
-	fields := []*widget.Entry{&p.password.Entry}
+	fields := []*widget.Entry{&p.password.Entry, &p.userName.Entry}
 	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
 		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, p.maxOv, p.budget,
 		p.poll, p.waitSec, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
@@ -740,7 +832,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkNumber(f)
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged
@@ -751,7 +843,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.videoWhen, p.schedTimer} {
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.videoWhen, p.schedTimer, p.tone} {
 		sel := sel
 		prev := sel.OnChanged
 		sel.OnChanged = func(v string) {
@@ -782,29 +874,32 @@ func (p *settingsPage) checkDirty() {
 }
 
 // numberField is a number on the form, with its name and the values
-// model.Settings.Sanitize keeps.
+// model.Settings.Sanitize keeps. A half one is minutes in half minutes
+// (3.5), lo and hi whole minutes.
 type numberField struct {
 	e      *keyEntry
 	name   string
 	lo, hi int
+	half   bool
 }
 
 func (p *settingsPage) numberFields() []numberField {
 	return []numberField{
-		{p.focus, "Focus", 1, 240}, {p.short, "Short break", 1, 60}, {p.long, "Long break", 1, 120},
-		{p.every, "Long break after", 1, 12},
-		{p.flowMaxFocus, "Longest session", 5, 480}, {p.flowMaxBreak, "Longest break", 1, 120},
-		{p.flowEarn, "1 min break per", 1, 60}, {p.flowMinFocus, "Breaks after", 0, 120},
-		{p.flowLong, "Long break", 1, 120}, {p.flowLongAfter, "Long break after", 5, 24 * 60},
-		{p.flowKeep, "Keep break time for", 1, 48}, {p.flowAway, "Pause when away for", 0, 120},
-		{p.goal, "Daily focus goal", 0, 24 * 60},
-		{p.streak, "Streak day needs", 1, 24 * 60}, {p.maxOv, "Longest pause", 1, 24 * 60},
-		{p.budget, "Pauses per day", 0, 100}, {p.poll, "Check apps every", 1, 10},
-		{p.waitSec, "Countdown before an unlock", 0, model.WaitSecMax},
-		{p.lead, "Protect blocks starting within", 0, 24 * 60}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60},
-		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60},
-		{p.challengeLen, "Characters to type", 0, 200}, {p.challengeMax, "Up to", 0, 300},
-		{p.words, "Words in the reason", 1, 20},
+		{p.focus, "Focus", 1, 240, false}, {p.short, "Short break", 1, 60, false}, {p.long, "Long break", 1, 120, false},
+		{p.every, "Long break after", 1, 12, false},
+		{p.flowMaxFocus, "Longest session", 5, 480, false}, {p.flowMaxBreak, "Longest break", 1, 120, false},
+		{p.flowEarn, "1 min break per", model.FlowEarnMinSec / 60, model.FlowEarnMaxSec / 60, true},
+		{p.flowMinFocus, "Breaks after", 0, 120, false},
+		{p.flowLong, "Long break", 1, 120, false}, {p.flowLongAfter, "Long break after", 5, 24 * 60, false},
+		{p.flowKeep, "Keep break time for", 1, 48, false}, {p.flowAway, "Pause when away for", 0, 120, false},
+		{p.goal, "Daily focus goal", 0, 24 * 60, false},
+		{p.streak, "Streak day needs", 1, 24 * 60, false}, {p.maxOv, "Longest pause", 1, 24 * 60, false},
+		{p.budget, "Pauses per day", 0, 100, false}, {p.poll, "Check apps every", 1, 10, false},
+		{p.waitSec, "Countdown before an unlock", 0, model.WaitSecMax, false},
+		{p.lead, "Protect blocks starting within", 0, 24 * 60, false}, {p.coolOff, "Weakening a protected block waits", 0, 24 * 60, false},
+		{p.strictCoolOff, "Strict blocks and protection wait", 0, 7 * 24 * 60, false},
+		{p.challengeLen, "Characters to type", 0, 200, false}, {p.challengeMax, "Up to", 0, 300, false},
+		{p.words, "Words in the reason", 1, 20, false},
 	}
 }
 
@@ -828,10 +923,65 @@ func withRange(unit string, lo, hi int) string {
 	return strings.TrimSpace(unit + " (" + r + ")")
 }
 
-// numberOK reports whether f holds a whole number in its range.
+// numberOK reports whether f holds a whole number in its range (a half
+// one: a number of half minutes).
 func numberOK(f numberField) bool {
+	if f.half {
+		sec, ok := halfMinSec(f.e.Text)
+		return ok && sec >= f.lo*60 && sec <= f.hi*60
+	}
 	v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
 	return err == nil && v >= f.lo && v <= f.hi
+}
+
+// numberRule is what f must hold, for its error: "a whole number from 1
+// to 240".
+func numberRule(f numberField) string {
+	if f.half {
+		return fmt.Sprintf("from %d to %d minutes, in whole or half minutes (3.5)", f.lo, f.hi)
+	}
+	return fmt.Sprintf("a whole number from %d to %d", f.lo, f.hi)
+}
+
+// halfMinSec reads minutes in half minutes, "3", "3.5", "3,5" or "3½",
+// as seconds.
+func halfMinSec(s string) (int, bool) {
+	s = strings.TrimSpace(s)
+	half := 0
+	switch {
+	case strings.HasSuffix(s, "½"):
+		s, half = strings.TrimSpace(strings.TrimSuffix(s, "½")), 30
+		if s == "" {
+			return half, true
+		}
+	case strings.ContainsAny(s, ".,"):
+		i := strings.IndexAny(s, ".,")
+		frac := strings.TrimRight(s[i+1:], "0")
+		switch frac {
+		case "":
+		case "5":
+			half = 30
+		default:
+			return 0, false
+		}
+		s = s[:i]
+		if s == "" {
+			s = "0"
+		}
+	}
+	v, err := strconv.Atoi(s)
+	if err != nil || v < 0 {
+		return 0, false
+	}
+	return v*60 + half, true
+}
+
+// halfMinField is seconds as typed in a half-minute field: "3.5", "5".
+func halfMinField(sec int) string {
+	if (sec+15)/30%2 == 1 {
+		return fmt.Sprintf("%d.5", (sec+15)/60)
+	}
+	return fmt.Sprint((sec + 15) / 60)
 }
 
 // checkNumber says under f's row, as it is typed, why it can't be saved
@@ -843,7 +993,7 @@ func (p *settingsPage) checkNumber(f numberField) {
 	}
 	for _, g := range p.numberFields() {
 		if p.fieldErr[g.e] == l && !numberOK(g) {
-			l.SetText(fmt.Sprintf("“%s” must be a whole number from %d to %d.", g.name, g.lo, g.hi))
+			l.SetText(fmt.Sprintf("“%s” must be %s.", g.name, numberRule(g)))
 			if !l.Visible() {
 				l.Show()
 				p.relayoutTab(p.fieldTab[f.e])
@@ -911,9 +1061,8 @@ func (p *settingsPage) validateTab(t int) error {
 		if p.fieldTab[f.e] != t {
 			continue
 		}
-		v, err := strconv.Atoi(strings.TrimSpace(f.e.Text))
-		if err != nil || v < f.lo || v > f.hi {
-			return fmt.Errorf("“%s” must be a whole number from %d to %d", f.name, f.lo, f.hi)
+		if !numberOK(f) {
+			return fmt.Errorf("“%s” must be %s", f.name, numberRule(f))
 		}
 	}
 	return nil
@@ -1164,4 +1313,18 @@ func pendingWhen(due, now time.Time) string {
 		return "at " + due.Format("15:04")
 	}
 	return due.Format("Mon 2 Jan, 15:04")
+}
+
+// toneLabels name the notifications' tones, as model.Tones orders them.
+func toneLabels() []string { return []string{"Calm", "Encouraging", "Minimal"} }
+
+// showToneExample shows what a notification looks like in the tone and
+// with the name on the form.
+func (p *settingsPage) showToneExample() {
+	if p.tone == nil || p.toneExample == nil {
+		return
+	}
+	tone := model.Tones[max(p.tone.SelectedIndex(), 0)]
+	title, body := app.NotifyExample(tone, p.userName.Text)
+	p.toneExample.SetText("For example: " + title + " · " + body)
 }

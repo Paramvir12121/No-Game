@@ -25,6 +25,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/focus"
 	"nogame/internal/model"
+	"nogame/internal/policy"
 	"nogame/internal/sound"
 	"nogame/internal/stats"
 	"nogame/internal/video"
@@ -68,6 +69,7 @@ type UI struct {
 	under       int               // with Block or Settings open over a page (sheet.go), that page
 	sheet       *sheetLayer       // Block or Settings over the page shown
 	railFoot    fyne.CanvasObject // the rail's strip of Block and Settings
+	scalePct    int               // the Scale the window is drawn at (scale.go)
 	visible     bool
 	accent      string          // the accent colour setting applied
 	drawnAccent color.NRGBA     // the accent, as last drawn
@@ -93,6 +95,7 @@ type UI struct {
 	trayMusic    *fyne.MenuItem
 	trayNext     *fyne.MenuItem
 	trayBreak    *fyne.MenuItem // Flow: take a break (only in the menu during a Flow session)
+	trayDone     *fyne.MenuItem // Done for now (only in the menu while waiting after a break)
 
 	awayPending bool // welcomeBack waits for the window to be opened
 	trayItems   []*fyne.MenuItem
@@ -124,10 +127,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music = newMusicCtl(u)
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
+	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
 	u.w = a.NewWindow("No-Game")
 	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
-	u.w.Resize(fyne.NewSize(1100, 760))
+	u.w.Resize(fyne.NewSize(1100/f, 760/f)) // as big on the screen at any Scale
 	u.w.SetCloseIntercept(u.hide)
 
 	u.video = newVideoCtl(u) // its dock button sits by the music player
@@ -409,6 +413,7 @@ func (u *UI) applyAppearance() {
 		u.video.update()
 	}
 	restyleGlass(st.GlassBlur)
+	u.applyScale(st.UIScale)
 	// Another background: the accent colour follows it, if it should.
 	if shown := shownBackground(st); shown != u.bgShown {
 		u.bgShown = shown
@@ -518,7 +523,8 @@ func (u *UI) applyTheme() {
 	if u.accentSave.busy() { // a newer choice, shown already, is being saved
 		accent = u.accent
 	}
-	if accent != u.accent {
+	fonts := setFonts(st)
+	if accent != u.accent || fonts {
 		u.accent = accent
 		setAccent(accent)
 		u.a.Settings().SetTheme(appTheme{}) // every widget redraws
@@ -782,6 +788,10 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 	u.trayMusic = fyne.NewMenuItem("Play music", func() { u.music.toggle() })
 	u.trayNext = fyne.NewMenuItem("Next song", func() { u.music.next() })
 	u.trayBreak = fyne.NewMenuItem("Take a break", func() { u.svc.FocusTakeBreak(false) })
+	u.trayDone = fyne.NewMenuItem("Done for now…", func() { // it may ask for the unlock: the window comes first
+		u.Show()
+		u.doneForNow()
+	})
 	quit := fyne.NewMenuItem("Quit No-Game", u.requestQuit)
 	quit.IsQuit = true
 	end := []*fyne.MenuItem{quit}
@@ -793,6 +803,7 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 		fyne.NewMenuItemSeparator(),
 		u.trayStatus,
 		u.trayFocus,
+		u.trayDone,
 		u.trayBreak,
 		u.trayFocusNow,
 		u.trayPause,
@@ -830,6 +841,9 @@ func (u *UI) updateTray() {
 	if len(pol.Active) > 0 {
 		src := pol.Active[0]
 		status = fmt.Sprintf("Blocking: %s until %s", src.Title, src.Until.Add(now.Sub(at)).Format("15:04"))
+		if src.Title == policy.BetweenSessions {
+			status = "Blocking until the next session"
+		}
 		if len(pol.Active) > 1 {
 			status = "Blocking: " + plural(len(pol.Active), "source")
 		}
@@ -849,6 +863,15 @@ func (u *UI) updateTray() {
 	case fs.Next.IsBreak():
 		focusLabel = "Start " + fs.Next.Label()
 	}
+	// After a break: back to focus, saying how long it has been (in whole
+	// minutes: the menu changes rarely).
+	waiting := !fs.Active() && fs.Wait.On()
+	if waiting {
+		focusLabel = "Back to focus (break over " + minutesAgo(at.Sub(fs.Wait.EndedAt)) + ")"
+		if !fs.Wait.RestartAt.IsZero() {
+			focusLabel = "Back to focus now (it starts on its own in a minute)"
+		}
+	}
 	musicLabel := "Play music"
 	if t, ok := u.music.track(); ok {
 		verb := "Play"
@@ -862,7 +885,7 @@ func (u *UI) updateTray() {
 	var items []*fyne.MenuItem
 	breakLabel, breakOff := "Take a break", true
 	for _, it := range u.trayItems {
-		if it != u.trayBreak || flowFocus {
+		if (it != u.trayBreak || flowFocus) && (it != u.trayDone || waiting) {
 			items = append(items, it)
 		}
 	}

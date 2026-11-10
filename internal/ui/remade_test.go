@@ -23,7 +23,7 @@ func TestWidgetsDrawnAgainAfterTheirRenderersAreRemade(t *testing.T) {
 		"nav button":   newNavButton(iconTarget, "Home", func() {}),
 		"rail page":    flatNav(newNavButton(iconTarget, "Tasks", func() {})),
 		"music button": newMusicButton(iconTarget, 32, func() {}),
-		"sound button": newSoundButton("rain", func() {}),
+		"sound button": newSoundButton("rain", "Rain", func() {}),
 		"tabs":         newSegTabs([]string{"Pomodoro", "Flow"}, nil),
 		"colour bar":   newHSLBar(func(float64) color.Color { return color.White }, func(float64) {}),
 		"swatch":       swatch,

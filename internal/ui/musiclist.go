@@ -605,6 +605,9 @@ type listChip struct {
 	hovered           bool
 	onTap             func()
 	menu              func() *fyne.Menu
+	tips              *tipLayer // with tip: shown while the pointer is on it
+	tip               string
+	slim              bool // less room above and below the name (the Sounds panel's mixes)
 }
 
 func newListChip(icon fyne.Resource, name string, count int, onTap func()) *listChip {
@@ -615,6 +618,9 @@ func newListChip(icon fyne.Resource, name string, count int, onTap func()) *list
 
 func (c *listChip) Tapped(*fyne.PointEvent) { c.onTap() }
 func (c *listChip) TappedSecondary(e *fyne.PointEvent) {
+	if c.tips != nil {
+		c.tips.hide(c) // the menu says it now
+	}
 	if c.menu != nil {
 		widget.ShowPopUpMenuAtPosition(c.menu(), fyne.CurrentApp().Driver().CanvasForObject(c), e.AbsolutePosition)
 	}
@@ -623,11 +629,17 @@ func (c *listChip) Cursor() desktop.Cursor { return desktop.PointerCursor }
 func (c *listChip) MouseIn(*desktop.MouseEvent) {
 	c.hovered = true
 	c.Refresh()
+	if c.tips != nil && c.tip != "" {
+		c.tips.showFor(c, c.tip)
+	}
 }
 func (c *listChip) MouseMoved(*desktop.MouseEvent) {}
 func (c *listChip) MouseOut() {
 	c.hovered = false
 	c.Refresh()
+	if c.tips != nil {
+		c.tips.hide(c)
+	}
 }
 
 func (c *listChip) CreateRenderer() fyne.WidgetRenderer {
@@ -651,6 +663,7 @@ type listChipRenderer struct {
 
 const (
 	chipPadH, chipPadV, chipGap = 12, 6, 6
+	chipSlimPadV                = 4
 	chipIcon, chipMark          = 16, 12
 )
 
@@ -699,7 +712,11 @@ func (r *listChipRenderer) MinSize() fyne.Size {
 			w, n = w+p, n+chipGap
 		}
 	}
-	return fyne.NewSize(w+max(n, 0), max(r.name.MinSize().Height, chipIcon)+2*chipPadV)
+	padV := float32(chipPadV)
+	if r.c.slim {
+		padV = chipSlimPadV
+	}
+	return fyne.NewSize(w+max(n, 0), max(r.name.MinSize().Height, chipIcon)+2*padV)
 }
 
 func (r *listChipRenderer) Refresh() {

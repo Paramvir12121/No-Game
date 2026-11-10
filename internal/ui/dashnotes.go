@@ -51,7 +51,7 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 		}
 	}
 	p.showHomeNote(n)
-	body := container.NewThemeOverride(p.notes, entryLook{pad: homeNotePad, spacing: homeNoteSpacing})
+	body := container.NewThemeOverride(p.notes, entryLook{pad: homeNotePad, spacing: homeNoteSpacing, notes: true})
 	return glassTop(container.NewBorder(header, nil, nil, nil, body), titledPadTop)
 }
 

@@ -41,6 +41,19 @@ func newTestUI(t *testing.T) *UI {
 // newTestUIStore is newTestUI that also hands back its database.
 func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	t.Helper()
+	return newTestUIClock(t, nil)
+}
+
+// newTestUIAt is newTestUI with the service's clock stopped at at.
+func newTestUIAt(t *testing.T, at time.Time) *UI {
+	t.Helper()
+	u, _ := newTestUIClock(t, func() time.Time { return at })
+	return u
+}
+
+// newTestUIClock is newTestUIStore on the clock now (nil: the computer's).
+func newTestUIClock(t *testing.T, now func() time.Time) (*UI, *store.Store) {
+	t.Helper()
 	a := test.NewTempApp(t)
 	st, err := store.Open(":memory:")
 	if err != nil {
@@ -48,7 +61,7 @@ func newTestUIStore(t *testing.T) (*UI, *store.Store) {
 	}
 	t.Cleanup(func() { st.Close() })
 	relaxProtection(t, st)
-	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir()})
+	svc, err := app.New(app.Options{Store: st, Controller: platform.NewFake(), DataDir: t.TempDir(), Now: now})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1128,9 +1141,12 @@ func TestMoveInDefaultLayoutKeepsSavedOne(t *testing.T) {
 
 // With every panel shown, at every clock size, the window still fits a
 // 1280×720 screen (1080p at 150%) with room for the title bar: a minimum
-// taller than the screen draws the UI off from where clicks land.
+// taller than the screen draws the UI off from where clicks land. At
+// 00:30 Today is at its tallest: the 22:00–02:00 block is on, and its next
+// window is later today.
 func TestHomeFitsSmallScreens(t *testing.T) {
-	u := newTestUI(t)
+	now := time.Now()
+	u := newTestUIAt(t, time.Date(now.Year(), now.Month(), now.Day(), 0, 30, 0, 0, time.Local))
 	u.Show()
 	d := u.dash
 	for _, dp := range d.panels {

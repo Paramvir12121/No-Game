@@ -113,3 +113,20 @@ func TestActivityCalls(t *testing.T) {
 	w.GamepadInput()
 	w.FullScreen()
 }
+
+// The installed apps are read from this computer's Start Menu and App
+// Paths: programs only, each once, with a name.
+func TestInstalledAppsOnWindows(t *testing.T) {
+	apps, err := InstalledApps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, a := range apps {
+		if a.Name == "" || filepath.Ext(a.Exe) != ".exe" || seen[a.Exe] {
+			t.Errorf("%+v", a)
+		}
+		seen[a.Exe] = true
+	}
+	t.Logf("%d apps", len(apps))
+}

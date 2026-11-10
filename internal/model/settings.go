@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"nogame/internal/colors"
@@ -25,7 +26,23 @@ type Settings struct {
 	FocusBlockListID  int64  `json:"focus_block_list_id"`  // 0 = no blocking during focus
 	FocusAction       Action `json:"focus_action"`
 	BlockDuringBreaks bool   `json:"block_during_breaks"`
-	Sound             bool   `json:"sound"`
+	// BlockBetweenSessions: after a break (not the long one, which ends a
+	// set), focus blocking carries on until the next focus session starts
+	// or the user chooses Done for now.
+	BlockBetweenSessions bool `json:"block_between_sessions"`
+
+	// The timer's notifications: the name they call the user by ("" for
+	// none) and their tone (ToneCalm, ToneEncouraging or ToneMinimal).
+	UserName   string `json:"user_name"`
+	NotifyTone string `json:"notify_tone"`
+
+	// Fonts: the app's text (FontInter, FontAtkinson or FontSystem), and
+	// the Notes' text ("" for the app's, FontAtkinson, FontSerif or
+	// FontMono) at NotesTextSize points.
+	Font          string `json:"font"`
+	NotesFont     string `json:"notes_font"`
+	NotesTextSize int    `json:"notes_text_size"`
+	Sound         bool   `json:"sound"`
 	// Volumes in percent: of everything, then of the timer's chimes, the
 	// music and the ambient sounds within it.
 	VolumeMaster int `json:"volume_master"`
@@ -48,8 +65,12 @@ type Settings struct {
 	// Flow
 	FlowMaxFocusMin  int `json:"flow_max_focus_min"`  // a focus session ends here
 	FlowMaxBreakMin  int `json:"flow_max_break_min"`  // the most short break time that can be saved up
-	FlowEarnEveryMin int `json:"flow_earn_every_min"` // 1 min of break per this much focus
-	FlowMinFocusMin  int `json:"flow_min_focus_min"`  // focus in a session before a break can be taken
+	FlowEarnEveryMin int `json:"flow_earn_every_min"` // before half minutes: FlowEarnEverySec's minutes
+	// FlowEarnEverySec: 1 min of break per this much focus, in seconds,
+	// in half minutes (3½ min: 210). Settings from before it have none:
+	// Sanitize takes FlowEarnEveryMin's.
+	FlowEarnEverySec int `json:"flow_earn_every_sec"`
+	FlowMinFocusMin  int `json:"flow_min_focus_min"` // focus in a session before a break can be taken
 	FlowLongBreakMin int `json:"flow_long_break_min"`
 	FlowLongAfterMin int `json:"flow_long_after_min"` // focus that unlocks the long break
 	FlowKeepHours    int `json:"flow_keep_hours"`     // break time not taken is lost after this
@@ -130,6 +151,10 @@ type Settings struct {
 	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
 	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
 	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
+	// UIScale is how big everything is, in % (Settings → Appearance), as
+	// Windows' Scale: UIScaleMin to UIScaleMax in UIScaleStep steps.
+	// UIScaleStd is No-Game's standard size.
+	UIScale int `json:"ui_scale"`
 }
 
 // How hard loosening is (ProtectionLevel for blocking, TimerLevel for the
@@ -207,66 +232,124 @@ const (
 	ClockLarge  = 130
 )
 
+// The tones of the timer's notifications (Settings: NotifyTone).
+const (
+	ToneCalm        = "calm"
+	ToneEncouraging = "encouraging"
+	ToneMinimal     = "minimal"
+)
+
+// Tones are the tones, in the order they are offered.
+var Tones = []string{ToneCalm, ToneEncouraging, ToneMinimal}
+
+// Fonts (Settings: Font, NotesFont).
+const (
+	FontInter    = "inter"    // the app's own
+	FontAtkinson = "atkinson" // Atkinson Hyperlegible: letters told apart easily
+	FontSystem   = "system"   // Windows' own, Segoe UI
+	FontSerif    = "serif"    // PT Serif, for Notes
+	FontMono     = "mono"     // JetBrains Mono, for Notes
+)
+
+// AppFonts and NotesFonts are the fonts offered, in order ("" for Notes:
+// the app's).
+var (
+	AppFonts   = []string{FontInter, FontAtkinson, FontSystem}
+	NotesFonts = []string{"", FontAtkinson, FontSerif, FontMono}
+)
+
+// NotesTextSizes are the Notes' text sizes offered, in points; NotesTextStd
+// is the app's own text size.
+var NotesTextSizes = []int{12, 14, 16, 18}
+
+const NotesTextStd = 12
+
+// UserNameMax is the longest name the notifications use, in characters.
+const UserNameMax = 40
+
+// The Flow earn rate's range (FlowEarnEverySec): 1 min of break per 1 to
+// 60 min of focus, in half minutes.
+const (
+	FlowEarnMinSec  = 60
+	FlowEarnMaxSec  = 3600
+	FlowEarnStepSec = 30
+)
+
+// The Scale setting's range, in %. The standard size is what Windows at
+// 150 % shows: on such a screen the percentages are Windows' own.
+const (
+	UIScaleMin  = 50
+	UIScaleMax  = 200
+	UIScaleStep = 25
+	UIScaleStd  = 150
+)
+
 // DefaultSettings returns the settings used on first run.
 func DefaultSettings() Settings {
 	return Settings{
-		FocusMin:            25,
-		ShortBreakMin:       5,
-		LongBreakMin:        15,
-		LongBreakEvery:      4,
-		AutoStartBreaks:     true,
-		AutoStartFocus:      false,
-		FocusAction:         ActionTerminate,
-		Sound:               true,
-		VolumeMaster:        50,
-		VolumeChimes:        100,
-		VolumeMusic:         100,
-		VolumeSounds:        100,
-		MusicWhen:           MusicWhenFocus,
-		VideoWithTimer:      true,
-		VideoWhen:           VideoWhenNotFocus,
-		BackgroundShow:      BackgroundShowImage,
-		TimerMode:           TimerPomodoro,
-		ScheduleTimer:       TimerPomodoro,
-		FlowMaxFocusMin:     120,
-		FlowMaxBreakMin:     20,
-		FlowEarnEveryMin:    5,
-		FlowMinFocusMin:     10,
-		FlowLongBreakMin:    15,
-		FlowLongAfterMin:    90,
-		FlowKeepHours:       12,
-		FlowAwayMin:         15,
-		DailyGoalMin:        120,
-		StreakMinMin:        25,
-		AllowOverrides:      true,
-		MaxOverrideMin:      30,
-		DailyOverrideBudget: 3,
-		Autostart:           true,
-		Watchdog:            true,
-		TrackActivity:       true,
-		IdleMin:             2,
-		TrackSites:          true,
-		SkipPrivate:         true,
-		CountPrivate:        true,
-		AccentColor:         DefaultAccent,
-		ProtectLeadMin:      60,
-		CoolOffMin:          15,
-		StrictCoolOffMin:    24 * 60,
-		LimitsNextDay:       true,
-		ChallengeLen:        0, // Wait asks for none (Strict sets StrictChallengeLen)
-		ChallengeMaxLen:     100,
-		RequireReason:       false,
-		ReasonMinWords:      3,
-		ClockGuard:          true,
-		ProtectionLevel:     LevelWait,
-		WaitSec:             30,
-		TimerLevel:          LevelNone,
-		TimerWaitSec:        30,
-		BackgroundDim:       25,
-		GlassBlur:           true,
-		ClockSize:           ClockMedium,
-		PollSeconds:         1,
-		CheckUpdates:        true,
+		FocusMin:             25,
+		ShortBreakMin:        5,
+		LongBreakMin:         15,
+		LongBreakEvery:       4,
+		AutoStartBreaks:      true,
+		AutoStartFocus:       false,
+		BlockBetweenSessions: true,
+		NotifyTone:           ToneCalm,
+		Font:                 FontInter,
+		NotesTextSize:        NotesTextStd,
+		FocusAction:          ActionTerminate,
+		Sound:                true,
+		VolumeMaster:         50,
+		VolumeChimes:         100,
+		VolumeMusic:          100,
+		VolumeSounds:         100,
+		MusicWhen:            MusicWhenFocus,
+		VideoWithTimer:       true,
+		VideoWhen:            VideoWhenNotFocus,
+		BackgroundShow:       BackgroundShowImage,
+		TimerMode:            TimerPomodoro,
+		ScheduleTimer:        TimerPomodoro,
+		FlowMaxFocusMin:      120,
+		FlowMaxBreakMin:      20,
+		FlowEarnEveryMin:     5,
+		FlowEarnEverySec:     5 * 60,
+		FlowMinFocusMin:      10,
+		FlowLongBreakMin:     15,
+		FlowLongAfterMin:     90,
+		FlowKeepHours:        12,
+		FlowAwayMin:          15,
+		DailyGoalMin:         120,
+		StreakMinMin:         25,
+		AllowOverrides:       true,
+		MaxOverrideMin:       30,
+		DailyOverrideBudget:  3,
+		Autostart:            true,
+		Watchdog:             true,
+		TrackActivity:        true,
+		IdleMin:              2,
+		TrackSites:           true,
+		SkipPrivate:          true,
+		CountPrivate:         true,
+		AccentColor:          DefaultAccent,
+		ProtectLeadMin:       60,
+		CoolOffMin:           15,
+		StrictCoolOffMin:     24 * 60,
+		LimitsNextDay:        true,
+		ChallengeLen:         0, // Wait asks for none (Strict sets StrictChallengeLen)
+		ChallengeMaxLen:      100,
+		RequireReason:        false,
+		ReasonMinWords:       3,
+		ClockGuard:           true,
+		ProtectionLevel:      LevelWait,
+		WaitSec:              30,
+		TimerLevel:           LevelNone,
+		TimerWaitSec:         30,
+		BackgroundDim:        25,
+		GlassBlur:            true,
+		ClockSize:            ClockMedium,
+		UIScale:              UIScaleStd,
+		PollSeconds:          1,
+		CheckUpdates:         true,
 
 		AccentFollowsBackground: true,
 		VideoQuality:            VideoQualityBalanced,
@@ -278,6 +361,22 @@ func DefaultSettings() Settings {
 
 // Sanitize clamps values into usable ranges.
 func (s *Settings) Sanitize() {
+	s.UserName = strings.Join(strings.Fields(s.UserName), " ")
+	if r := []rune(s.UserName); len(r) > UserNameMax {
+		s.UserName = string(r[:UserNameMax])
+	}
+	if !slices.Contains(Tones, s.NotifyTone) {
+		s.NotifyTone = ToneCalm
+	}
+	if !slices.Contains(AppFonts, s.Font) {
+		s.Font = FontInter
+	}
+	if !slices.Contains(NotesFonts, s.NotesFont) {
+		s.NotesFont = ""
+	}
+	if !slices.Contains(NotesTextSizes, s.NotesTextSize) {
+		s.NotesTextSize = NotesTextStd
+	}
 	d := DefaultSettings()
 	clamp := func(v *int, lo, hi, def int) {
 		if *v < lo || *v > hi {
@@ -295,6 +394,10 @@ func (s *Settings) Sanitize() {
 	clamp(&s.FlowMaxFocusMin, 5, 480, d.FlowMaxFocusMin)
 	clamp(&s.FlowMaxBreakMin, 1, 120, d.FlowMaxBreakMin)
 	clamp(&s.FlowEarnEveryMin, 1, 60, d.FlowEarnEveryMin)
+	if s.FlowEarnEverySec <= 0 { // settings from before half minutes
+		s.FlowEarnEverySec = s.FlowEarnEveryMin * 60
+	}
+	s.FlowEarnEverySec = min(max((s.FlowEarnEverySec+15)/30*30, FlowEarnMinSec), FlowEarnMaxSec)
 	clamp(&s.FlowMinFocusMin, 0, 120, d.FlowMinFocusMin)
 	clamp(&s.FlowLongBreakMin, 1, 120, d.FlowLongBreakMin)
 	clamp(&s.FlowLongAfterMin, 5, 24*60, d.FlowLongAfterMin)
@@ -322,6 +425,9 @@ func (s *Settings) Sanitize() {
 	s.sanitizeLevel()
 	if s.ClockSize != ClockSmall && s.ClockSize != ClockLarge {
 		s.ClockSize = ClockMedium
+	}
+	if s.UIScale < UIScaleMin || s.UIScale > UIScaleMax || (s.UIScale-UIScaleMin)%UIScaleStep != 0 {
+		s.UIScale = UIScaleStd // also settings from before there was a Scale
 	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction

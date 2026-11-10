@@ -2,6 +2,8 @@ package ui
 
 import (
 	"errors"
+	"slices"
+	"strings"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
@@ -12,10 +14,11 @@ import (
 	"nogame/internal/model"
 )
 
-// The getting-started guide: three steps, shown once to a new user as the
-// window first opens (and again from Settings → Instructions). It picks
-// what a focus session blocks, how hard loosening is, and starts a
-// session; Skip leaves things as they are.
+// The getting-started guide: four steps, shown once to a new user as the
+// window first opens (and again from Settings → Instructions). It asks
+// the name and tone the notifications use, picks what a focus session
+// blocks and how hard loosening is, and starts a session; Skip leaves
+// things as they are.
 
 // guide is the guide's dialog and what it has chosen so far.
 type guide struct {
@@ -29,6 +32,8 @@ type guide struct {
 	blocking *widget.Select
 	pw       *noPasteEntry
 	pwRow    *fyne.Container
+	name     *keyEntry
+	tone     *widget.Select
 }
 
 var (
@@ -55,6 +60,11 @@ func (u *UI) showGuide() {
 	g.blocking = widget.NewSelect(labels(guideBlockingLevels), func(string) { g.showPassword() })
 	bs, _ := blockingKind.stop(st) // Custom: the stop nearest
 	g.blocking.SetSelectedIndex(bs)
+	g.name = newEntry()
+	g.name.SetText(st.UserName)
+	g.name.SetPlaceHolder("Optional")
+	g.tone = widget.NewSelect(toneLabels(), nil)
+	g.tone.SetSelectedIndex(max(slices.Index(model.Tones, st.NotifyTone), 0))
 	g.pw = newNoPastePassword()
 	g.pw.SetPlaceHolder("A password to unlock with")
 	g.pwRow = container.NewVBox(widget.NewForm(widget.NewFormItem("Password", g.pw)))
@@ -62,8 +72,11 @@ func (u *UI) showGuide() {
 	g.back = widget.NewButtonWithIcon("Back", theme.NavigateBackIcon(), func() { g.show(g.step - 1) })
 	g.m.buttons.Objects = append([]fyne.CanvasObject{g.m.buttons.Objects[0], g.back}, g.m.buttons.Objects[1:]...)
 	g.m.check = func() error {
-		if g.step < 2 {
-			if g.step == 1 && !g.saveLevels() {
+		if g.step < 3 {
+			if g.step == 0 {
+				g.saveYou()
+			}
+			if g.step == 2 && !g.saveLevels() {
 				return errKeepOpen // an unlock is asked for: the guide goes on once it is given
 			}
 			g.show(g.step + 1)
@@ -87,20 +100,25 @@ func (g *guide) show(i int) {
 	confirm := "Next"
 	switch i {
 	case 0:
-		items = []fyne.CanvasObject{head("1 of 3 · What to block"),
+		items = []fyne.CanvasObject{head("1 of 4 · About you"),
+			text("When a session or a break ends, No-Game tells you, naming the task you worked on and marking the day: the first " +
+				"session, your daily goal, your streak. It can call you by name, and say it calmly, cheer you on, or keep to the facts."),
+			widget.NewForm(widget.NewFormItem("Your name", g.name), widget.NewFormItem("Tone", g.tone))}
+	case 1:
+		items = []fyne.CanvasObject{head("2 of 4 · What to block"),
 			text("A focus session blocks one list of programs and websites. “Games” comes ready with the common game " +
 				"launchers. Block lists, the eye at the foot of the rail on the left, holds the lists: change them or add others there."),
 			widget.NewForm(widget.NewFormItem("Focus sessions block", g.list.sel))}
-	case 1:
-		items = []fyne.CanvasObject{head("2 of 3 · How hard loosening is"),
+	case 2:
+		items = []fyne.CanvasObject{head("3 of 4 · How hard loosening is"),
 			text("Stopping a focus session early, pausing a block or weakening one can ask something first, so a moment's " +
 				"impulse passes. Wait counts down before you can confirm; Strict asks you to type random characters too. " +
 				"Blocking's Password only and Strict ask for a password."),
 			widget.NewForm(widget.NewFormItem("Timer", g.timer), widget.NewFormItem("Blocking", g.blocking)),
 			g.pwRow}
-	case 2:
+	case 3:
 		confirm = "Start a focus session"
-		items = []fyne.CanvasObject{head("3 of 3 · Start a focus session"),
+		items = []fyne.CanvasObject{head("4 of 4 · Start a focus session"),
 			text("START SESSION on Home starts a Pomodoro: focus, then a short break; Space starts it too. While you focus, " +
 				"the list you picked is blocked."),
 			text("Help is on every page: its ? button, or F1. Settings → Instructions has it all, with the keyboard shortcuts.")}
@@ -127,7 +145,15 @@ func (g *guide) showPassword() {
 	}
 }
 
-// saveLevels makes what steps 1 and 2 picked, and reports whether it is
+// saveYou saves the name and tone step 1 asked.
+func (g *guide) saveYou() {
+	st := g.u.svc.Settings()
+	st.UserName = strings.TrimSpace(g.name.Text)
+	st.NotifyTone = model.Tones[max(g.tone.SelectedIndex(), 0)]
+	showErr(g.u.w, g.u.svc.SaveSettings(st, ""))
+}
+
+// saveLevels makes what steps 2 and 3 picked, and reports whether it is
 // made. Lowering a restriction asks for its unlock first, as it does
 // anywhere: the guide goes on to the last step once it is given.
 func (g *guide) saveLevels() bool {
@@ -153,7 +179,7 @@ func (g *guide) saveLevels() bool {
 		return err
 	}, func() {
 		if made {
-			g.show(2)
+			g.show(3)
 		}
 	})
 	return false

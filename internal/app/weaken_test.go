@@ -110,10 +110,11 @@ func TestOnlyWeakeningEditsOfAnActiveBlockNeedThePassword(t *testing.T) {
 	}
 
 	// Turning off the focus session a block starts doesn't weaken anything
-	// when focus sessions don't block.
+	// when focus sessions don't block. (Making them block nothing, between
+	// sessions, takes the unlock.)
 	st := e.s.Settings()
 	st.FocusBlockListID = 0
-	if err := e.s.SaveSettings(st, ""); err != nil {
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActChange)); err != nil {
 		t.Fatal(err)
 	}
 	sc := mk(t)
@@ -271,8 +272,8 @@ func TestStrengtheningFocusBlockingNeedsNoPassword(t *testing.T) {
 	// The timer's focus blocking, changed in Settings while it blocks.
 	e.now = e.now.Add(3 * time.Hour)
 	st := e.s.Settings()
-	st.FocusAction = model.ActionMinimize
-	if err := e.s.SaveSettings(st, ""); err != nil {
+	st.FocusAction = model.ActionMinimize // weaker, between sessions: at once, with the unlock
+	if err := e.s.SaveSettings(st, e.unlockFor(t, ActChange)); err != nil {
 		t.Fatal(err)
 	}
 	e.s.FocusStart(0)
@@ -416,5 +417,96 @@ func TestStrictRefusalOffersLater(t *testing.T) {
 	err = e.s.CanQuit(e.unlockFor(t, ActQuit))
 	if !errors.As(err, &se) || se.Later != nil || se.Until.Hour() != 10 {
 		t.Fatalf("quit: %v", err)
+	}
+}
+
+// Between sessions, weakening what the timer blocks still takes the
+// unlock: a weaker action, a list with less, no blocking in breaks or
+// between sessions, or rules taken off the timer's list (or deleting it).
+// It is made at once, as nothing waits on it; blocking more needs nothing.
+func TestWeakeningTheTimersBlockBetweenSessions(t *testing.T) {
+	e := newEnv(t)
+	g := e.games(t)
+	more := superset(t, e, g)
+	other, err := e.s.SaveBlockList(model.BlockList{Name: "Social", Rules: []model.BlockRule{{Value: "discord.exe"}, {Value: "slack.exe"}}}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tune(t, e, func(st *model.Settings) {
+		st.FocusBlockListID, st.FocusAction, st.BlockDuringBreaks, st.BlockBetweenSessions = more.ID, model.ActionTerminate, true, true
+	})
+	// With no restriction on, nothing to unlock.
+	tune(t, e, func(st *model.Settings) { st.FocusAction = model.ActionMinimize })
+	tune(t, e, func(st *model.Settings) { st.FocusAction = model.ActionTerminate })
+	protect(t, e)
+	if e.s.focusBlocking() || !e.s.FrictionOn() {
+		t.Fatalf("between sessions, with the restriction on: blocking %v, friction %v", e.s.focusBlocking(), e.s.FrictionOn())
+	}
+	for name, edit := range map[string]func(*model.Settings){
+		"a weaker action":      func(st *model.Settings) { st.FocusAction = model.ActionMinimize },
+		"a list with less":     func(st *model.Settings) { st.FocusBlockListID = g.ID },
+		"no list":              func(st *model.Settings) { st.FocusBlockListID = 0 },
+		"not in breaks":        func(st *model.Settings) { st.BlockDuringBreaks = false },
+		"not between sessions": func(st *model.Settings) { st.BlockBetweenSessions = false },
+	} {
+		st := e.s.Settings()
+		edit(&st)
+		var need *NeedUnlock
+		if err := e.s.SaveSettings(st, ""); !errors.As(err, &need) || need.Action != ActChange {
+			t.Fatalf("%s with no unlock: %v", name, err)
+		}
+		if err := e.s.SaveSettings(st, e.unlockFor(t, ActChange)); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := e.s.Settings(); got.FocusAction != st.FocusAction || got.FocusBlockListID != st.FocusBlockListID ||
+			got.BlockDuringBreaks != st.BlockDuringBreaks || got.BlockBetweenSessions != st.BlockBetweenSessions || len(e.s.PendingChanges()) != 0 {
+			t.Fatalf("%s: not made at once: %+v", name, e.s.PendingChanges())
+		}
+		// Back, stronger: no unlock.
+		tune(t, e, func(st *model.Settings) {
+			st.FocusBlockListID, st.FocusAction, st.BlockDuringBreaks, st.BlockBetweenSessions = more.ID, model.ActionTerminate, true, true
+		})
+	}
+
+	// The timer's list: adding is free, taking off takes the unlock.
+	if s := e.s.ListStatus(more.ID); !s.Timer || !s.Unlock || s.Wait != 0 || s.Refused {
+		t.Fatalf("the timer's list: %+v", s)
+	}
+	if s := e.s.ListStatus(other.ID); s.Timer || s.Unlock {
+		t.Fatalf("another list: %+v", s)
+	}
+	l, _ := e.s.BlockList(more.ID)
+	l.Rules = append(l.Rules, model.BlockRule{Value: "steam.exe"})
+	if l, err = e.s.SaveBlockList(l, ""); err != nil {
+		t.Fatalf("adding a rule: %v", err)
+	}
+	fewer := l
+	fewer.Rules = fewer.Rules[1:]
+	var need *NeedUnlock
+	if _, err := e.s.SaveBlockList(fewer, ""); !errors.As(err, &need) {
+		t.Fatalf("taking a rule off with no unlock: %v", err)
+	}
+	if _, err := e.s.SaveBlockList(fewer, e.unlockFor(t, ActChange)); err != nil {
+		t.Fatalf("taking a rule off: %v", err)
+	}
+	if got, _ := e.s.BlockList(more.ID); len(got.Rules) != len(fewer.Rules) || len(e.s.PendingChanges()) != 0 {
+		t.Fatalf("not taken off at once: %d rules", len(got.Rules))
+	}
+	if err := e.s.DeleteBlockList(more.ID, ""); !errors.As(err, &need) {
+		t.Fatalf("deleting the timer's list with no unlock: %v", err)
+	}
+	// Another list is the user's to change between blocks.
+	other.Rules = other.Rules[:1]
+	if _, err := e.s.SaveBlockList(other, ""); err != nil {
+		t.Fatalf("another list: %v", err)
+	}
+	if err := e.s.DeleteBlockList(other.ID, ""); err != nil {
+		t.Fatalf("deleting another list: %v", err)
+	}
+	if err := e.s.DeleteBlockList(more.ID, e.unlockFor(t, ActChange)); err != nil {
+		t.Fatalf("deleting the timer's list: %v", err)
+	}
+	if e.s.Settings().FocusBlockListID != 0 {
+		t.Fatal("still pointing at the deleted list")
 	}
 }

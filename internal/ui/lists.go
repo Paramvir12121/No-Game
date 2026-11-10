@@ -156,7 +156,8 @@ func newListsPage(u *UI) *listsPage {
 	}
 	value.OnSubmitted = func(string) { addRule() }
 	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
-	pick := widget.NewButtonWithIcon("Pick a running app…", theme.SearchIcon(), p.pickRunning)
+	installed := widget.NewButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
+	pick := widget.NewButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
 	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
 	help := newShortHelp("Program name matches the .exe file name exactly (not part of it). Full path matches one install exactly; one with * or ? is added as a pattern. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs (anything in the Windows folder) are never blocked.", p.relayoutEditor).obj
 	p.mostBox = container.NewVBox()
@@ -164,7 +165,7 @@ func newListsPage(u *UI) *listsPage {
 	// once it holds some.
 	p.progAdd = widget.NewAccordion(widget.NewAccordionItem("Add programs", container.NewVBox(
 		container.NewBorder(nil, nil, container.NewGridWrap(fyne.NewSize(150, 36), kind), addBtn, value),
-		container.NewHBox(pick, browse),
+		container.NewHBox(installed, pick, browse),
 		caption("Quick add: tap again to take one off"),
 		p.quickGroup("Game launchers", quickLaunchers),
 		p.quickGroup("Distracting apps", quickApps),

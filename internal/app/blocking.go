@@ -118,19 +118,28 @@ func (s *Service) SaveBlockList(l model.BlockList, token string) (model.BlockLis
 
 // listWait says whether weakening list id waits, and how long: a list a
 // protected block uses waits CoolOffMin, after an unlock (refused while
-// that block is strict); one a strict block uses, StrictCoolOffMin.
+// that block is strict); one a strict block uses, StrictCoolOffMin. The
+// timer's list, between sessions, is weakened at once after an unlock.
 func (s *Service) listWait(id int64, token string) (time.Duration, bool, error) {
 	prot, strict := s.listProtection(id)
 	if prot && strict {
 		return 0, false, s.strictErr(func(src policy.Source) bool { return src.ListID == id && src.Strict })
 	}
 	if !prot && !s.listOfStrictSchedule(id) {
+		if s.timersList(id) {
+			return 0, false, s.proof(token, ActChange)
+		}
 		return 0, false, nil
 	}
 	if err := s.proof(token, ActChange); err != nil {
 		return 0, false, err
 	}
 	return s.coolOff(!prot), true, nil
+}
+
+// timersList reports whether list id is the one focus sessions block.
+func (s *Service) timersList(id int64) bool {
+	return id != 0 && s.Settings().FocusBlockListID == id
 }
 
 // ListStatus is what a block list is doing now, for its editor and the
@@ -147,6 +156,7 @@ type ListStatus struct {
 	Refused bool
 	Wait    time.Duration
 	Unlock  bool
+	Timer   bool // focus sessions block it
 }
 
 // SoonBlock is a schedule about to start.
@@ -184,11 +194,14 @@ func (s *Service) ListStatus(id int64) ListStatus {
 		}
 	}
 	prot, strict := s.listProtection(id)
+	st.Timer = s.timersList(id)
 	switch {
 	case prot && strict:
 		st.Refused = true
 	case prot || s.listOfStrictSchedule(id):
 		st.Wait, st.Unlock = s.coolOff(!prot), s.FrictionOn()
+	case st.Timer:
+		st.Unlock = s.FrictionOn()
 	}
 	return st
 }
@@ -268,6 +281,16 @@ func (s *Service) RunningApps() ([]string, error) {
 	}
 	sort.Strings(out)
 	return out, nil
+}
+
+// InstalledApps lists the programs installed on the computer (the Start
+// Menu's, and those Windows knows by name), by name, for the "pick from
+// installed apps" dialog. It reads the disk: call it off the UI's thread.
+func (s *Service) InstalledApps() ([]platform.InstalledApp, error) {
+	if l, ok := s.ctl.(platform.AppLister); ok {
+		return l.InstalledApps()
+	}
+	return platform.InstalledApps()
 }
 
 // MostUsedApps lists the apps used most in the foreground over the last

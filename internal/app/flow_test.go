@@ -74,11 +74,11 @@ func TestFlowSettingsChangeAtOnce(t *testing.T) {
 	})
 	e.s.FocusStart(0)
 	looser := e.s.Settings()
-	looser.FlowEarnEveryMin, looser.FlowMaxBreakMin = 1, looser.FlowMaxBreakMin+10
+	looser.FlowEarnEverySec, looser.FlowMaxBreakMin = 60, looser.FlowMaxBreakMin+10
 	if err := e.s.SaveSettings(looser, ""); err != nil {
 		t.Fatalf("easier breaks mid-session: %v", err)
 	}
-	if got := e.s.Settings(); got.FlowEarnEveryMin != 1 || got.FlowMaxBreakMin != looser.FlowMaxBreakMin || len(e.s.PendingChanges()) != 0 {
+	if got := e.s.Settings(); got.FlowEarnEverySec != 60 || got.FlowMaxBreakMin != looser.FlowMaxBreakMin || len(e.s.PendingChanges()) != 0 {
 		t.Fatalf("not at once: %+v", e.s.PendingChanges())
 	}
 	// Made with a change that needs an unlock: that one asks for it.

@@ -25,6 +25,7 @@ const (
 type entryLook struct {
 	text, pad, spacing float32            // 0: the theme's own
 	bg                 func() color.Color // nil: the theme's own
+	notes              bool               // a note's: the Notes font, and its size unless text is set
 }
 
 func (l entryLook) app() fyne.Theme { return fyne.CurrentApp().Settings().Theme() }
@@ -41,13 +42,23 @@ func (l entryLook) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color
 	return l.app().Color(n, v)
 }
 
-func (l entryLook) Font(s fyne.TextStyle) fyne.Resource     { return l.app().Font(s) }
+func (l entryLook) Font(s fyne.TextStyle) fyne.Resource {
+	if l.notes {
+		if f, ok := notesFont(s); ok {
+			return f
+		}
+	}
+	return l.app().Font(s)
+}
+
 func (l entryLook) Icon(n fyne.ThemeIconName) fyne.Resource { return l.app().Icon(n) }
 
 func (l entryLook) Size(n fyne.ThemeSizeName) float32 {
 	switch {
 	case n == theme.SizeNameText && l.text > 0:
 		return l.text
+	case n == theme.SizeNameText && l.notes:
+		return notesTextSize()
 	case n == theme.SizeNameInnerPadding && l.pad > 0:
 		return l.pad
 	case n == theme.SizeNameLineSpacing && l.spacing > 0:

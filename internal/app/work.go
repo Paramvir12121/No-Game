@@ -56,12 +56,36 @@ func (s *Service) FocusStop(reason, token string) error {
 	if err := s.guardFocus(token); err != nil {
 		return err
 	}
-	if s.flowBreakOfBlocking() {
+	if s.flowBreakOfBlocking() || s.breakBeforeBlocking() {
 		if err := s.proof(token, ActStopSession); err != nil {
 			return err
 		}
 	}
 	s.timer.Stop(reason)
+	return nil
+}
+
+// breakBeforeBlocking reports whether the timer is on a break after which
+// blocking carries on until the next session (BlockBetweenSessions):
+// stopping now would end that, as Done for now does.
+func (s *Service) breakBeforeBlocking() bool {
+	fs, st := s.timer.State(), s.Settings()
+	return fs.Active() && fs.Phase == model.PhaseShortBreak && st.BlockBetweenSessions && st.FocusBlockListID != 0
+}
+
+// FocusDoneForNow ends the wait after a break with no more focus for now.
+// While blocking carries on between sessions, ending that is ending a
+// blocking session: it needs the same unlock as stopping one.
+func (s *Service) FocusDoneForNow(token string) error {
+	if s.focusBlocking() {
+		if err := s.proof(token, ActStopSession); err != nil {
+			return err
+		}
+	}
+	s.timer.DoneForNow()
+	if s.enf != nil {
+		s.enf.Wake()
+	}
 	return nil
 }
 
