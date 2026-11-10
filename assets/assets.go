@@ -43,6 +43,30 @@ var (
 	MonoSemiBold        = fyne.NewStaticResource("JetBrainsMono-SemiBold.ttf", monoSemiBold)
 )
 
+// Fonts to choose (SIL Open Font License; see fonts/*-OFL.txt): Atkinson
+// Hyperlegible for the app or Notes, PT Serif for Notes.
+var (
+	//go:embed fonts/AtkinsonHyperlegible-Regular.ttf
+	atkinsonRegular []byte
+	//go:embed fonts/AtkinsonHyperlegible-Bold.ttf
+	atkinsonBold []byte
+	//go:embed fonts/AtkinsonHyperlegible-Italic.ttf
+	atkinsonItalic []byte
+	//go:embed fonts/AtkinsonHyperlegible-BoldItalic.ttf
+	atkinsonBoldItalic []byte
+	//go:embed fonts/PTSerif-Regular.ttf
+	serifRegular []byte
+	//go:embed fonts/PTSerif-Bold.ttf
+	serifBold []byte
+
+	AtkinsonRegular    = fyne.NewStaticResource("AtkinsonHyperlegible-Regular.ttf", atkinsonRegular)
+	AtkinsonBold       = fyne.NewStaticResource("AtkinsonHyperlegible-Bold.ttf", atkinsonBold)
+	AtkinsonItalic     = fyne.NewStaticResource("AtkinsonHyperlegible-Italic.ttf", atkinsonItalic)
+	AtkinsonBoldItalic = fyne.NewStaticResource("AtkinsonHyperlegible-BoldItalic.ttf", atkinsonBoldItalic)
+	SerifRegular       = fyne.NewStaticResource("PTSerif-Regular.ttf", serifRegular)
+	SerifBold          = fyne.NewStaticResource("PTSerif-Bold.ttf", serifBold)
+)
+
 // Sounds holds the ambient sound loops (sounds/NAME.ogg): public domain,
 // CC0 or CC BY (credited in Settings > Attributions); see sounds/CREDITS.md.
 //

@@ -62,7 +62,8 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 • New note opens a blank one, kept once you write in it. A note is saved a moment after you stop typing, and at once with Ctrl+S.
 • Pinned notes stay at the top of the list; search finds notes by title or text.
 • The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes 30 days, to restore or delete for good.
-• Home's note panel shows one note; its name opens a menu of the others.`},
+• Home's note panel shows one note; its name opens a menu of the others.
+• Settings → Appearance → Notes sets the notes' font (the app's, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and text size.`},
 
 	{"calendar", "Calendar", `One week at a time.
 

@@ -83,8 +83,8 @@ func newNotesPage(u *UI) *notesPage {
 
 	// The title a heading with no box; the text on a light page with room
 	// around it; both in a column no wider than reads well.
-	title := container.NewThemeOverride(p.title, entryLook{text: noteTitleText, bg: noBackground})
-	body := container.NewThemeOverride(p.body, entryLook{pad: notePad, spacing: noteLineSpacing, bg: tileFill})
+	title := container.NewThemeOverride(p.title, entryLook{text: noteTitleText, bg: noBackground, notes: true})
+	body := container.NewThemeOverride(p.body, entryLook{pad: notePad, spacing: noteLineSpacing, bg: tileFill, notes: true})
 	tools := container.NewHBox(container.NewCenter(p.status), p.pinBtn, p.delBtn, p.restore, p.forever)
 	top := container.NewBorder(nil, nil, nil, tools, title)
 	p.top = top

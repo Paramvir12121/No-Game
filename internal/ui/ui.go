@@ -523,7 +523,8 @@ func (u *UI) applyTheme() {
 	if u.accentSave.busy() { // a newer choice, shown already, is being saved
 		accent = u.accent
 	}
-	if accent != u.accent {
+	fonts := setFonts(st)
+	if accent != u.accent || fonts {
 		u.accent = accent
 		setAccent(accent)
 		u.a.Settings().SetTheme(appTheme{}) // every widget redraws

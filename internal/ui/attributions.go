@@ -63,6 +63,9 @@ var fontCredits = []string{
 	"**Inter** (body text): The Inter Project Authors, [github.com/rsms/inter](https://github.com/rsms/inter), " + licOFL,
 	"**JetBrains Mono** (headings and numbers): The JetBrains Mono Project Authors, " +
 		"[github.com/JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono), " + licOFL,
+	"**Atkinson Hyperlegible** (a font to choose): Braille Institute of America, Inc., " +
+		"[brailleinstitute.org/freefont](https://www.brailleinstitute.org/freefont), " + licOFL,
+	"**PT Serif** (a font for notes): ParaType Ltd., [paratype.com](https://www.paratype.com/public), " + licOFL,
 }
 
 var libraryCredits = []string{

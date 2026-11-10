@@ -35,7 +35,14 @@ type Settings struct {
 	// none) and their tone (ToneCalm, ToneEncouraging or ToneMinimal).
 	UserName   string `json:"user_name"`
 	NotifyTone string `json:"notify_tone"`
-	Sound      bool   `json:"sound"`
+
+	// Fonts: the app's text (FontInter, FontAtkinson or FontSystem), and
+	// the Notes' text ("" for the app's, FontAtkinson, FontSerif or
+	// FontMono) at NotesTextSize points.
+	Font          string `json:"font"`
+	NotesFont     string `json:"notes_font"`
+	NotesTextSize int    `json:"notes_text_size"`
+	Sound         bool   `json:"sound"`
 	// Volumes in percent: of everything, then of the timer's chimes, the
 	// music and the ambient sounds within it.
 	VolumeMaster int `json:"volume_master"`
@@ -235,6 +242,28 @@ const (
 // Tones are the tones, in the order they are offered.
 var Tones = []string{ToneCalm, ToneEncouraging, ToneMinimal}
 
+// Fonts (Settings: Font, NotesFont).
+const (
+	FontInter    = "inter"    // the app's own
+	FontAtkinson = "atkinson" // Atkinson Hyperlegible: letters told apart easily
+	FontSystem   = "system"   // Windows' own, Segoe UI
+	FontSerif    = "serif"    // PT Serif, for Notes
+	FontMono     = "mono"     // JetBrains Mono, for Notes
+)
+
+// AppFonts and NotesFonts are the fonts offered, in order ("" for Notes:
+// the app's).
+var (
+	AppFonts   = []string{FontInter, FontAtkinson, FontSystem}
+	NotesFonts = []string{"", FontAtkinson, FontSerif, FontMono}
+)
+
+// NotesTextSizes are the Notes' text sizes offered, in points; NotesTextStd
+// is the app's own text size.
+var NotesTextSizes = []int{12, 14, 16, 18}
+
+const NotesTextStd = 12
+
 // UserNameMax is the longest name the notifications use, in characters.
 const UserNameMax = 40
 
@@ -266,6 +295,8 @@ func DefaultSettings() Settings {
 		AutoStartFocus:       false,
 		BlockBetweenSessions: true,
 		NotifyTone:           ToneCalm,
+		Font:                 FontInter,
+		NotesTextSize:        NotesTextStd,
 		FocusAction:          ActionTerminate,
 		Sound:                true,
 		VolumeMaster:         50,
@@ -336,6 +367,15 @@ func (s *Settings) Sanitize() {
 	}
 	if !slices.Contains(Tones, s.NotifyTone) {
 		s.NotifyTone = ToneCalm
+	}
+	if !slices.Contains(AppFonts, s.Font) {
+		s.Font = FontInter
+	}
+	if !slices.Contains(NotesFonts, s.NotesFont) {
+		s.NotesFont = ""
+	}
+	if !slices.Contains(NotesTextSizes, s.NotesTextSize) {
+		s.NotesTextSize = NotesTextStd
 	}
 	d := DefaultSettings()
 	clamp := func(v *int, lo, hi, def int) {

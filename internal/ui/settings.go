@@ -79,6 +79,8 @@ type settingsPage struct {
 	followBg                           *widget.Check // the accent follows the background
 	clock12                            *widget.Check
 	clockSize                          *widget.Select
+	font, notesFont, notesSize         *widget.Select
+	fontKeys                           []string   // the app fonts p.font offers
 	scale                              *keySlider // Appearance: Scale
 	scaleLbl                           *widget.Label
 	apps                               *fyne.Container
@@ -356,6 +358,30 @@ func newSettingsPage(u *UI) *settingsPage {
 			}
 		}
 	})
+	var fontLabels []string
+	fontLabels, p.fontKeys = appFontLabels()
+	p.font = widget.NewSelect(fontLabels, func(string) {
+		if f := p.fontKeys[max(p.font.SelectedIndex(), 0)]; f != u.svc.Settings().Font {
+			p.saveAppearance(func(st *model.Settings) { st.Font = f })
+		}
+	})
+	var nfLabels, nsLabels []string
+	for _, f := range model.NotesFonts {
+		nfLabels = append(nfLabels, notesFontLabels[f])
+	}
+	for _, n := range model.NotesTextSizes {
+		nsLabels = append(nsLabels, notesSizeLabels[n])
+	}
+	p.notesFont = widget.NewSelect(nfLabels, func(string) {
+		if f := model.NotesFonts[max(p.notesFont.SelectedIndex(), 0)]; f != u.svc.Settings().NotesFont {
+			p.saveAppearance(func(st *model.Settings) { st.NotesFont = f })
+		}
+	})
+	p.notesSize = widget.NewSelect(nsLabels, func(string) {
+		if n := model.NotesTextSizes[max(p.notesSize.SelectedIndex(), 0)]; n != u.svc.Settings().NotesTextSize {
+			p.saveAppearance(func(st *model.Settings) { st.NotesTextSize = n })
+		}
+	})
 	p.followBg = widget.NewCheck("Match the background whenever it changes", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.AccentFollowsBackground = on })
 		if on && !p.loading {
@@ -381,6 +407,12 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.blur),
 		fi("Scale", container.NewBorder(nil, nil, nil, p.scaleLbl, p.scale)),
 		fi("", p.help(fmt.Sprintf("Makes everything bigger or smaller, as Windows' Scale does. %d%% is the standard size; below it, more fits in the window.", model.UIScaleStd))),
+		fi("Font", shortSelect(p.font)),
+		fi("Notes", container.NewHBox(container.NewGridWrap(fyne.NewSize(220, 36), p.notesFont),
+			container.NewGridWrap(fyne.NewSize(140, 36), p.notesSize))),
+		fi("", p.help("The font of the app's text; headings and the big numbers keep theirs. Atkinson Hyperlegible "+
+			"is made so that letters that look alike (I, l and 1; O and 0) are easy to tell apart. Notes, on the Notes page "+
+			"and on Home, can have a font and a text size of their own: PT Serif reads like a book.")),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
 	p.bgs.attach(appearanceForm)
@@ -529,6 +561,16 @@ func (p *settingsPage) refreshAppearance() {
 	p.clockSize.OnChanged = nil
 	p.clockSize.SetSelected(clockSizes[st.ClockSize])
 	p.clockSize.OnChanged = scb
+	for _, sel := range []struct {
+		s *widget.Select
+		i int
+	}{{p.font, max(slices.Index(p.fontKeys, st.Font), 0)}, {p.notesFont, max(slices.Index(model.NotesFonts, st.NotesFont), 0)},
+		{p.notesSize, max(slices.Index(model.NotesTextSizes, st.NotesTextSize), 0)}} {
+		cb := sel.s.OnChanged
+		sel.s.OnChanged = nil
+		sel.s.SetSelectedIndex(sel.i)
+		sel.s.OnChanged = cb
+	}
 }
 
 // refresh shows the saved settings, but on a tab with changes not saved

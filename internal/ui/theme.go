@@ -30,8 +30,9 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	return theme.DefaultTheme().Color(n, v)
 }
 
-// Font: Inter for body text; JetBrains Mono for headings and large
-// numbers, which are marked with headingStyle (the monospace style).
+// Font: the font chosen for body text (Inter at first, see fonts.go);
+// JetBrains Mono for headings and large numbers, which are marked with
+// headingStyle (the monospace style).
 func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 	switch {
 	case s.Symbol:
@@ -40,14 +41,8 @@ func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 		return assets.MonoBold
 	case s.Monospace:
 		return assets.MonoSemiBold
-	case s.Bold && s.Italic:
-		return assets.InterSemiBoldItalic
-	case s.Bold:
-		return assets.InterSemiBold
-	case s.Italic:
-		return assets.InterItalic
 	}
-	return assets.InterRegular
+	return bodyFont(s)
 }
 
 // headingStyle marks headings and large numbers (JetBrains Mono Bold).
