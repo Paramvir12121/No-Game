@@ -283,6 +283,16 @@ func (s *Service) RunningApps() ([]string, error) {
 	return out, nil
 }
 
+// InstalledApps lists the programs installed on the computer (the Start
+// Menu's, and those Windows knows by name), by name, for the "pick from
+// installed apps" dialog. It reads the disk: call it off the UI's thread.
+func (s *Service) InstalledApps() ([]platform.InstalledApp, error) {
+	if l, ok := s.ctl.(platform.AppLister); ok {
+		return l.InstalledApps()
+	}
+	return platform.InstalledApps()
+}
+
 // MostUsedApps lists the apps used most in the foreground over the last
 // days days (from activity tracking), busiest first, leaving out system
 // processes and No-Game itself.

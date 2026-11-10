@@ -74,7 +74,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 
 	{"lists", "Block lists", `A block list is a group of programs and websites. Schedule blocks, focus sessions and Focus now each pick one.
 
-• Programs: add a program by name (steam.exe), by full path, or with a pattern (*launcher*.exe, or C:\Games\* for a folder). Pick a running app, browse for one, or use the quick-add buttons. Windows' own programs are never blocked.
+• Programs: add a program by name (steam.exe), by full path, or with a pattern (*launcher*.exe, or C:\Games\* for a folder). Installed apps… lists the programs in the Start Menu to tick several at once; Running apps… lists the ones running; or browse for one, or use the quick-add buttons. Windows' own programs are never blocked.
 • Websites: type a site or paste a link; youtube.com also covers www.youtube.com and m.youtube.com. They are blocked in every browser that follows Windows' proxy setting, with no extension.
 • Press Save. Adding applies at once; taking items off a list a block is using may need an unlock and wait, and isn't possible while a strict block uses it (it can be made once that block ends).
 • Focus now… blocks a list for a while; Pause blocking… pauses what is blocking now, within the day's pauses.

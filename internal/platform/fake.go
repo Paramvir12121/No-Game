@@ -2,6 +2,7 @@ package platform
 
 import (
 	"errors"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -31,6 +32,7 @@ type Fake struct {
 	FullChecks int        // FullScreen calls
 	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
+	Apps       []InstalledApp // what InstalledApps returns
 	// Hang, when set, makes Minimize wait for it to close, like a call into
 	// a program that is "Not responding".
 	Hang chan struct{}
@@ -208,6 +210,13 @@ func (f *Fake) SetActivity(pad, full bool) {
 }
 
 func (f *Fake) Beep() {}
+
+// InstalledApps returns Apps.
+func (f *Fake) InstalledApps() ([]InstalledApp, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Apps), nil
+}
 
 // ForegroundTab returns Tab.
 func (f *Fake) ForegroundTab(uint32, string) BrowserTab {
