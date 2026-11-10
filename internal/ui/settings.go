@@ -38,6 +38,9 @@ type settingsPage struct {
 	flowKeep, flowAway           *keyEntry
 	schedTimer                   *widget.Select
 	autoBreaks, autoFocus, sound *widget.Check
+	userName                     *keyEntry
+	tone                         *widget.Select
+	toneExample                  *widget.Label
 	topTask, nextTask            *widget.Check // the timer's task (FocusTakesTopTask, NextTaskOnDone)
 	musicTimer                   *widget.Check
 	musicWhen                    *widget.Select
@@ -145,6 +148,13 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
 	p.autoFocus = widget.NewCheck("Start the next focus session on its own, a minute after a break ends", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
+	p.userName = newEntry()
+	p.userName.SetPlaceHolder("Optional")
+	p.toneExample = widget.NewLabel("")
+	p.toneExample.Wrapping = fyne.TextWrapWord
+	p.toneExample.Importance = widget.LowImportance
+	p.tone = widget.NewSelect(toneLabels(), func(string) { p.showToneExample() })
+	p.userName.OnChanged = func(string) { p.showToneExample() }
 	p.topTask = widget.NewCheck("Focus started with no task works on the top task", nil)
 	p.nextTask = widget.NewCheck("When the current task is ticked off, move on to the next one", nil)
 	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
@@ -250,6 +260,13 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", mk(p.between, "block_between_sessions")),
 		fi("", p.help("After a break, what the focus session blocked stays blocked until the next one starts, or until Done for now "+
 			"(which asks for the unlock stopping a session does). Not after the long break: it ends a set."))))
+	notify := settingsCard("Notifications", form(
+		fi("Your name", container.NewHBox(container.NewGridWrap(fyne.NewSize(250, 36), mk(p.userName, "user_name")))),
+		fi("Tone", shortSelect(mk(p.tone, "notify_tone"))),
+		fi("", p.toneExample),
+		fi("", p.help("The timer's notifications use your name (if you give one), name the task you worked on and mark "+
+			"the day: the first session, the daily goal reached, the streak kept and a new best streak. Calm is quiet, "+
+			"Encouraging cheers you on, Minimal gives just the facts."))))
 	goals := settingsCard("Goals", form(fi("Daily focus goal", unit(p.goal, "daily_goal_min", "minutes")),
 		fi("Streak day needs", unit(p.streak, "streak_min_min", "minutes of focus"))))
 	pwHelp := p.help("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
@@ -389,7 +406,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
-	timers := container.NewVBox(p.timerStrip.obj, pomodoro, flow, current, goals)
+	timers := container.NewVBox(p.timerStrip.obj, pomodoro, flow, current, goals, notify)
 	blocking = container.NewVBox(p.restrict.obj, focusBlock, protection, sys)
 	relayout := func(tab int, c *fyne.Container) func() {
 		return func() {
@@ -590,6 +607,8 @@ func (p *settingsPage) fillTimers(st model.Settings) {
 	set(p.flowKeep, st.FlowKeepHours)
 	set(p.flowAway, st.FlowAwayMin)
 	p.schedTimer.SetSelected(timerTabs[map[bool]int{false: 0, true: 1}[st.ScheduleTimer == model.TimerFlow]])
+	p.userName.SetText(st.UserName)
+	p.tone.SetSelectedIndex(max(slices.Index(model.Tones, st.NotifyTone), 0))
 	p.autoBreaks.SetChecked(st.AutoStartBreaks)
 	p.autoFocus.SetChecked(st.AutoStartFocus)
 	p.topTask.SetChecked(st.FocusTakesTopTask)
@@ -688,6 +707,10 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FlowLongAfterMin = atoi(p.flowLongAfter.Text, st.FlowLongAfterMin)
 	st.FlowKeepHours = atoi(p.flowKeep.Text, st.FlowKeepHours)
 	st.FlowAwayMin = atoi(p.flowAway.Text, st.FlowAwayMin)
+	st.UserName = strings.TrimSpace(p.userName.Text)
+	if i := p.tone.SelectedIndex(); i >= 0 {
+		st.NotifyTone = model.Tones[i]
+	}
 	st.ScheduleTimer = model.TimerPomodoro
 	if p.schedTimer.Selected == timerTabs[1] {
 		st.ScheduleTimer = model.TimerFlow
@@ -743,7 +766,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 // watchForChanges makes every field that waits for Save settings check
 // whether the form now differs from what is saved.
 func (p *settingsPage) watchForChanges() {
-	fields := []*widget.Entry{&p.password.Entry}
+	fields := []*widget.Entry{&p.password.Entry, &p.userName.Entry}
 	for _, e := range []*keyEntry{p.focus, p.short, p.long, p.every, p.flowMaxFocus, p.flowMaxBreak, p.flowEarn,
 		p.flowMinFocus, p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway, p.goal, p.streak, p.maxOv, p.budget,
 		p.poll, p.waitSec, p.lead, p.coolOff, p.strictCoolOff, p.challengeLen, p.challengeMax, p.words} {
@@ -778,7 +801,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkDirty()
 		}
 	}
-	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.videoWhen, p.schedTimer} {
+	for _, sel := range []*widget.Select{p.focusList.sel, p.focusAction, p.musicWhen, p.videoWhen, p.schedTimer, p.tone} {
 		sel := sel
 		prev := sel.OnChanged
 		sel.OnChanged = func(v string) {
@@ -1248,4 +1271,18 @@ func pendingWhen(due, now time.Time) string {
 		return "at " + due.Format("15:04")
 	}
 	return due.Format("Mon 2 Jan, 15:04")
+}
+
+// toneLabels name the notifications' tones, as model.Tones orders them.
+func toneLabels() []string { return []string{"Calm", "Encouraging", "Minimal"} }
+
+// showToneExample shows what a notification looks like in the tone and
+// with the name on the form.
+func (p *settingsPage) showToneExample() {
+	if p.tone == nil || p.toneExample == nil {
+		return
+	}
+	tone := model.Tones[max(p.tone.SelectedIndex(), 0)]
+	title, body := app.NotifyExample(tone, p.userName.Text)
+	p.toneExample.SetText("For example: " + title + " · " + body)
 }

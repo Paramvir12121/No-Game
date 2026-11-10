@@ -677,12 +677,10 @@ func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 		// The UI plays the sound cues (see Beep).
 		if tr.Completed {
 			switch {
-			case tr.From == model.PhaseFocus && st.Phase.IsBreak():
-				s.notifier.Notify("Focus session done", fmt.Sprintf("%s: %s.", st.Phase.Label(), st.EndsAt.Sub(st.StartedAt).Round(time.Minute)))
 			case tr.From == model.PhaseFocus:
-				s.notifier.Notify("Focus session done", "Time for a "+st.Next.Label()+".")
+				s.notifyFocusDone(st, st.Phase.IsBreak())
 			case tr.From.IsBreak():
-				s.notifier.Notify("Break over", s.breakOverText(st))
+				s.notifyBreakOver(st)
 			}
 		}
 		if s.enf != nil {

@@ -134,7 +134,7 @@ func TestBreakOverSaysWhatComingBackEarns(t *testing.T) {
 	e.n.mu.Lock()
 	last := e.n.got[len(e.n.got)-1]
 	e.n.mu.Unlock()
-	if last != "Break over: "+want[0]+"\n"+want[1] {
+	if last != "Break over: "+want[0]+"\n"+want[1]+"\nNext: “Essay draft”." {
 		t.Fatalf("notification %q", last)
 	}
 }

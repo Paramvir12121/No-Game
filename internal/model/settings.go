@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"nogame/internal/colors"
@@ -29,7 +30,12 @@ type Settings struct {
 	// set), focus blocking carries on until the next focus session starts
 	// or the user chooses Done for now.
 	BlockBetweenSessions bool `json:"block_between_sessions"`
-	Sound                bool `json:"sound"`
+
+	// The timer's notifications: the name they call the user by ("" for
+	// none) and their tone (ToneCalm, ToneEncouraging or ToneMinimal).
+	UserName   string `json:"user_name"`
+	NotifyTone string `json:"notify_tone"`
+	Sound      bool   `json:"sound"`
 	// Volumes in percent: of everything, then of the timer's chimes, the
 	// music and the ambient sounds within it.
 	VolumeMaster int `json:"volume_master"`
@@ -219,6 +225,19 @@ const (
 	ClockLarge  = 130
 )
 
+// The tones of the timer's notifications (Settings: NotifyTone).
+const (
+	ToneCalm        = "calm"
+	ToneEncouraging = "encouraging"
+	ToneMinimal     = "minimal"
+)
+
+// Tones are the tones, in the order they are offered.
+var Tones = []string{ToneCalm, ToneEncouraging, ToneMinimal}
+
+// UserNameMax is the longest name the notifications use, in characters.
+const UserNameMax = 40
+
 // The Flow earn rate's range (FlowEarnEverySec): 1 min of break per 1 to
 // 60 min of focus, in half minutes.
 const (
@@ -246,6 +265,7 @@ func DefaultSettings() Settings {
 		AutoStartBreaks:      true,
 		AutoStartFocus:       false,
 		BlockBetweenSessions: true,
+		NotifyTone:           ToneCalm,
 		FocusAction:          ActionTerminate,
 		Sound:                true,
 		VolumeMaster:         50,
@@ -310,6 +330,13 @@ func DefaultSettings() Settings {
 
 // Sanitize clamps values into usable ranges.
 func (s *Settings) Sanitize() {
+	s.UserName = strings.Join(strings.Fields(s.UserName), " ")
+	if r := []rune(s.UserName); len(r) > UserNameMax {
+		s.UserName = string(r[:UserNameMax])
+	}
+	if !slices.Contains(Tones, s.NotifyTone) {
+		s.NotifyTone = ToneCalm
+	}
 	d := DefaultSettings()
 	clamp := func(v *int, lo, hi, def int) {
 		if *v < lo || *v > hi {

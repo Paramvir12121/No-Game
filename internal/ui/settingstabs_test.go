@@ -10,6 +10,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
+	"nogame/internal/model"
 	"nogame/internal/sound"
 )
 
@@ -257,5 +258,32 @@ func TestCurrentTaskSettings(t *testing.T) {
 	p.save()
 	if st := u.svc.Settings(); st.FocusTakesTopTask || st.NextTaskOnDone || len(p.changed()) != 0 {
 		t.Fatalf("saved: %v %v, changed %v", st.FocusTakesTopTask, st.NextTaskOnDone, p.changed())
+	}
+}
+
+// Settings → Timers → Notifications: the name and tone, with an example
+// that follows them as they are typed and chosen, saved with the tab.
+func TestNotificationSettings(t *testing.T) {
+	u := newTestUI(t)
+	p := u.settings
+	p.reload()
+	if p.userName.Text != "" || p.tone.Selected != "Calm" || !strings.Contains(p.toneExample.Text, "Well done ·") {
+		t.Fatalf("at first: %q %q %q", p.userName.Text, p.tone.Selected, p.toneExample.Text)
+	}
+	p.userName.SetText("Sam ")
+	p.tone.SetSelected("Encouraging")
+	if !strings.Contains(p.toneExample.Text, "Sam") || !strings.Contains(p.toneExample.Text, "Essay draft") {
+		t.Fatalf("example %q", p.toneExample.Text)
+	}
+	if ch := strings.Join(p.changed(), ","); ch != "user_name,notify_tone" || !p.unsaved() {
+		t.Fatalf("changed %q", ch)
+	}
+	p.save()
+	if st := u.svc.Settings(); st.UserName != "Sam" || st.NotifyTone != model.ToneEncouraging {
+		t.Fatalf("saved %q %q", st.UserName, st.NotifyTone)
+	}
+	p.reload()
+	if len(p.changed()) != 0 || p.unsaved() {
+		t.Fatalf("after saving: %v", p.changed())
 	}
 }

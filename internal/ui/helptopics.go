@@ -13,7 +13,7 @@ var helpTopics = []helpTopic{
 • Choose how hard loosening is: the timer restriction at the top of Settings → Timers, and the blocking restriction at the top of Settings → Blocking.
 • Start a focus session: START SESSION on Home, or Space.
 
-The getting-started guide walks through these three: it opens by itself the first time, and again from Settings → Instructions.
+The getting-started guide walks through these three, after asking the name and tone the notifications use: it opens by itself the first time, and again from Settings → Instructions.
 
 Should the window stop changing (it can after the computer wakes from sleep, with some graphics drivers), Restart No-Game in the tray menu starts it afresh: the timer and blocking carry on.`},
 
@@ -36,9 +36,10 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 • A focus session blocks the list chosen in Settings → Blocking → Focus blocking. Stopping or skipping one asks the timer restriction, or, for a session that blocks apps, whichever of the timer and blocking restrictions asks more.
 • When a break ends, the timer waits for you: it counts the time since, says what the next session earns (your goal, your streak, the next task), and offers Start now or Done for now. After a short break, what the focus session blocked stays blocked until the next session starts or you choose Done for now (Settings → Blocking → Focus blocking); Done for now then asks for the same unlock as stopping a session. The line under the clock turns ember after 5 minutes, and the scene cools.
 • Settings → Timers can start the next focus session on its own, a minute after a break ends.
-• Sound cues tell the start and end of each step; Settings → Timers → Pomodoro turns them on or off and plays them.`},
+• Sound cues tell the start and end of each step; Settings → Timers → Pomodoro turns them on or off and plays them.
+• A notification tells when a session or a break ends, naming the task, and marks the day: the first session, the daily goal reached, the streak kept, a new best streak. Settings → Timers → Notifications sets the name it calls you by and its tone: Calm, Encouraging or Minimal.`},
 
-	{"flow", "The Flow timer", `Flow is for long, open-ended work: focus counts up from zero and earns break time as it goes, 1 minute per 5 minutes of focus unless you change it.
+	{"flow", "The Flow timer", `Flow is for long, open-ended work: focus counts up from zero and earns break time as it goes, 1 minute per 5 minutes of focus unless you change it (in half minutes too: 1 per 3½).
 
 • A break can be taken once a session has run 10 minutes, and lasts as long as the break time saved up (at most 20 minutes). Ending a break early keeps the rest for the next one.
 • Break time not taken is lost 12 hours after the session that earned it.

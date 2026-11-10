@@ -125,6 +125,9 @@ func (p *settingsPage) showChanges() {
 				sec, ok := halfMinSec(f.Text)
 				changed = !ok || strconv.Itoa(sec) != string(saved[m.key])
 			}
+			if raw := saved[m.key]; len(raw) > 0 && raw[0] == '"' { // text: as the form would save it
+				changed = string(form[m.key]) != string(raw)
+			}
 		case *noPasteEntry:
 			changed = f.Text != ""
 		default:
