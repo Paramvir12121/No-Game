@@ -216,6 +216,10 @@ func catchAll(pat string) bool {
 	return n > 1
 }
 
+// BetweenSessions is the title of the focus block that carries on after a
+// break, until the next focus session starts.
+const BetweenSessions = "Between sessions"
+
 // FocusInput describes the Pomodoro timer for the resolver.
 type FocusInput struct {
 	Phase             model.Phase
@@ -225,6 +229,10 @@ type FocusInput struct {
 	ListID            int64
 	Action            model.Action
 	BlockDuringBreaks bool
+	// Between: the timer waits after a break and blocking carries on
+	// meanwhile, until WaitUntil at the latest (see focus.Wait).
+	Between   bool
+	WaitUntil time.Time
 }
 
 // ManualInput is a "focus now for N minutes" block.
@@ -284,6 +292,10 @@ func Resolve(in Input) Policy {
 	}
 	if f.Running {
 		setNext(f.EndsAt)
+	}
+	if f.Between && !f.Active && f.ListID != 0 && f.WaitUntil.After(in.Now) {
+		sources = append(sources, Source{Kind: model.SourceFocus, Title: BetweenSessions, Until: f.WaitUntil, ListID: f.ListID, Action: f.Action})
+		setNext(f.WaitUntil)
 	}
 
 	if m := in.Manual; m != nil && m.Until.After(in.Now) && m.ListID != 0 {

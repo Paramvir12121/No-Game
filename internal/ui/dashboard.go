@@ -57,10 +57,17 @@ type dashPage struct {
 	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
 	startBtn  *widget.Button
-	pauseBtn  *widget.Button
-	skipBtn   *widget.Button
-	flow      flowParts         // the Flow timer's side (flowpanel.go)
-	lift      *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
+	// After a break: Start now and Done for now, and what coming back
+	// earns (the service's pitch, asked again now and then: it reads the
+	// day's numbers).
+	waitCtl  *fyne.Container
+	pitch    []string
+	pitchFor time.Time // the wait's break end it was asked for
+	pitchAt  time.Time
+	pauseBtn *widget.Button
+	skipBtn  *widget.Button
+	flow     flowParts         // the Flow timer's side (flowpanel.go)
+	lift     *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
 
 	// Task panel (checklist.go)
 	items    []app.ChecklistItem // shown, in order
@@ -518,6 +525,10 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.stepLbl.Alignment = fyne.TextAlignCenter
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
+	startNow := widget.NewButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
+	startNow.Importance = widget.HighImportance
+	p.waitCtl = container.NewGridWithColumns(2, startNow, widget.NewButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
+	p.waitCtl.Hide()
 
 	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
 	// (with the current step filling up) and the controls. Each area keeps
@@ -525,7 +536,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	// When the panel is made taller, the top area takes the extra room and
 	// keeps its content centred.
 	top := container.New(topFill{gap: 3}, container.NewCenter(p.flow.tabs), container.New(maxStack{}, p.idleView, p.runView))
-	bottom := container.New(maxStack{}, p.startBtn, p.controls, p.flow.focusCtl, p.flow.breakCtl)
+	bottom := container.New(maxStack{}, p.startBtn, p.waitCtl, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
 	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
@@ -1172,7 +1183,11 @@ func (p *dashPage) refreshBlocking() {
 		if src.Strict {
 			about += " · strict"
 		}
-		rows = append(rows, blockRow(iconLock, listName(src)+" · until "+hhmm(src.Until, h12), true, about))
+		until := " · until " + hhmm(src.Until, h12)
+		if src.Kind == model.SourceFocus && src.Title == policy.BetweenSessions {
+			until = " · until the next session"
+		}
+		rows = append(rows, blockRow(iconLock, listName(src)+until, true, about))
 	}
 	for _, src := range pol.Overridden {
 		rows = append(rows, blockRow(theme.MediaPauseIcon(), listName(src)+" · paused", false, src.Title))
@@ -1237,8 +1252,11 @@ func (p *dashPage) tick(now time.Time) {
 	// are the timer panel's, so they show once.
 	p.faceLine = ""
 	var faceInk color.Color
-	if fs.Active() {
+	switch {
+	case fs.Active():
 		p.faceLine, faceInk = p.sessionLine(fs, now, at, st.Clock12h)
+	case fs.Wait.On():
+		p.faceLine, faceInk = p.waitLine(fs, at)
 	}
 	textW := p.clockWidth() - clockPad
 	setShadowText(p.dateFg, p.dateSh, fitText(now.Format(clockDate), p.dateFg.TextSize, false, textW))
@@ -1292,6 +1310,8 @@ func (p *dashPage) tick(now time.Time) {
 	// cool on a break).
 	m := moodIdle
 	switch {
+	case fs.Wait.On() && fs.Wait.RestartAt.IsZero() && !fs.Active():
+		m = moodDrift // waiting after a break, with nothing to start it
 	case !fs.Running():
 	case fs.Phase.IsBreak():
 		m = moodBreak
@@ -1299,7 +1319,10 @@ func (p *dashPage) tick(now time.Time) {
 		m = moodFocus
 	}
 	p.u.bg.setMood(m, svc.ReduceMotion())
-	if fs.Active() {
+	if !fs.Active() && fs.Wait.On() {
+		p.showWait(fs, at)
+	} else if fs.Active() {
+		p.waitCtl.Hide()
 		p.idleView.Hide()
 		p.runView.Show()
 		label := strings.ToUpper(fs.Phase.Label())
@@ -1357,6 +1380,7 @@ func (p *dashPage) tick(now time.Time) {
 		p.startBtn.Hide()
 		p.controls.Show()
 	} else {
+		p.waitCtl.Hide()
 		p.runView.Hide()
 		p.idleView.Show()
 		p.controls.Hide()

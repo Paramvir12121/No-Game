@@ -49,6 +49,7 @@ type settingsPage struct {
 	focusList                    *listPicker
 	focusAction                  *widget.Select
 	breaks                       *widget.Check
+	between                      *widget.Check // block between sessions
 	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
 	removePw                     *widget.Button
@@ -142,7 +143,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.schedTimer = widget.NewSelect(timerTabs, nil)
 	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
-	p.autoFocus = widget.NewCheck("Start the next focus session automatically", nil)
+	p.autoFocus = widget.NewCheck("Start the next focus session on its own, a minute after a break ends", nil)
 	p.sound = widget.NewCheck("Sound cues for the timer", nil)
 	p.topTask = widget.NewCheck("Focus started with no task works on the top task", nil)
 	p.nextTask = widget.NewCheck("When the current task is ticked off, move on to the next one", nil)
@@ -156,6 +157,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
+	p.between = widget.NewCheck("Keep blocking after a break until the next session starts", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
 	p.removePw = widget.NewButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
@@ -244,7 +246,10 @@ func newSettingsPage(u *UI) *settingsPage {
 	current := settingsCard("Current task", form(fi("", mk(p.topTask, "focus_takes_top_task")),
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
-		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks"))))
+		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks")),
+		fi("", mk(p.between, "block_between_sessions")),
+		fi("", p.help("After a break, what the focus session blocked stays blocked until the next one starts, or until Done for now "+
+			"(which asks for the unlock stopping a session does). Not after the long break: it ends a set."))))
 	goals := settingsCard("Goals", form(fi("Daily focus goal", unit(p.goal, "daily_goal_min", "minutes")),
 		fi("Streak day needs", unit(p.streak, "streak_min_min", "minutes of focus"))))
 	pwHelp := p.help("The password is stored as plain text on this computer. It adds friction, it isn't security. " +
@@ -606,6 +611,7 @@ func (p *settingsPage) fillBlocking(st model.Settings) {
 	p.focusList.load(p.u.svc.BlockLists(), st.FocusBlockListID)
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
+	p.between.SetChecked(st.BlockBetweenSessions)
 	p.password.SetText("")
 	if st.Password != "" {
 		p.password.SetPlaceHolder("Set: type a new one to change it")
@@ -701,6 +707,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusBlockListID = p.focusList.selected()
 	st.FocusAction = actionFromLabel(p.focusAction.Selected)
 	st.BlockDuringBreaks = p.breaks.Checked
+	st.BlockBetweenSessions = p.between.Checked
 	st.DailyGoalMin = atoi(p.goal.Text, st.DailyGoalMin)
 	st.StreakMinMin = atoi(p.streak.Text, st.StreakMinMin)
 	if p.password.Text != "" { // empty keeps it
@@ -758,7 +765,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkNumber(f)
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.requirePw, p.allowOv,
+	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged

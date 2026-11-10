@@ -128,6 +128,7 @@ const (
 	moodIdle mood = iota
 	moodFocus
 	moodBreak
+	moodDrift // waiting after a break: cool and a little dimmer
 )
 
 // light is what mood lays over the scene.
@@ -137,6 +138,8 @@ func (m mood) light() color.NRGBA {
 		return color.NRGBA{R: 0x3a, G: 0x20, B: 0x04, A: 0x3c} // warmer, a little darker
 	case moodBreak:
 		return color.NRGBA{R: 0x06, G: 0x2c, B: 0x30, A: 0x30} // cooler
+	case moodDrift:
+		return color.NRGBA{R: 0x0a, G: 0x12, B: 0x24, A: 0x48} // cool and dim: the lamp off
 	}
 	return color.NRGBA{R: 0x3a, G: 0x20, B: 0x04} // none (the focus light, faded out)
 }

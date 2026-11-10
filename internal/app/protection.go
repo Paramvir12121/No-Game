@@ -247,7 +247,7 @@ func (s *Service) restrictionFor(a Action) restriction {
 		return b
 	}
 	t := timerRestriction(st)
-	if a == ActStopSession && (s.focusBlocking() || s.flowBreakOfBlocking()) && (!s.inFocus() || !t.stronger(b)) {
+	if a == ActStopSession && (s.focusBlocking() || s.flowBreakOfBlocking() || s.breakBeforeBlocking()) && (!s.inFocus() || !t.stronger(b)) {
 		return b
 	}
 	return t
@@ -884,7 +884,7 @@ func (s *Service) heldByStrict(p model.PendingChange) bool {
 // change to them asked for before waits on until it's over.
 var heldSettings = map[string]bool{
 	"autostart": true, "watchdog": true, "poll_seconds": true,
-	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true,
+	"focus_block_list_id": true, "focus_action": true, "block_during_breaks": true, "block_between_sessions": true,
 	"protection_level": true, "wait_sec": true, "challenge_len": true, "challenge_max_len": true,
 	"require_reason": true, "reason_min_words": true, "protect_lead_min": true, "cool_off_min": true,
 	"strict_cool_off_min": true, "limits_next_day": true, "clock_guard": true,

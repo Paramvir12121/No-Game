@@ -33,6 +33,8 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 • The row of icons is the set: a tomato for each focus session, a clock for each short break, a star for the long break. The outlined one is the one running or next, named under the row.
 • START SESSION (or Space) starts the next step; Pause, Skip, Stop and +5 change a running one.
 • A focus session blocks the list chosen in Settings → Blocking → Focus blocking. Stopping or skipping one asks the timer restriction, or, for a session that blocks apps, whichever of the timer and blocking restrictions asks more.
+• When a break ends, the timer waits for you: it counts the time since, says what the next session earns (your goal, your streak, the next task), and offers Start now or Done for now. After a short break, what the focus session blocked stays blocked until the next session starts or you choose Done for now (Settings → Blocking → Focus blocking); Done for now then asks for the same unlock as stopping a session. The line under the clock turns ember after 5 minutes, and the scene cools.
+• Settings → Timers can start the next focus session on its own, a minute after a break ends.
 • Sound cues tell the start and end of each step; Settings → Timers → Pomodoro turns them on or off and plays them.`},
 
 	{"flow", "The Flow timer", `Flow is for long, open-ended work: focus counts up from zero and earns break time as it goes, 1 minute per 5 minutes of focus unless you change it.
@@ -80,6 +82,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 • Tiles: focus time, daily average, productive time (apps and websites marked productive), Pomodoros, completed sessions, tasks done and times blocked.
 • Charts: focus per day against your goal, the last 12 months, when you focus, computer time by category, tasks done and missed, time by task, the apps and sites used most, why sessions were stopped, and what was blocked.
 • The manual timer records work that doesn't fit a Pomodoro; Add time… records time afterwards; Today's log lists it.
+• Coming back from breaks: how long it took to start focus again after each break, on average and day by day, and each break with how its wait ended (back, started on its own, Done for now, or not back within 2 hours).
 • Unlocks lists each time the timer or blocking was loosened, and why.
 • The daily table and CSV export are at the end.`},
 

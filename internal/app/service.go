@@ -438,7 +438,8 @@ func (s *Service) resolve(now time.Time) policy.Policy {
 		ends = now.Add(fs.Remaining(now))
 	}
 	in.Focus = policy.FocusInput{Phase: fs.Phase, Running: fs.Running(), Active: fs.Active(), EndsAt: ends,
-		ListID: st.FocusBlockListID, Action: st.FocusAction, BlockDuringBreaks: st.BlockDuringBreaks}
+		ListID: st.FocusBlockListID, Action: st.FocusAction, BlockDuringBreaks: st.BlockDuringBreaks,
+		Between: blocksBetween(fs, st), WaitUntil: fs.Wait.Until()}
 	return policy.Resolve(in)
 }
 
@@ -681,7 +682,7 @@ func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 			case tr.From == model.PhaseFocus:
 				s.notifier.Notify("Focus session done", "Time for a "+st.Next.Label()+".")
 			case tr.From.IsBreak():
-				s.notifier.Notify("Break over", "Ready for the next focus session?")
+				s.notifier.Notify("Break over", s.breakOverText(st))
 			}
 		}
 		if s.enf != nil {
@@ -846,6 +847,9 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 		}
 		if old.BlockDuringBreaks && !st.BlockDuringBreaks {
 			add("block_during_breaks", "Don't block during breaks", cool, ActChange)
+		}
+		if old.BlockBetweenSessions && !st.BlockBetweenSessions {
+			add("block_between_sessions", "Don't block between sessions", cool, ActChange)
 		}
 		if len(loose) > n && s.Policy().Strict() {
 			return s.strictErr(anyStrict)

@@ -13,6 +13,7 @@ type memStore struct {
 	saved    State
 	nextID   int64
 	beats    int
+	returns  []model.BreakReturn
 }
 
 func newMem() *memStore { return &memStore{sessions: map[int64]model.FocusSession{}} }
@@ -35,6 +36,10 @@ func (m *memStore) StartTimeEntry(e model.TimeEntry) (model.TimeEntry, error) {
 	return e, nil
 }
 func (m *memStore) SaveFocusState(s State) error { m.saved = s; return nil }
+func (m *memStore) RecordBreakReturn(r model.BreakReturn) error {
+	m.returns = append(m.returns, r)
+	return nil
+}
 
 // clock is the test's clock. add moves it on as the service does, ticking
 // the timer (if set) every 30 s on the way; jump moves it on at once, as

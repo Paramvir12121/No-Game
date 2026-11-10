@@ -73,6 +73,8 @@ type State struct {
 	Mode Mode `json:"mode,omitempty"`
 	// Bank is Flow's saved-up break time. It is kept whatever the mode.
 	Bank Bank `json:"bank,omitzero"`
+	// Wait is the wait after a break, while idle (wait.go).
+	Wait Wait `json:"wait,omitzero"`
 }
 
 // Running reports whether a phase is counting down.
@@ -121,6 +123,7 @@ type Store interface {
 	HeartbeatFocusSession(id int64, at time.Time, taskID int64) error
 	StartTimeEntry(model.TimeEntry) (model.TimeEntry, error)
 	SaveFocusState(State) error
+	RecordBreakReturn(model.BreakReturn) error
 }
 
 // HeartbeatEvery is how often a running phase is marked alive.
@@ -229,6 +232,9 @@ func (t *Timer) SetConfig(cfg Config) {
 		if !t.st.Active() {
 			t.followMode()
 		}
+		if !cfg.AutoStartFocus { // turned off while waiting: focus doesn't start on its own
+			t.st.Wait.RestartAt = time.Time{}
+		}
 		return nil
 	})
 }
@@ -243,7 +249,7 @@ func (t *Timer) followMode() {
 
 // toIdle ends up idle with next to begin. Caller holds the lock.
 func (t *Timer) toIdle(next model.Phase) {
-	t.st = State{Phase: model.PhaseIdle, Next: next, Cycle: t.st.Cycle, TaskID: t.st.TaskID, Mode: t.st.Mode, Bank: t.st.Bank}
+	t.st = State{Phase: model.PhaseIdle, Next: next, Cycle: t.st.Cycle, TaskID: t.st.TaskID, Mode: t.st.Mode, Bank: t.st.Bank, Wait: t.st.Wait}
 	t.followMode()
 }
 
@@ -408,10 +414,16 @@ func (t *Timer) advance(end, now time.Time, completed bool, reason string, autoS
 		t.st.Cycle++
 	}
 	next := t.nextAfter(from, completed, now)
-	auto := (next.IsBreak() && t.cfg.AutoStartBreaks) || (next == model.PhaseFocus && t.cfg.AutoStartFocus)
-	if t.st.Mode == ModeFlow && from == model.PhaseFocus && next == model.PhaseFocus {
-		auto = false // nothing to take a break with: wait rather than run straight into more focus
+	if from.IsBreak() && next == model.PhaseFocus && autoStart {
+		// A break is over: the timer waits for the next focus session,
+		// which starts on its own a little later if the settings say so
+		// (wait.go). Not after a break that ended unseen (the computer
+		// asleep): nobody is there to come back.
+		t.toIdle(next)
+		t.waitAfter(from, end)
+		return &Transition{From: from, To: t.st.Phase, Completed: completed}
 	}
+	auto := next.IsBreak() && t.cfg.AutoStartBreaks
 	if auto && autoStart {
 		t.begin(next, now)
 	} else {
@@ -439,6 +451,9 @@ func (t *Timer) Start(taskID int64) {
 		if t.st.Mode == ModeFlow && next.IsBreak() {
 			next = t.flowNext(now) // what was earned may have expired meanwhile
 		}
+		if next == model.PhaseFocus {
+			t.endWait(now, model.ReturnStarted)
+		}
 		t.begin(next, now)
 		return &Transition{From: model.PhaseIdle, To: next}
 	})
@@ -464,6 +479,7 @@ func (t *Timer) StartFocusIn(m Mode, taskID int64) {
 		if taskID >= 0 {
 			t.st.TaskID, t.st.DetachTask = taskID, false
 		}
+		t.endWait(now, model.ReturnStarted)
 		t.st.Mode = m
 		t.begin(model.PhaseFocus, now)
 		return &Transition{From: from, To: model.PhaseFocus}
@@ -698,6 +714,9 @@ func (t *Timer) ReleaseTask(id int64) bool {
 // and writes heartbeats.
 func (t *Timer) Tick() {
 	t.do(func(now time.Time) *Transition {
+		if !t.st.Active() && t.st.Wait.On() {
+			return t.tickWait(now)
+		}
 		if !t.st.Running() {
 			return nil
 		}

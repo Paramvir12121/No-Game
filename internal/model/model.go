@@ -252,6 +252,34 @@ type FocusSession struct {
 	HeartbeatAt     time.Time
 }
 
+// BreakReturn is the wait after a break: from the break's end until focus
+// began again (by the user, or on its own), or until the wait ended
+// without it (Done for now, or too long: see focus.WaitMax).
+type BreakReturn struct {
+	ID       int64
+	Break    Phase  // the break that ended: PhaseShortBreak or PhaseLongBreak
+	Mode     string // "" for Pomodoro, TimerFlow for Flow
+	EndedAt  time.Time
+	ClosedAt time.Time // when the wait ended: focus began, Done for now, or it lapsed
+	Outcome  ReturnOutcome
+}
+
+// ReturnOutcome is how a wait after a break ended.
+type ReturnOutcome string
+
+const (
+	ReturnStarted ReturnOutcome = "started" // focus started by the user
+	ReturnAuto    ReturnOutcome = "auto"    // focus started on its own (Settings: AutoStartFocus)
+	ReturnDone    ReturnOutcome = "done"    // Done for now: no focus
+	ReturnLapsed  ReturnOutcome = "lapsed"  // no focus before the wait ran out
+)
+
+// Returned reports whether focus began again after the break.
+func (r BreakReturn) Returned() bool { return r.Outcome == ReturnStarted || r.Outcome == ReturnAuto }
+
+// Waited is how long the wait lasted.
+func (r BreakReturn) Waited() time.Duration { return max(r.ClosedAt.Sub(r.EndedAt), 0) }
+
 // EntrySource says where a time entry came from.
 type EntrySource string
 
