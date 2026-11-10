@@ -617,6 +617,9 @@ func newListChip(icon fyne.Resource, name string, count int, onTap func()) *list
 
 func (c *listChip) Tapped(*fyne.PointEvent) { c.onTap() }
 func (c *listChip) TappedSecondary(e *fyne.PointEvent) {
+	if c.tips != nil {
+		c.tips.hide(c) // the menu says it now
+	}
 	if c.menu != nil {
 		widget.ShowPopUpMenuAtPosition(c.menu(), fyne.CurrentApp().Driver().CanvasForObject(c), e.AbsolutePosition)
 	}

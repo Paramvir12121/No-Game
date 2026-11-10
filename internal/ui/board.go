@@ -94,6 +94,9 @@ type board struct {
 	minSize func() fyne.Size                                          // room the default arrangement needs
 	onMoved func(map[string]anchor)
 	onKey   func(*fyne.KeyEvent) // keys a selected panel doesn't use
+	// laying: the panels are being placed; again: a refit was asked
+	// meanwhile, so they are placed once more.
+	laying, again bool
 
 	// defaults is set while laying out the default arrangement because the
 	// saved one doesn't fit the window; fallback while it is shown.
@@ -174,6 +177,10 @@ func (b *board) positions() map[string]anchor {
 // refit lays the board out again if any visible panel's minimum size
 // changed since the last call (text grew, a view switched).
 func (b *board) refit() {
+	if b.laying { // asked by a panel the layout is placing: once it is done
+		b.again = true
+		return
+	}
 	changed := false
 	for _, it := range b.items {
 		if !it.obj.Visible() {
@@ -527,6 +534,22 @@ type boardLayout struct{ b *board }
 // minimum size guarantees room for) is shown instead, without forgetting
 // the saved one.
 func (l *boardLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
+	b := l.b
+	b.laying = true
+	l.place(size)
+	// A panel placed may have found it needs another height (one whose
+	// height follows its width): place them all again, once.
+	if b.again {
+		b.again = false
+		for _, it := range b.items {
+			it.lastMin = it.content.MinSize()
+		}
+		l.place(size)
+	}
+	b.again, b.laying = false, false
+}
+
+func (l *boardLayout) place(size fyne.Size) {
 	b := l.b
 	b.size = size
 	rects, ok := b.pass(false)

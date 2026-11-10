@@ -33,6 +33,7 @@ const (
 	soundTileH      = 30 // a tile's height
 	soundNameW      = 96 // a mixer line's name and icon
 	soundPctW       = 34 // a mixer line's percentage
+	soundMixGap     = 12 // between the mixes and the sounds
 )
 
 // soundsPanel is the dashboard's ambient sound mixer. Each sound is a
@@ -52,7 +53,7 @@ type soundsPanel struct {
 	mixer    *fyne.Container // the sliders of the sounds playing
 	chips    *fyne.Container
 	mixChips []*mixChip
-	saved    []sound.Mix // the user's mixes
+	mixes    []sound.Mix // the app's and the user's, in their order
 	level    *widget.Slider
 	levelPct *canvas.Text
 }
@@ -80,7 +81,7 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	p.sounds = sp
 	vols := map[string]float64{}
 	p.u.svc.LoadPref("sounds.volume", &vols)
-	p.u.svc.LoadPref("sounds.mixes", &sp.saved)
+	sp.loadMixes()
 
 	var tiles, rows []fyne.CanvasObject
 	sp.mixer = container.New(&mixerLayout{})
@@ -138,11 +139,12 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	sp.saveMix = widget.NewButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
 	sp.saveMix.Importance = widget.LowImportance
 	sp.saveMix.Disable()
-	chipRow := container.NewHScroll(container.New(layout.NewCustomPaddedLayout(0, 5, 0, 0), sp.chips))
+	sp.chips.Layout = &wrapLayout{gap: 6, changed: sp.refit}
 	grid := container.New(&soundGrid{}, tiles...)
 	pad := theme.InnerPadding() // the tiles' edges under the title's text
 	body := container.New(layout.NewCustomPaddedLayout(2, 4, pad-4, pad-4),
-		container.New(vstack{gap: 6}, chipRow, grid, container.New(vstack{gap: 0}, rows...)))
+		container.New(vstack{gap: soundMixGap, top: true}, sp.chips,
+			container.New(vstack{gap: 6, top: true}, grid, container.New(vstack{gap: 0}, rows...))))
 	head := container.NewBorder(nil, nil, nil, container.NewHBox(sp.saveMix, sp.stop), title)
 	sp.obj = glassTop(container.NewBorder(head, nil, nil, nil, body), titledPadTop)
 	return sp.obj
@@ -328,6 +330,11 @@ func (sp *soundsPanel) showRow(t *soundTile, on bool) {
 		}
 	}
 	sp.obj.Refresh()
+	sp.refit()
+}
+
+// refit lets the board give the panel the height it now needs.
+func (sp *soundsPanel) refit() {
 	if d := sp.u.dash; d != nil && d.board != nil {
 		d.board.refit()
 	}
@@ -392,30 +399,74 @@ func (sp *soundsPanel) refresh() {
 
 // ---------------------------------------------------------------- mixes
 
-// buildChips lays out the row of mixes: the saved ones, then the app's.
+// buildChips lays out the mixes, as many to a row as fit. Each one's
+// menu (a right click) deletes it, and brings back the app's own mixes
+// once some are gone; with none left, a button does.
 func (sp *soundsPanel) buildChips() {
 	sp.mixChips = nil
 	var objs []fyne.CanvasObject
-	add := func(m sound.Mix, saved bool) {
+	for _, m := range sp.mixes {
 		c := &mixChip{chip: newListChip(nil, m.Name, -1, func() { sp.playMix(m) }), mix: m}
-		if saved {
-			c.chip.tips, c.chip.tip = sp.u.tips, "Right-click to delete"
-			c.chip.menu = func() *fyne.Menu {
-				return fyne.NewMenu("", fyne.NewMenuItem("Delete mix", func() { sp.deleteMix(m.Name) }))
+		c.chip.tips, c.chip.tip = sp.u.tips, "Right-click to delete"
+		c.chip.menu = func() *fyne.Menu {
+			items := []*fyne.MenuItem{fyne.NewMenuItem("Delete mix", func() { sp.deleteMix(m.Name) })}
+			if len(sp.missingMixes()) > 0 {
+				items = append(items, fyne.NewMenuItem("Bring back the mixes that come with No-Game", sp.restoreMixes))
 			}
+			return fyne.NewMenu("", items...)
 		}
 		sp.mixChips = append(sp.mixChips, c)
 		objs = append(objs, c.chip)
 	}
-	for _, m := range sp.saved { // the user's own first: in sight
-		add(m, true)
-	}
-	for _, m := range sound.Mixes {
-		add(m, false)
+	if len(sp.mixes) == 0 {
+		objs = append(objs, newListChip(theme.ContentUndoIcon(), "Bring back the mixes", -1, sp.restoreMixes))
 	}
 	sp.chips.Objects = objs
 	sp.chips.Refresh()
 	sp.markMix()
+}
+
+// loadMixes reads the mixes: as kept, or at first the app's (after them
+// any saved before the app's could be deleted).
+func (sp *soundsPanel) loadMixes() {
+	if sp.u.svc.LoadPref(mixesPref, &sp.mixes) {
+		return
+	}
+	sp.mixes = append([]sound.Mix(nil), sound.Mixes...)
+	var old []sound.Mix
+	sp.u.svc.LoadPref("sounds.mixes", &old)
+	for _, m := range old {
+		if sp.mixIndex(m.Name) < 0 {
+			sp.mixes = append(sp.mixes, m)
+		}
+	}
+}
+
+// mixesPref keeps every mix, the app's and the user's, in their order.
+const mixesPref = "sounds.mixlist"
+
+// missingMixes are the app's own mixes deleted.
+func (sp *soundsPanel) missingMixes() []sound.Mix {
+	var out []sound.Mix
+	for _, m := range sound.Mixes {
+		if sp.mixIndex(m.Name) < 0 {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// restoreMixes brings back the app's mixes deleted, each where it came in
+// the app's order.
+func (sp *soundsPanel) restoreMixes() {
+	mixes := append([]sound.Mix(nil), sp.mixes...)
+	for i, m := range sound.Mixes {
+		if sp.mixIndex(m.Name) < 0 {
+			at := min(i, len(mixes))
+			mixes = append(mixes[:at], append([]sound.Mix{m}, mixes[at:]...)...)
+		}
+	}
+	sp.setMixes(mixes)
 }
 
 // playing is the sounds on, at their volumes.
@@ -477,8 +528,8 @@ func (sp *soundsPanel) playMix(m sound.Mix) {
 	sp.markMix()
 }
 
-// askSaveMix saves the sounds playing as a mix, under a name asked for.
-// A saved mix of the same name is replaced.
+// askSaveMix saves the sounds playing as a mix, under a name asked for,
+// last in the list. A mix of the same name is replaced where it is.
 func (sp *soundsPanel) askSaveMix() {
 	on := sp.playing()
 	if len(on) == 0 {
@@ -493,31 +544,25 @@ func (sp *soundsPanel) askSaveMix() {
 		if name == "" {
 			return errors.New("give the mix a name")
 		}
-		for _, b := range sound.Mixes {
-			if strings.EqualFold(b.Name, name) {
-				return fmt.Errorf("“%s” comes with No-Game: choose another name", b.Name)
-			}
-		}
 		mix := sound.Mix{Name: name, Vols: on}
-		saved := append([]sound.Mix(nil), sp.saved...)
-		i := sp.savedIndex(name)
-		if i >= 0 {
-			saved[i] = mix
+		mixes := append([]sound.Mix(nil), sp.mixes...)
+		if i := sp.mixIndex(name); i >= 0 {
+			mixes[i] = mix
 		} else {
-			saved = append(saved, mix)
+			mixes = append(mixes, mix)
 		}
-		if err := sp.u.svc.SavePref("sounds.mixes", saved); err != nil {
+		if err := sp.u.svc.SavePref(mixesPref, mixes); err != nil {
 			return err
 		}
-		sp.saved = saved
+		sp.mixes = mixes
 		sp.buildChips()
 		return nil
 	}
 	m.Show()
 }
 
-func (sp *soundsPanel) savedIndex(name string) int {
-	for i, m := range sp.saved {
+func (sp *soundsPanel) mixIndex(name string) int {
+	for i, m := range sp.mixes {
 		if strings.EqualFold(m.Name, name) {
 			return i
 		}
@@ -525,29 +570,29 @@ func (sp *soundsPanel) savedIndex(name string) int {
 	return -1
 }
 
-// deleteMix deletes the saved mix name, with Undo.
+// deleteMix deletes the mix name (one of the app's too), with Undo.
 func (sp *soundsPanel) deleteMix(name string) {
-	i := sp.savedIndex(name)
+	i := sp.mixIndex(name)
 	if i < 0 {
 		return
 	}
-	m := sp.saved[i]
-	sp.setSaved(append(append([]sound.Mix(nil), sp.saved[:i]...), sp.saved[i+1:]...))
+	m := sp.mixes[i]
+	sp.setMixes(append(append([]sound.Mix(nil), sp.mixes[:i]...), sp.mixes[i+1:]...))
 	sp.u.toast.offer(undoAction{noun: "mix", verb: "Deleted", id: int64(i), title: m.Name, undo: func() {
-		if sp.savedIndex(m.Name) >= 0 {
-			return // saved again since
+		if sp.mixIndex(m.Name) >= 0 {
+			return // saved or brought back since
 		}
-		at := min(i, len(sp.saved))
-		sp.setSaved(append(append(append([]sound.Mix(nil), sp.saved[:at]...), m), sp.saved[at:]...))
+		at := min(i, len(sp.mixes))
+		sp.setMixes(append(append(append([]sound.Mix(nil), sp.mixes[:at]...), m), sp.mixes[at:]...))
 	}}, nil)
 }
 
-func (sp *soundsPanel) setSaved(mixes []sound.Mix) {
-	if err := sp.u.svc.SavePref("sounds.mixes", mixes); err != nil {
+func (sp *soundsPanel) setMixes(mixes []sound.Mix) {
+	if err := sp.u.svc.SavePref(mixesPref, mixes); err != nil {
 		showErr(sp.u.w, err)
 		return
 	}
-	sp.saved = mixes
+	sp.mixes = mixes
 	sp.buildChips()
 }
 

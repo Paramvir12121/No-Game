@@ -1409,11 +1409,17 @@ func (p *dashPage) tick(now time.Time) {
 
 // vstack stacks objects at their minimum heights with a fixed gap, each as
 // wide as the container, and centres the stack vertically when there is
-// room to spare.
-type vstack struct{ gap float32 }
+// room to spare (or, top, keeps it at the top).
+type vstack struct {
+	gap float32
+	top bool
+}
 
 func (l vstack) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	y := (size.Height - l.MinSize(objs).Height) / 2
+	if l.top {
+		y = 0
+	}
 	for _, o := range objs {
 		if !o.Visible() {
 			continue
@@ -1441,6 +1447,68 @@ func (l vstack) MinSize(objs []fyne.CanvasObject) fyne.Size {
 		s.Height += float32(n-1) * l.gap
 	}
 	return s
+}
+
+// wrapLayout lays objects out left to right at their minimum sizes, as
+// many to a row as fit the width, each row as tall as its tallest. How
+// tall that is depends on the width, which MinSize isn't told: it takes
+// the width last laid out at (wrapWidth before any), and changed is called
+// when a layout finds the height is no longer that (the panel then takes
+// its new height).
+type wrapLayout struct {
+	gap     float32
+	width   float32 // laid out at last; 0: not yet
+	height  float32 // that needed then
+	changed func()
+}
+
+// wrapWidth is the width a wrapLayout is taken to have before it is laid out.
+const wrapWidth = 420
+
+// lay places objs in rows w wide (only if place) and returns the height.
+func (l *wrapLayout) lay(objs []fyne.CanvasObject, w float32, place bool) float32 {
+	var x, y, rowH float32
+	for _, o := range objs {
+		if !o.Visible() {
+			continue
+		}
+		m := o.MinSize()
+		if x > 0 && x+m.Width > w {
+			x, y, rowH = 0, y+rowH+l.gap, 0
+		}
+		if place {
+			o.Move(fyne.NewPos(x, y))
+			o.Resize(fyne.NewSize(min(m.Width, w), m.Height))
+		}
+		x += m.Width + l.gap
+		rowH = max(rowH, m.Height)
+	}
+	return y + rowH
+}
+
+func (l *wrapLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	h := l.lay(objs, size.Width, true)
+	l.width = size.Width
+	if h != l.height {
+		l.height = h
+		if l.changed != nil {
+			l.changed()
+		}
+	}
+}
+
+func (l *wrapLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var w float32
+	for _, o := range objs {
+		if o.Visible() {
+			w = max(w, o.MinSize().Width)
+		}
+	}
+	at := l.width
+	if at <= 0 {
+		at = wrapWidth
+	}
+	return fyne.NewSize(w, l.lay(objs, max(at, w), false))
 }
 
 // chevButton is a stepper's slim arrow button: as wide as the tile but

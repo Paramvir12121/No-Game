@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -170,8 +171,9 @@ func TestVolumeSettings(t *testing.T) {
 
 // A mix plays its sounds at its volumes, and only them; its chip is filled
 // in while just they play. The sounds playing are saved as a mix under a
-// name (not one of the app's), the same name replacing it; a saved mix is
-// deleted from its menu, with Undo. Saved mixes are there after a restart.
+// name, the same name replacing it; any mix, the app's too, is deleted
+// from its menu, with Undo, and the app's come back. Mixes are there after
+// a restart.
 func TestSoundMixes(t *testing.T) {
 	u := newTestUI(t)
 	snd := &fakeSound{vol: map[string]float64{}}
@@ -217,41 +219,133 @@ func TestSoundMixes(t *testing.T) {
 		t.Fatal("changed: no longer the mix")
 	}
 
-	// Save mix.
+	// Save mix: last in the list.
+	n := len(sound.Mixes)
 	test.Tap(sp.saveMix)
 	e := deepFind[*keyEntry](u.w.Canvas().Overlays().Top())[0]
-	e.SetText(sound.Mixes[0].Name)
-	test.Tap(dialogButton(t, u, "Save"))
-	if u.w.Canvas().Overlays().Top() == nil {
-		t.Fatal("the name of one of the app's mixes is refused")
-	}
 	e.SetText("  Storm, quieter ")
 	test.Tap(dialogButton(t, u, "Save"))
-	if u.w.Canvas().Overlays().Top() != nil || len(sp.saved) != 1 || sp.saved[0].Name != "Storm, quieter" ||
-		!chip("Storm, quieter").selected || sp.chips.Objects[0] != chip("Storm, quieter") {
-		t.Fatalf("saved: %+v", sp.saved)
+	if u.w.Canvas().Overlays().Top() != nil || len(sp.mixes) != n+1 || sp.mixes[n].Name != "Storm, quieter" ||
+		!chip("Storm, quieter").selected || sp.chips.Objects[n] != chip("Storm, quieter") {
+		t.Fatalf("saved: %+v", sp.mixes)
 	}
+	// The same name (one of the app's too) replaces it where it is.
 	tile("wind").slider.SetValue(0.5)
 	test.Tap(sp.saveMix)
 	deepFind[*keyEntry](u.w.Canvas().Overlays().Top())[0].SetText("storm, QUIETER")
 	test.Tap(dialogButton(t, u, "Save"))
-	if len(sp.saved) != 1 || sp.saved[0].Vols["wind"] != 0.5 || sp.saved[0].Name != "storm, QUIETER" {
-		t.Fatalf("the same name replaces it, as typed now: %+v", sp.saved)
+	if len(sp.mixes) != n+1 || sp.mixes[n].Vols["wind"] != 0.5 || sp.mixes[n].Name != "storm, QUIETER" {
+		t.Fatalf("the same name replaces it, as typed now: %+v", sp.mixes)
+	}
+	test.Tap(sp.saveMix)
+	deepFind[*keyEntry](u.w.Canvas().Overlays().Top())[0].SetText(sound.Mixes[0].Name)
+	test.Tap(dialogButton(t, u, "Save"))
+	if len(sp.mixes) != n+1 || sp.mixes[0].Vols["wind"] != 0.5 {
+		t.Fatalf("one of the app's, replaced: %+v", sp.mixes[0])
 	}
 	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
-	if s := u2.dash.sounds.saved; len(s) != 1 || s[0].Vols["wind"] != 0.5 {
+	if s := u2.dash.sounds.mixes; len(s) != n+1 || s[n].Vols["wind"] != 0.5 || s[0].Vols["wind"] != 0.5 {
 		t.Fatalf("after a restart: %+v", s)
 	}
 
-	// Deleted, then back with Undo.
+	// Any mix is deleted from its menu, then back with Undo.
 	sp.deleteMix("Storm, quieter") // any case
-	if len(sp.saved) != 0 || len(sp.mixChips) != len(sound.Mixes) {
+	if len(sp.mixes) != n || len(sp.mixChips) != n {
 		t.Fatal("deleted")
 	}
 	u.toast.doUndo()
-	if len(sp.saved) != 1 || chip("storm, QUIETER") == nil {
+	if len(sp.mixes) != n+1 || chip("storm, QUIETER") == nil {
 		t.Fatal("back with Undo")
 	}
+	if items := chip(storm.Name).menu().Items; len(items) != 1 || items[0].Label != "Delete mix" {
+		t.Fatalf("menu: %v", items)
+	}
+	sp.deleteMix(storm.Name)
+	sp.deleteMix(sound.Mixes[0].Name)
+	if sp.mixIndex(storm.Name) >= 0 || len(sp.mixes) != n-1 {
+		t.Fatal("the app's own mixes are deleted too")
+	}
+	// The app's own come back from any mix's menu, where they were.
+	items := chip("storm, QUIETER").menu().Items
+	if len(items) != 2 || !strings.HasPrefix(items[1].Label, "Bring back") {
+		t.Fatalf("menu: %v", items)
+	}
+	items[1].Action()
+	if len(sp.mixes) != n+1 || sp.mixes[0].Name != sound.Mixes[0].Name || sp.mixes[1].Name != storm.Name ||
+		sp.mixes[0].Vols["wind"] != 0 {
+		t.Fatalf("brought back: %+v", sp.mixes)
+	}
+	// None left: a button brings them back.
+	for len(sp.mixes) > 0 {
+		sp.deleteMix(sp.mixes[0].Name)
+	}
+	back := sp.chips.Objects[0].(*listChip)
+	if len(sp.chips.Objects) != 1 || !strings.HasPrefix(back.name, "Bring back") {
+		t.Fatal("no mixes: a way back")
+	}
+	back.Tapped(nil)
+	if len(sp.mixes) != n {
+		t.Fatal("brought back")
+	}
+}
+
+// Mixes saved before the app's could be deleted come after the app's.
+func TestSoundMixesFromBefore(t *testing.T) {
+	u := newTestUI(t)
+	if err := u.svc.SavePref("sounds.mixes", []sound.Mix{{Name: "Mine", Vols: map[string]float64{"rain": 0.3}}}); err != nil {
+		t.Fatal(err)
+	}
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	m := u2.dash.sounds.mixes
+	if len(m) != len(sound.Mixes)+1 || m[0].Name != sound.Mixes[0].Name || m[len(m)-1].Name != "Mine" {
+		t.Fatalf("%+v", m)
+	}
+}
+
+// The mixes wrap onto as many rows as they need, and the panel grows to
+// hold them: no scrolling, nothing cut off.
+func TestSoundMixesWrap(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	d := u.dash
+	for _, dp := range d.panels {
+		if dp.key == "sounds" && !dp.obj.Visible() {
+			test.Tap(dp.btn)
+		}
+	}
+	sp := d.sounds
+	chips := sp.chips.Objects
+	last := chips[len(chips)-1]
+	if last.Position().Y <= chips[0].Position().Y {
+		t.Fatal("six mixes take two rows here")
+	}
+	for _, c := range chips {
+		if c.Position().X+c.Size().Width > sp.chips.Size().Width+0.5 {
+			t.Fatalf("%v cut off at %v", c.Position(), sp.chips.Size())
+		}
+	}
+	if sp.chips.Size().Height < last.Position().Y+last.Size().Height {
+		t.Fatal("the rows fit in the panel")
+	}
+	// At its narrowest, with more mixes: more rows, and the panel takes them.
+	for _, name := range []string{"Late night study", "Morning coffee", "Thunder and fire"} {
+		sp.mixes = append(sp.mixes, sound.Mix{Name: name, Vols: map[string]float64{"rain": 0.4}})
+	}
+	sp.buildChips()
+	chips = sp.chips.Objects
+	d.board.item("sounds").fixedW = 1
+	d.board.relayout()
+	end := chips[len(chips)-1]
+	if end.Position().Y < 2*end.Size().Height || sp.chips.Size().Height < end.Position().Y+end.Size().Height {
+		t.Fatalf("narrow: the last row at %v, in %v", end.Position().Y, sp.chips.Size())
+	}
+	for _, c := range chips {
+		if c.Position().X+c.Size().Width > sp.chips.Size().Width+0.5 {
+			t.Fatalf("narrow: %v cut off at %v", c.Position(), sp.chips.Size())
+		}
+	}
+	noOverlap(t, d, "narrow sounds")
 }
 
 // All sounds under the sliders is Settings' Sounds volume: heard as it
