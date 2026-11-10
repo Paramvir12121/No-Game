@@ -605,6 +605,8 @@ type listChip struct {
 	hovered           bool
 	onTap             func()
 	menu              func() *fyne.Menu
+	tips              *tipLayer // with tip: shown while the pointer is on it
+	tip               string
 }
 
 func newListChip(icon fyne.Resource, name string, count int, onTap func()) *listChip {
@@ -623,11 +625,17 @@ func (c *listChip) Cursor() desktop.Cursor { return desktop.PointerCursor }
 func (c *listChip) MouseIn(*desktop.MouseEvent) {
 	c.hovered = true
 	c.Refresh()
+	if c.tips != nil && c.tip != "" {
+		c.tips.showFor(c, c.tip)
+	}
 }
 func (c *listChip) MouseMoved(*desktop.MouseEvent) {}
 func (c *listChip) MouseOut() {
 	c.hovered = false
 	c.Refresh()
+	if c.tips != nil {
+		c.tips.hide(c)
+	}
 }
 
 func (c *listChip) CreateRenderer() fyne.WidgetRenderer {

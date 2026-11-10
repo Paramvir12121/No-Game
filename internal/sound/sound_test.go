@@ -366,3 +366,21 @@ func TestLevelsSetWhileQuietApplyAtOnce(t *testing.T) {
 		t.Fatalf("master at 0: rms %g", r)
 	}
 }
+
+// Every mix that comes with the app plays sounds there are, audibly.
+func TestMixesUseKnownSounds(t *testing.T) {
+	known := map[string]bool{}
+	for _, s := range Catalog {
+		known[s.ID] = true
+	}
+	for _, m := range Mixes {
+		if m.Name == "" || len(m.Vols) < 2 {
+			t.Errorf("mix %q: a name and two sounds or more", m.Name)
+		}
+		for id, v := range m.Vols {
+			if !known[id] || v <= 0.05 || v > 1 {
+				t.Errorf("mix %q: %s at %v", m.Name, id, v)
+			}
+		}
+	}
+}

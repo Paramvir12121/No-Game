@@ -1033,7 +1033,7 @@ func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
 	p.applyClock(st)
-	p.sounds.refreshTheme()
+	p.sounds.refresh()
 	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.show(st)
 	}

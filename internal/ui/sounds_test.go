@@ -4,10 +4,12 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 
+	"nogame/internal/app"
 	"nogame/internal/sound"
 )
 
@@ -88,15 +90,20 @@ func TestSoundsPanel(t *testing.T) {
 	u.w.Resize(d.root.MinSize().Add(fyne.NewSize(120, 40)).Max(fyne.NewSize(1100, 760)))
 	noOverlap(t, d, "sounds and notes shown")
 
-	// Tapping a sound plays it at its volume; tapping again stops it.
+	// Tapping a sound plays it at its volume, with its slider under the
+	// tiles; tapping again stops it.
 	rain := tile("rain")
-	test.Tap(rain.btn)
-	if snd.vol["rain"] != soundDefaultVol || !rain.btn.on || sp.stop.Disabled() {
-		t.Fatalf("rain at %v, on %v", snd.vol["rain"], rain.btn.on)
+	if rain.row.Visible() || !sp.saveMix.Disabled() {
+		t.Fatal("no slider, nothing to save, while it is off")
 	}
+	test.Tap(rain.btn)
+	if snd.vol["rain"] != soundDefaultVol || !rain.btn.on || sp.stop.Disabled() || !rain.row.Visible() || sp.saveMix.Disabled() {
+		t.Fatalf("rain at %v, on %v, its slider shown %v", snd.vol["rain"], rain.btn.on, rain.row.Visible())
+	}
+	noOverlap(t, d, "a sound's slider shown")
 	rain.slider.SetValue(0.3)
-	if snd.vol["rain"] != 0.3 {
-		t.Fatalf("the slider sets the volume: %v", snd.vol["rain"])
+	if snd.vol["rain"] != 0.3 || rain.pct.Text != "30%" {
+		t.Fatalf("the slider sets the volume: %v (%q)", snd.vol["rain"], rain.pct.Text)
 	}
 	// Moving a silent sound's slider starts it; all the way down stops it.
 	fire := tile("fire")
@@ -113,7 +120,7 @@ func TestSoundsPanel(t *testing.T) {
 		t.Fatalf("fire back at %v", snd.vol["fire"])
 	}
 	test.Tap(sp.stop)
-	if snd.stopped != 1 || rain.btn.on || fire.btn.on || !sp.stop.Disabled() {
+	if snd.stopped != 1 || rain.btn.on || fire.btn.on || !sp.stop.Disabled() || rain.row.Visible() || fire.row.Visible() {
 		t.Fatal("Stop all stops every sound")
 	}
 
@@ -158,5 +165,121 @@ func TestVolumeSettings(t *testing.T) {
 	music.OnChangeEnded(40)
 	if u.svc.Settings().VolumeMusic != 40 || snd.levels[2] != 0.4 {
 		t.Fatalf("after letting go: %d, %v", u.svc.Settings().VolumeMusic, snd.levels)
+	}
+}
+
+// A mix plays its sounds at its volumes, and only them; its chip is filled
+// in while just they play. The sounds playing are saved as a mix under a
+// name (not one of the app's), the same name replacing it; a saved mix is
+// deleted from its menu, with Undo. Saved mixes are there after a restart.
+func TestSoundMixes(t *testing.T) {
+	u := newTestUI(t)
+	snd := &fakeSound{vol: map[string]float64{}}
+	u.sound = snd
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.toast.after = func(time.Duration, func()) {}
+	sp := u.dash.sounds
+	chip := func(name string) *listChip {
+		t.Helper()
+		for _, c := range sp.mixChips {
+			if c.mix.Name == name {
+				return c.chip
+			}
+		}
+		t.Fatalf("no mix %q", name)
+		return nil
+	}
+	tile := func(id string) *soundTile {
+		for _, t := range sp.tiles {
+			if t.info.ID == id {
+				return t
+			}
+		}
+		return nil
+	}
+	test.Tap(tile("fire").btn)
+	storm := sound.Mixes[1]
+	test.Tap(chip(storm.Name))
+	if snd.vol["fire"] != 0 || tile("fire").btn.on {
+		t.Fatal("a mix stops the sounds not in it")
+	}
+	for id, v := range storm.Vols {
+		if snd.vol[id] != v || !tile(id).btn.on || tile(id).slider.Value != v || !tile(id).row.Visible() {
+			t.Fatalf("%s at %v, want %v", id, snd.vol[id], v)
+		}
+	}
+	if !chip(storm.Name).selected || chip(sound.Mixes[0].Name).selected {
+		t.Fatal("the mix playing is filled in, only it")
+	}
+	tile("rain").slider.SetValue(0.2)
+	if chip(storm.Name).selected {
+		t.Fatal("changed: no longer the mix")
+	}
+
+	// Save mix.
+	test.Tap(sp.saveMix)
+	e := deepFind[*keyEntry](u.w.Canvas().Overlays().Top())[0]
+	e.SetText(sound.Mixes[0].Name)
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() == nil {
+		t.Fatal("the name of one of the app's mixes is refused")
+	}
+	e.SetText("  Storm, quieter ")
+	test.Tap(dialogButton(t, u, "Save"))
+	if u.w.Canvas().Overlays().Top() != nil || len(sp.saved) != 1 || sp.saved[0].Name != "Storm, quieter" ||
+		!chip("Storm, quieter").selected || sp.chips.Objects[0] != chip("Storm, quieter") {
+		t.Fatalf("saved: %+v", sp.saved)
+	}
+	tile("wind").slider.SetValue(0.5)
+	test.Tap(sp.saveMix)
+	deepFind[*keyEntry](u.w.Canvas().Overlays().Top())[0].SetText("storm, QUIETER")
+	test.Tap(dialogButton(t, u, "Save"))
+	if len(sp.saved) != 1 || sp.saved[0].Vols["wind"] != 0.5 || sp.saved[0].Name != "storm, QUIETER" {
+		t.Fatalf("the same name replaces it, as typed now: %+v", sp.saved)
+	}
+	u2 := New(test.NewTempApp(t), u.svc, nil, "test", nil)
+	if s := u2.dash.sounds.saved; len(s) != 1 || s[0].Vols["wind"] != 0.5 {
+		t.Fatalf("after a restart: %+v", s)
+	}
+
+	// Deleted, then back with Undo.
+	sp.deleteMix("Storm, quieter") // any case
+	if len(sp.saved) != 0 || len(sp.mixChips) != len(sound.Mixes) {
+		t.Fatal("deleted")
+	}
+	u.toast.doUndo()
+	if len(sp.saved) != 1 || chip("storm, QUIETER") == nil {
+		t.Fatal("back with Undo")
+	}
+}
+
+// All sounds under the sliders is Settings' Sounds volume: heard as it
+// moves, saved when let go, and following Settings.
+func TestAllSoundsLevel(t *testing.T) {
+	u := newTestUI(t)
+	snd := &fakeSound{vol: map[string]float64{}}
+	u.sound = snd
+	u.Show()
+	sp := u.dash.sounds
+	if sp.level.Value != 100 || sp.levelPct.Text != "100%" {
+		t.Fatalf("at first %v (%q)", sp.level.Value, sp.levelPct.Text)
+	}
+	sp.level.OnChanged(40)
+	if snd.levels[3] != 0.4 || u.svc.Settings().VolumeSounds != 100 || sp.levelPct.Text != "40%" {
+		t.Fatalf("while moving: %v", snd.levels)
+	}
+	sp.level.OnChangeEnded(40)
+	if u.svc.Settings().VolumeSounds != 40 {
+		t.Fatal("saved when let go")
+	}
+	st := u.svc.Settings()
+	st.VolumeSounds = 70
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	u.onEvent(app.Event{Kind: app.EvSettings})
+	if sp.level.Value != 70 || sp.levelPct.Text != "70%" {
+		t.Fatalf("follows Settings: %v", sp.level.Value)
 	}
 }
