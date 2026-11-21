@@ -472,6 +472,13 @@ func relinkBackground(dbPath, stage, dataDir string) error {
 		}
 	}
 	set.RecentBackgrounds = recent
+	var videos []string
+	for _, p := range set.RecentVideos {
+		if q := relink(p); q != "" {
+			videos = append(videos, q)
+		}
+	}
+	set.RecentVideos = videos
 	set.Sanitize() // no video: the image shows
 	return st.SaveSettings(set)
 }

@@ -143,14 +143,17 @@ type Settings struct {
 	// pick again in Settings: up to MaxRecentBackgrounds.
 	RecentBackgrounds []string `json:"recent_backgrounds"`
 	BackgroundVideo   string   `json:"background_video"` // file in the data dir; "" = none
-	BackgroundShow    string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
-	VideoOnBattery    bool     `json:"video_on_battery"` // a background video plays on battery too
-	VideoQuality      string   `json:"video_quality"`    // VideoQualitySaver, VideoQualityBalanced or VideoQualityHigh
-	VideoHardware     bool     `json:"video_hardware"`   // a background video is decoded on the graphics card where it can be
-	BackgroundDim     int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
-	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
-	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
-	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
+	// Videos used before, newest first (the current one included), to
+	// pick again in Settings: up to MaxRecentVideos.
+	RecentVideos   []string `json:"recent_videos"`
+	BackgroundShow string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
+	VideoOnBattery bool     `json:"video_on_battery"` // a background video plays on battery too
+	VideoQuality   string   `json:"video_quality"`    // VideoQualitySaver, VideoQualityBalanced or VideoQualityHigh
+	VideoHardware  bool     `json:"video_hardware"`   // a background video is decoded on the graphics card where it can be
+	BackgroundDim  int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
+	GlassBlur      bool     `json:"glass_blur"`       // frosted-glass panels
+	Clock12h       bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
+	ClockSize      int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 	// UIScale is how big everything is, in % (Settings → Appearance), as
 	// Windows' Scale: UIScaleMin to UIScaleMax in UIScaleStep steps.
 	// UIScaleStd is No-Game's standard size.
@@ -224,6 +227,10 @@ const (
 // MaxRecentBackgrounds is how many images used before are kept to pick
 // again.
 const MaxRecentBackgrounds = 16
+
+// MaxRecentVideos is how many videos used before are kept to pick again
+// (videos are big: fewer than images).
+const MaxRecentVideos = 8
 
 // Dashboard clock sizes (percent of the default).
 const (
@@ -452,6 +459,18 @@ func (s *Settings) Sanitize() {
 		}
 	}
 	s.RecentBackgrounds = recent
+	// The video set is always the newest of the recent ones (one set before
+	// recent videos were kept becomes the first).
+	videos := []string{}
+	if s.BackgroundVideo != "" {
+		videos = append(videos, s.BackgroundVideo)
+	}
+	for _, p := range s.RecentVideos {
+		if p != "" && !slices.Contains(videos, p) && len(videos) < MaxRecentVideos {
+			videos = append(videos, p)
+		}
+	}
+	s.RecentVideos = videos
 	switch s.MusicWhen {
 	case MusicWhenFocus, MusicWhenFocusBreaks, MusicWhenAlways:
 	default:

@@ -19,6 +19,7 @@ import (
 	"fyne.io/fyne/v2/widget"
 	"golang.org/x/image/draw"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 
 	_ "image/jpeg"
@@ -34,6 +35,7 @@ type bgSettings struct {
 	show      *widget.RadioGroup
 	setting   bool // refresh is setting show: not a choice
 	recent    *fyne.Container
+	videos    *fyne.Container // the videos used before
 	videoRow  *fyne.Container
 	videoName *widget.Label
 	remove    *widget.Button
@@ -76,10 +78,12 @@ func newBgSettings(u *UI) *bgSettings {
 	b.show.Horizontal, b.show.Required = true, true
 	b.showRow = container.NewHBox(b.show)
 	b.recent = container.NewHBox()
+	b.videos = container.NewHBox()
 	b.videoName = widget.NewLabel("")
 	choose := widget.NewButtonWithIcon("Choose video…", theme.MediaVideoIcon(), u.chooseVideo)
 	b.remove = widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() {
-		showConfirm("Remove the video", "Remove the background video? The image (or the built-in gradient) shows again.", func(ok bool) {
+		showConfirm("Remove the video", "Take the video off the background? The image (or the built-in gradient) shows again. "+
+			"The video stays under Recent videos, to pick again.", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.RemoveBackgroundVideo())
 			}
@@ -139,6 +143,7 @@ func (b *bgSettings) items() []*widget.FormItem {
 	return append([]*widget.FormItem{
 		widget.NewFormItem("Recent images", b.recent),
 		widget.NewFormItem("Video", b.videoRow),
+		widget.NewFormItem("Recent videos", b.videos),
 	}, append(b.opts, widget.NewFormItem("", help))...)
 }
 
@@ -199,43 +204,68 @@ func (b *bgSettings) refresh() {
 		b.videoName.SetText("Your video")
 		b.remove.Show()
 	}
+	u := b.u
 	var objs []fyne.CanvasObject
 	for _, p := range st.RecentBackgrounds {
 		current := p == st.BackgroundImage && st.BackgroundShow != model.BackgroundShowVideo
-		objs = append(objs, b.recentThumb(p, current))
+		objs = append(objs, b.recentThumb(p, p, current,
+			func() { showErr(u.w, u.svc.ApplyRecentBackground(p)) },
+			func() { showErr(u.w, u.svc.ForgetRecentBackground(p)) }))
 	}
-	// Up to 16 thumbnails, as many to a row as fit.
-	b.recent.Layout = layout.NewGridWrapLayout(fyne.NewSize(thumbW, thumbH))
-	if len(objs) == 0 {
-		none := widget.NewLabel(fmt.Sprintf("Images you use show here, to pick again (the last %d).", model.MaxRecentBackgrounds))
-		none.Importance = widget.LowImportance
-		objs = append(objs, none)
-		b.recent.Layout = layout.NewVBoxLayout()
+	fillThumbs(b.recent, objs, fmt.Sprintf("Images you use show here, to pick again (the last %d).", model.MaxRecentBackgrounds))
+	objs = nil
+	for _, p := range st.RecentVideos {
+		current := p == st.BackgroundVideo && st.BackgroundShow == model.BackgroundShowVideo
+		objs = append(objs, b.recentThumb(app.VideoPoster(p), p, current,
+			func() { showErr(u.w, u.svc.ApplyRecentVideo(p)) },
+			func() { b.forgetVideo(p) }))
 	}
-	b.recent.Objects = objs
-	b.recent.Refresh()
+	fillThumbs(b.videos, objs, fmt.Sprintf("Videos you use show here, to pick again (the last %d).", model.MaxRecentVideos))
 	if b.relayout != nil {
 		b.relayout()
 	}
 }
 
-// recentThumb is one of the images used before: click it to show it again,
-// × to forget it.
-func (b *bgSettings) recentThumb(path string, current bool) fyne.CanvasObject {
+// fillThumbs puts thumbnails in c, as many to a row as fit, or the text
+// none while there are none.
+func fillThumbs(c *fyne.Container, objs []fyne.CanvasObject, none string) {
+	c.Layout = layout.NewGridWrapLayout(fyne.NewSize(thumbW, thumbH))
+	if len(objs) == 0 {
+		l := widget.NewLabel(none)
+		l.Importance = widget.LowImportance
+		objs = append(objs, l)
+		c.Layout = layout.NewVBoxLayout()
+	}
+	c.Objects = objs
+	c.Refresh()
+}
+
+// recentThumb is one of the images or videos used before, shown by the
+// picture at thumb: click it to show it again (pick), × to forget it.
+func (b *bgSettings) recentThumb(thumb, path string, current bool, pick, forget func()) fyne.CanvasObject {
 	img := &canvas.Image{FillMode: canvas.ImageFillCover}
 	img.SetMinSize(fyne.NewSize(thumbW, thumbH))
 	img.CornerRadius = 6
-	b.setThumb(img, path)
+	b.setThumb(img, thumb)
 	ring := canvas.NewRectangle(color.Transparent)
 	ring.CornerRadius = 7
 	if current {
 		ring.StrokeColor, ring.StrokeWidth = accent(), 3
 	}
+	x := newMusicButton(theme.CancelIcon(), 20, forget)
+	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), x), layout.NewSpacer())
+	return container.NewStack(img, ring, newTapArea(pick), container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
+}
+
+// forgetVideo deletes a recent video, asking first: unlike an image, it
+// can be big to find and copy again.
+func (b *bgSettings) forgetVideo(path string) {
 	u := b.u
-	pick := newTapArea(func() { showErr(u.w, u.svc.ApplyRecentBackground(path)) })
-	forget := newMusicButton(theme.CancelIcon(), 20, func() { showErr(u.w, u.svc.ForgetRecentBackground(path)) })
-	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), forget), layout.NewSpacer())
-	return container.NewStack(img, ring, pick, container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
+	showConfirm("Delete the video", "Delete this video from No-Game? The file you chose it from stays where it is.", func(ok bool) {
+		if ok {
+			showErr(u.w, u.svc.ForgetRecentVideo(path))
+		}
+	}, u.w)
 }
 
 // setThumb shows a small copy of the image at path on img, made off the
