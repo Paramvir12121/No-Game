@@ -88,9 +88,9 @@ func pressKey(c fyne.Canvas, name fyne.KeyName) {
 	}
 }
 
-func dialogButton(t *testing.T, u *UI, text string) *widget.Button {
+func dialogButton(t *testing.T, u *UI, text string) *kbButton {
 	t.Helper()
-	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
+	for _, b := range deepFind[*kbButton](u.w.Canvas().Overlays().Top()) {
 		if b.Text == text {
 			return b
 		}

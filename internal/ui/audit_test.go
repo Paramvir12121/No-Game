@@ -8,6 +8,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/theme"
 
@@ -168,10 +169,11 @@ func TestEmberTextContrast(t *testing.T) {
 	}
 }
 
-// A Scale at which the window's content needs more room than it had says
-// so; one that fits says nothing.
+// A Scale at which the content needs more room than there is says so.
+// Where the screen's room is known it is measured against that, and the
+// largest Scale that fits is named; elsewhere against the window's room.
 func TestScaleTooBigForTheRoom(t *testing.T) {
-	u := newTestUI(t)
+	u, fake := newVideoUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1280, 720))
 	u.toast.noteMsg.SetText("")
@@ -180,8 +182,98 @@ func TestScaleTooBigForTheRoom(t *testing.T) {
 		t.Fatalf("fits, yet %q", u.toast.noteMsg.Text)
 	}
 	u.warnIfCramped(200, fyne.NewSize(960, 540))
-	if !strings.Contains(u.toast.noteMsg.Text, "200%") {
+	if !strings.Contains(u.toast.noteMsg.Text, "200%") || !strings.Contains(u.toast.noteMsg.Text, "bigger window") {
 		t.Fatalf("too small, yet %q", u.toast.noteMsg.Text)
+	}
+
+	// A known screen: a laptop's 1920×1080 at Windows' 150 %, less the taskbar.
+	fake.Screen = [2]int{1280, 680}
+	u.toast.noteMsg.SetText("")
+	u.warnIfCramped(150, fyne.NewSize(1280, 720))
+	msg := u.toast.noteMsg.Text
+	m := u.w.Content().MinSize()
+	if fits, _ := fitsScreen(m, 150, 1, 1280, 680); fits != (msg == "") {
+		t.Fatalf("fits %v, yet %q", fits, msg)
+	}
+	fake.Screen = [2]int{1000, 560}
+	u.warnIfCramped(150, fyne.NewSize(1280, 720))
+	if !strings.Contains(u.toast.noteMsg.Text, "bigger than your screen") || !strings.Contains(u.toast.noteMsg.Text, "largest Scale") {
+		t.Fatalf("a small screen: %q", u.toast.noteMsg.Text)
+	}
+}
+
+// fitsScreen: the content's pixels at a Scale are its size times Windows'
+// scale times the Scale's factor; the title bar takes room too; the
+// largest Scale that fits is a step of the Scale, no more than asked.
+func TestFitsScreen(t *testing.T) {
+	m := fyne.NewSize(1000, 600)
+	// Windows at 150 % and the Scale at its standard: canvas scale 1.5.
+	if fits, best := fitsScreen(m, 150, 1.5, 1920, 1040); !fits || best != 150 {
+		t.Fatalf("1500×900 px on 1920×1040: %v, best %d", fits, best)
+	}
+	// The Scale at 200 %: canvas scale 2, 2000×1200 px.
+	if fits, best := fitsScreen(m, 200, 2, 1920, 1040); fits || best != 150 {
+		t.Fatalf("2000×1200 px on 1920×1040: %v, best %d", fits, best)
+	}
+	if _, best := fitsScreen(m, 150, 1.5, 300, 200); best != model.UIScaleMin {
+		t.Fatalf("a tiny screen: best %d", best)
+	}
+}
+
+// The focus ring, and Fyne's own focus colour, stand out by 3:1 from the
+// lightest surface they are drawn on, with any accent.
+func TestFocusColourStandsOut(t *testing.T) {
+	defer setAccent(model.DefaultAccent)
+	for _, code := range []string{model.DefaultAccent, "#1f6fd1", "#3a2a55", "#0e7c7b", "#c62828"} {
+		setAccent(code)
+		for name, bg := range map[string]color.NRGBA{"tile": hex(0x211e37), "glass over a bright picture": hex(0x27253b),
+			"lightest": focusSurface, "field": hex(0x202023)} {
+			if c := colors.Contrast(focusColor(), bg); c < 3 {
+				t.Errorf("%s on the %s: %.2f", code, name, c)
+			}
+		}
+		if (appTheme{}).Color(theme.ColorNameFocus, theme.VariantDark) != color.Color(focusColor()) {
+			t.Error("Fyne's focus colour isn't the ring's")
+		}
+	}
+}
+
+// With one of Fyne's buttons or tick boxes holding the keyboard, Esc still
+// closes the dialog, Enter presses the button, and other keys (F1, F11)
+// reach the window, as when nothing had the keyboard.
+func TestButtonsPassTheWindowsKeys(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	c := u.w.Canvas()
+	showConfirm("Q", "Sure?", func(bool) {}, u.w)
+	no := dialogButton(t, u, "No")
+	c.Focus(no)
+	no.TypedKey(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if len(c.Overlays().List()) != 0 {
+		t.Fatal("Esc didn't close the dialog")
+	}
+
+	answer := ""
+	showConfirm("Q", "Sure?", func(ok bool) { answer = map[bool]string{true: "yes", false: "no"}[ok] }, u.w)
+	no = dialogButton(t, u, "No")
+	c.Focus(no)
+	no.TypedKey(&fyne.KeyEvent{Name: fyne.KeyReturn})
+	if answer != "no" {
+		t.Fatalf("Enter on No: %q", answer)
+	}
+
+	var got []fyne.KeyName
+	c.SetOnTypedKey(func(e *fyne.KeyEvent) { got = append(got, e.Name) })
+	b := newButton("x", func() {})
+	ch := newCheck("y", nil)
+	u.w.SetContent(container.NewVBox(b, ch))
+	c.Focus(b)
+	b.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF1})
+	c.Focus(ch)
+	ch.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF11})
+	test.Type(ch, " ")
+	if len(got) != 2 || got[0] != fyne.KeyF1 || got[1] != fyne.KeyF11 || !ch.Checked {
+		t.Fatalf("keys reaching the window %v, ticked %v", got, ch.Checked)
 	}
 }
 

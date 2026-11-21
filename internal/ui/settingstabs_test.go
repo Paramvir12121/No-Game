@@ -123,7 +123,7 @@ func TestTimersAndBlockingSaveApart(t *testing.T) {
 	p.tabs.SelectIndex(tabBlocking)
 	p.poll.SetText("5") // checking apps less often: an unlock
 	p.tabs.SelectIndex(tabTimers)
-	test.Tap(p.saveBtn.Button)
+	test.Tap(p.saveBtn.kbButton)
 	if dialogShown(u) != nil {
 		t.Fatal("saving Timers asked for something")
 	}

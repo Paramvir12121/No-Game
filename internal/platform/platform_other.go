@@ -22,4 +22,5 @@ func (other) GamepadInput() bool                   { return false }
 func (other) FullScreen() bool                     { return false }
 func (other) OnBattery() bool                      { return false }
 func (other) ReduceMotion() bool                   { return false }
+func (other) ScreenRoom() (int, int, bool)         { return 0, 0, false }
 func (other) Beep()                                {}

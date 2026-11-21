@@ -63,11 +63,112 @@ func (k *keyFocus) TypedKey(e *fyne.KeyEvent) {
 	}
 }
 
-func (k *keyFocus) canvas() fyne.Canvas {
-	if k.self == nil || fyne.CurrentApp() == nil {
-		return nil
+func (k *keyFocus) canvas() fyne.Canvas { return canvasOf(k.self) }
+
+// mainCanvas is the app's window's (set by New): for a control Fyne
+// can't find the canvas of (one embedded in another type).
+var mainCanvas func() fyne.Canvas
+
+func canvasOf(o fyne.CanvasObject) fyne.Canvas {
+	if o != nil && fyne.CurrentApp() != nil {
+		if c := fyne.CurrentApp().Driver().CanvasForObject(o); c != nil {
+			return c
+		}
 	}
-	return fyne.CurrentApp().Driver().CanvasForObject(k.self)
+	if mainCanvas != nil {
+		return mainCanvas()
+	}
+	return nil
+}
+
+// passKey gives the window a key the control with the keyboard doesn't
+// take, as if nothing had the keyboard.
+func passKey(o fyne.CanvasObject, e *fyne.KeyEvent) {
+	if c := canvasOf(o); c != nil && c.OnTypedKey() != nil {
+		c.OnTypedKey()(e)
+	}
+}
+
+func passRune(o fyne.CanvasObject, r rune) {
+	if c := canvasOf(o); c != nil && c.OnTypedRune() != nil {
+		c.OnTypedRune()(r)
+	}
+}
+
+// kbButton is Fyne's button with the window's keys left working: Fyne's
+// takes every key while it has the keyboard and acts on Space only, so
+// Esc didn't close a dialog, nor Enter confirm one, F1 open help or F11
+// go full screen once Tab had reached a button. Here Space and Enter
+// press it; any other key goes on to the window.
+type kbButton struct{ widget.Button }
+
+func newButton(label string, tapped func()) *kbButton {
+	b := &kbButton{}
+	b.Text, b.OnTapped = label, tapped
+	b.ExtendBaseWidget(b)
+	return b
+}
+
+func newButtonWithIcon(label string, icon fyne.Resource, tapped func()) *kbButton {
+	b := newButton(label, tapped)
+	b.Icon = icon
+	return b
+}
+
+// show sets the button's text and icon (nil: keep it) only if they
+// changed: Fyne redraws the window for any SetText, the same text
+// included, and the timer's buttons are set every second.
+func (b *kbButton) show(text string, icon fyne.Resource) {
+	if b.Text != text {
+		b.SetText(text)
+	}
+	if icon != nil && (b.Icon == nil || b.Icon.Name() != icon.Name()) {
+		b.SetIcon(icon)
+	}
+}
+
+func (b *kbButton) TypedKey(e *fyne.KeyEvent) {
+	switch e.Name {
+	case fyne.KeySpace:
+		b.Button.TypedKey(e)
+	case fyne.KeyReturn, fyne.KeyEnter:
+		if !b.Disabled() {
+			b.Button.TypedKey(&fyne.KeyEvent{Name: fyne.KeySpace})
+		}
+	default:
+		passKey(b, e)
+	}
+}
+
+func (b *kbButton) TypedRune(r rune) {
+	if r != ' ' {
+		passRune(b, r)
+	}
+}
+
+// kbCheck is Fyne's tick box with the window's keys left working, as
+// kbButton: Space ticks it, other keys go on to the window.
+type kbCheck struct{ widget.Check }
+
+func newCheck(label string, changed func(bool)) *kbCheck {
+	c := &kbCheck{}
+	c.Text, c.OnChanged = label, changed
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *kbCheck) TypedKey(e *fyne.KeyEvent) {
+	if e.Name != fyne.KeySpace {
+		passKey(c, e)
+	}
+}
+
+func (c *kbCheck) TypedRune(r rune) {
+	if r == ' ' {
+		c.Check.TypedRune(r)
+		return
+	}
+	passRune(c, r)
 }
 
 func (k *keyFocus) AccessibilityLabel() string {
@@ -112,7 +213,7 @@ func (r *ringRenderer) Objects() []fyne.CanvasObject {
 
 func (r *ringRenderer) Refresh() {
 	r.WidgetRenderer.Refresh()
-	r.ring.StrokeColor = accent()
+	r.ring.StrokeColor = focusColor()
 	r.ring.Hidden = !r.k.focused
 	r.ring.Refresh()
 }
@@ -120,7 +221,7 @@ func (r *ringRenderer) Refresh() {
 // namedButton is an icon-only button with a name for screen readers
 // (Fyne's says the icon's file name).
 type namedButton struct {
-	widget.Button
+	kbButton
 	name string
 }
 

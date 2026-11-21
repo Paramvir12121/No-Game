@@ -43,7 +43,7 @@ func newColorPicker(onChanged func(string)) *colorPicker {
 	p.palette = glassPad(grid, 6, 6, 6, 6)
 	p.current = &colorSwatch{fill: color.Transparent, onTap: p.open}
 	p.current.ExtendBaseWidget(p.current)
-	change := widget.NewButton("Change…", p.open)
+	change := newButton("Change…", p.open)
 	change.Importance = widget.LowImportance
 	p.obj = container.NewHBox(p.current, change)
 	return p

@@ -22,7 +22,7 @@ type workLog struct {
 
 	swTask  *taskEntry
 	swLabel *widget.Label
-	swBtn   *widget.Button
+	swBtn   *kbButton
 	log     *fyne.Container
 }
 
@@ -30,8 +30,8 @@ func newWorkLog(u *UI) *workLog {
 	l := &workLog{u: u}
 	l.swTask = newTaskEntry(u.w, u.svc, "Task you're timing")
 	l.swLabel = widget.NewLabel("")
-	l.swBtn = widget.NewButtonWithIcon("Start timer", theme.MediaPlayIcon(), l.toggleStopwatch)
-	addTime := widget.NewButtonWithIcon("Add time…", theme.ContentAddIcon(), l.addTimeDialog)
+	l.swBtn = newButtonWithIcon("Start timer", theme.MediaPlayIcon(), l.toggleStopwatch)
+	addTime := newButtonWithIcon("Add time…", theme.ContentAddIcon(), l.addTimeDialog)
 	intro := widget.NewLabel("Track work that doesn't fit a Pomodoro, or add time afterwards.")
 	intro.Wrapping = fyne.TextWrapWord
 	timer := card("Manual timer", container.NewVBox(
@@ -106,12 +106,7 @@ func (l *workLog) tick(now time.Time) {
 		// Seconds is what it worked before a sleep split it; sleep isn't counted.
 		line = "Running for " + clock(time.Duration(sw.Seconds)*time.Second+now.Sub(sw.Start))
 	}
-	if l.swBtn.Text != text {
-		l.swBtn.SetText(text)
-	}
-	if l.swBtn.Icon == nil || l.swBtn.Icon.Name() != icon.Name() {
-		l.swBtn.SetIcon(icon)
-	}
+	l.swBtn.show(text, icon)
 	if l.swLabel.Text != line {
 		l.swLabel.SetText(line)
 	}

@@ -49,7 +49,7 @@ type tasksPage struct {
 	history  *fyne.Container
 	histView *container.Scroll
 	footer   *widget.Label
-	showDone *widget.Check // To-dos: list the completed ones too
+	showDone *kbCheck // To-dos: list the completed ones too
 
 	shown     []model.Task
 	open      int              // how many of shown are open; the completed ones follow
@@ -72,7 +72,7 @@ func newTasksPage(u *UI) *tasksPage {
 
 	p.quick = newKeyEntry(u.typedKey)
 	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
 	p.hint = widget.NewLabel("")
 	p.hint.Importance = widget.LowImportance
@@ -95,7 +95,7 @@ func newTasksPage(u *UI) *tasksPage {
 	p.histView = container.NewVScroll(container.NewPadded(p.history))
 	p.footer = widget.NewLabel("")
 	p.footer.Importance = widget.LowImportance
-	p.showDone = widget.NewCheck("Show completed", func(bool) { p.refresh() })
+	p.showDone = newCheck("Show completed", func(bool) { p.refresh() })
 
 	top := container.NewVBox(p.view.obj, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
@@ -547,7 +547,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	}
 
 	// A daily task picks its days; a to-do its priority and due date.
-	var dayChecks []*widget.Check
+	var dayChecks []*kbCheck
 	prio := widget.NewSelect([]string{"None", "Low", "Medium", "High"}, nil)
 	date := newKeyDateEntry()
 	tm := newEntry()
@@ -555,7 +555,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		days, _ := tasks.Days(t.Recurrence)
 		row := container.NewHBox()
 		for _, wd := range weekOrderMonFirst {
-			c := widget.NewCheck(tasks.DayNames[wd], nil)
+			c := newCheck(tasks.DayNames[wd], nil)
 			c.SetChecked(days[wd])
 			dayChecks = append(dayChecks, c)
 			row.Add(c)
@@ -648,7 +648,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 			st := st
 			txt := newStrikeText()
 			txt.set(st.Title, st.Done)
-			c := widget.NewCheck("", func(on bool) {
+			c := newCheck("", func(on bool) {
 				txt.set(st.Title, on)
 				showErr(p.u.w, p.u.svc.SetSubtaskDone(st.ID, on))
 			})

@@ -48,8 +48,8 @@ type soundsPanel struct {
 	u        *UI
 	obj      fyne.CanvasObject
 	tiles    []*soundTile
-	stop     *widget.Button
-	saveMix  *widget.Button  // on while sounds play
+	stop     *kbButton
+	saveMix  *kbButton       // on while sounds play
 	mixer    *fyne.Container // the sliders of the sounds playing
 	chips    *fyne.Container
 	mixChips []*mixChip
@@ -133,10 +133,10 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	sp.buildChips()
 
 	title := panelTitle("Sounds")
-	sp.stop = widget.NewButtonWithIcon("Stop all", theme.MediaStopIcon(), sp.stopAll)
+	sp.stop = newButtonWithIcon("Stop all", theme.MediaStopIcon(), sp.stopAll)
 	sp.stop.Importance = widget.LowImportance
 	sp.stop.Disable()
-	sp.saveMix = widget.NewButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
+	sp.saveMix = newButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
 	sp.saveMix.Importance = widget.LowImportance
 	sp.saveMix.Disable()
 	sp.chips.Layout = &wrapLayout{gap: 5, changed: sp.refit}

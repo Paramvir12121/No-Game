@@ -26,6 +26,8 @@ func asButton(o fyne.CanvasObject) *widget.Button {
 	switch b := o.(type) {
 	case *widget.Button:
 		return b
+	case *kbButton:
+		return &b.Button
 	case *namedButton:
 		return &b.Button
 	}
@@ -38,7 +40,7 @@ func findAll[T any](o fyne.CanvasObject) []T {
 	walk = func(o fyne.CanvasObject) {
 		if v, ok := o.(T); ok {
 			out = append(out, v)
-		} else if v, ok := any(asButton(o)).(T); ok && asButton(o) != nil {
+		} else if v, ok := any(unwrapped(o)).(T); ok && unwrapped(o) != nil {
 			out = append(out, v)
 		}
 		if c, ok := o.(*fyne.Container); ok {

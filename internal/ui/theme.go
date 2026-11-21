@@ -17,8 +17,10 @@ type appTheme struct{}
 func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
 	v := theme.VariantDark
 	switch n {
-	case theme.ColorNamePrimary, theme.ColorNameFocus:
+	case theme.ColorNamePrimary:
 		return accent()
+	case theme.ColorNameFocus:
+		return focusColor()
 	case theme.ColorNameForegroundOnPrimary:
 		return colors.On(accent()) // white, or dark on a light accent
 	case theme.ColorNameSelection:
@@ -101,7 +103,14 @@ var (
 	// The accent as shown on the dark panels: made lighter, if needed, to
 	// stand out from them by 3:1.
 	accentShown = designAccent
+	// What shows which control has the keyboard: the accent, lighter if
+	// needed to stand out by 3:1 from the lightest surface it is drawn on
+	// (a tile, or glass over a bright picture), not only the darkest.
+	focusShown = colors.Apart(designAccent, focusSurface, 3)
 )
+
+// focusSurface is the lightest surface a focus ring is drawn on.
+var focusSurface = hex(0x2e2b45)
 
 // surface is the dark glass the accent is drawn on.
 var surface = hex(0x1a1224)
@@ -115,10 +124,14 @@ func setAccent(code string) {
 	}
 	chosenAccent = c
 	accentShown = colors.Apart(c, surface, 3)
+	focusShown = colors.Apart(c, focusSurface, 3)
 }
 
 // accent is the accent colour as shown.
 func accent() color.NRGBA { return accentShown }
+
+// focusColor shows which control has the keyboard (see focusShown).
+func focusColor() color.NRGBA { return focusShown }
 
 // accentA is the accent, see-through by alpha a.
 func accentA(a uint8) color.Color { return withAlpha(accent(), a) }

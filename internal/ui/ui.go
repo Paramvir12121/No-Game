@@ -129,6 +129,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
 	u.w = a.NewWindow("No-Game")
+	mainCanvas = u.w.Canvas // keys a control doesn't take go to it (passKey)
 	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
 	u.w.Resize(fyne.NewSize(1100/f, 760/f)) // as big on the screen at any Scale

@@ -56,7 +56,7 @@ type dashPage struct {
 	cycleView cycleKey     // what the cycle shows, to redraw it only when that changes
 	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
-	startBtn  *widget.Button
+	startBtn  *kbButton
 	// After a break: Start now and Done for now, and what coming back
 	// earns (the service's pitch, asked again now and then: it reads the
 	// day's numbers).
@@ -64,8 +64,8 @@ type dashPage struct {
 	pitch    []string
 	pitchFor time.Time // the wait's break end it was asked for
 	pitchAt  time.Time
-	pauseBtn *widget.Button
-	skipBtn  *widget.Button
+	pauseBtn *kbButton
+	skipBtn  *kbButton
 	flow     flowParts         // the Flow timer's side (flowpanel.go)
 	lift     *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
 
@@ -530,12 +530,12 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.TextSize = 58 // the panel's peak while a session runs
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
-	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
+	p.pauseBtn = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	p.skipBtn = newButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
 		withUnlock(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
 	})
-	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
-	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	more := newButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
 	p.workingOn = canvas.NewText("", cInk()) // empty when no task, but keeps its line so the panel doesn't grow
 	p.workingOn.TextSize = theme.TextSize()
 	p.workingOn.TextStyle.Bold = true
@@ -555,11 +555,11 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.stepLbl = smallGrey("")
 	p.stepLbl.Color, p.stepLbl.TextStyle.Bold = cInk(), true // what START starts
 	p.stepLbl.Alignment = fyne.TextAlignCenter
-	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
+	p.startBtn = newButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
-	startNow := widget.NewButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
+	startNow := newButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
 	startNow.Importance = widget.HighImportance
-	p.waitCtl = container.NewGridWithColumns(2, startNow, widget.NewButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
+	p.waitCtl = container.NewGridWithColumns(2, startNow, newButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
 	p.waitCtl.Hide()
 
 	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
@@ -1444,11 +1444,9 @@ func (p *dashPage) tick(now time.Time) {
 		}
 		p.workingOn.Color = cInk()
 		if fs.Paused {
-			p.pauseBtn.SetText("RESUME")
-			p.pauseBtn.SetIcon(theme.MediaPlayIcon())
+			p.pauseBtn.show("RESUME", theme.MediaPlayIcon())
 		} else {
-			p.pauseBtn.SetText("PAUSE")
-			p.pauseBtn.SetIcon(theme.MediaPauseIcon())
+			p.pauseBtn.show("PAUSE", theme.MediaPauseIcon())
 		}
 		p.startBtn.Hide()
 		p.controls.Show()
@@ -1460,11 +1458,11 @@ func (p *dashPage) tick(now time.Time) {
 		p.startBtn.Show()
 		switch {
 		case fs.Next == model.PhaseShortBreak, fs.Next == model.PhaseLongBreak:
-			p.startBtn.SetText("START " + strings.ToUpper(fs.Next.Label()))
+			p.startBtn.show("START "+strings.ToUpper(fs.Next.Label()), nil)
 		case flow:
-			p.startBtn.SetText("START FLOW")
+			p.startBtn.show("START FLOW", nil)
 		default:
-			p.startBtn.SetText("START SESSION")
+			p.startBtn.show("START SESSION", nil)
 		}
 	}
 	p.tickFlow(fs, st, flow, now, at)

@@ -21,16 +21,16 @@ import (
 
 type quickPickers struct {
 	obj                            fyne.CanvasObject
-	due, priority, pomodoros, days *widget.Button
+	due, priority, pomodoros, days *kbButton
 	tags                           *fyne.Container // the known tags the #tag typed may be
 	known                          []string        // the tags in the titles, the most used first
 }
 
 func (p *tasksPage) buildPickers() fyne.CanvasObject {
 	q := &p.pick
-	btn := func(text string, icon fyne.Resource, menu func() *fyne.Menu) *widget.Button {
-		var b *widget.Button
-		b = widget.NewButtonWithIcon(text, icon, func() {
+	btn := func(text string, icon fyne.Resource, menu func() *fyne.Menu) *kbButton {
+		var b *kbButton
+		b = newButtonWithIcon(text, icon, func() {
 			widget.ShowPopUpMenuAtRelativePosition(menu(), p.u.w.Canvas(), fyne.NewPos(0, b.Size().Height), b)
 		})
 		b.Importance = widget.LowImportance
@@ -131,7 +131,7 @@ func (p *tasksPage) offerTags() {
 		for _, tag := range q.known {
 			if low := strings.ToLower(tag); strings.HasPrefix(low, typed) && low != typed && len(q.tags.Objects) < 6 {
 				tag := tag
-				b := widget.NewButton(tag, func() { p.write(tasks.CompleteTag(p.quick.Text, tag)) })
+				b := newButton(tag, func() { p.write(tasks.CompleteTag(p.quick.Text, tag)) })
 				b.Importance = widget.LowImportance
 				q.tags.Add(b)
 			}

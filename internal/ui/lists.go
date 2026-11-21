@@ -100,13 +100,13 @@ func newListsPage(u *UI) *listsPage {
 		p.loadEditor(l)
 	}
 
-	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
+	newBtn := newButtonWithIcon("New list", theme.ContentAddIcon(), func() {
 		if !p.canLeave(p.newList) {
 			return
 		}
 		p.newList()
 	})
-	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), func() {
+	presetBtn := newButtonWithIcon("Add preset…", theme.ContentCopyIcon(), func() {
 		if p.canLeave(p.presetDialog) {
 			p.presetDialog()
 		}
@@ -158,10 +158,10 @@ func newListsPage(u *UI) *listsPage {
 		value.SetText("")
 	}
 	value.OnSubmitted = func(string) { addRule() }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
-	installed := widget.NewButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
-	pick := widget.NewButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
-	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
+	installed := newButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
+	pick := newButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
+	browse := newButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
 	help := newShortHelp("Program name matches the .exe file name exactly (not part of it). Full path matches one install exactly; one with * or ? is added as a pattern. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs (anything in the Windows folder) are never blocked.", p.relayoutEditor).obj
 	p.mostBox = container.NewVBox()
 	// What the list holds comes first; the ways to add more fold away
@@ -189,7 +189,7 @@ func newListsPage(u *UI) *listsPage {
 		site.SetText("")
 	}
 	site.OnSubmitted = func(string) { addSite() }
-	addSiteBtn := widget.NewButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
+	addSiteBtn := newButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
 	addSiteBtn.Importance = widget.HighImportance
 	p.quick = map[string]*fitButton{}
 	quickRow := container.NewGridWithColumns(4)
@@ -218,7 +218,7 @@ func newListsPage(u *UI) *listsPage {
 
 	p.saveBtn = newSaveButton("Save", p.save)
 	save := p.saveBtn.obj
-	del := widget.NewButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
+	del := newButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected

@@ -33,10 +33,10 @@ type flowParts struct {
 	steppers    []*stepper
 	focusCtl    *fyne.Container // PAUSE · BREAK · LONG BREAK · STOP
 	breakCtl    *fyne.Container // PAUSE · FOCUS · STOP
-	pause       *widget.Button
-	brk         *widget.Button
+	pause       *kbButton
+	brk         *kbButton
 	long        *waitButton // fills up toward the long break
-	breakPause  *widget.Button
+	breakPause  *kbButton
 	barKey      string // what the bar shows, to redraw it only when that changes
 	// The arrows' changes are asked about once they rest for flowQuiet.
 	quietGen int
@@ -80,15 +80,15 @@ func (p *dashPage) buildFlow() {
 	f.idle.Hide()
 
 	svc := p.u.svc
-	f.pause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	f.brk = widget.NewButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
+	f.pause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	f.brk = newButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
 	f.long = newWaitButton(p.u.tips, "LONG", iconStar, func() { svc.FocusTakeBreak(true) })
-	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	f.focusCtl = container.NewGridWithColumns(4, f.pause, f.brk, f.long, stop)
 	f.focusCtl.Hide()
-	f.breakPause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	back := widget.NewButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
-	stop2 := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	f.breakPause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	back := newButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
+	stop2 := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	f.breakCtl = container.NewGridWithColumns(3, f.breakPause, back, stop2)
 	f.breakCtl.Hide()
 }
@@ -134,11 +134,9 @@ func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now, a
 			pause = f.breakPause
 		}
 		if fs.Paused {
-			pause.SetText("RESUME")
-			pause.SetIcon(theme.MediaPlayIcon())
+			pause.show("RESUME", theme.MediaPlayIcon())
 		} else {
-			pause.SetText("PAUSE")
-			pause.SetIcon(theme.MediaPauseIcon())
+			pause.show("PAUSE", theme.MediaPauseIcon())
 		}
 	}
 
@@ -235,7 +233,7 @@ func flowDraw(fill float64, text, tip string) drawFunc {
 }
 
 // enable enables or disables a button, only touching it on a change.
-func enable(b *widget.Button, on bool) {
+func enable(b *kbButton, on bool) {
 	if on && b.Disabled() {
 		b.Enable()
 	} else if !on && !b.Disabled() {

@@ -139,7 +139,7 @@ type unlockDialog struct {
 	wait      *widget.Label // the countdown, at Wait
 	waitLeft  int           // its seconds left, as counted here (the service has the last word)
 	lockLeft  int           // seconds left of a lock after wrong passwords
-	confirm   *widget.Button
+	confirm   *kbButton
 	onClose   func() // the unlock not given: dismissed, or not confirmed after the password
 	rows      int    // the rows the typing takes, the field as tall
 }
@@ -247,7 +247,7 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 			closed()
 		}
 	}, w)
-	d.confirm = d.m.buttons.Objects[len(d.m.buttons.Objects)-1].(*widget.Button)
+	d.confirm = d.m.buttons.Objects[len(d.m.buttons.Objects)-1].(*kbButton)
 	if d.typed != nil {
 		d.typed.onEnter = func() { d.m.answer(true) } // Enter unlocks, as in a one-line field
 	}
@@ -385,7 +385,7 @@ func countdown(w fyne.Window, title, text, confirm, dismiss, count string, wait 
 			cancel()
 		}
 	}, w)
-	yes := m.buttons.Objects[len(m.buttons.Objects)-1].(*widget.Button)
+	yes := m.buttons.Objects[len(m.buttons.Objects)-1].(*kbButton)
 	m.check = func() error {
 		if left > 0 {
 			return errNotYet

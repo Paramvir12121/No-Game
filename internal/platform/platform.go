@@ -59,6 +59,10 @@ type Controller interface {
 	// ReduceMotion reports whether the system asks for fewer animations
 	// (Windows: "Animation effects" off).
 	ReduceMotion() bool
+	// ScreenRoom is the room on the screen the app's window is on (less
+	// the taskbar), in pixels; ok false where it can't be known. Called
+	// from the window's thread.
+	ScreenRoom() (w, h int, ok bool)
 	// Beep plays a short system sound.
 	Beep()
 }

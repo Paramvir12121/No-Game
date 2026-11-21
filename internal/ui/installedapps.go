@@ -25,7 +25,7 @@ type appPicker struct {
 	list   *widget.List
 	filter *keyEntry
 	status *widget.Label
-	add    *widget.Button
+	add    *kbButton
 	loaded bool // the apps are read
 }
 
@@ -61,7 +61,7 @@ func newAppPicker(p *listsPage) *appPicker {
 	}
 	body := container.NewBorder(pk.filter, pk.status, nil, nil, pk.list)
 	pk.m = newModal("Installed apps", "Add", "Cancel", body, nil, p.u.w)
-	pk.add = pk.m.buttons.Objects[len(pk.m.buttons.Objects)-1].(*widget.Button)
+	pk.add = pk.m.buttons.Objects[len(pk.m.buttons.Objects)-1].(*kbButton)
 	pk.m.check = pk.addChosen
 	pk.m.Resize(fyne.NewSize(460, 560))
 	pk.showCount()
@@ -92,7 +92,7 @@ func (pk *appPicker) applyFilter() {
 }
 
 func (pk *appPicker) newRow() fyne.CanvasObject {
-	check := widget.NewCheck("", nil)
+	check := newCheck("", nil)
 	name := widget.NewLabel("")
 	name.Truncation = fyne.TextTruncateEllipsis
 	exe := widget.NewLabel("")
@@ -106,7 +106,7 @@ func (pk *appPicker) fillRow(i widget.ListItemID, o fyne.CanvasObject) {
 	}
 	a := pk.shown[i]
 	row := o.(*fyne.Container)
-	name, check, exe := row.Objects[0].(*widget.Label), row.Objects[1].(*widget.Check), row.Objects[2].(*widget.Label)
+	name, check, exe := row.Objects[0].(*widget.Label), row.Objects[1].(*kbCheck), row.Objects[2].(*widget.Label)
 	name.SetText(a.Name)
 	check.OnChanged = nil
 	check.SetChecked(pk.have[a.Exe] || pk.chosen[a.Exe])

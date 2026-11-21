@@ -110,7 +110,7 @@ func (*tipLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // tipButton is a button with a tooltip.
 type tipButton struct {
-	widget.Button
+	kbButton
 	tips *tipLayer
 	Tip  string
 }

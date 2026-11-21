@@ -190,7 +190,7 @@ func (p *dashPage) leftLabel(it app.ChecklistItem, now time.Time) string {
 // row's background picks the task up for reordering.
 func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne.CanvasObject {
 	svc, t := p.u.svc, it.Task
-	chk := widget.NewCheck("", nil)
+	chk := newCheck("", nil)
 	chk.SetChecked(it.Done)
 	chk.OnChanged = func(on bool) {
 		if on {

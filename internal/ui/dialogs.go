@@ -57,11 +57,11 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	heading.TextSize = dialogTitleSize
 	heading.TextStyle = headingStyle
 
-	no := widget.NewButtonWithIcon(dismiss, theme.CancelIcon(), func() { m.answer(false) })
+	no := newButtonWithIcon(dismiss, theme.CancelIcon(), func() { m.answer(false) })
 	buttons := container.NewHBox(layout.NewSpacer(), no)
 	m.buttons = buttons
 	if confirm != "" {
-		yes := widget.NewButtonWithIcon(confirm, theme.ConfirmIcon(), func() { m.answer(true) })
+		yes := newButtonWithIcon(confirm, theme.ConfirmIcon(), func() { m.answer(true) })
 		yes.Importance = widget.HighImportance
 		buttons.Add(yes)
 	} else {
@@ -375,7 +375,7 @@ func askUnsaved(message string, save func(then func()), discard func(), then fun
 			save(then)
 		}
 	}, w)
-	drop := widget.NewButtonWithIcon("Discard", theme.DeleteIcon(), func() {
+	drop := newButtonWithIcon("Discard", theme.DeleteIcon(), func() {
 		m.Hide()
 		discard()
 		then()

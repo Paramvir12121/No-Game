@@ -34,9 +34,9 @@ type songList struct {
 	rows    *rowCache
 	empty   *widget.Label // said in place of the songs when there are none
 	count   *canvas.Text  // in the footer: how many songs, how long
-	play    *widget.Button
+	play    *kbButton
 	more    *namedButton // a playlist's Rename and Delete
-	shuffle *widget.Check
+	shuffle *kbCheck
 	repeat  *widget.Select
 	refresh func()
 }
@@ -66,7 +66,7 @@ func (u *UI) showMusicList() {
 	l.sort.tap = func(id int64) { c.pickFrom(l.view, id) }
 
 	l.chips = container.NewHBox()
-	l.play = widget.NewButtonWithIcon("Play", theme.MediaPlayIcon(), func() { c.playSource(l.view) })
+	l.play = newButtonWithIcon("Play", theme.MediaPlayIcon(), func() { c.playSource(l.view) })
 	l.more = newIconButton("More", theme.MoreHorizontalIcon(), nil)
 	l.more.Importance = widget.LowImportance
 	l.more.OnTapped = func() {
@@ -74,7 +74,7 @@ func (u *UI) showMusicList() {
 			widget.ShowPopUpMenuAtRelativePosition(l.listMenu(p), u.w.Canvas(), fyne.NewPos(0, l.more.Size().Height), l.more)
 		}
 	}
-	l.shuffle = widget.NewCheck("Shuffle", c.setShuffle)
+	l.shuffle = newCheck("Shuffle", c.setShuffle)
 	l.repeat = widget.NewSelect(repeatNames, func(s string) {
 		for i, n := range repeatNames {
 			if n == s && music.Repeat(i) != c.q.Repeat {
@@ -143,8 +143,8 @@ func (u *UI) showMusicList() {
 		c.listChanged = nil
 		u.songList = nil
 	}, u.w)
-	var add *widget.Button
-	add = widget.NewButtonWithIcon("Add songs", theme.ContentAddIcon(), func() {
+	var add *kbButton
+	add = newButtonWithIcon("Add songs", theme.ContentAddIcon(), func() {
 		menu := fyne.NewMenu("",
 			fyne.NewMenuItem("A song file…", func() { u.chooseMusicFile(max(l.view, 0)) }),
 			fyne.NewMenuItem("A folder…", u.chooseMusicFolder))

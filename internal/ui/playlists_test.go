@@ -128,7 +128,15 @@ func TestMusicDialogLayout(t *testing.T) {
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	add := dialogButton(t, u, "Add songs")
+	var add fyne.CanvasObject // the button as placed (dialogButton gives Fyne's, inside it)
+	for _, b := range deepFind[*kbButton](top) {
+		if b.Text == "Add songs" {
+			add = b
+		}
+	}
+	if add == nil {
+		t.Fatal("no Add songs")
+	}
 	var title *canvas.Text
 	for _, x := range deepFind[*canvas.Text](top) {
 		if x.Text == "Music" {

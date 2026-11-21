@@ -385,7 +385,7 @@ func passWindowKey(o fyne.CanvasObject, k *fyne.KeyEvent) bool {
 // strictCloses shows, while strict is ticked, that a strict block always
 // closes a program it blocks (minimizing and notifying are too easy to get
 // round): the action is set to close it and can't be changed.
-func strictCloses(strict *widget.Check, action *widget.Select) {
+func strictCloses(strict *kbCheck, action *widget.Select) {
 	chosen := action.Selected
 	apply := func(on bool) {
 		if on {

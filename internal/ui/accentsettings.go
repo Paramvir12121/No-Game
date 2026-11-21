@@ -39,7 +39,7 @@ type accentSettings struct {
 	swatches []*colorSwatch
 	code     *keyEntry
 	name     *widget.Label
-	match    *widget.Button
+	match    *kbButton
 	showing  bool // refresh is filling in the code: not typing
 
 	// A choice is shown at once (ring, name, code); the UI is redrawn in
@@ -98,8 +98,8 @@ func newAccentSettings(u *UI) *accentSettings {
 			a.apply(s)
 		}
 	}
-	custom := widget.NewButtonWithIcon("Custom…", theme.ColorPaletteIcon(), a.pick)
-	a.match = widget.NewButtonWithIcon(matchText, theme.MediaPhotoIcon(), a.matchBackground)
+	custom := newButtonWithIcon("Custom…", theme.ColorPaletteIcon(), a.pick)
+	a.match = newButtonWithIcon(matchText, theme.MediaPhotoIcon(), a.matchBackground)
 	a.name = widget.NewLabel("")
 	a.name.Importance = widget.LowImportance
 	a.obj = container.NewVBox(

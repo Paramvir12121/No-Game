@@ -57,7 +57,7 @@ func newToast() *toast {
 	t := &toast{after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
 	t.msg = widget.NewLabel("")
 	t.msg.Truncation = fyne.TextTruncateEllipsis
-	btn := widget.NewButtonWithIcon("UNDO", theme.ContentUndoIcon(), t.doUndo)
+	btn := newButtonWithIcon("UNDO", theme.ContentUndoIcon(), t.doUndo)
 	btn.Importance = widget.HighImportance
 	t.bar = glass(container.NewBorder(nil, nil, nil, btn, t.msg))
 	t.bar.Hide()

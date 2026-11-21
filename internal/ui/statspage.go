@@ -126,8 +126,8 @@ func newStatsPage(u *UI) *statsPage {
 	}
 	tableBox := container.NewGridWrap(fyne.NewSize(520, 300), p.table)
 
-	exportEntries := widget.NewButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
-	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
+	exportEntries := newButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
+	exportSessions := newButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
 
 	p.unlocks = container.NewVBox()
 	p.returns = newReturnsCard()
@@ -145,7 +145,7 @@ func newStatsPage(u *UI) *statsPage {
 	// the tiles and charts' zeros.
 	emptyText := widget.NewLabel("")
 	emptyText.Wrapping = fyne.TextWrapWord
-	goHome := widget.NewButtonWithIcon("Go to Home", theme.HomeIcon(), func() { u.showPage(pageDash) })
+	goHome := newButtonWithIcon("Go to Home", theme.HomeIcon(), func() { u.showPage(pageDash) })
 	goHome.Importance = widget.HighImportance
 	p.empty = card("Nothing recorded yet", container.NewVBox(emptyText, container.NewHBox(goHome)))
 	p.empty.Hide()

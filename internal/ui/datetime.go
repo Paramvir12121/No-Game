@@ -64,7 +64,7 @@ func newTimeField(w fyne.Window) *keyEntry {
 		if v, ok := schedule.ParseHHMM(strings.TrimSpace(e.Text)); ok {
 			h, m = v/60, v%60
 		}
-		var hours, mins []*widget.Button
+		var hours, mins []*kbButton
 		mark := func() {
 			for i, b := range hours {
 				b.Importance = pickImportance(i == h)
@@ -79,14 +79,14 @@ func newTimeField(w fyne.Window) *keyEntry {
 		hourGrid := container.New(layout.NewGridLayoutWithColumns(6))
 		for i := 0; i < 24; i++ {
 			i := i
-			b := widget.NewButton(fmt.Sprintf("%02d", i), func() { h = i; set(); mark() })
+			b := newButton(fmt.Sprintf("%02d", i), func() { h = i; set(); mark() })
 			hours = append(hours, b)
 			hourGrid.Add(b)
 		}
 		minGrid := container.New(layout.NewGridLayoutWithColumns(6))
 		for i := 0; i < 12; i++ {
 			i := i
-			b := widget.NewButton(fmt.Sprintf(":%02d", i*5), func() {
+			b := newButton(fmt.Sprintf(":%02d", i*5), func() {
 				m = i * 5
 				set()
 				if pop != nil {

@@ -29,6 +29,7 @@ type Fake struct {
 	Full       bool       // what FullScreen returns
 	Battery    bool       // what OnBattery returns
 	Still      bool       // what ReduceMotion returns
+	Screen     [2]int     // what ScreenRoom returns (0×0: unknown)
 	FullChecks int        // FullScreen calls
 	Tab        BrowserTab // what ForegroundTab returns
 	Snapshots  int
@@ -187,6 +188,12 @@ func (f *Fake) OnBattery() bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.Battery
+}
+
+func (f *Fake) ScreenRoom() (int, int, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.Screen[0], f.Screen[1], f.Screen[0] > 0 && f.Screen[1] > 0
 }
 
 func (f *Fake) ReduceMotion() bool {

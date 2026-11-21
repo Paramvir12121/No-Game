@@ -41,7 +41,7 @@ func subHeading(s string) fyne.CanvasObject {
 // buildAppTracking is the App tracking card's content.
 func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	u := p.u
-	delAll := widget.NewButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
+	delAll := newButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
 		showConfirm("Delete app history", "Remove the recorded time of every app?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllAppHistory())
@@ -66,11 +66,11 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 // buildWebTracking is the Website tracking card's content.
 func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	u := p.u
-	p.sites = widget.NewCheck("Track websites in browsers (the site only, like youtube.com, never full links)", func(on bool) {
+	p.sites = newCheck("Track websites in browsers (the site only, like youtube.com, never full links)", func(on bool) {
 		p.syncSiteChecks()
 	})
-	p.skipPriv = widget.NewCheck("Skip private and incognito windows", func(bool) { p.syncSiteChecks() })
-	p.countPriv = widget.NewCheck("Still count private windows as browser time (without the site)", nil)
+	p.skipPriv = newCheck("Skip private and incognito windows", func(bool) { p.syncSiteChecks() })
+	p.countPriv = newCheck("Still count private windows as browser time (without the site)", nil)
 
 	p.neverBox = container.NewVBox()
 	p.neverEntry = newEntry()
@@ -92,16 +92,16 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 		p.renderNever()
 	}
 	p.neverEntry.OnSubmitted = func(string) { addNever() }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
 
 	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
 		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
 		"no site is recorded.")
-	check := widget.NewButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
+	check := newButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
 	}
-	delAll := widget.NewButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
+	delAll := newButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
 		showConfirm("Delete website history", "Remove the recorded time of every website?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllSiteHistory())
@@ -190,7 +190,7 @@ func (p *settingsPage) watchTracking() {
 	if p.after == nil {
 		p.after = func(d time.Duration, f func()) { settingsLater(d, f) }
 	}
-	check := func(c *widget.Check, set func(*model.Settings, bool)) {
+	check := func(c *kbCheck, set func(*model.Settings, bool)) {
 		prev := c.OnChanged
 		c.OnChanged = func(on bool) {
 			if prev != nil {

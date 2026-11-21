@@ -79,17 +79,41 @@ func (u *UI) applyScale(pct int) {
 }
 
 // warnIfCramped says so when, at the Scale pct, the window's content
-// needs more room than it had (the window kept as big on the screen, or
-// the screen in full screen): the window grows, and on a small screen at
-// a large Scale parts of it are cut off. (Fyne doesn't tell the screen's
-// size.)
+// needs more room than there is. Where the screen's room is known
+// (Windows) it is measured against that, and the largest Scale that fits
+// is named; elsewhere against the room the window had (kept as big on the
+// screen, or the screen in full screen), as Fyne doesn't tell the screen.
 func (u *UI) warnIfCramped(pct int, room fyne.Size) {
 	m := u.w.Content().MinSize()
+	if w, h, ok := u.svc.ScreenRoom(); ok {
+		if fits, best := fitsScreen(m, pct, u.w.Canvas().Scale(), w, h); !fits {
+			u.toast.note(fmt.Sprintf("At %d%% No-Game is bigger than your screen, so parts are cut off. "+
+				"%d%% is the largest Scale that fits it (Settings → Appearance).", pct, best))
+		}
+		return
+	}
 	if m.Width <= room.Width+1 && m.Height <= room.Height+1 {
 		return
 	}
 	u.toast.note(fmt.Sprintf("At %d%% No-Game needs a bigger window. If it doesn't fit on your screen, parts are cut off: "+
 		"a smaller Scale (Settings → Appearance) fits more in.", pct))
+}
+
+// titleBar is the window's title bar at Windows' 100 %, in pixels: the
+// screen's room holds it as well as the content.
+const titleBar = 32
+
+// fitsScreen reports whether content of minimum size m fits a screen
+// w×h pixels at the Scale pct, drawn at canvas scale s (Windows' scale
+// times the Scale's factor), and the largest Scale step at which it does.
+func fitsScreen(m fyne.Size, pct int, s float32, w, h int) (fits bool, best int) {
+	win := s / scaleFactor(pct) // Windows' own scale
+	bar := titleBar * win
+	fits = m.Width*s <= float32(w)+1 && m.Height*s+bar <= float32(h)+1
+	// At Scale p the content is m × win × p/std pixels.
+	most := min(float32(w)/(m.Width*win), (float32(h)-bar)/(m.Height*win)) * model.UIScaleStd
+	best = int(most) / model.UIScaleStep * model.UIScaleStep
+	return fits, min(max(best, model.UIScaleMin), pct)
 }
 
 // sameOnScreen is the size that, drawn at scale to, is as big on the

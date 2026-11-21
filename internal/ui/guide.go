@@ -26,7 +26,7 @@ type guide struct {
 	m        *modal
 	step     int
 	body     *fyne.Container
-	back     *widget.Button
+	back     *kbButton
 	list     *listPicker
 	timer    *widget.Select
 	blocking *widget.Select
@@ -69,7 +69,7 @@ func (u *UI) showGuide() {
 	g.pw.SetPlaceHolder("A password to unlock with")
 	g.pwRow = container.NewVBox(widget.NewForm(widget.NewFormItem("Password", g.pw)))
 	g.m = newModal("Getting started", "Next", "Skip", g.body, func(ok bool) { g.done() }, u.w)
-	g.back = widget.NewButtonWithIcon("Back", theme.NavigateBackIcon(), func() { g.show(g.step - 1) })
+	g.back = newButtonWithIcon("Back", theme.NavigateBackIcon(), func() { g.show(g.step - 1) })
 	g.m.buttons.Objects = append([]fyne.CanvasObject{g.m.buttons.Objects[0], g.back}, g.m.buttons.Objects[1:]...)
 	g.m.check = func() error {
 		if g.step < 3 {
@@ -126,7 +126,7 @@ func (g *guide) show(i int) {
 	g.body.Objects = items
 	g.body.Refresh()
 	setVisible(g.back, i > 0)
-	yes := g.m.buttons.Objects[len(g.m.buttons.Objects)-1].(*widget.Button)
+	yes := g.m.buttons.Objects[len(g.m.buttons.Objects)-1].(*kbButton)
 	yes.SetText(confirm)
 	g.showPassword()
 	g.m.relayout()

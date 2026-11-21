@@ -332,6 +332,10 @@ func (s *Service) OnBattery() bool { return s.ctl.OnBattery() }
 // ReduceMotion reports whether the system asks for fewer animations.
 func (s *Service) ReduceMotion() bool { return s.ctl.ReduceMotion() }
 
+// ScreenRoom is the room on the app's screen, in pixels (see
+// platform.Controller); ok false where it isn't known.
+func (s *Service) ScreenRoom() (w, h int, ok bool) { return s.ctl.ScreenRoom() }
+
 // OtherFullScreen reports whether another app fills the screen (a game, a
 // film).
 func (s *Service) OtherFullScreen() bool { return s.ctl.FullScreen() }

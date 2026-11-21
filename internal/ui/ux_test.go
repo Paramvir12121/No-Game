@@ -368,7 +368,7 @@ func TestQuickAddPickersAndTags(t *testing.T) {
 	if !p.pick.tags.Visible() || len(p.pick.tags.Objects) != 1 {
 		t.Fatal("#fr: #french offered")
 	}
-	test.Tap(p.pick.tags.Objects[0].(*widget.Button))
+	test.Tap(p.pick.tags.Objects[0].(*kbButton))
 	if p.quick.Text != "Read #french " {
 		t.Fatalf("completed: %q", p.quick.Text)
 	}

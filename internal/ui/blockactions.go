@@ -49,15 +49,15 @@ func (u *UI) pauseAction() {
 // blockActions are the two as buttons, for the Block page's header.
 type blockActions struct {
 	u        *UI
-	focusNow *widget.Button
-	pause    *widget.Button
+	focusNow *kbButton
+	pause    *kbButton
 	obj      fyne.CanvasObject
 }
 
 func newBlockActions(u *UI) *blockActions {
 	b := &blockActions{u: u}
-	b.focusNow = widget.NewButtonWithIcon("Focus now…", theme.VisibilityOffIcon(), u.focusNowAction)
-	b.pause = widget.NewButtonWithIcon("Pause blocking…", theme.MediaPauseIcon(), u.pauseAction)
+	b.focusNow = newButtonWithIcon("Focus now…", theme.VisibilityOffIcon(), u.focusNowAction)
+	b.pause = newButtonWithIcon("Pause blocking…", theme.MediaPauseIcon(), u.pauseAction)
 	b.obj = container.NewHBox(b.focusNow, b.pause)
 	b.refresh()
 	return b
@@ -110,7 +110,7 @@ func (u *UI) focusNowDialog() {
 	mins.SetText("50")
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[model.ActionTerminate])
-	strict := widget.NewCheck("Strict: no pausing, no quitting until it ends", nil)
+	strict := newCheck("Strict: no pausing, no quitting until it ends", nil)
 	strictCloses(strict, action)
 	showForm("Focus now", "Start", "Cancel", []*widget.FormItem{
 		widget.NewFormItem("Block", lists.sel),

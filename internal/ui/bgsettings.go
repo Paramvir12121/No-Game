@@ -38,10 +38,10 @@ type bgSettings struct {
 	videos    *fyne.Container // the videos used before
 	videoRow  *fyne.Container
 	videoName *widget.Label
-	remove    *widget.Button
-	battery   *widget.Check
+	remove    *kbButton
+	battery   *kbCheck
 	quality   *widget.Select // the video's quality (videoQuality)
-	hardware  *widget.Check  // decoded on the graphics card
+	hardware  *kbCheck       // decoded on the graphics card
 	relayout  func()         // lays the page out again when rows change height
 
 	// The Appearance form these rows are in (see attach), all its rows, and
@@ -80,8 +80,8 @@ func newBgSettings(u *UI) *bgSettings {
 	b.recent = container.NewHBox()
 	b.videos = container.NewHBox()
 	b.videoName = widget.NewLabel("")
-	choose := widget.NewButtonWithIcon("Choose video…", theme.MediaVideoIcon(), u.chooseVideo)
-	b.remove = widget.NewButtonWithIcon("Remove", theme.DeleteIcon(), func() {
+	choose := newButtonWithIcon("Choose video…", theme.MediaVideoIcon(), u.chooseVideo)
+	b.remove = newButtonWithIcon("Remove", theme.DeleteIcon(), func() {
 		showConfirm("Remove the video", "Take the video off the background? The image (or the built-in gradient) shows again. "+
 			"The video stays under Recent videos, to pick again.", func(ok bool) {
 			if ok {
@@ -90,7 +90,7 @@ func newBgSettings(u *UI) *bgSettings {
 		}, u.w)
 	})
 	b.videoRow = container.NewBorder(nil, nil, nil, container.NewHBox(choose, b.remove), b.videoName)
-	b.battery = widget.NewCheck("Pause the video on battery", func(on bool) {
+	b.battery = newCheck("Pause the video on battery", func(on bool) {
 		if b.setting {
 			return
 		}
@@ -110,7 +110,7 @@ func newBgSettings(u *UI) *bgSettings {
 			}
 		}
 	})
-	b.hardware = widget.NewCheck("Decode on the graphics card (far less of the processor)", func(on bool) {
+	b.hardware = newCheck("Decode on the graphics card (far less of the processor)", func(on bool) {
 		if b.setting {
 			return
 		}

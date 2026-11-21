@@ -273,7 +273,7 @@ type pageTabs struct {
 	Items      []*container.TabItem
 	OnSelected func(*container.TabItem)
 	obj        fyne.CanvasObject
-	btns       []*widget.Button
+	btns       []*kbButton
 	body       *fyne.Container // the chosen tab's content
 	sel        int
 }
@@ -291,13 +291,13 @@ func newPageTabs(items ...*container.TabItem) *pageTabs {
 // panel, the chosen one filled with the accent (see markTab). Settings,
 // the Tasks page and the block list editor use it. tab names and icons
 // tab i; tap is told the one tapped.
-func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]*widget.Button, fyne.CanvasObject) {
+func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]*kbButton, fyne.CanvasObject) {
 	row := container.NewHBox()
-	var btns []*widget.Button
+	var btns []*kbButton
 	for i := 0; i < n; i++ {
 		i := i
 		name, icon := tab(i)
-		b := widget.NewButtonWithIcon(name, icon, func() { tap(i) })
+		b := newButtonWithIcon(name, icon, func() { tap(i) })
 		btns = append(btns, b)
 		row.Add(b)
 	}
@@ -305,7 +305,7 @@ func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]
 }
 
 // markTab fills the chosen tab's button.
-func markTab(btns []*widget.Button, sel int) {
+func markTab(btns []*kbButton, sel int) {
 	for i, b := range btns {
 		imp := widget.LowImportance
 		if i == sel {
@@ -325,7 +325,7 @@ type viewTabs struct {
 	Options   []string
 	Selected  string
 	OnChanged func(string)
-	btns      []*widget.Button
+	btns      []*kbButton
 }
 
 func newViewTabs(options []string, icons []fyne.Resource) *viewTabs {

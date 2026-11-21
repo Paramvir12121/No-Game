@@ -174,7 +174,7 @@ type restriction struct {
 	waitRow *fyne.Container
 	wait    *widget.Slider // an index into waitSteps
 	waitLbl *widget.Label
-	askPw   *widget.Check
+	askPw   *kbCheck
 	pwRow   *fyne.Container
 	pw      *noPasteEntry
 	pwFor   string          // the level a password is being set for (Password only, Strict, or Wait's tick)
@@ -223,7 +223,7 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 		sec := waitSteps[int(v)]
 		r.save("Change the countdown", func(st *model.Settings) { kind.setWaitSec(st, sec) })
 	}
-	r.askPw = widget.NewCheck("Also ask for the password", func(on bool) {
+	r.askPw = newCheck("Also ask for the password", func(on bool) {
 		if r.loading {
 			return
 		}
@@ -237,9 +237,9 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 	r.pw = newNoPastePassword()
 	r.pw.SetPlaceHolder("A password to unlock with")
 	r.pw.OnSubmitted = func(string) { r.setPassword() }
-	use := widget.NewButtonWithIcon("Use it", theme.ConfirmIcon(), r.setPassword)
+	use := newButtonWithIcon("Use it", theme.ConfirmIcon(), r.setPassword)
 	use.Importance = widget.HighImportance
-	notNow := widget.NewButton("Not now", func() {
+	notNow := newButton("Not now", func() {
 		r.pwFor = ""
 		r.pw.SetText("")
 		r.refresh()

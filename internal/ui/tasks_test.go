@@ -15,16 +15,28 @@ import (
 
 // deepFind collects the objects of type T anywhere under o, inside
 // widgets as well as containers (dialogs keep their content in renderers).
+// unwrapped is the Fyne button or tick box one of the app's is (they pass
+// the window's keys on, see kbButton); nil if o is none.
+func unwrapped(o fyne.CanvasObject) fyne.CanvasObject {
+	switch x := o.(type) {
+	case *kbButton:
+		return &x.Button
+	case *namedButton:
+		return &x.Button
+	case *kbCheck:
+		return &x.Check
+	}
+	return nil
+}
+
 func deepFind[T any](o fyne.CanvasObject) []T {
 	var out []T
 	var walk func(fyne.CanvasObject)
 	walk = func(o fyne.CanvasObject) {
 		if v, ok := o.(T); ok {
 			out = append(out, v)
-		} else if nb, ok := o.(*namedButton); ok { // an icon-only button is a button
-			if v, ok := any(&nb.Button).(T); ok {
-				out = append(out, v)
-			}
+		} else if v, ok := any(unwrapped(o)).(T); ok && unwrapped(o) != nil {
+			out = append(out, v) // the app's buttons and tick boxes are Fyne's
 		}
 		switch x := o.(type) {
 		case *fyne.Container:

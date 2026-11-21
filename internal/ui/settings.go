@@ -37,26 +37,26 @@ type settingsPage struct {
 	flowLong, flowLongAfter      *keyEntry
 	flowKeep, flowAway           *keyEntry
 	schedTimer                   *widget.Select
-	autoBreaks, autoFocus, sound *widget.Check
+	autoBreaks, autoFocus, sound *kbCheck
 	userName                     *keyEntry
 	tone                         *widget.Select
 	toneExample                  *widget.Label
-	topTask, nextTask            *widget.Check // the timer's task (FocusTakesTopTask, NextTaskOnDone)
-	musicTimer                   *widget.Check
+	topTask, nextTask            *kbCheck // the timer's task (FocusTakesTopTask, NextTaskOnDone)
+	musicTimer                   *kbCheck
 	musicWhen                    *widget.Select
-	videoTimer                   *widget.Check
+	videoTimer                   *kbCheck
 	videoWhen                    *widget.Select
 	bgs                          *bgSettings     // background image and video (bgsettings.go)
 	accent                       *accentSettings // the accent colour (accentsettings.go)
 	volume                       *volumeSettings // the levels (volume.go)
 	focusList                    *listPicker
 	focusAction                  *widget.Select
-	breaks                       *widget.Check
-	between                      *widget.Check // block between sessions
+	breaks                       *kbCheck
+	between                      *kbCheck // block between sessions
 	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
-	removePw                     *widget.Button
-	requirePw, allowOv           *widget.Check
+	removePw                     *kbButton
+	requirePw, allowOv           *kbCheck
 	maxOv, budget                *keyEntry
 	timerStrip                   *restriction                // the timer's restriction, on Timers (restriction.go)
 	restrict                     *restriction                // blocking's, on Blocking
@@ -69,15 +69,15 @@ type settingsPage struct {
 	advanced                           *fyne.Container
 	lead, coolOff, strictCoolOff       *keyEntry
 	challengeLen, challengeMax, words  *keyEntry
-	reason, nextDay, clockGuard        *widget.Check
+	reason, nextDay, clockGuard        *kbCheck
 	pending                            *fyne.Container // changes waiting, each with Cancel
-	autostart, watchdog, track, checkU *widget.Check
+	autostart, watchdog, track, checkU *kbCheck
 	idle, poll                         *keyEntry
 	bgName                             *widget.Label
 	dim                                *keySlider
-	blur                               *widget.Check
-	followBg                           *widget.Check // the accent follows the background
-	clock12                            *widget.Check
+	blur                               *kbCheck
+	followBg                           *kbCheck // the accent follows the background
+	clock12                            *kbCheck
 	clockSize                          *widget.Select
 	font, notesFont, notesSize         *widget.Select
 	fontKeys                           []string   // the app fonts p.font offers
@@ -86,7 +86,7 @@ type settingsPage struct {
 	apps                               *fyne.Container
 
 	saveBtn  *saveButton    // orange while the tab shown has unsaved changes
-	revert   *widget.Button // with Save, shown on Timers and Blocking only
+	revert   *kbButton      // with Save, shown on Timers and Blocking only
 	base     model.Settings // the settings the form was filled in from
 	loading  bool           // refresh is filling the form in
 	tabs     *pageTabs
@@ -101,7 +101,7 @@ type settingsPage struct {
 	idleErr *widget.Label
 
 	// App and Website tracking cards (activity.go)
-	sites, skipPriv, countPriv *widget.Check
+	sites, skipPriv, countPriv *kbCheck
 	siteRows                   *fyne.Container // the top websites
 	never                      []string        // sites never recorded, until saved
 	neverBox                   *fyne.Container
@@ -147,9 +147,9 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.flowMaxFocus, p.flowMaxBreak, p.flowEarn, p.flowMinFocus = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.flowLong, p.flowLongAfter, p.flowKeep, p.flowAway = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.schedTimer = widget.NewSelect(timerTabs, nil)
-	p.autoBreaks = widget.NewCheck("Start breaks automatically", nil)
-	p.autoFocus = widget.NewCheck("Start the next focus session on its own, a minute after a break ends", nil)
-	p.sound = widget.NewCheck("Sound cues for the timer", nil)
+	p.autoBreaks = newCheck("Start breaks automatically", nil)
+	p.autoFocus = newCheck("Start the next focus session on its own, a minute after a break ends", nil)
+	p.sound = newCheck("Sound cues for the timer", nil)
 	p.userName = newEntry()
 	p.userName.SetPlaceHolder("Optional")
 	p.toneExample = widget.NewLabel("")
@@ -157,45 +157,45 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.toneExample.Importance = widget.LowImportance
 	p.tone = widget.NewSelect(toneLabels(), func(string) { p.showToneExample() })
 	p.userName.OnChanged = func(string) { p.showToneExample() }
-	p.topTask = widget.NewCheck("Focus started with no task works on the top task", nil)
-	p.nextTask = widget.NewCheck("When the current task is ticked off, move on to the next one", nil)
+	p.topTask = newCheck("Focus started with no task works on the top task", nil)
+	p.nextTask = newCheck("When the current task is ticked off, move on to the next one", nil)
 	p.musicWhen = widget.NewSelect(musicWhenOptions(), nil)
-	p.musicTimer = widget.NewCheck("Play music with the timer", func(on bool) { setEnabled(p.musicWhen, on) })
+	p.musicTimer = newCheck("Play music with the timer", func(on bool) { setEnabled(p.musicWhen, on) })
 	p.videoWhen = widget.NewSelect(videoWhenOptions(), nil)
-	p.videoTimer = widget.NewCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
+	p.videoTimer = newCheck("Play and pause the background video with the timer", func(on bool) { setEnabled(p.videoWhen, on) })
 	p.bgs = newBgSettings(u)
 	p.accent = newAccentSettings(u)
 	p.volume = newVolumeSettings(u)
 	p.focusList = newListPicker("Don't block during focus")
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
-	p.breaks = widget.NewCheck("Keep blocking during breaks", nil)
-	p.between = widget.NewCheck("Keep blocking after a break until the next session starts", nil)
+	p.breaks = newCheck("Keep blocking during breaks", nil)
+	p.between = newCheck("Keep blocking after a break until the next session starts", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
-	p.removePw = widget.NewButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
+	p.removePw = newButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
 	p.lead, p.coolOff, p.strictCoolOff, p.waitSec = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.challengeLen, p.challengeMax, p.words = intEntry(0), intEntry(0), intEntry(0)
-	p.reason = widget.NewCheck("Ask why, in at least", nil)
-	p.nextDay = widget.NewCheck("Looser limits (pauses, Flow breaks) apply from the next day", nil)
-	p.clockGuard = widget.NewCheck("Changing Windows' clock doesn't end blocks or give pauses back", nil)
+	p.reason = newCheck("Ask why, in at least", nil)
+	p.nextDay = newCheck("Looser limits (pauses, Flow breaks) apply from the next day", nil)
+	p.clockGuard = newCheck("Changing Windows' clock doesn't end blocks or give pauses back", nil)
 	p.pending = container.NewVBox()
-	p.requirePw = widget.NewCheck("Ask for the password to unlock (loosen blocking, quit, restore)", nil)
-	p.allowOv = widget.NewCheck("Allow pausing blocks", nil)
+	p.requirePw = newCheck("Ask for the password to unlock (loosen blocking, quit, restore)", nil)
+	p.allowOv = newCheck("Allow pausing blocks", nil)
 	p.maxOv, p.budget = intEntry(0), intEntry(0)
-	p.autostart = widget.NewCheck("Start No-Game when I sign in", nil)
+	p.autostart = newCheck("Start No-Game when I sign in", nil)
 	if !system.AutostartSupported() {
 		p.autostart.Disable()
 	}
-	p.watchdog = widget.NewCheck("Restart No-Game if it is closed from Task Manager", nil)
-	p.track = widget.NewCheck("Record which app is in the foreground (stays on this PC)", nil)
-	p.checkU = widget.NewCheck("Check for updates at startup", nil)
+	p.watchdog = newCheck("Restart No-Game if it is closed from Task Manager", nil)
+	p.track = newCheck("Record which app is in the foreground (stays on this PC)", nil)
+	p.checkU = newCheck("Check for updates at startup", nil)
 	p.idle, p.poll = intEntry(0), intEntry(0)
 	p.apps = container.NewVBox()
 
 	// Save and Revert act on the tab shown.
 	p.saveBtn = newSaveButton("Save settings", func() { p.saveTab(p.tabs.SelectedIndex(), func() {}) })
 	save := p.saveBtn.obj
-	revert := widget.NewButton("Revert", func() { p.reloadTab(p.tabs.SelectedIndex()) })
+	revert := newButton("Revert", func() { p.reloadTab(p.tabs.SelectedIndex()) })
 	p.revert = revert
 
 	cueHelp := p.help("A soft chime when the first focus session of a set starts. A tick on each of the last three seconds " +
@@ -294,13 +294,13 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", mk(p.clockGuard, "clock_guard"))))
 	p.advanced.Hide()
 	var blocking *fyne.Container // laid out again as Advanced opens and closes
-	var advBtn *widget.Button
+	var advBtn *kbButton
 	p.openAdvanced = func() {
 		if !p.advanced.Visible() {
 			advBtn.OnTapped()
 		}
 	}
-	advBtn = widget.NewButtonWithIcon("Advanced", iconChevDown, func() {
+	advBtn = newButtonWithIcon("Advanced", iconChevDown, func() {
 		if p.advanced.Visible() {
 			p.advanced.Hide()
 			advBtn.SetIcon(iconChevDown)
@@ -327,8 +327,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	// Appearance changes apply immediately (no need to press Save).
 	p.bgName = widget.NewLabel("")
 	p.bgName.Truncation = fyne.TextTruncateEllipsis
-	pickBg := widget.NewButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
-	resetBg := widget.NewButton("Use gradient", func() { showErr(u.w, u.svc.ClearBackground()) })
+	pickBg := newButtonWithIcon("Choose image…", theme.FileImageIcon(), u.chooseBackground)
+	resetBg := newButton("Use gradient", func() { showErr(u.w, u.svc.ClearBackground()) })
 	p.dim = newKeySlider(0, 80)
 	p.dim.Step = 5
 	p.dim.OnChanged = func(v float64) { // live preview
@@ -348,7 +348,7 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.saveAppearance(func(st *model.Settings) { st.UIScale = pct })
 		}
 	}
-	p.clock12 = widget.NewCheck("12-hour clock", func(on bool) {
+	p.clock12 = newCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
 	p.clockSize = widget.NewSelect([]string{"Small", "Medium", "Large"}, func(sel string) {
@@ -382,17 +382,17 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.saveAppearance(func(st *model.Settings) { st.NotesTextSize = n })
 		}
 	})
-	p.followBg = widget.NewCheck("Match the background whenever it changes", func(on bool) {
+	p.followBg = newCheck("Match the background whenever it changes", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.AccentFollowsBackground = on })
 		if on && !p.loading {
 			p.accent.follow() // the background now, too
 		}
 	})
-	p.blur = widget.NewCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
+	p.blur = newCheck("Frosted-glass panels (blur what's behind them)", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.GlassBlur = on })
 	})
 	bgHelp := p.help("PNG, JPEG, WebP, GIF or BMP. You can also drop an image file onto the window.")
-	resetLayout := widget.NewButtonWithIcon("Reset panel positions", theme.ViewRestoreIcon(), func() {
+	resetLayout := newButtonWithIcon("Reset panel positions", theme.ViewRestoreIcon(), func() {
 		u.dash.resetLayout()
 		u.showPage(pageDash)
 	})
@@ -423,13 +423,13 @@ func newSettingsPage(u *UI) *settingsPage {
 	webTrack := settingsCard("Website tracking", p.buildWebTracking())
 
 	dir, _ := system.DataDir()
-	importBtn := widget.NewButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
-	updBtn := widget.NewButtonWithIcon("Check for updates", theme.ViewRefreshIcon(), func() { p.checkUpdates(true) })
+	importBtn := newButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
+	updBtn := newButtonWithIcon("Check for updates", theme.ViewRefreshIcon(), func() { p.checkUpdates(true) })
 	ver := widget.NewLabel("Version " + u.version + " · data in " + dir)
 	ver.Importance = widget.LowImportance
 	ver.Wrapping = fyne.TextWrapWord
-	backupBtn := widget.NewButtonWithIcon("Back up…", theme.DocumentSaveIcon(), p.backup)
-	restoreBtn := widget.NewButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
+	backupBtn := newButtonWithIcon("Back up…", theme.DocumentSaveIcon(), p.backup)
+	restoreBtn := newButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
 	backupHelp := p.help("A backup is one .zip file with all your data: tasks, history, block lists, schedules, settings, music and the background. Restoring one replaces all current data and restarts No-Game.")
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
@@ -832,7 +832,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkNumber(f)
 		}
 	}
-	for _, c := range []*widget.Check{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
+	for _, c := range []*kbCheck{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged
@@ -1291,7 +1291,7 @@ func (p *settingsPage) refreshPending() {
 		id := c.ID
 		when := widget.NewLabel(pendingWhen(c.DueAt, p.u.svc.Now()))
 		when.Importance = widget.LowImportance
-		cancel := widget.NewButtonWithIcon("Cancel", theme.CancelIcon(), func() {
+		cancel := newButtonWithIcon("Cancel", theme.CancelIcon(), func() {
 			showErr(p.u.w, p.u.svc.CancelPending(id))
 		})
 		label := widget.NewLabel(c.Label)

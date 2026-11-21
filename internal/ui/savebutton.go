@@ -15,7 +15,7 @@ import (
 // save, with a ring that pulses out from it a few times to catch the eye,
 // and goes back to normal once they are saved.
 type saveButton struct {
-	*widget.Button
+	*kbButton
 	obj    fyne.CanvasObject
 	ring   *canvas.Rectangle
 	layout *ringLayout
@@ -27,13 +27,13 @@ type saveButton struct {
 const savePulse = 650 * time.Millisecond
 
 func newSaveButton(text string, onTap func()) *saveButton {
-	b := &saveButton{Button: widget.NewButtonWithIcon(text, theme.DocumentSaveIcon(), onTap)}
+	b := &saveButton{kbButton: newButtonWithIcon(text, theme.DocumentSaveIcon(), onTap)}
 	b.Importance = widget.HighImportance
 	b.ring = canvas.NewRectangle(color.Transparent)
 	b.ring.StrokeWidth = 3
 	b.ring.CornerRadius = theme.InputRadiusSize() + 4
 	b.layout = &ringLayout{}
-	b.obj = container.New(b.layout, b.ring, b.Button)
+	b.obj = container.New(b.layout, b.ring, b.kbButton)
 	b.anim = fyne.NewAnimation(savePulse, func(f float32) {
 		b.layout.grow = 1 + 10*f
 		b.ring.StrokeColor = withAlpha(theme.Color(theme.ColorNameWarning), uint8(255*(1-f)))

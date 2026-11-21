@@ -40,7 +40,7 @@ func (u *UI) buildInstructions() fyne.CanvasObject {
 	search := newEntry()
 	search.SetPlaceHolder("Search the instructions")
 	search.OnChanged = func(q string) { u.filterInstructions(q) }
-	guide := widget.NewButtonWithIcon("Show the getting-started guide", theme.HelpIcon(), u.showGuide)
+	guide := newButtonWithIcon("Show the getting-started guide", theme.HelpIcon(), u.showGuide)
 	intro := widget.NewLabel("How No-Game works, page by page. Each page's ? button (or F1) opens its own part.")
 	intro.Wrapping = fyne.TextWrapWord
 	return container.NewVBox(
@@ -123,8 +123,8 @@ func (u *UI) helpButton(k string) fyne.CanvasObject {
 }
 
 // whatsThis is a link to topic k's instructions.
-func (u *UI) whatsThis(k string) *widget.Button {
-	b := widget.NewButtonWithIcon("What's this?", theme.QuestionIcon(), func() { u.showHelp(k) })
+func (u *UI) whatsThis(k string) *kbButton {
+	b := newButtonWithIcon("What's this?", theme.QuestionIcon(), func() { u.showHelp(k) })
 	b.Importance = widget.LowImportance
 	return b
 }
@@ -144,7 +144,7 @@ func (u *UI) appearanceHelp(text string) fyne.CanvasObject {
 type shortHelp struct {
 	obj         *fyne.Container
 	label       *widget.Label
-	more        *widget.Button
+	more        *kbButton
 	first, full string
 	relayout    func() // lays out what holds it, as it grows or shrinks
 }
@@ -156,7 +156,7 @@ func newShortHelp(full string, relayout func()) *shortHelp {
 	h.label.Importance = widget.LowImportance
 	h.obj = container.NewVBox(h.label)
 	if h.first != full {
-		h.more = widget.NewButton("More…", h.toggle)
+		h.more = newButton("More…", h.toggle)
 		h.more.Importance = widget.LowImportance
 		h.obj.Add(container.NewHBox(h.more))
 	}

@@ -149,7 +149,7 @@ func (s *litSurface) MouseOut()                      { s.hov.out() }
 // hoverButton is a button on a lit row, which stays lit while the
 // pointer is over the button.
 type hoverButton struct {
-	widget.Button
+	kbButton
 	hov  *rowHover
 	name string // for screen readers (an icon only)
 }
