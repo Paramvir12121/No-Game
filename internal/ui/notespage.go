@@ -95,8 +95,8 @@ func newNotesPage(u *UI) *notesPage {
 	ask.TextSize, ask.TextStyle, ask.Alignment = theme.Size(theme.SizeNameHeadingText)*0.85, headingStyle, fyne.TextAlignCenter
 	hint := canvas.NewText("Pick a note on the left, or start a new one.", cMuted())
 	hint.TextSize, hint.Alignment = theme.TextSize(), fyne.TextAlignCenter
+	// The header's New note is the page's one primary button.
 	start := widget.NewButtonWithIcon("New note", theme.ContentAddIcon(), p.newNote)
-	start.Importance = widget.HighImportance
 	p.none = container.NewCenter(container.New(vstack{gap: 10}, ask, hint, container.NewCenter(start)))
 
 	left := glass(container.NewBorder(p.search, nil, nil, nil, p.list))

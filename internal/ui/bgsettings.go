@@ -252,7 +252,9 @@ func (b *bgSettings) recentThumb(thumb, path string, current bool, pick, forget 
 	if current {
 		ring.StrokeColor, ring.StrokeWidth = accent(), 3
 	}
-	x := newMusicButton(theme.CancelIcon(), 20, forget)
+	// The × sits on a dark disc, so it reads on a bright picture too.
+	disc := canvas.NewCircle(color.NRGBA{R: 0x10, G: 0x0c, B: 0x16, A: 0xb0})
+	x := container.NewStack(disc, newMusicButton(theme.CancelIcon(), 20, forget))
 	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), x), layout.NewSpacer())
 	return container.NewStack(img, ring, newTapArea(pick), container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
 }

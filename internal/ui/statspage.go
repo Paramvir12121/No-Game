@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/layout"
@@ -132,7 +133,11 @@ func newStatsPage(u *UI) *statsPage {
 	p.returns = newReturnsCard()
 	// Focus time is the page's one big number, its daily average under it;
 	// the other numbers sit quieter beside it, productive time first.
-	hero := card("", container.NewBorder(p.focusT.body, p.avgT.body, nil, nil, layout.NewSpacer()))
+	// A rule between the two, room around it: they are two numbers.
+	rule := canvas.NewRectangle(cHairline())
+	rule.SetMinSize(fyne.NewSize(1, 1))
+	avg := container.New(layout.NewCustomPaddedLayout(theme.Padding(), 0, 0, 0), container.NewVBox(rule, p.avgT.body))
+	hero := card("", container.NewBorder(p.focusT.body, avg, nil, nil, layout.NewSpacer()))
 	tiles := container.New(heroLayout{frac: 0.34, gap: theme.Padding()}, hero, container.NewGridWithColumns(3,
 		p.prodT.obj, p.prodAvgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj))
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }

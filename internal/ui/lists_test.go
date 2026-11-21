@@ -134,7 +134,8 @@ func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
 	u.showPage(pageLists)
 	p := u.lists
 
-	if p.statusNow.Text != "Blocking now: Study until 11:00." || !strings.Contains(p.statusChange.Text, "needs an unlock, then waits 15 min") {
+	if p.statusHead.Text != "Blocking until 11:00" || !p.statusHeadAt.Visible() || p.statusNow.Text != "Study until 11:00." ||
+		!strings.Contains(p.statusChange.Text, "needs an unlock, then waits 15 min") {
 		t.Fatalf("status %q / %q", p.statusNow.Text, p.statusChange.Text)
 	}
 	card := func() *listCard {
@@ -190,14 +191,14 @@ func TestBlockPageShowsWhatAListIsDoing(t *testing.T) {
 	// Games, so taking items off it still takes the unlock.
 	now = now.Add(time.Hour)
 	u.onEvent(app.Event{Kind: app.EvPolicy})
-	if p.statusNow.Text != "Not blocking now." ||
+	if p.statusNow.Text != "Not blocking now." || p.statusHeadAt.Visible() ||
 		p.statusChange.Text != "Focus sessions block this list: saving adds items at once; taking items off needs an unlock." || card().state.obj.Visible() {
 		t.Fatalf("after the block: %q / %q", p.statusNow.Text, p.statusChange.Text)
 	}
 	// Time passing alone, with no event, shows too: the next day's block.
 	now = now.Add(23*time.Hour - 10*time.Minute)
 	u.everyMinute()
-	if p.statusNow.Text != "Blocking now: Study until 11:00." || !card().state.obj.Visible() {
+	if p.statusNow.Text != "Study until 11:00." || !card().state.obj.Visible() {
 		t.Fatalf("the next day: %q", p.statusNow.Text)
 	}
 }

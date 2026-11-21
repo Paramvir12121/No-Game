@@ -26,6 +26,10 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
+	case theme.ColorNameInputBorder:
+		// Tick boxes are outlined in this: the default (#39393a) all but
+		// vanishes on the dark glass. This is 3:1 against a field.
+		return inputBorder
 	}
 	return theme.DefaultTheme().Color(n, v)
 }
@@ -44,6 +48,9 @@ func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 	}
 	return bodyFont(s)
 }
+
+// inputBorder outlines tick boxes and fields, a grey of the panels' hue.
+var inputBorder = color.NRGBA{R: 0x6c, G: 0x68, B: 0x78, A: 0xff}
 
 // headingStyle marks headings and large numbers (JetBrains Mono Bold).
 var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}

@@ -252,6 +252,7 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 	r.waitRow = container.NewBorder(nil, nil, widget.NewLabel("Countdown"), container.NewHBox(right...), r.wait)
 
 	heading := widget.NewLabelWithStyle(kind.title, fyne.TextAlignLeading, headingStyle)
+	heading.SizeName = theme.SizeNameSubHeadingText // as every Settings card's title
 	names := container.New(stopNames{}, r.names[0], r.names[1], r.names[2])
 	r.rows = container.NewVBox(
 		container.NewBorder(nil, nil, nil, r.tag, container.NewHBox(heading, p.u.whatsThis("restrictions"))),

@@ -705,6 +705,8 @@ func FormatDuration(secs int) string {
 		return fmt.Sprintf("%dh %02dm", h, m)
 	case m > 0:
 		return fmt.Sprintf("%dm", m)
+	case secs == 0:
+		return "0m" // none: as Home says it, not "0s"
 	}
 	return fmt.Sprintf("%ds", secs)
 }

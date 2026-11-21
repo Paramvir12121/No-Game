@@ -68,7 +68,8 @@ type listsPage struct {
 	statusHead   *canvas.Text      // while the list blocks: the page's headline
 	statusHeadAt fyne.CanvasObject // its row
 	statusChange *widget.Label
-	statusWait   *tapText // its changes waiting, if any
+	statusWait   *tapText          // its changes waiting, if any
+	statusWaitAt fyne.CanvasObject // its row: hidden with it, so it leaves no gap
 	editScroll   *container.Scroll
 	dirty        bool
 	loading      bool        // loadEditor is filling the editor in
@@ -245,8 +246,10 @@ func newListsPage(u *UI) *listsPage {
 	p.statusChange = widget.NewLabel("")
 	p.statusChange.Wrapping = fyne.TextWrapWord
 	p.statusWait = newTapText(u.showWaiting)
+	p.statusWaitAt = container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait)
+	p.statusWaitAt.Hide()
 	status := container.NewStack(p.statusBg, container.New(layout.NewCustomPaddedLayout(2, 2, 4, 4),
-		container.NewVBox(p.statusHeadAt, p.statusNow, p.statusChange, container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait), p.usedBy)))
+		container.NewVBox(p.statusHeadAt, p.statusNow, p.statusChange, p.statusWaitAt, p.usedBy)))
 	// Save sits at the top so it is in view whichever tab is open; Delete
 	// at the foot, away from it.
 	p.editor = container.NewVBox(
@@ -455,9 +458,14 @@ func (p *listsPage) showStatus() {
 	}
 	st := p.u.svc.ListStatus(p.selected)
 	now, change := listStatusText(st, p.u.svc.Settings().Clock12h)
+	// Under the headline, what blocks it, without saying "Blocking now"
+	// again; the headline carries the weight.
+	if len(st.On) > 0 {
+		now = strings.TrimPrefix(now, "Blocking now: ")
+	}
 	p.statusNow.SetText(now)
 	p.statusChange.SetText(change)
-	p.statusNow.TextStyle.Bold = len(st.On) > 0
+	p.statusNow.TextStyle.Bold = false
 	p.statusChange.Importance = widget.LowImportance
 	p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = tileFill(), color.Transparent, 1
 	p.statusHeadAt.Hide()
@@ -480,10 +488,12 @@ func (p *listsPage) showStatus() {
 	}
 	if len(due) == 0 {
 		p.statusWait.Hide()
+		p.statusWaitAt.Hide()
 		return
 	}
 	p.statusWait.set(fmt.Sprintf("A change to this list waits until %s · see what waits", hhmm(due[0], p.u.svc.Settings().Clock12h)))
 	p.statusWait.Show()
+	p.statusWaitAt.Show()
 }
 
 // checkDirty turns Save orange when the editor differs from the saved list
