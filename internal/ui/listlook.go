@@ -264,6 +264,7 @@ func (r *ruleRow) restyle() {
 // while the pointer is on its row.
 type removeX struct {
 	widget.BaseWidget
+	keyFocus
 	row     *ruleRow
 	tips    *tipLayer
 	onTap   func()
@@ -296,6 +297,11 @@ func (x *removeX) MouseOut() {
 }
 
 func (x *removeX) CreateRenderer() fyne.WidgetRenderer {
+	x.focusable(x, func() string { return "Remove" }, func() { x.Tapped(nil) })
+	return focusRinged(&x.keyFocus, x.drawn(), 100)
+}
+
+func (x *removeX) drawn() fyne.WidgetRenderer {
 	r := &removeXRenderer{x: x, bg: canvas.NewCircle(color.Transparent),
 		img: canvas.NewImageFromResource(theme.NewColoredResource(theme.CancelIcon(), theme.ColorNameForeground))}
 	r.img.FillMode = canvas.ImageFillContain

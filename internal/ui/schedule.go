@@ -55,8 +55,8 @@ func newSchedPage(u *UI) *schedPage {
 	p.scroll = container.NewVScroll(p.grid)
 	p.list = container.NewVBox()
 
-	prev := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() { p.showWeek(p.start.AddDate(0, 0, -7)) })
-	next := widget.NewButtonWithIcon("", theme.NavigateNextIcon(), func() { p.showWeek(p.start.AddDate(0, 0, 7)) })
+	prev := newIconButton("Week before", theme.NavigateBackIcon(), func() { p.showWeek(p.start.AddDate(0, 0, -7)) })
+	next := newIconButton("Week after", theme.NavigateNextIcon(), func() { p.showWeek(p.start.AddDate(0, 0, 7)) })
 	today := widget.NewButton("Today", func() { p.showWeek(time.Now()) })
 	p.weekLb = widget.NewLabelWithStyle("", fyne.TextAlignLeading, headingStyle)
 	p.sum = widget.NewLabel("")
@@ -262,18 +262,18 @@ func (p *schedPage) refreshList(scheds []model.Schedule, now time.Time) {
 		meta := widget.NewLabel(strings.Join(bits, "  ·  "))
 		meta.Importance = widget.LowImportance
 		meta.Wrapping = fyne.TextWrapWord
-		edit := widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), func() { p.editDialog(sc) })
+		edit := newIconButton("Edit "+sc.Title, theme.DocumentCreateIcon(), func() { p.editDialog(sc) })
 		skip := widget.NewButton("Skip today", func() {
 			withUnlock(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
 		})
-		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+		del := newIconButton("Delete "+sc.Title, theme.DeleteIcon(), func() {
 			showConfirm("Delete schedule block", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
 					withUnlock(p.u.w, p.u.svc, "Delete the block "+sc.Title, func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
 			}, p.u.w)
 		})
-		for _, b := range []*widget.Button{edit, del} {
+		for _, b := range []*namedButton{edit, del} {
 			b.Importance = widget.LowImportance
 		}
 		p.list.Add(container.NewBorder(nil, nil, swatch(sc.Color), container.NewHBox(skip, edit, del), container.NewVBox(title, meta)))

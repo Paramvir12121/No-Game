@@ -35,7 +35,7 @@ type songList struct {
 	empty   *widget.Label // said in place of the songs when there are none
 	count   *canvas.Text  // in the footer: how many songs, how long
 	play    *widget.Button
-	more    *widget.Button // a playlist's Rename and Delete
+	more    *namedButton // a playlist's Rename and Delete
 	shuffle *widget.Check
 	repeat  *widget.Select
 	refresh func()
@@ -67,7 +67,7 @@ func (u *UI) showMusicList() {
 
 	l.chips = container.NewHBox()
 	l.play = widget.NewButtonWithIcon("Play", theme.MediaPlayIcon(), func() { c.playSource(l.view) })
-	l.more = widget.NewButtonWithIcon("", theme.MoreHorizontalIcon(), nil)
+	l.more = newIconButton("More", theme.MoreHorizontalIcon(), nil)
 	l.more.Importance = widget.LowImportance
 	l.more.OnTapped = func() {
 		if p, ok := c.playlist(l.view); ok {
@@ -304,15 +304,15 @@ func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
 		icon = iconFavouriteOn
 	}
 	id := t.ID
-	star := newMusicButton(icon, 28, func() { c.toggleFavourite(id) })
+	star := newMusicButton(icon, 28, func() { c.toggleFavourite(id) }).named("Favourite")
 	star.lit = t.Favourite
 	var lists *musicButton
 	lists = newMusicButton(iconPlaylist, 28, func() {
 		widget.ShowPopUpMenuAtRelativePosition(l.playlistsMenu(id), u.w.Canvas(), fyne.NewPos(0, lists.Size().Height), lists)
-	})
+	}).named("Add to a playlist")
 	var off *musicButton
 	if list := l.view; list > 0 {
-		off = newMusicButton(theme.ContentRemoveIcon(), 28, func() { showErr(u.w, u.svc.RemoveFromMusicPlaylist(list, id)) })
+		off = newMusicButton(theme.ContentRemoveIcon(), 28, func() { showErr(u.w, u.svc.RemoveFromMusicPlaylist(list, id)) }).named("Take off this playlist")
 	} else {
 		off = newMusicButton(theme.DeleteIcon(), 28, func() {
 			showConfirm("Remove song", fmt.Sprintf("Remove “%s” from your music and its playlists? No-Game deletes "+
@@ -321,7 +321,7 @@ func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
 					c.remove(id)
 				}
 			}, u.w)
-		})
+		}).named("Remove song")
 	}
 	bg := canvas.NewRectangle(color.Transparent)
 	bg.CornerRadius = 6
@@ -598,6 +598,7 @@ func (u *UI) musicAdded(res app.MusicImport, lists []int64) {
 // has a play mark. A right click opens its menu.
 type listChip struct {
 	widget.BaseWidget
+	keyFocus
 	icon              fyne.Resource // nil for a playlist
 	name              string
 	count             int // -1 for none (New playlist)
@@ -643,6 +644,11 @@ func (c *listChip) MouseOut() {
 }
 
 func (c *listChip) CreateRenderer() fyne.WidgetRenderer {
+	c.focusable(c, func() string { return c.name }, func() { c.Tapped(nil) })
+	return focusRinged(&c.keyFocus, c.drawn(), 100)
+}
+
+func (c *listChip) drawn() fyne.WidgetRenderer {
 	r := &listChipRenderer{c: c, bg: canvas.NewRectangle(color.Transparent), img: canvas.NewImageFromResource(nil),
 		name: canvas.NewText(c.name, cInk()), count: canvas.NewText("", cMuted()),
 		mark: canvas.NewImageFromResource(nil)}

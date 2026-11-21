@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"strconv"
 
@@ -67,12 +68,28 @@ func (u *UI) applyScale(pct int) {
 	c := u.w.Canvas()
 	size, old := c.Size(), c.Scale()
 	u.a.Settings().SetTheme(appTheme{}) // Fyne applies its settings again: the scale with them
-	if u.w.FullScreen() {
+	room := c.Size()
+	if !u.w.FullScreen() {
+		room = sameOnScreen(size, old, c.Scale())
+		if c.Scale() != old {
+			u.w.Resize(room)
+		}
+	}
+	u.warnIfCramped(pct, room)
+}
+
+// warnIfCramped says so when, at the Scale pct, the window's content
+// needs more room than it had (the window kept as big on the screen, or
+// the screen in full screen): the window grows, and on a small screen at
+// a large Scale parts of it are cut off. (Fyne doesn't tell the screen's
+// size.)
+func (u *UI) warnIfCramped(pct int, room fyne.Size) {
+	m := u.w.Content().MinSize()
+	if m.Width <= room.Width+1 && m.Height <= room.Height+1 {
 		return
 	}
-	if s := c.Scale(); s != old {
-		u.w.Resize(sameOnScreen(size, old, s))
-	}
+	u.toast.note(fmt.Sprintf("At %d%% No-Game needs a bigger window. If it doesn't fit on your screen, parts are cut off: "+
+		"a smaller Scale (Settings → Appearance) fits more in.", pct))
 }
 
 // sameOnScreen is the size that, drawn at scale to, is as big on the

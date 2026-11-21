@@ -274,6 +274,7 @@ func newVideoCtl(u *UI) *videoCtl {
 	c := &videoCtl{u: u}
 	c.btn = newNavButton(theme.MediaPauseIcon(), "", c.toggle)
 	c.btn.d = 36
+	c.btn.tip = "Play the background video"
 	c.btn.Hide()
 	return c
 }
@@ -354,8 +355,10 @@ func (c *videoCtl) update() {
 		p.pause()
 	}
 	icon := theme.MediaPauseIcon()
+	c.btn.tip = "Pause the background video" // its name, for screen readers
 	if !p.isPlaying() {
 		icon = theme.MediaPlayIcon()
+		c.btn.tip = "Play the background video"
 	}
 	if c.btn.icon != icon {
 		c.btn.icon = icon

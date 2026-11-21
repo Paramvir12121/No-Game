@@ -629,6 +629,7 @@ func (soundGrid) MinSize(objs []fyne.CanvasObject) fyne.Size {
 // filled with the accent and glowing when on.
 type soundButton struct {
 	widget.BaseWidget
+	keyFocus
 	id, name string
 	on       bool
 	hovered  bool
@@ -661,6 +662,11 @@ func (b *soundButton) MouseOut() {
 }
 
 func (b *soundButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), 8)
+}
+
+func (b *soundButton) drawn() fyne.WidgetRenderer {
 	glow := canvas.NewRectangle(color.Transparent)
 	glow.StrokeWidth = 3
 	bg := canvas.NewRectangle(tileFill())

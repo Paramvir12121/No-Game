@@ -20,11 +20,25 @@ import (
 )
 
 // findAll returns the objects of type T under o, in tree order.
+// asButton is o as a button: a button, or the button an icon-only
+// (named) one is; nil if it is neither.
+func asButton(o fyne.CanvasObject) *widget.Button {
+	switch b := o.(type) {
+	case *widget.Button:
+		return b
+	case *namedButton:
+		return &b.Button
+	}
+	return nil
+}
+
 func findAll[T any](o fyne.CanvasObject) []T {
 	var out []T
 	var walk func(fyne.CanvasObject)
 	walk = func(o fyne.CanvasObject) {
 		if v, ok := o.(T); ok {
+			out = append(out, v)
+		} else if v, ok := any(asButton(o)).(T); ok && asButton(o) != nil {
 			out = append(out, v)
 		}
 		if c, ok := o.(*fyne.Container); ok {

@@ -238,7 +238,7 @@ func newListsPage(u *UI) *listsPage {
 	p.statusBg.StrokeWidth = 1
 	p.statusNow = widget.NewLabel("")
 	p.statusNow.Wrapping = fyne.TextWrapWord
-	p.statusHead = canvas.NewText("", cBlocks())
+	p.statusHead = canvas.NewText("", blockInk)
 	p.statusHead.TextStyle = headingStyle
 	p.statusHead.TextSize = theme.TextSize() * 1.6
 	p.statusHeadAt = container.New(layout.NewCustomPaddedLayout(6, 0, 8, 8), p.statusHead)
@@ -472,7 +472,7 @@ func (p *listsPage) showStatus() {
 	if len(st.On) > 0 {
 		// Blocking leads the page, in its colour.
 		p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = withAlpha(cBlocks(), 0x30), cBlocks(), 2
-		p.statusHead.Text, p.statusHead.Color = blockingHeadline(st, p.u.svc.Settings().Clock12h), cBlocks()
+		p.statusHead.Text, p.statusHead.Color = blockingHeadline(st, p.u.svc.Settings().Clock12h), blockInk
 		p.statusHead.Refresh()
 		p.statusHeadAt.Show()
 	}

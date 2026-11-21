@@ -362,7 +362,7 @@ func TestAccentTabsText(t *testing.T) {
 	u.showAccent("#f5c518")
 	tabs := deepFind[*segTabs](u.dash.root)[0]
 	tabs.Refresh()
-	r := test.WidgetRenderer(tabs).(*segRenderer)
+	r := test.WidgetRenderer(tabs).(*ringRenderer).WidgetRenderer.(*segRenderer)
 	for i, txt := range r.texts {
 		if tabs.options[i] == tabs.Selected && txt.Color != colors.Ink {
 			t.Fatalf("%q: %v on yellow", txt.Text, txt.Color)

@@ -521,21 +521,22 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		}
 
 		// Now: a line across today, faint across the rest of the week, and
-		// the time in the hours' margin.
+		// the time in the hours' margin; in the accent, as today is (ember
+		// is blocking's, distraction's and tasks not done).
 		if !now.Before(w.Start) && now.Before(end) {
 			col := int(today.Sub(w.Start).Hours()+12) / 24
 			x := calLeft + float32(col)*colW
 			y := wallHours(now, stats.AddDays(today, 1)) * calHourH
-			across := canvas.NewLine(withAlpha(cBlocks(), 0x60))
+			across := canvas.NewLine(accentA(0x70))
 			across.StrokeWidth = 1
 			across.Position1, across.Position2 = fyne.NewPos(calLeft, y), fyne.NewPos(size.Width, y)
-			l := canvas.NewLine(cBlocks())
+			l := canvas.NewLine(accent())
 			l.StrokeWidth = 3
 			l.Position1, l.Position2 = fyne.NewPos(x, y), fyne.NewPos(x+colW, y)
-			dot := canvas.NewCircle(cBlocks())
-			pill := canvas.NewRectangle(cBlocks())
+			dot := canvas.NewCircle(accent())
+			pill := canvas.NewRectangle(accent())
 			pill.CornerRadius = 7
-			at := text(now.Format("15:04"), color.White, capSize, fyne.TextAlignCenter)
+			at := text(now.Format("15:04"), theme.Color(theme.ColorNameForegroundOnPrimary), capSize, fyne.TextAlignCenter)
 			at.TextStyle.Bold = true
 			objs = append(objs, across, l, place(dot, x-5, y-5, 10, 10),
 				place(pill, 2, y-8, calLeft-8, 16), place(at, 2, y-capSize/2-1, calLeft-8, capSize))

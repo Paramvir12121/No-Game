@@ -21,6 +21,10 @@ func deepFind[T any](o fyne.CanvasObject) []T {
 	walk = func(o fyne.CanvasObject) {
 		if v, ok := o.(T); ok {
 			out = append(out, v)
+		} else if nb, ok := o.(*namedButton); ok { // an icon-only button is a button
+			if v, ok := any(&nb.Button).(T); ok {
+				out = append(out, v)
+			}
 		}
 		switch x := o.(type) {
 		case *fyne.Container:

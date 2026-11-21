@@ -34,11 +34,13 @@ var (
 // musicButton is a bare icon on the bar, with a soft circle on hover.
 type musicButton struct {
 	widget.BaseWidget
+	keyFocus
 	icon     fyne.Resource
 	d        float32 // its size
 	ring     bool    // drawn in a circle (Play)
 	lit      bool    // on, drawn in the accent colour (shuffle, repeat, a starred song)
 	badge    string  // a small mark at the bottom right ("1" for repeat one)
+	name     string  // for screen readers (see named)
 	disabled bool
 	hovered  bool
 	onTap    func()
@@ -47,6 +49,12 @@ type musicButton struct {
 func newMusicButton(icon fyne.Resource, d float32, onTap func()) *musicButton {
 	b := &musicButton{icon: icon, d: d, onTap: onTap}
 	b.ExtendBaseWidget(b)
+	return b
+}
+
+// named gives the button its name for screen readers.
+func (b *musicButton) named(name string) *musicButton {
+	b.name = name
 	return b
 }
 
@@ -75,6 +83,11 @@ func (b *musicButton) set(icon fyne.Resource, lit bool, badge string, disabled b
 }
 
 func (b *musicButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), b.d/2)
+}
+
+func (b *musicButton) drawn() fyne.WidgetRenderer {
 	r := &musicButtonRenderer{b: b, hover: canvas.NewCircle(color.Transparent), ring: canvas.NewCircle(color.Transparent),
 		img: canvas.NewImageFromResource(b.icon), badge: canvas.NewText("", theme.Color(theme.ColorNamePrimary))}
 	r.img.FillMode = canvas.ImageFillContain
@@ -213,15 +226,15 @@ func newMusicBar(c *musicCtl) *musicBar {
 	b.sub = canvas.NewText("", cMuted())
 	b.sub.TextSize = theme.CaptionTextSize()
 
-	b.shuffle = newMusicButton(iconShuffle, musicBtnD, func() { c.setShuffle(!c.q.Shuffle()) })
-	b.prev = newMusicButton(theme.MediaSkipPreviousIcon(), musicBtnD, c.prev)
-	b.play = newMusicButton(theme.MediaPlayIcon(), musicPlayD, c.toggle)
+	b.shuffle = newMusicButton(iconShuffle, musicBtnD, func() { c.setShuffle(!c.q.Shuffle()) }).named("Shuffle")
+	b.prev = newMusicButton(theme.MediaSkipPreviousIcon(), musicBtnD, c.prev).named("Previous song")
+	b.play = newMusicButton(theme.MediaPlayIcon(), musicPlayD, c.toggle).named("Play or pause")
 	b.play.ring = true
-	b.next = newMusicButton(theme.MediaSkipNextIcon(), musicBtnD, c.next)
-	b.repeat = newMusicButton(iconRepeat, musicBtnD, c.cycleRepeat)
-	b.star = newMusicButton(iconFavourite, musicBtnD, func() { c.toggleFavourite(c.cur) })
-	b.speaker = newMusicButton(theme.VolumeUpIcon(), musicBtnD, b.speakerTapped)
-	b.list = newMusicButton(iconPlaylist, musicBtnD, func() { c.u.showMusicList() })
+	b.next = newMusicButton(theme.MediaSkipNextIcon(), musicBtnD, c.next).named("Next song")
+	b.repeat = newMusicButton(iconRepeat, musicBtnD, c.cycleRepeat).named("Repeat")
+	b.star = newMusicButton(iconFavourite, musicBtnD, func() { c.toggleFavourite(c.cur) }).named("Favourite")
+	b.speaker = newMusicButton(theme.VolumeUpIcon(), musicBtnD, b.speakerTapped).named("Volume")
+	b.list = newMusicButton(iconPlaylist, musicBtnD, func() { c.u.showMusicList() }).named("Songs and playlists")
 	b.vol = b.newVolumeSlider()
 
 	b.box = container.New(&musicBarLayout{b}, b.coverBg, b.note, b.cover, b.title, b.sub,
@@ -259,7 +272,7 @@ func (b *musicBar) speakerTapped() {
 	}
 	if b.pop == nil {
 		b.popVol = b.newVolumeSlider()
-		b.popMute = newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute)
+		b.popMute = newMusicButton(theme.VolumeMuteIcon(), musicBtnD, b.c.toggleMute).named("Mute")
 		content := container.NewBorder(nil, nil, b.popMute, nil, b.popVol)
 		b.pop = widget.NewPopUp(glassPad(content, 4, 4, 6, 10), b.c.u.w.Canvas())
 		b.update()

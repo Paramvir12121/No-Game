@@ -146,6 +146,9 @@ var (
 	// The same three light enough for text on the glass (6:1 or more).
 	focusInk = hex(0xe5b568)
 	breakInk = hex(0x89d0aa)
+	// Ember for text (blocking, late, High priority): 5:1 or more on the
+	// glass, on ember-tinted boxes and on the priority chip.
+	blockInk = hex(0xf08a80)
 
 	// Sequential amber ramp for focus, light to dark: one hue, 0.06 or more
 	// apart in lightness, its darkest 2.6:1 on the glass.

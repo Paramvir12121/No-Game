@@ -32,12 +32,12 @@ func (p *dashPage) buildNotes() fyne.CanvasObject {
 	p.noteEd.onGone = func() { p.showHomeNote(model.Note{}) }
 	p.noteEd.onCreate = func(n model.Note) { p.rememberHomeNote(n) }
 
-	p.pick = widget.NewButtonWithIcon("", theme.MenuDropDownIcon(), p.noteMenu)
+	p.pick = newIconButton("Choose a note", theme.MenuDropDownIcon(), p.noteMenu)
 	p.pick.Importance = widget.LowImportance
 	p.pick.Alignment = widget.ButtonAlignLeading
 	p.pick.IconPlacement = widget.ButtonIconTrailingText
-	add := widget.NewButtonWithIcon("", theme.ContentAddIcon(), p.newHomeNote)
-	open := widget.NewButtonWithIcon("", theme.DocumentIcon(), p.openHomeNote)
+	add := newIconButton("New note", theme.ContentAddIcon(), p.newHomeNote)
+	open := newIconButton("Open in Notes", theme.DocumentIcon(), p.openHomeNote)
 	title := panelTitle("Notes")
 	header := container.NewBorder(nil, nil, title, container.NewHBox(add, open), p.pick)
 

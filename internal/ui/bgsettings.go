@@ -206,17 +206,17 @@ func (b *bgSettings) refresh() {
 	}
 	u := b.u
 	var objs []fyne.CanvasObject
-	for _, p := range st.RecentBackgrounds {
+	for i, p := range st.RecentBackgrounds {
 		current := p == st.BackgroundImage && st.BackgroundShow != model.BackgroundShowVideo
-		objs = append(objs, b.recentThumb(p, p, current,
+		objs = append(objs, b.recentThumb(p, p, fmt.Sprintf("image %d", i+1), current,
 			func() { showErr(u.w, u.svc.ApplyRecentBackground(p)) },
 			func() { showErr(u.w, u.svc.ForgetRecentBackground(p)) }))
 	}
 	fillThumbs(b.recent, objs, fmt.Sprintf("Images you use show here, to pick again (the last %d).", model.MaxRecentBackgrounds))
 	objs = nil
-	for _, p := range st.RecentVideos {
+	for i, p := range st.RecentVideos {
 		current := p == st.BackgroundVideo && st.BackgroundShow == model.BackgroundShowVideo
-		objs = append(objs, b.recentThumb(app.VideoPoster(p), p, current,
+		objs = append(objs, b.recentThumb(app.VideoPoster(p), p, fmt.Sprintf("video %d", i+1), current,
 			func() { showErr(u.w, u.svc.ApplyRecentVideo(p)) },
 			func() { b.forgetVideo(p) }))
 	}
@@ -242,7 +242,7 @@ func fillThumbs(c *fyne.Container, objs []fyne.CanvasObject, none string) {
 
 // recentThumb is one of the images or videos used before, shown by the
 // picture at thumb: click it to show it again (pick), × to forget it.
-func (b *bgSettings) recentThumb(thumb, path string, current bool, pick, forget func()) fyne.CanvasObject {
+func (b *bgSettings) recentThumb(thumb, path, name string, current bool, pick, forget func()) fyne.CanvasObject {
 	img := &canvas.Image{FillMode: canvas.ImageFillCover}
 	img.SetMinSize(fyne.NewSize(thumbW, thumbH))
 	img.CornerRadius = 6
@@ -254,9 +254,14 @@ func (b *bgSettings) recentThumb(thumb, path string, current bool, pick, forget 
 	}
 	// The × sits on a dark disc, so it reads on a bright picture too.
 	disc := canvas.NewCircle(color.NRGBA{R: 0x10, G: 0x0c, B: 0x16, A: 0xb0})
-	x := container.NewStack(disc, newMusicButton(theme.CancelIcon(), 20, forget))
+	x := container.NewStack(disc, newMusicButton(theme.CancelIcon(), 20, forget).named("Forget "+name))
 	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), x), layout.NewSpacer())
-	return container.NewStack(img, ring, newTapArea(pick), container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
+	tap := newTapArea(pick)
+	tap.name = "Show " + name
+	if current {
+		tap.name = name + ", shown now"
+	}
+	return container.NewStack(img, ring, tap, container.New(layout.NewCustomPaddedLayout(3, 0, 0, 3), corner))
 }
 
 // forgetVideo deletes a recent video, asking first: unlike an image, it
@@ -327,7 +332,9 @@ func (b *bgSettings) makeThumb(path string) image.Image {
 // tapArea is an invisible tappable area with a hand pointer.
 type tapArea struct {
 	widget.BaseWidget
+	keyFocus
 	onTap func()
+	name  string // for screen readers
 }
 
 func newTapArea(onTap func()) *tapArea {
@@ -339,5 +346,10 @@ func newTapArea(onTap func()) *tapArea {
 func (t *tapArea) Tapped(*fyne.PointEvent) { t.onTap() }
 func (t *tapArea) Cursor() desktop.Cursor  { return desktop.PointerCursor }
 func (t *tapArea) CreateRenderer() fyne.WidgetRenderer {
+	t.focusable(t, func() string { return t.name }, func() { t.Tapped(nil) })
+	return focusRinged(&t.keyFocus, t.drawn(), 7)
+}
+
+func (t *tapArea) drawn() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }

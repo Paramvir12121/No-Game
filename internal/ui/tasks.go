@@ -379,7 +379,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	// the title. A row without any is as tall, its title level with the box.
 	ink := cMuted()
 	if !done && !t.Daily() && !t.DueAt.IsZero() && dayNumber(t.DueAt) < dayNumber(now) {
-		ink = theme.Color(theme.ColorNameError) // late
+		ink = blockInk // late
 	}
 	metaTxt := canvas.NewText(strings.Join(parts, "  ·  "), ink)
 	metaTxt.TextSize = theme.CaptionTextSize() + 1
@@ -389,17 +389,18 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		text = container.New(midLayout{h: text.MinSize().Height}, head)
 	}
 
-	btn := func(icon fyne.Resource, tap func()) *hoverButton {
+	btn := func(name string, icon fyne.Resource, tap func()) *hoverButton {
 		b := newHoverButton(hov, icon, tap)
+		b.name = name + " " + t.Title
 		b.Importance = widget.LowImportance
 		return b
 	}
 	buttons := container.NewHBox()
 	if !done {
-		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
+		buttons.Add(btn("Focus on", theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
 	}
-	buttons.Add(btn(theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
-	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
+	buttons.Add(btn("Edit", theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
+	buttons.Add(btn("Delete", theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
 	grip := newRowGrip()
 	held := func(on bool) {
@@ -455,6 +456,9 @@ func priorityChip(pr int) fyne.CanvasObject {
 	c := theme.Color(ink)
 	r, g, b, _ := c.RGBA()
 	bg := canvas.NewRectangle(color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 0x30})
+	if pr == 3 {
+		c = blockInk // the error red is under 4.5:1 on its own tint
+	}
 	bg.CornerRadius = 8
 	t := canvas.NewText(priorityNames[pr], c)
 	t.TextSize = theme.CaptionTextSize()
@@ -649,7 +653,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 				showErr(p.u.w, p.u.svc.SetSubtaskDone(st.ID, on))
 			})
 			c.Checked = st.Done
-			x := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() {
+			x := newIconButton("Remove step", theme.ContentClearIcon(), func() {
 				showErr(p.u.w, p.u.svc.DeleteSubtask(st.ID))
 				fill()
 			})

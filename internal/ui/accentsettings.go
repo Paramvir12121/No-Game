@@ -69,7 +69,7 @@ func newAccentSettings(u *UI) *accentSettings {
 	row := container.NewHBox()
 	for _, p := range accentPresets {
 		code := p.code
-		s := &colorSwatch{hex: code, fill: parseHex(code), onTap: func() { a.apply(code) }}
+		s := &colorSwatch{hex: code, name: p.name, fill: parseHex(code), onTap: func() { a.apply(code) }}
 		s.ExtendBaseWidget(s)
 		a.swatches = append(a.swatches, s)
 		row.Add(s)

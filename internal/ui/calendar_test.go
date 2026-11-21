@@ -292,7 +292,7 @@ func TestBlockDialogPickers(t *testing.T) {
 	top := u.w.Canvas().Overlays().Top()
 	var dates, times []*keyEntry
 	for _, e := range deepFind[*keyEntry](top) {
-		if b, ok := e.ActionItem.(*widget.Button); ok {
+		if b := asButton(e.ActionItem); b != nil {
 			if b.Icon == theme.CalendarIcon() {
 				dates = append(dates, e)
 			} else {
@@ -307,7 +307,7 @@ func TestBlockDialogPickers(t *testing.T) {
 		t.Fatalf("Starts on %q, want today %s", dates[0].Text, today)
 	}
 	// The time picker sets hours and minutes.
-	test.Tap(times[0].ActionItem.(*widget.Button))
+	test.Tap(asButton(times[0].ActionItem))
 	pick := u.w.Canvas().Overlays().Top()
 	for _, label := range []string{"14", ":30"} {
 		for _, b := range deepFind[*widget.Button](pick) {
@@ -321,7 +321,7 @@ func TestBlockDialogPickers(t *testing.T) {
 		t.Fatalf("From %q", times[0].Text)
 	}
 	// The calendar picker fills a date in; for skip dates it adds one.
-	test.Tap(dates[2].ActionItem.(*widget.Button))
+	test.Tap(asButton(dates[2].ActionItem))
 	cal := deepFind[*widget.Calendar](u.w.Canvas().Overlays().Top())
 	if len(cal) != 1 {
 		t.Fatal("a calendar opens")

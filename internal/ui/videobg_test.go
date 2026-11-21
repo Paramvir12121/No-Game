@@ -589,7 +589,7 @@ func TestRecentVideosSettings(t *testing.T) {
 	}
 	ringed := func(i int) bool {
 		for _, r := range deepFind[*canvas.Rectangle](b.videos.Objects[i]) {
-			if r.StrokeWidth > 0 {
+			if r.StrokeWidth > 0 && r.Visible() {
 				return true
 			}
 		}

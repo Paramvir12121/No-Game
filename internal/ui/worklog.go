@@ -77,7 +77,7 @@ func (l *workLog) refresh() {
 		}
 		row := widget.NewLabel(fmt.Sprintf("%s–%s   %s   %s · %s", e.Start.Format("15:04"), end, fmtDur(secs), what, src))
 		row.Truncation = fyne.TextTruncateEllipsis
-		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+		del := newIconButton("Delete entry", theme.DeleteIcon(), func() {
 			showConfirm("Delete entry", "Remove this time entry from your stats?", func(ok bool) {
 				if ok {
 					showErr(l.u.w, l.u.svc.DeleteTimeEntry(e.ID))
@@ -97,16 +97,23 @@ func (l *workLog) refresh() {
 	}
 }
 
+// tick shows the manual timer each second. Only what changed is set:
+// Fyne redraws the window for any SetText, the same text included.
 func (l *workLog) tick(now time.Time) {
+	text, icon, line := "Start timer", theme.MediaPlayIcon(), ""
 	if sw, ok := l.u.svc.Stopwatch(); ok {
-		l.swBtn.SetText("Stop timer")
-		l.swBtn.SetIcon(theme.MediaStopIcon())
+		text, icon = "Stop timer", theme.MediaStopIcon()
 		// Seconds is what it worked before a sleep split it; sleep isn't counted.
-		l.swLabel.SetText("Running for " + clock(time.Duration(sw.Seconds)*time.Second+now.Sub(sw.Start)))
-	} else {
-		l.swBtn.SetText("Start timer")
-		l.swBtn.SetIcon(theme.MediaPlayIcon())
-		l.swLabel.SetText("")
+		line = "Running for " + clock(time.Duration(sw.Seconds)*time.Second+now.Sub(sw.Start))
+	}
+	if l.swBtn.Text != text {
+		l.swBtn.SetText(text)
+	}
+	if l.swBtn.Icon == nil || l.swBtn.Icon.Name() != icon.Name() {
+		l.swBtn.SetIcon(icon)
+	}
+	if l.swLabel.Text != line {
+		l.swLabel.SetText(line)
 	}
 }
 

@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -269,6 +270,7 @@ func mins(d time.Duration) string {
 // tabs): as tall as its text, so the panel stays compact.
 type segTabs struct {
 	widget.BaseWidget
+	keyFocus
 	options   []string
 	Selected  string
 	OnChanged func(string)
@@ -313,6 +315,12 @@ func (t *segTabs) Cursor() desktop.Cursor {
 }
 
 func (t *segTabs) CreateRenderer() fyne.WidgetRenderer {
+	t.focusable(t, func() string { return "Timer: " + t.Selected }, nil)
+	t.keys = t.arrowKeys
+	return focusRinged(&t.keyFocus, t.drawn(), 10)
+}
+
+func (t *segTabs) drawn() fyne.WidgetRenderer {
 	r := &segRenderer{t: t, bg: canvas.NewRectangle(color.Transparent), pill: canvas.NewRectangle(accent())}
 	for _, o := range t.options {
 		txt := canvas.NewText(o, cInk())
@@ -425,4 +433,17 @@ func (p *dashPage) askFlowChanges() {
 		}
 		p.refresh()
 	})
+}
+
+// arrowKeys moves the choice left or right, as a click on that side would.
+func (t *segTabs) arrowKeys(e *fyne.KeyEvent) bool {
+	d := map[fyne.KeyName]int{fyne.KeyLeft: -1, fyne.KeyRight: 1}[e.Name]
+	if d == 0 || t.disabled || len(t.options) == 0 {
+		return d != 0
+	}
+	i := slices.Index(t.options, t.Selected) + d
+	if i >= 0 && i < len(t.options) {
+		t.SetSelected(t.options[i])
+	}
+	return true
 }

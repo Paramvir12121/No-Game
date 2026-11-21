@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"image/color"
 	"os"
 	"time"
@@ -284,6 +285,7 @@ func setShadowText(fg, sh *canvas.Text, s string) {
 // own, a dot under the icon while it is the page shown.
 type navButton struct {
 	widget.BaseWidget
+	keyFocus
 	icon     fyne.Resource
 	label    string
 	d        float32 // circle diameter
@@ -341,6 +343,11 @@ func (b *navButton) setSelected(on bool) {
 }
 
 func (b *navButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return cmp.Or(b.label, b.tip) }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), 12)
+}
+
+func (b *navButton) drawn() fyne.WidgetRenderer {
 	circle := canvas.NewCircle(panelFill())
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(b.icon)

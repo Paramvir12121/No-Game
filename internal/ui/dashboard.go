@@ -31,7 +31,7 @@ type dashPage struct {
 	panels []*dockPanel
 	notes  *keyEntry // the Home note's text (dashnotes.go)
 	noteEd *noteEditor
-	pick   *widget.Button // the Home note's name: a menu of the notes
+	pick   *namedButton // the Home note's name: a menu of the notes
 	sounds *soundsPanel
 	music  *musicBar
 	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
@@ -492,6 +492,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })
+	s.up.name, s.down.name = label+": more", label+": less"
 	cap := func(t string) *canvas.Text {
 		c := canvas.NewText(t, cMuted())
 		c.TextSize = theme.CaptionTextSize() + 1
@@ -1363,12 +1364,17 @@ func (p *dashPage) tick(now time.Time) {
 			p.flow.barKey = ""
 			p.cycle.setDraw(cycleDraw(n, v))
 		}
-		p.stepLbl.Text = "Next: " + stepName(v.currentStep, n)
+		line := "Next: " + stepName(v.currentStep, n)
 		if fs.Active() {
-			p.stepLbl.Text = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
+			line = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
 		}
-		p.stepLbl.Show()
-		p.stepLbl.Refresh()
+		// Redrawn only when it changes: this runs every second, and any
+		// redraw repaints the window (its frosted panels too).
+		if line != p.stepLbl.Text || !p.stepLbl.Visible() {
+			p.stepLbl.Text = line
+			p.stepLbl.Show()
+			p.stepLbl.Refresh()
+		}
 	} else {
 		p.stepLbl.Hide()
 	}
@@ -1573,9 +1579,11 @@ func (l *wrapLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 // only as tall as its icon, so the Pomodoro panel stays compact.
 type chevButton struct {
 	widget.BaseWidget
+	keyFocus
 	icon    fyne.Resource
 	onTap   func()
 	hovered bool
+	name    string // for screen readers: "Focus longer"
 }
 
 func newChevButton(icon fyne.Resource, onTap func()) *chevButton {
@@ -1597,6 +1605,11 @@ func (b *chevButton) MouseOut() {
 }
 
 func (b *chevButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), 6)
+}
+
+func (b *chevButton) drawn() fyne.WidgetRenderer {
 	bg := canvas.NewRectangle(color.Transparent)
 	bg.CornerRadius = 5
 	img := canvas.NewImageFromResource(b.icon)

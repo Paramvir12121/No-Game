@@ -150,8 +150,11 @@ func (s *litSurface) MouseOut()                      { s.hov.out() }
 // pointer is over the button.
 type hoverButton struct {
 	widget.Button
-	hov *rowHover
+	hov  *rowHover
+	name string // for screen readers (an icon only)
 }
+
+func (b *hoverButton) AccessibilityLabel() string { return b.name }
 
 func newHoverButton(hov *rowHover, icon fyne.Resource, tap func()) *hoverButton {
 	b := &hoverButton{hov: hov}

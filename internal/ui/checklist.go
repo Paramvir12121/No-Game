@@ -44,7 +44,7 @@ func panelTitle(text string) fyne.CanvasObject {
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	title := panelTitle("Tasks")
-	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
+	manage := newIconButton("Open the Tasks page", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
 	manage.Importance = widget.LowImportance
 	head := container.NewBorder(nil, nil, nil, manage, title)
 
@@ -206,12 +206,12 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	if left != "" {
 		l := canvas.NewText(left, cMuted())
 		if strings.HasSuffix(left, "late") {
-			l.Color = theme.Color(theme.ColorNameError)
+			l.Color = blockInk // late: the error red is under 4.5:1 over a bright background
 		}
 		l.TextSize = theme.CaptionTextSize() + 1
 		right.Add(container.NewCenter(l))
 	}
-	cur := widget.NewButtonWithIcon("", iconTarget, func() {
+	cur := newIconButton("Focus on this task", iconTarget, func() {
 		if current {
 			svc.FocusSetTask(0)
 		} else {

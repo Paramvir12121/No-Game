@@ -25,7 +25,7 @@ func TestDatePickAcrossTheClockChange(t *testing.T) {
 	u.Show()
 	e := newDateField(u.w, "YYYY-MM-DD", nil)
 	e.SetText("2026-11-01") // summer time; the 20th is winter time
-	test.Tap(e.ActionItem.(*widget.Button))
+	test.Tap(asButton(e.ActionItem))
 	cal := deepFind[*widget.Calendar](u.w.Canvas().Overlays().Top())
 	if len(cal) != 1 {
 		t.Fatal("a calendar opens")

@@ -143,7 +143,7 @@ func (p *settingsPage) renderNever() {
 	p.neverBox.RemoveAll()
 	for i, s := range p.never {
 		i := i
-		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
+		rm := newIconButton("Remove", theme.ContentRemoveIcon(), func() {
 			p.never = append(p.never[:i:i], p.never[i+1:]...)
 			p.renderNever()
 		})
@@ -251,8 +251,8 @@ func (p *settingsPage) renderUsage() {
 		}
 	}
 	siteCats, _ := u.svc.SiteCategories()
-	del := func(name string, f func(string) error) *widget.Button {
-		b := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+	del := func(name string, f func(string) error) *namedButton {
+		b := newIconButton("Delete", theme.DeleteIcon(), func() {
 			showConfirm("Delete history", fmt.Sprintf("Remove all recorded time of %s?", name), func(ok bool) {
 				if ok {
 					showErr(u.w, f(name))
