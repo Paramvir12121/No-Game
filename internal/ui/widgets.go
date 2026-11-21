@@ -64,6 +64,7 @@ func shortField(field fyne.CanvasObject, unit string) fyne.CanvasObject {
 // low-importance labels, which are too faint on the card background.
 // A caption of two parts ("a · b") takes two lines, so neither is cut short.
 type statTile struct {
+	ink   func() color.Color // what the value means, in colour (nil: plain ink)
 	label *canvas.Text
 	value *canvas.Text
 	sub   *fitLabel // the caption's first part
@@ -89,6 +90,12 @@ func newStatTile(label string) *statTile {
 	return t
 }
 
+// colored shows the value in the colour of what it means.
+func (t *statTile) colored(ink func() color.Color) *statTile {
+	t.ink = ink
+	return t
+}
+
 // twoLines keeps the tile two caption lines tall, so a caption that
 // sometimes has a second part doesn't move the tiles around it.
 func (t *statTile) twoLines() *statTile {
@@ -100,6 +107,9 @@ func (t *statTile) twoLines() *statTile {
 func (t *statTile) set(value, sub string) {
 	t.value.Text = value
 	t.value.Color = theme.Color(theme.ColorNameForeground)
+	if t.ink != nil && strings.ContainsAny(value, "123456789") { // a nought stays plain
+		t.value.Color = t.ink()
+	}
 	t.value.Refresh()
 	first, second, _ := strings.Cut(sub, " · ")
 	t.sub.SetText(first)

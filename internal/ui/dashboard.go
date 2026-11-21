@@ -93,11 +93,12 @@ type dashPage struct {
 	taskLine         fyne.CanvasObject // the task under the clock
 
 	// Status panel: today's numbers, what blocks now, the next block today
-	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
-	statGrid  *fyne.Container // the tiles in a row (tileRow)
-	blockRows *fyne.Container
-	next      *widget.Label
-	guard     guardLines // the restrictions and what waits (dashstatus.go)
+	stats      []*miniStat       // focus today, pomodoros, day streak, tasks done
+	timerFrame *canvas.Rectangle // the timer panel's edge, in the session's colour (showFrame)
+	statGrid   *fyne.Container   // the tiles in a row (tileRow)
+	blockRows  *fyne.Container
+	next       *widget.Label
+	guard      guardLines // the restrictions and what waits (dashstatus.go)
 }
 
 // Default arrangement: timer and checklist in a 370px column on the right,
@@ -505,7 +506,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.phase.TextStyle = headingStyle
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.countdown = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	p.countdown.TextSize = 46
+	p.countdown.TextSize = 58 // the panel's peak while a session runs
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
@@ -548,7 +549,35 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	bottom := container.New(maxStack{}, p.startBtn, p.waitCtl, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
-	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
+	panel := glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
+	p.timerFrame = panel.(*fyne.Container).Objects[1].(*canvas.Rectangle)
+	return panel
+}
+
+// showFrame outlines the timer panel in the colour of what it is doing:
+// focus, a break, the wait after one (turning to blocking's colour as it
+// drags on); faint while paused; the plain glass edge when idle. The
+// panel is then Home's peak whenever a session runs. at is the app's time.
+func (p *dashPage) showFrame(fs focus.State, at time.Time) {
+	if p.timerFrame == nil {
+		return
+	}
+	c, w := panelStroke(), float32(1)
+	switch {
+	case fs.Active() && fs.Phase == model.PhaseFocus:
+		c, w = cFocus(), 2
+	case fs.Active():
+		c, w = cBreak(), 2
+	case fs.Wait.On():
+		c, w = driftInk(at.Sub(fs.Wait.EndedAt)), 2
+	}
+	if fs.Paused {
+		c = withAlpha(c, 0x80)
+	}
+	if f := p.timerFrame; f.StrokeColor != c || f.StrokeWidth != w {
+		f.StrokeColor, f.StrokeWidth = c, w
+		f.Refresh()
+	}
 }
 
 // topFill puts its first object on top at its height and gives the second
@@ -936,6 +965,7 @@ func fitText(s string, size float32, bold bool, w float32) string {
 // and, on hovering, a sentence about it. Focus today's tile fills toward
 // the daily goal, as the timer's steps fill.
 type miniStat struct {
+	ink   func() color.Color // what the value means, in colour (nil: plain ink)
 	value *canvas.Text
 	label *canvas.Text
 	fill  *fillTile // nil but on focus today
@@ -962,6 +992,9 @@ func newMiniStat(tips *tipLayer, label string, fill bool) *miniStat {
 func (m *miniStat) set(v, label string, none bool) {
 	m.value.Text, m.label.Text = v, label
 	m.value.Color = theme.Color(theme.ColorNameForeground)
+	if m.ink != nil {
+		m.value.Color = m.ink()
+	}
 	if none {
 		m.value.Color = cMuted()
 	}
@@ -1016,6 +1049,9 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	tips := p.u.tips
 	p.stats = []*miniStat{newMiniStat(tips, "focus today", true), newMiniStat(tips, "pomodoros", false),
 		newMiniStat(tips, "day streak", false), newMiniStat(tips, "tasks done", false)}
+	// The numbers wear what they mean: focus amber, tasks done the green of
+	// things done. Focus today keeps plain ink: its tile fills amber.
+	p.stats[1].ink, p.stats[2].ink, p.stats[3].ink = cFocus, cFocus, cBreak
 	p.statGrid = container.New(tileRow{})
 	for _, m := range p.stats {
 		p.statGrid.Add(m.obj)
@@ -1255,6 +1291,7 @@ func (p *dashPage) tick(now time.Time) {
 	// app's (at: the clock with a change of it taken out), as the timer
 	// itself does.
 	at := svc.Now()
+	p.showFrame(fs, at)
 
 	// The clock is the time of day. While a session runs, one line under
 	// it says what the session is doing, in its colour; its time and task

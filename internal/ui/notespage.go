@@ -90,9 +90,14 @@ func newNotesPage(u *UI) *notesPage {
 	p.top = top
 	meta := newTipArea(u.tips, p.meta, p.metaTip)
 	p.editor = container.New(columnLayout{noteColumnMax}, container.NewBorder(top, meta, nil, nil, body))
-	hint := widget.NewLabel("Pick a note on the left, or make a new one.")
-	hint.Alignment = fyne.TextAlignCenter
-	p.none = container.NewCenter(hint)
+	// Nothing open: an invitation, not a shrug.
+	ask := canvas.NewText("Write it down", cInk())
+	ask.TextSize, ask.TextStyle, ask.Alignment = theme.Size(theme.SizeNameHeadingText)*0.85, headingStyle, fyne.TextAlignCenter
+	hint := canvas.NewText("Pick a note on the left, or start a new one.", cMuted())
+	hint.TextSize, hint.Alignment = theme.TextSize(), fyne.TextAlignCenter
+	start := widget.NewButtonWithIcon("New note", theme.ContentAddIcon(), p.newNote)
+	start.Importance = widget.HighImportance
+	p.none = container.NewCenter(container.New(vstack{gap: 10}, ask, hint, container.NewCenter(start)))
 
 	left := glass(container.NewBorder(p.search, nil, nil, nil, p.list))
 	right := glass(container.NewStack(p.editor, p.none))

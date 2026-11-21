@@ -66,11 +66,15 @@ func newStatsPage(u *UI) *statsPage {
 	p.rng.SetSelected("30 days")
 	p.rng.OnChanged = func(string) { p.refresh() }
 
-	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average").twoLines(), newStatTile("Pomodoros")
-	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Times blocked")
+	// The numbers wear what they mean: focus amber, done and productive the
+	// green of things done, blocking its own colour.
+	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time").colored(cFocus), newStatTile("Daily average").twoLines().colored(cFocus),
+		newStatTile("Pomodoros").colored(cFocus)
+	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done").colored(cBreak),
+		newStatTile("Times blocked").colored(cBlocks)
 
 	p.daily = newChart(fyne.NewSize(chartMinW, 220), nil)
-	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day").twoLines()
+	p.prodT, p.prodAvgT = newStatTile("Productive time").colored(cBreak), newStatTile("Productive per day").twoLines().colored(cBreak)
 	p.productive = newChart(fyne.NewSize(chartMinW, 220), nil)
 	p.year = newChart(fyne.NewSize(chartMinW, 130), nil)
 	p.hours = newChart(fyne.NewSize(chartMinW, 190), nil)
