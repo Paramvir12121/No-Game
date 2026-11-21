@@ -17,7 +17,9 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 New-Item -ItemType Directory -Force dist | Out-Null
-go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o dist\NoGame.exe .\cmd\nogame
+# -tags accessibility compiles in Fyne's screen-reader support (Windows UI
+# Automation): without it Narrator and NVDA see nothing of the window.
+go build -trimpath -tags accessibility -ldflags "-H windowsgui -s -w -X main.version=$Version" -o dist\NoGame.exe .\cmd\nogame
 if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host "Built dist\NoGame.exe"
 if ($Installer) {

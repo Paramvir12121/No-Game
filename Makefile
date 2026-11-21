@@ -8,6 +8,9 @@
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 WINCC   ?= x86_64-w64-mingw32-gcc
+# Fyne's screen-reader support (Windows UI Automation) is only compiled in
+# with this tag; without it Narrator and NVDA see nothing of the window.
+TAGS    := accessibility
 
 .PHONY: test run windows installer resources clean
 
@@ -21,7 +24,7 @@ run:
 windows:
 	mkdir -p dist
 	CGO_ENABLED=1 GOOS=windows GOARCH=amd64 CC=$(WINCC) \
-		go build -trimpath -ldflags "-H windowsgui $(LDFLAGS)" -o dist/NoGame.exe ./cmd/nogame
+		go build -trimpath -tags "$(TAGS)" -ldflags "-H windowsgui $(LDFLAGS)" -o dist/NoGame.exe ./cmd/nogame
 
 installer: windows
 	cd build/windows && makensis -V2 -DVERSION=$(VERSION) installer.nsi
