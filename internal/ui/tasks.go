@@ -339,7 +339,8 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if !onToday && !done {
 		check.Disable() // not one of its days
 	}
-	title := newStrikeText()
+	// The title leads the row; its details sit quieter under it.
+	title := newStrikeText().emphasis(taskTitleSize(), !done)
 	title.set(t.Title, done && !t.Daily())
 	var head fyne.CanvasObject = title
 	if t.Priority > 0 {
@@ -411,6 +412,9 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
 	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), line))
 }
+
+// taskTitleSize is a Tasks page row's title size: a step over the text.
+func taskTitleSize() float32 { return theme.TextSize() + 2 }
 
 // The room inside a Tasks page row: above and below its line, and on the
 // left of the grip.

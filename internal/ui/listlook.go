@@ -382,6 +382,24 @@ func friendlyName(r model.BlockRule) string {
 
 // listStatusText is what a list is doing now ("Blocking now: Study until
 // 12:00.") and what taking rules off it takes.
+// blockingHeadline is the headline of a list that blocks now: until when
+// (the latest of what blocks it, if all of them end).
+func blockingHeadline(st app.ListStatus, h12 bool) string {
+	var last time.Time
+	for _, s := range st.On {
+		if s.Until.IsZero() {
+			return "Blocking now"
+		}
+		if s.Until.After(last) {
+			last = s.Until
+		}
+	}
+	if last.IsZero() {
+		return "Blocking now"
+	}
+	return "Blocking until " + hhmm(last, h12)
+}
+
 func listStatusText(st app.ListStatus, h12 bool) (now, change string) {
 	until := func(srcs []policy.Source) string {
 		var parts []string

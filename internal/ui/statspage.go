@@ -9,6 +9,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -68,7 +69,7 @@ func newStatsPage(u *UI) *statsPage {
 
 	// The numbers wear what they mean: focus amber, done and productive the
 	// green of things done, blocking its own colour.
-	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time").colored(cFocus), newStatTile("Daily average").twoLines().colored(cFocus),
+	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time").colored(cFocus).hero(), newStatTile("Daily average").twoLines().colored(cFocus),
 		newStatTile("Pomodoros").colored(cFocus)
 	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done").colored(cBreak),
 		newStatTile("Times blocked").colored(cBlocks)
@@ -129,9 +130,11 @@ func newStatsPage(u *UI) *statsPage {
 
 	p.unlocks = container.NewVBox()
 	p.returns = newReturnsCard()
-	// Focus time and productive computer time side by side, then the rest.
-	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
-		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
+	// Focus time is the page's one big number, its daily average under it;
+	// the other numbers sit quieter beside it, productive time first.
+	hero := card("", container.NewBorder(p.focusT.body, p.avgT.body, nil, nil, layout.NewSpacer()))
+	tiles := container.New(heroLayout{frac: 0.34, gap: theme.Padding()}, hero, container.NewGridWithColumns(3,
+		p.prodT.obj, p.prodAvgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj))
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
 	// With nothing recorded in the range, one line says so in place of
 	// the tiles and charts' zeros.
@@ -167,6 +170,23 @@ func newStatsPage(u *UI) *statsPage {
 }
 
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
+
+// heroLayout puts its first object on the left, frac of the width, and
+// its second beside it; both are as tall as the taller.
+type heroLayout struct{ frac, gap float32 }
+
+func (h heroLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	w := max(objs[0].MinSize().Width, size.Width*h.frac)
+	objs[0].Move(fyne.NewPos(0, 0))
+	objs[0].Resize(fyne.NewSize(w, size.Height))
+	objs[1].Move(fyne.NewPos(w+h.gap, 0))
+	objs[1].Resize(fyne.NewSize(size.Width-w-h.gap, size.Height))
+}
+
+func (h heroLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	a, b := objs[0].MinSize(), objs[1].MinSize()
+	return fyne.NewSize(a.Width+h.gap+b.Width, max(a.Height, b.Height))
+}
 
 func (p *statsPage) tick(now time.Time) { p.log.tick(now) }
 

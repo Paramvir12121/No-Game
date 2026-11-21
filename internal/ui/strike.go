@@ -13,6 +13,21 @@ type strikeText struct {
 	widget.BaseWidget
 	text   string
 	struck bool
+	size   float32 // 0: the theme's text size
+	bold   bool
+}
+
+// emphasis sets the text's size, larger than the theme's, and weight.
+func (s *strikeText) emphasis(size float32, bold bool) *strikeText {
+	s.size, s.bold = size, bold
+	return s
+}
+
+func (s *strikeText) textSize() float32 {
+	if s.size > 0 {
+		return s.size
+	}
+	return theme.TextSize()
 }
 
 func newStrikeText() *strikeText {
@@ -49,8 +64,9 @@ func (r *strikeRenderer) Layout(fyne.Size) { r.fit() }
 // fit ellipsizes the text to the width and places the strike line.
 func (r *strikeRenderer) fit() {
 	size := r.s.Size()
-	ts := theme.TextSize()
+	ts := r.s.textSize()
 	r.txt.TextSize = ts
+	r.txt.TextStyle.Bold = r.s.bold
 	full := []rune(r.s.text)
 	shown := r.s.text
 	for n := len(full); n > 1 && fyne.MeasureText(shown, ts, r.txt.TextStyle).Width > size.Width; n-- {
@@ -67,7 +83,7 @@ func (r *strikeRenderer) fit() {
 }
 
 func (r *strikeRenderer) MinSize() fyne.Size {
-	return fyne.NewSize(40, fyne.MeasureText("Hg", theme.TextSize(), fyne.TextStyle{}).Height+theme.InnerPadding())
+	return fyne.NewSize(40, fyne.MeasureText("Hg", r.s.textSize(), fyne.TextStyle{Bold: r.s.bold}).Height+theme.InnerPadding())
 }
 
 func (r *strikeRenderer) Refresh() {

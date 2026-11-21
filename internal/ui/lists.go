@@ -65,6 +65,8 @@ type listsPage struct {
 	actions      *blockActions // Focus now and Pause blocking, on the header
 	statusBg     *canvas.Rectangle
 	statusNow    *widget.Label
+	statusHead   *canvas.Text      // while the list blocks: the page's headline
+	statusHeadAt fyne.CanvasObject // its row
 	statusChange *widget.Label
 	statusWait   *tapText // its changes waiting, if any
 	editScroll   *container.Scroll
@@ -235,11 +237,16 @@ func newListsPage(u *UI) *listsPage {
 	p.statusBg.StrokeWidth = 1
 	p.statusNow = widget.NewLabel("")
 	p.statusNow.Wrapping = fyne.TextWrapWord
+	p.statusHead = canvas.NewText("", cBlocks())
+	p.statusHead.TextStyle = headingStyle
+	p.statusHead.TextSize = theme.TextSize() * 1.6
+	p.statusHeadAt = container.New(layout.NewCustomPaddedLayout(6, 0, 8, 8), p.statusHead)
+	p.statusHeadAt.Hide()
 	p.statusChange = widget.NewLabel("")
 	p.statusChange.Wrapping = fyne.TextWrapWord
 	p.statusWait = newTapText(u.showWaiting)
 	status := container.NewStack(p.statusBg, container.New(layout.NewCustomPaddedLayout(2, 2, 4, 4),
-		container.NewVBox(p.statusNow, p.statusChange, container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait), p.usedBy)))
+		container.NewVBox(p.statusHeadAt, p.statusNow, p.statusChange, container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait), p.usedBy)))
 	// Save sits at the top so it is in view whichever tab is open; Delete
 	// at the foot, away from it.
 	p.editor = container.NewVBox(
@@ -452,9 +459,14 @@ func (p *listsPage) showStatus() {
 	p.statusChange.SetText(change)
 	p.statusNow.TextStyle.Bold = len(st.On) > 0
 	p.statusChange.Importance = widget.LowImportance
-	p.statusBg.FillColor, p.statusBg.StrokeColor = tileFill(), color.Transparent
+	p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = tileFill(), color.Transparent, 1
+	p.statusHeadAt.Hide()
 	if len(st.On) > 0 {
-		p.statusBg.FillColor, p.statusBg.StrokeColor = withAlpha(cBlocks(), 0x2a), withAlpha(cBlocks(), 0x80) // blocking's colour
+		// Blocking leads the page, in its colour.
+		p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = withAlpha(cBlocks(), 0x30), cBlocks(), 2
+		p.statusHead.Text, p.statusHead.Color = blockingHeadline(st, p.u.svc.Settings().Clock12h), cBlocks()
+		p.statusHead.Refresh()
+		p.statusHeadAt.Show()
 	}
 	p.statusNow.Refresh()
 	p.statusChange.Refresh()

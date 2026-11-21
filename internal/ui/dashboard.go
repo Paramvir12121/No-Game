@@ -411,8 +411,21 @@ type stepper struct {
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
-	format      func(int) string // how a value shows (nil: as is)
+	format      func(int) string   // how a value shows (nil: as is)
+	ink         func() color.Color // the value's colour (nil: plain ink)
 }
+
+// lead makes the stepper the row's first voice: its value larger, in ink.
+// The others' values are smaller, so START and the next step carry the
+// panel.
+func (s *stepper) lead(ink func() color.Color) *stepper {
+	s.ink = ink
+	s.value.TextSize = stepperLeadSize
+	return s
+}
+
+// The steppers' value sizes: the one that leads, and the rest.
+const stepperLeadSize, stepperSize = 28, 22
 
 // text is v as the stepper shows it.
 func (s *stepper) text(v int) string {
@@ -435,6 +448,9 @@ func (s *stepper) shown(st model.Settings) int {
 func (s *stepper) show(st model.Settings) {
 	s.value.Text = s.text(s.shown(st))
 	s.value.Color = theme.Color(theme.ColorNameForeground)
+	if s.ink != nil {
+		s.value.Color = s.ink()
+	}
 	if s.pending != nil {
 		s.value.Color = accent()
 	}
@@ -445,7 +461,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	s := &stepper{get: get, label: label, unit: unit, set: set}
 	title := func(v int) string { return fmt.Sprintf("Set %s to %s %s", strings.ToLower(label), s.text(v), unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
-	s.value.TextSize = 28
+	s.value.TextSize = stepperSize
 	s.value.TextStyle = headingStyle
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
@@ -482,13 +498,17 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		c.Alignment = fyne.TextAlignCenter
 		return c
 	}
-	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, s.value, cap(unit), s.down)))
+	// Every value keeps the leading one's height, so the row's labels line up.
+	room := canvas.NewRectangle(color.Transparent)
+	room.SetMinSize(fyne.NewSize(1, fyne.MeasureText("0", stepperLeadSize, headingStyle).Height))
+	value := container.NewStack(room, container.NewCenter(s.value))
+	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
 	return s
 }
 
 func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.steppers = []*stepper{
-		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
+		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }).lead(cFocus),
 		p.newStepper("Short break", "min", 1, 1, 60, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }),
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
 		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
@@ -532,6 +552,7 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 
 	p.cycle = newChart(fyne.NewSize(260, 40), nil)
 	p.stepLbl = smallGrey("")
+	p.stepLbl.Color, p.stepLbl.TextStyle.Bold = cInk(), true // what START starts
 	p.stepLbl.Alignment = fyne.TextAlignCenter
 	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance

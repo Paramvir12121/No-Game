@@ -64,8 +64,8 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 				objs = append(objs, place(pill, x+colW/2-36, 1, 72, 21))
 				name.Color = theme.Color(theme.ColorNameForegroundOnPrimary)
 				name.TextStyle.Bold = true
-			} else if day.Before(today) {
-				name.Color = cInk()
+			} else if day.After(today) {
+				name.Color = cInk() // days past stay muted: the eye goes to today and on
 			}
 			objs = append(objs, place(name, x, 2, colW, 19))
 			if secs := focused[i]; secs > 0 {
@@ -92,6 +92,9 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 		return objs, hits
 	}
 }
+
+// calPastVeil darkens the hours of days gone by.
+var calPastVeil = color.NRGBA{R: 8, G: 6, B: 12, A: 0x5c}
 
 // calOrange marks tasks not done.
 func calOrange() color.Color { return cDistracting() }
@@ -330,7 +333,8 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		for i := 0; i < 7; i++ {
 			x := calLeft + float32(i)*colW
 			if stats.AddDays(w.Start, i).Equal(today) {
-				r := canvas.NewRectangle(accentA(0x14))
+				r := canvas.NewRectangle(accentA(0x24))
+				r.StrokeColor, r.StrokeWidth = accentA(0x90), 1
 				objs = append(objs, place(r, x, 0, colW, 24*calHourH))
 			}
 			for h := 0; h < 24; h++ {
@@ -507,16 +511,34 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(fw, h), tip: tip, id: calIDNone})
 		}
 
-		// Now.
+		// Days past are veiled, what was done in them included: the eye goes
+		// to today and the days to come.
+		for i := 0; i < 7; i++ {
+			if stats.AddDays(w.Start, i).Before(today) {
+				veil := canvas.NewRectangle(calPastVeil)
+				objs = append(objs, place(veil, calLeft+float32(i)*colW, 0, colW, 24*calHourH))
+			}
+		}
+
+		// Now: a line across today, faint across the rest of the week, and
+		// the time in the hours' margin.
 		if !now.Before(w.Start) && now.Before(end) {
 			col := int(today.Sub(w.Start).Hours()+12) / 24
 			x := calLeft + float32(col)*colW
 			y := wallHours(now, stats.AddDays(today, 1)) * calHourH
+			across := canvas.NewLine(withAlpha(cBlocks(), 0x60))
+			across.StrokeWidth = 1
+			across.Position1, across.Position2 = fyne.NewPos(calLeft, y), fyne.NewPos(size.Width, y)
 			l := canvas.NewLine(cBlocks())
-			l.StrokeWidth = 2
+			l.StrokeWidth = 3
 			l.Position1, l.Position2 = fyne.NewPos(x, y), fyne.NewPos(x+colW, y)
 			dot := canvas.NewCircle(cBlocks())
-			objs = append(objs, l, place(dot, x-4, y-4, 8, 8))
+			pill := canvas.NewRectangle(cBlocks())
+			pill.CornerRadius = 7
+			at := text(now.Format("15:04"), color.White, capSize, fyne.TextAlignCenter)
+			at.TextStyle.Bold = true
+			objs = append(objs, across, l, place(dot, x-5, y-5, 10, 10),
+				place(pill, 2, y-8, calLeft-8, 16), place(at, 2, y-capSize/2-1, calLeft-8, capSize))
 		}
 		return objs, hits
 	}

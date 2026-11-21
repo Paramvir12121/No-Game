@@ -67,17 +67,29 @@ type statTile struct {
 	ink   func() color.Color // what the value means, in colour (nil: plain ink)
 	label *canvas.Text
 	value *canvas.Text
-	sub   *fitLabel // the caption's first part
-	sub2  *fitLabel // its second, if any
-	keep  bool      // the second line's room is kept when empty
+	sub   *fitLabel       // the caption's first part
+	sub2  *fitLabel       // its second, if any
+	keep  bool            // the second line's room is kept when empty
+	body  *fyne.Container // label, value and caption, without the card
 	obj   fyne.CanvasObject
+}
+
+// statTileSize and statHeroSize are a tile's number, and the page's one
+// big number, as a multiple of the text size.
+const statTileSize, statHeroSize = 1.6, 3.4
+
+// hero makes the tile's number the page's peak.
+func (t *statTile) hero() *statTile {
+	t.value.TextSize = theme.TextSize() * statHeroSize
+	t.label.TextStyle.Bold = true
+	return t
 }
 
 func newStatTile(label string) *statTile {
 	l := canvas.NewText(label, cMuted())
 	l.TextSize = theme.TextSize()
 	v := canvas.NewText("–", theme.Color(theme.ColorNameForeground))
-	v.TextSize = theme.TextSize() * 1.9
+	v.TextSize = theme.TextSize() * statTileSize
 	v.TextStyle = headingStyle
 	caption := func() *fitLabel {
 		c := canvas.NewText("", cMuted())
@@ -86,7 +98,8 @@ func newStatTile(label string) *statTile {
 	}
 	t := &statTile{label: l, value: v, sub: caption(), sub2: caption()}
 	t.sub2.obj.Hide()
-	t.obj = card("", container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj, t.sub2.obj))
+	t.body = container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj, t.sub2.obj)
+	t.obj = card("", t.body)
 	return t
 }
 
