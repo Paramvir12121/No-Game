@@ -210,11 +210,9 @@ func flowDraw(fill float64, text, tip string) drawFunc {
 	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 		w, h := size.Width, size.Height
 		var objs []fyne.CanvasObject
+		// On the panel itself, no box or outline: only the focus adding up
+		// toward the long break fills in, in amber.
 		if fill >= 0 {
-			bg := canvas.NewRectangle(tileFill())
-			bg.CornerRadius = 8
-			bg.StrokeColor, bg.StrokeWidth = withAlpha(cFocus(), 0xc0), 2 // focus adding up toward the long break
-			objs = append(objs, place(bg, 0, 0, w, h))
 			if f := progressFill(float32(fill), w, h, cFocus()); f != nil {
 				objs = append(objs, f)
 			}
