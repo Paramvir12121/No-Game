@@ -44,7 +44,9 @@ var (
 )
 
 // Fonts to choose (SIL Open Font License; see fonts/*-OFL.txt): Atkinson
-// Hyperlegible for the app or Notes, PT Serif for Notes.
+// Hyperlegible for the app or Notes, PT Serif for Notes. The Atkinson
+// files have Inter's arrows added (build/fonts/add_arrows.py): Atkinson
+// has none, and Fyne's fallback for them broke the text after them.
 var (
 	//go:embed fonts/AtkinsonHyperlegible-Regular.ttf
 	atkinsonRegular []byte

@@ -37,7 +37,7 @@ type flowParts struct {
 	brk         *kbButton
 	long        *waitButton // fills up toward the long break
 	breakPause  *kbButton
-	barKey      string // what the bar shows, to redraw it only when that changes
+	barKey      string     // what the bar shows, to redraw it only when that changes
 	batch       *stepBatch // the Flow arrows' changes, asked about together
 	// A timer for the arrows' rest (stepBatch), Pomodoro's too; tests
 	// replace it.
