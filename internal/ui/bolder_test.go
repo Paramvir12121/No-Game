@@ -29,11 +29,11 @@ func TestTimerFrameFollowsTheSession(t *testing.T) {
 		width float32
 	}{
 		{"idle", focus.State{Phase: model.PhaseIdle}, panelStroke(), 1},
-		{"focus", focus.State{Phase: model.PhaseFocus}, cFocus(), 2},
-		{"paused", focus.State{Phase: model.PhaseFocus, Paused: true}, withAlpha(cFocus(), 0x80), 2},
-		{"break", focus.State{Phase: model.PhaseShortBreak}, cBreak(), 2},
-		{"just back", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{EndedAt: now.Add(-time.Minute)}}, focusInk, 2},
-		{"drifting", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{EndedAt: now.Add(-10 * time.Minute)}}, cBlocks(), 2},
+		{"focus", focus.State{Phase: model.PhaseFocus}, cFocus(), sessionFrameW},
+		{"paused", focus.State{Phase: model.PhaseFocus, Paused: true}, withAlpha(cFocus(), 0x80), sessionFrameW},
+		{"break", focus.State{Phase: model.PhaseShortBreak}, cBreak(), sessionFrameW},
+		{"just back", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{EndedAt: now.Add(-time.Minute)}}, focusInk, sessionFrameW},
+		{"drifting", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{EndedAt: now.Add(-10 * time.Minute)}}, cBlocks(), sessionFrameW},
 	} {
 		d.showFrame(c.fs, now)
 		if f := d.timerFrame; f.StrokeColor != c.color || f.StrokeWidth != c.width {

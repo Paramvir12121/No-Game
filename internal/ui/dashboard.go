@@ -580,6 +580,10 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 // focus, a break, the wait after one (turning to blocking's colour as it
 // drags on); faint while paused; the plain glass edge when idle. The
 // panel is then Home's peak whenever a session runs. at is the app's time.
+// sessionFrameW is the timer panel's outline while a session runs or
+// waits: as thin as its plain edge, the colour saying what it does.
+const sessionFrameW = 1
+
 func (p *dashPage) showFrame(fs focus.State, at time.Time) {
 	if p.timerFrame == nil {
 		return
@@ -587,11 +591,11 @@ func (p *dashPage) showFrame(fs focus.State, at time.Time) {
 	c, w := panelStroke(), float32(1)
 	switch {
 	case fs.Active() && fs.Phase == model.PhaseFocus:
-		c, w = cFocus(), 2
+		c, w = cFocus(), sessionFrameW
 	case fs.Active():
-		c, w = cBreak(), 2
+		c, w = cBreak(), sessionFrameW
 	case fs.Wait.On():
-		c, w = driftInk(at.Sub(fs.Wait.EndedAt)), 2
+		c, w = driftInk(at.Sub(fs.Wait.EndedAt)), sessionFrameW
 	}
 	if fs.Paused {
 		c = withAlpha(c, 0x80)
