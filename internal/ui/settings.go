@@ -1025,8 +1025,8 @@ func (p *settingsPage) relayoutTab(t int) {
 	}
 }
 
-// help is a Settings help text, shown whole (see settingsHelp).
-func (p *settingsPage) help(text string) fyne.CanvasObject { return settingsHelp(text) }
+// help is a Settings help text, shown whole (see helpText).
+func (p *settingsPage) help(text string) fyne.CanvasObject { return helpText(text) }
 
 // showNumberErrors says under each number of tab t that can't be saved
 // why, and shows the first of them.

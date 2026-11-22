@@ -129,63 +129,14 @@ func (u *UI) whatsThis(k string) *kbButton {
 	return b
 }
 
-// appearanceHelp is help text on Settings → Appearance (see settingsHelp).
-func (u *UI) appearanceHelp(text string) fyne.CanvasObject { return settingsHelp(text) }
+// appearanceHelp is help text on Settings → Appearance (see helpText).
+func (u *UI) appearanceHelp(text string) fyne.CanvasObject { return helpText(text) }
 
-// settingsHelp is a Settings explanation, shown whole: no More… to open,
-// so what a setting does is there to read beside it.
-func settingsHelp(text string) fyne.CanvasObject {
+// helpText is an explanation beside what it explains (in Settings and
+// Block lists), shown whole: no More… to open, so it's there to read.
+func helpText(text string) fyne.CanvasObject {
 	l := widget.NewLabel(text)
 	l.Wrapping = fyne.TextWrapWord
 	l.Importance = widget.LowImportance
 	return l
-}
-
-// shortHelp is help text that shows its first sentence, with More… to read
-// the rest there (and Less to fold it again): the screen keeps to what
-// matters, and the rest is a tap away.
-type shortHelp struct {
-	obj         *fyne.Container
-	label       *widget.Label
-	more        *kbButton
-	first, full string
-	relayout    func() // lays out what holds it, as it grows or shrinks
-}
-
-func newShortHelp(full string, relayout func()) *shortHelp {
-	h := &shortHelp{full: full, first: firstSentence(full), relayout: relayout}
-	h.label = widget.NewLabel(h.first)
-	h.label.Wrapping = fyne.TextWrapWord
-	h.label.Importance = widget.LowImportance
-	h.obj = container.NewVBox(h.label)
-	if h.first != full {
-		h.more = newButton("More…", h.toggle)
-		h.more.Importance = widget.LowImportance
-		h.obj.Add(container.NewHBox(h.more))
-	}
-	return h
-}
-
-func (h *shortHelp) toggle() {
-	if h.label.Text == h.first {
-		h.label.SetText(h.full)
-		h.more.SetText("Less")
-	} else {
-		h.label.SetText(h.first)
-		h.more.SetText("More…")
-	}
-	if h.relayout != nil {
-		h.relayout()
-	}
-}
-
-// firstSentence is s up to the end of its first sentence (all of s if it
-// has one only).
-func firstSentence(s string) string {
-	for i := 0; i+1 < len(s); i++ {
-		if (s[i] == '.' || s[i] == '!' || s[i] == '?') && s[i+1] == ' ' {
-			return s[:i+1]
-		}
-	}
-	return s
 }

@@ -162,7 +162,11 @@ func newListsPage(u *UI) *listsPage {
 	installed := newButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
 	pick := newButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
 	browse := newButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := newShortHelp("Program name matches the .exe file name exactly (not part of it). Full path matches one install exactly; one with * or ? is added as a pattern. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs (anything in the Windows folder) are never blocked.", p.relayoutEditor).obj
+	help := helpText("Add a program by its file name, like steam.exe: it must match exactly, not just part of the name. " +
+		"A full path, like C:\\Games\\Witcher 3\\witcher3.exe, blocks that one copy only. A name or path with * or ? is added as " +
+		"a pattern: * stands for any run of characters and ? for any one, so *launcher*.exe blocks every program with " +
+		"“launcher” in its name, and a folder ending in \\* (C:\\Games\\*) covers everything in it, its subfolders too. " +
+		"Windows' own programs (anything in the Windows folder) are never blocked.")
 	p.mostBox = container.NewVBox()
 	// What the list holds comes first; the ways to add more fold away
 	// once it holds some.
@@ -199,8 +203,9 @@ func newListsPage(u *UI) *listsPage {
 		p.quick[q.domain] = b
 		quickRow.Add(b)
 	}
-	siteHelp := newShortHelp("A website is blocked in every browser (Chrome, Edge, Firefox, Brave, Opera) while this list is blocking, "+
-		"together with its subdomains: youtube.com also covers www.youtube.com and m.youtube.com. No browser extension is needed.", p.relayoutEditor).obj
+	siteHelp := helpText("While this list is blocking, its websites are blocked in every browser (Chrome, Edge, " +
+		"Firefox, Brave, Opera), with no browser extension needed. A website covers its subdomains too: youtube.com " +
+		"also blocks www.youtube.com and m.youtube.com.")
 	p.siteMost = container.NewVBox()
 	p.siteAdd = widget.NewAccordion(widget.NewAccordionItem("Add websites", container.NewVBox(
 		container.NewBorder(nil, nil, nil, addSiteBtn, site),
@@ -271,13 +276,6 @@ func newListsPage(u *UI) *listsPage {
 }
 
 func (p *listsPage) content() fyne.CanvasObject { return p.root }
-
-// relayoutEditor lays the editor out again as a part of it grows (help
-// opened): its scroll takes the new height.
-func (p *listsPage) relayoutEditor() {
-	p.editScroll.Refresh()
-	p.editScroll.Content.Refresh()
-}
 
 // refresh shows the lists and the selected one, unless it has changes not
 // saved yet: coming back to the page, reopening the window or a change

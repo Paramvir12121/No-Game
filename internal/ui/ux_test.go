@@ -448,28 +448,6 @@ func TestShortcuts(t *testing.T) {
 	}
 }
 
-// Help text shows its first sentence; More… opens the rest there, Less
-// folds it again.
-func TestShortHelp(t *testing.T) {
-	test.NewTempApp(t)
-	laid := 0
-	h := newShortHelp("First thing. Then more about it. And more.", func() { laid++ })
-	if h.label.Text != "First thing." || h.more == nil {
-		t.Fatalf("folded: %q", h.label.Text)
-	}
-	test.Tap(h.more)
-	if h.label.Text != "First thing. Then more about it. And more." || h.more.Text != "Less" || laid != 1 {
-		t.Fatalf("opened: %q", h.label.Text)
-	}
-	test.Tap(h.more)
-	if h.label.Text != "First thing." || h.more.Text != "More…" {
-		t.Fatal("folded again")
-	}
-	if one := newShortHelp("Only one sentence.", nil); one.more != nil {
-		t.Fatal("nothing more to open")
-	}
-}
-
 // Each page's ? opens its instructions; All instructions goes on to
 // Settings → Instructions, opened there. The instructions can be searched,
 // and list the shortcuts. What's this? opens a topic's.
