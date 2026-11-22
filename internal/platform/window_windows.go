@@ -14,6 +14,9 @@ var (
 	procSetWindowPos   = user32.NewProc("SetWindowPos")
 	procReleaseCapture = user32.NewProc("ReleaseCapture")
 	procSendMessageW   = user32.NewProc("SendMessageW")
+	procGetWindowLongW = user32.NewProc("GetWindowLongW")
+	procSetWindowLongW = user32.NewProc("SetWindowLongW")
+	procSetLayeredWA   = user32.NewProc("SetLayeredWindowAttributes")
 )
 
 const (
@@ -52,6 +55,22 @@ func WindowPos(hwnd uintptr) (x, y int, ok bool) {
 		return 0, 0, false
 	}
 	return int(r.Left), int(r.Top), true
+}
+
+const (
+	gwlExStyle  = ^uintptr(19) // GWL_EXSTYLE (-20)
+	wsExLayered = 0x00080000
+	lwaAlpha    = 0x2
+)
+
+// SetOpacity makes the whole window hwnd see-through: alpha 255 is
+// opaque, 0 invisible. The window becomes a layered window for it.
+func SetOpacity(hwnd uintptr, alpha uint8) {
+	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
+	if ex&wsExLayered == 0 {
+		procSetWindowLongW.Call(hwnd, gwlExStyle, ex|wsExLayered)
+	}
+	procSetLayeredWA.Call(hwnd, 0, uintptr(alpha), lwaAlpha)
 }
 
 // MoveWindow puts the window hwnd at x, y on the screen, in pixels.

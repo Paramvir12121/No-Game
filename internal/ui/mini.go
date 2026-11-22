@@ -19,7 +19,8 @@ import (
 	"nogame/internal/platform"
 )
 
-// The mini timer is No-Game made small: a little borderless window with
+// The mini timer is No-Game made small: a little borderless, slightly
+// see-through window with
 // only the timer (what it is doing, the time, and Start or Pause, Stop and
 // a way back), kept above other windows and dragged by its body, so it can
 // sit in a corner while you work. On Windows it opens where it was left.
@@ -30,6 +31,10 @@ const (
 	miniPosPref   = "mini.pos"   // [x, y] in screen pixels, where it was left
 	miniStartPref = "mini.start" // open as the mini timer
 )
+
+// miniOpacity is how opaque the mini timer is (of 255): the desktop shows
+// through it a little, the time still easy to read.
+const miniOpacity = 204 // 80 %
 
 // miniW, miniH are the mini timer's size.
 const miniW, miniH = 270, 96
@@ -58,7 +63,10 @@ func (u *UI) openMini() {
 	m.update()
 	m.w.Show()
 	m.place()
-	m.native(func(hwnd uintptr) { platform.KeepOnTop(hwnd, true) })
+	m.native(func(hwnd uintptr) {
+		platform.KeepOnTop(hwnd, true)
+		platform.SetOpacity(hwnd, miniOpacity)
+	})
 }
 
 // closeMini hides the mini timer, remembering where it was.

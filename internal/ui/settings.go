@@ -429,8 +429,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)),
 		fi("Mini timer", container.NewVBox(p.miniStart, p.help("The mini timer is a small window with only the timer: "+
-			"what it's doing, the time, and Start or Pause, Stop and a button back to No-Game. It stays on top of other "+
-			"windows, so you can drag it to a corner while you work, and it opens where you last left it. Open it from "+
+			"what it's doing, the time, and Start or Pause, Stop and a button back to No-Game. It's slightly see-through "+
+			"and stays on top of other windows, so you can drag it to a corner while you work, and it opens where you last left it. Open it from "+
 			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer."))))...)...)
 	p.bgs.attach(appearanceForm)
 	appearance := settingsCard("Appearance", appearanceForm)
