@@ -68,7 +68,7 @@ func (p *dashPage) buildFlow() {
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowLongBreakMin }, func(s *model.Settings, v int) { s.FlowLongBreakMin = v }),
 		p.newStepper("Long break after", "min focus", 10, 10, 600, func(s model.Settings) int { return s.FlowLongAfterMin }, func(s *model.Settings, v int) { s.FlowLongAfterMin = v }),
 		p.newStepper("1 min break per", "min focus", model.FlowEarnStepSec, model.FlowEarnMinSec, model.FlowEarnMaxSec, func(s model.Settings) int { return s.FlowEarnEverySec }, func(s *model.Settings, v int) { s.FlowEarnEverySec = v }),
-		p.newStepper("Breaks after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
+		p.newStepper("Break available after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
 	}
 	f.steppers[2].format = halfMin // in seconds, shown in minutes
 	cols := make([]fyne.CanvasObject, len(f.steppers))
@@ -76,7 +76,9 @@ func (p *dashPage) buildFlow() {
 		s.flow = true
 		cols[i] = s.obj
 	}
-	f.idle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
+	// Each column as wide as its label needs, the room left shared out:
+	// equal columns would all be as wide as "Break available after".
+	f.idle = container.New(vstack{}, container.New(fitColumns{gap: theme.Padding()}, cols...))
 	f.idle.Hide()
 
 	svc := p.u.svc
@@ -181,7 +183,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now, at time.T
 		case v.LongIn == 0:
 			text, tip = "Long break ready", longTip
 		default:
-			text = fmt.Sprintf("Focus earns 1 min of break per %s min", halfMin(st.FlowEarnEverySec))
+			text = fmt.Sprintf("Focus earns 1 min of break per %s min of focus", halfMin(st.FlowEarnEverySec))
 			tip = longTip
 		}
 	}
@@ -442,4 +444,37 @@ func (t *segTabs) arrowKeys(e *fyne.KeyEvent) bool {
 		t.SetSelected(t.options[i])
 	}
 	return true
+}
+
+// fitColumns lays its objects out in a row, each at least as wide as it
+// needs and the room left over shared out equally, all as tall as the
+// tallest.
+type fitColumns struct{ gap float32 }
+
+func (l fitColumns) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) == 0 {
+		return
+	}
+	need := l.MinSize(objs).Width
+	extra := max(size.Width-need, 0) / float32(len(objs))
+	x := float32(0)
+	for _, o := range objs {
+		w := o.MinSize().Width + extra
+		o.Move(fyne.NewPos(x, 0))
+		o.Resize(fyne.NewSize(w, size.Height))
+		x += w + l.gap
+	}
+}
+
+func (l fitColumns) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var w, h float32
+	for _, o := range objs {
+		m := o.MinSize()
+		w += m.Width
+		h = max(h, m.Height)
+	}
+	if n := len(objs); n > 1 {
+		w += l.gap * float32(n-1)
+	}
+	return fyne.NewSize(w, h)
 }
