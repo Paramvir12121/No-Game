@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"fmt"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -65,13 +66,17 @@ const (
 )
 
 // SetOpacity makes the whole window hwnd see-through: alpha 255 is
-// opaque, 0 invisible. The window becomes a layered window for it.
-func SetOpacity(hwnd uintptr, alpha uint8) {
+// opaque, 0 invisible. The window becomes a layered window for it. Call it
+// on the window's own thread (the UI thread).
+func SetOpacity(hwnd uintptr, alpha uint8) error {
 	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
 	if ex&wsExLayered == 0 {
 		procSetWindowLongW.Call(hwnd, gwlExStyle, ex|wsExLayered)
 	}
-	procSetLayeredWA.Call(hwnd, 0, uintptr(alpha), lwaAlpha)
+	if ok, _, err := procSetLayeredWA.Call(hwnd, 0, uintptr(alpha), lwaAlpha); ok == 0 {
+		return fmt.Errorf("SetLayeredWindowAttributes: %w", err)
+	}
+	return nil
 }
 
 // CursorOver reports whether the mouse pointer is over the window hwnd.

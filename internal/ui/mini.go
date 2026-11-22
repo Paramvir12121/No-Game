@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -58,11 +59,15 @@ type miniTimer struct {
 	toggle *namedButton // Start, Pause or Resume
 	stop   *namedButton
 
-	// Solid while the mouse is over it: a goroutine looks every
-	// miniHoverEvery while it shows (watchHover), and stops with it.
+	// Solid while the mouse is over it. Fyne says when the pointer comes
+	// in (miniHover, over everything); only Windows can say when it has
+	// gone, so a goroutine asks it every miniHoverEvery while the mini
+	// timer shows (watchHover). The opacity is set on the UI thread.
+	solid     bool
 	stopHover chan struct{}
-	over      func(hwnd uintptr) bool         // platform.CursorOver; tests replace it
-	opacity   func(hwnd uintptr, alpha uint8) // platform.SetOpacity; tests replace it
+	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
+	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
+	warned    bool                                  // a failed opacity change is logged once
 }
 
 // openMini shows the mini timer in place of the main window.
@@ -80,7 +85,8 @@ func (u *UI) openMini() {
 	m.place()
 	m.native(func(hwnd uintptr) {
 		platform.KeepOnTop(hwnd, true)
-		m.opacity(hwnd, miniOpacity)
+		m.solid = true // so setSolid makes it see-through
+		m.setSolid(false)
 		m.watchHover(hwnd)
 	})
 }
@@ -104,46 +110,74 @@ func (u *UI) closeMini() {
 	m.w.Hide()
 }
 
-// watchHover makes the window hwnd solid while the mouse is over it, and
-// see-through again once it leaves, until the mini timer closes. The
-// goroutine keeps its own state: one left from a mini timer closed and
-// opened again at once shares nothing with the next.
+// setSolid makes the mini timer solid (on) or see-through, if it isn't
+// already. On the UI thread.
+func (m *miniTimer) setSolid(on bool) {
+	if on == m.solid || !m.shown {
+		return
+	}
+	m.solid = on
+	alpha := uint8(miniOpacity)
+	if on {
+		alpha = miniSolid
+	}
+	m.native(func(hwnd uintptr) {
+		if err := m.opacity(hwnd, alpha); err != nil && !m.warned {
+			m.warned = true
+			slog.Warn("mini timer: its opacity can't be changed", "err", err)
+		}
+	})
+}
+
+// watchHover asks Windows, while the mini timer shows, whether the mouse is
+// over the window hwnd, and has the UI thread make it solid or see-through
+// as that changes. The goroutine keeps its own state: one left from a mini
+// timer closed and opened again at once shares nothing with the next.
 func (m *miniTimer) watchHover(hwnd uintptr) {
 	if m.stopHover != nil {
 		return
 	}
 	stop := make(chan struct{})
 	m.stopHover = stop
-	over, opacity := m.over, m.opacity
+	over := m.over
 	go func() {
 		t := time.NewTicker(miniHoverEvery)
 		defer t.Stop()
-		solid := false
+		was := false
 		for {
 			select {
 			case <-stop:
 				return
 			case <-t.C:
-				var alpha uint8
-				var changed bool
-				if solid, alpha, changed = hoverStep(over(hwnd), solid); changed {
-					opacity(hwnd, alpha)
+				if now := over(hwnd); now != was {
+					was = now
+					fyne.Do(func() { m.setSolid(now) })
 				}
 			}
 		}
 	}()
 }
 
-// hoverStep is what the mini timer does as it looks again: solid if the
-// mouse is over it, and the opacity to set if that changed.
-func hoverStep(over, solid bool) (nowSolid bool, alpha uint8, changed bool) {
-	if over == solid {
-		return solid, 0, false
-	}
-	if over {
-		return true, miniSolid, true
-	}
-	return false, miniOpacity, true
+// miniHover lies over the whole mini timer and is told by Fyne when the
+// pointer comes over the window: it turns solid at once. Clicks and drags
+// go through it (it takes neither) to the buttons and the body below.
+type miniHover struct {
+	widget.BaseWidget
+	m *miniTimer
+}
+
+func newMiniHover(m *miniTimer) *miniHover {
+	h := &miniHover{m: m}
+	h.ExtendBaseWidget(h)
+	return h
+}
+
+func (h *miniHover) MouseIn(*desktop.MouseEvent)    { h.m.setSolid(true) }
+func (h *miniHover) MouseMoved(*desktop.MouseEvent) { h.m.setSolid(true) }
+func (h *miniHover) MouseOut()                      { h.m.setSolid(false) }
+
+func (h *miniHover) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }
 
 // fromMini goes back to the full window.
@@ -202,7 +236,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	body := container.New(layout.NewCustomPaddedLayout(6, 6, 16, 8),
 		container.NewBorder(nil, nil, nil, container.NewCenter(buttons), text))
 	drag := newMiniDrag(m)
-	m.w.SetContent(container.NewStack(bg, drag, body, m.frame))
+	m.w.SetContent(container.NewStack(bg, drag, body, m.frame, newMiniHover(m)))
 	m.w.SetFixedSize(true)
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m

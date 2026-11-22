@@ -2,8 +2,11 @@ package ui
 
 import (
 	"runtime"
+
 	"testing"
 	"time"
+
+	"fyne.io/fyne/v2"
 
 	"fyne.io/fyne/v2/test"
 
@@ -81,20 +84,32 @@ func TestMiniTimerWindow(t *testing.T) {
 	}
 }
 
-// The mini timer turns solid as the mouse comes over it and see-through
-// again as it leaves, setting the opacity only when that changes.
+// The mini timer turns solid as the mouse comes over it (Fyne says so,
+// over its buttons too) and see-through again as it leaves.
 func TestMiniSolidOnHover(t *testing.T) {
-	solid := false
-	var set []uint8
-	for _, over := range []bool{false, true, true, false, false, true} {
-		var alpha uint8
-		var changed bool
-		if solid, alpha, changed = hoverStep(over, solid); changed {
-			set = append(set, alpha)
-		}
+	u := newTestUI(t)
+	u.Show()
+	u.openMini()
+	m := u.mini
+	m.solid = false
+	c := m.w.Canvas()
+	test.MoveMouse(c, fyne.NewPos(20, 20)) // the body
+	if !m.solid {
+		t.Fatal("not solid with the mouse over the body")
 	}
-	if len(set) != 3 || set[0] != miniSolid || set[1] != miniOpacity || set[2] != miniSolid {
-		t.Fatalf("opacities set %v", set)
+	test.MoveMouse(c, fyne.NewPos(miniW-20, miniH/2)) // over the buttons
+	if !m.solid {
+		t.Fatal("see-through with the mouse over a button")
+	}
+	m.setSolid(false) // the pointer gone, as Windows says
+	if m.solid {
+		t.Fatal("still solid")
+	}
+	// Clicks still reach the buttons through it.
+	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(m.toggle).Add(fyne.NewPos(5, 5))
+	test.TapCanvas(c, at)
+	if !u.svc.Focus().Running() {
+		t.Fatal("a click on Start, through the hover layer, didn't start the timer")
 	}
 }
 
