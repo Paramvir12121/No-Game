@@ -55,9 +55,9 @@ make installer   # dist/NoGame-0.1.0-setup.exe
 make run         # run the app on Linux (development: blocking works via /proc; minimize and tray don't)
 ```
 
-Both builds pass `-tags accessibility`, which compiles in Fyne's screen-reader support (Windows UI Automation): without the tag, Narrator and NVDA see nothing of the window. Build by hand with it too: `go build -tags accessibility ./cmd/nogame`. Fyne only tells a screen reader about controls outside scroll areas and tabs for now; `docs/fyne-proposal/` proposes the fix to Fyne.
+Fyne's screen-reader support (`-tags accessibility`) is left out of the builds for now: in Fyne 2.8.1 it frees elements Windows may still be using whenever the controls shown change, which crashed No-Game as a session started. `docs/fyne-proposal/` describes that crash (`CRASH.md`) and the screen-reader gaps (`ISSUE.md`) for Fyne.
 
-CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows, staticcheck (both builds) and govulncheck, and builds the installer (through `build.ps1`, so with the tag). Pushing a `v*` tag publishes a release.
+CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows, staticcheck (both builds) and govulncheck, and builds the installer (through `build.ps1`). Pushing a `v*` tag publishes a release.
 
 ## Layout
 

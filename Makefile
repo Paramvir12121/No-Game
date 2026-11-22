@@ -8,9 +8,11 @@
 VERSION ?= 0.1.0
 LDFLAGS := -s -w -X main.version=$(VERSION)
 WINCC   ?= x86_64-w64-mingw32-gcc
-# Fyne's screen-reader support (Windows UI Automation) is only compiled in
-# with this tag; without it Narrator and NVDA see nothing of the window.
-TAGS    := accessibility
+# Fyne's screen-reader support (-tags accessibility) stays off: in Fyne
+# 2.8.1 it frees elements Windows may still hold when the controls shown
+# change (a session starting), and the app crashes. See
+# docs/fyne-proposal/CRASH.md.
+TAGS    :=
 
 .PHONY: test run windows installer resources clean
 
