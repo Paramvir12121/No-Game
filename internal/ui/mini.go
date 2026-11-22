@@ -33,8 +33,17 @@ const (
 )
 
 // miniOpacity is how opaque the mini timer is (of 255): the desktop shows
-// through it a little, the time still easy to read.
-const miniOpacity = 204 // 80 %
+// through it a little, the time still easy to read. With the mouse over
+// it, it is solid (miniSolid).
+const (
+	miniOpacity = 204 // 80 %
+	miniSolid   = 255
+)
+
+// miniHoverEvery is how often the mini timer looks whether the mouse is
+// over it (Windows tells a window's controls, not the window, when the
+// pointer comes and goes, so it asks where the pointer is).
+const miniHoverEvery = 100 * time.Millisecond
 
 // miniW, miniH are the mini timer's size.
 const miniW, miniH = 270, 96
@@ -48,6 +57,12 @@ type miniTimer struct {
 	time   *canvas.Text
 	toggle *namedButton // Start, Pause or Resume
 	stop   *namedButton
+
+	// Solid while the mouse is over it: a goroutine looks every
+	// miniHoverEvery while it shows (watchHover), and stops with it.
+	stopHover chan struct{}
+	over      func(hwnd uintptr) bool         // platform.CursorOver; tests replace it
+	opacity   func(hwnd uintptr, alpha uint8) // platform.SetOpacity; tests replace it
 }
 
 // openMini shows the mini timer in place of the main window.
@@ -65,7 +80,8 @@ func (u *UI) openMini() {
 	m.place()
 	m.native(func(hwnd uintptr) {
 		platform.KeepOnTop(hwnd, true)
-		platform.SetOpacity(hwnd, miniOpacity)
+		m.opacity(hwnd, miniOpacity)
+		m.watchHover(hwnd)
 	})
 }
 
@@ -81,7 +97,53 @@ func (u *UI) closeMini() {
 		}
 	})
 	m.shown = false
+	if m.stopHover != nil {
+		close(m.stopHover)
+		m.stopHover = nil
+	}
 	m.w.Hide()
+}
+
+// watchHover makes the window hwnd solid while the mouse is over it, and
+// see-through again once it leaves, until the mini timer closes. The
+// goroutine keeps its own state: one left from a mini timer closed and
+// opened again at once shares nothing with the next.
+func (m *miniTimer) watchHover(hwnd uintptr) {
+	if m.stopHover != nil {
+		return
+	}
+	stop := make(chan struct{})
+	m.stopHover = stop
+	over, opacity := m.over, m.opacity
+	go func() {
+		t := time.NewTicker(miniHoverEvery)
+		defer t.Stop()
+		solid := false
+		for {
+			select {
+			case <-stop:
+				return
+			case <-t.C:
+				var alpha uint8
+				var changed bool
+				if solid, alpha, changed = hoverStep(over(hwnd), solid); changed {
+					opacity(hwnd, alpha)
+				}
+			}
+		}
+	}()
+}
+
+// hoverStep is what the mini timer does as it looks again: solid if the
+// mouse is over it, and the opacity to set if that changed.
+func hoverStep(over, solid bool) (nowSolid bool, alpha uint8, changed bool) {
+	if over == solid {
+		return solid, 0, false
+	}
+	if over {
+		return true, miniSolid, true
+	}
+	return false, miniOpacity, true
 }
 
 // fromMini goes back to the full window.
@@ -100,7 +162,7 @@ func (u *UI) toggleMini() {
 }
 
 func newMiniTimer(u *UI) *miniTimer {
-	m := &miniTimer{u: u}
+	m := &miniTimer{u: u, over: platform.CursorOver, opacity: platform.SetOpacity}
 	if d, ok := u.a.Driver().(desktop.Driver); ok {
 		m.w = d.CreateSplashWindow() // borderless
 	} else {

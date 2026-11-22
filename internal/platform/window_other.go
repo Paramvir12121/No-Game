@@ -11,3 +11,4 @@ func DragWindow(uintptr)                 {}
 func WindowPos(uintptr) (int, int, bool) { return 0, 0, false }
 func MoveWindow(uintptr, int, int)       {}
 func SetOpacity(uintptr, uint8)          {}
+func CursorOver(uintptr) bool            { return false }

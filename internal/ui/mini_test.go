@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"runtime"
 	"testing"
 	"time"
 
@@ -77,5 +78,38 @@ func TestMiniTimerWindow(t *testing.T) {
 	var on bool
 	if !u.svc.LoadPref(miniStartPref, &on) || !on {
 		t.Fatal("the option isn't saved")
+	}
+}
+
+// The mini timer turns solid as the mouse comes over it and see-through
+// again as it leaves, setting the opacity only when that changes.
+func TestMiniSolidOnHover(t *testing.T) {
+	solid := false
+	var set []uint8
+	for _, over := range []bool{false, true, true, false, false, true} {
+		var alpha uint8
+		var changed bool
+		if solid, alpha, changed = hoverStep(over, solid); changed {
+			set = append(set, alpha)
+		}
+	}
+	if len(set) != 3 || set[0] != miniSolid || set[1] != miniOpacity || set[2] != miniSolid {
+		t.Fatalf("opacities set %v", set)
+	}
+}
+
+// While it shows, the mini timer watches the mouse; closing stops that.
+func TestMiniWatchesHoverWhileShown(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.openMini()
+	m := u.mini
+	stop := m.stopHover
+	if runtime.GOOS == "windows" && stop == nil {
+		t.Fatal("no watch on Windows")
+	}
+	u.fromMini()
+	if m.stopHover != nil {
+		t.Fatal("the watch goes on after it closes")
 	}
 }
