@@ -38,14 +38,15 @@ type flowParts struct {
 	long        *waitButton // fills up toward the long break
 	breakPause  *kbButton
 	barKey      string // what the bar shows, to redraw it only when that changes
-	// The arrows' changes are asked about once they rest for flowQuiet.
-	quietGen int
-	after    func(time.Duration, func()) // a timer; tests replace it
+	batch       *stepBatch // the Flow arrows' changes, asked about together
+	// A timer for the arrows' rest (stepBatch), Pomodoro's too; tests
+	// replace it.
+	after func(time.Duration, func())
 }
 
-// flowQuiet is how long the Flow arrows rest before the changes made with
-// them are asked about.
-const flowQuiet = 2 * time.Second
+// stepQuiet is how long a timer's arrows rest before the changes made
+// with them are asked about.
+const stepQuiet = 2 * time.Second
 
 // buildFlow makes the Flow side and the tabs. Called by buildPomodoro.
 func (p *dashPage) buildFlow() {
@@ -71,9 +72,10 @@ func (p *dashPage) buildFlow() {
 		p.newStepper("Break available after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
 	}
 	f.steppers[2].format = halfMin // in seconds, shown in minutes
+	f.batch = &stepBatch{p: p, title: "Change the Flow timer", steppers: f.steppers}
 	cols := make([]fyne.CanvasObject, len(f.steppers))
 	for i, s := range f.steppers {
-		s.flow = true
+		s.batch = f.batch
 		cols[i] = s.obj
 	}
 	// Each column as wide as its label needs, the room left shared out:
@@ -390,26 +392,36 @@ func (r *segRenderer) Objects() []fyne.CanvasObject {
 
 func (r *segRenderer) Destroy() {}
 
-// flowEdited notes a change made with the Flow arrows: once they have
-// rested for flowQuiet, all the changes made are asked about together.
-func (p *dashPage) flowEdited() {
-	f := &p.flow
-	f.quietGen++
-	gen := f.quietGen
-	f.after(flowQuiet, func() {
-		if gen == f.quietGen {
-			p.askFlowChanges()
+// stepBatch gathers the changes made with one timer's arrows (Pomodoro's
+// or Flow's): each click only chooses a value, shown in the accent; once
+// the arrows have rested for stepQuiet, all the changes are asked about
+// together, so several can be made with one confirmation.
+type stepBatch struct {
+	p        *dashPage
+	title    string // the question's: "Change the Pomodoro timer"
+	steppers []*stepper
+	gen      int // counts edits: only the last one's rest asks
+}
+
+// edited notes a change made with the arrows.
+func (b *stepBatch) edited() {
+	b.gen++
+	gen := b.gen
+	b.p.flow.after(stepQuiet, func() {
+		if gen == b.gen {
+			b.ask()
 		}
 	})
 }
 
-// askFlowChanges makes the values chosen with the Flow arrows, together:
-// at once, or, loosening the timer (longer breaks, shorter sessions…),
-// once the timer's unlock is given. Not given, they are all put back.
-func (p *dashPage) askFlowChanges() {
-	st := p.u.svc.Settings()
+// ask makes the values chosen, together: at once, or, loosening the timer
+// (longer breaks, shorter sessions…), once the timer's unlock is given.
+// Not given, they are all put back.
+func (b *stepBatch) ask() {
+	u := b.p.u
+	st := u.svc.Settings()
 	var lines []string
-	for _, s := range p.flow.steppers {
+	for _, s := range b.steppers {
 		if s.pending != nil {
 			lines = append(lines, fmt.Sprintf("%s: %s → %s %s", s.label, s.text(s.get(st)), s.text(*s.pending), s.unit))
 		}
@@ -417,19 +429,19 @@ func (p *dashPage) askFlowChanges() {
 	if len(lines) == 0 {
 		return
 	}
-	withUnlockWhat(p.u.w, p.u.svc, "Change the Flow timer", strings.Join(lines, "\n"), func(tok string) error {
-		st := p.u.svc.Settings() // as it is now
-		for _, s := range p.flow.steppers {
+	withUnlockWhat(u.w, u.svc, b.title, strings.Join(lines, "\n"), func(tok string) error {
+		st := u.svc.Settings() // as it is now
+		for _, s := range b.steppers {
 			if s.pending != nil {
 				s.set(&st, *s.pending)
 			}
 		}
-		return p.u.svc.SaveSettings(st, tok)
+		return u.svc.SaveSettings(st, tok)
 	}, func() {
-		for _, s := range p.flow.steppers {
+		for _, s := range b.steppers {
 			s.pending = nil
 		}
-		p.refresh()
+		b.p.refresh()
 	})
 }
 

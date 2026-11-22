@@ -49,6 +49,7 @@ type dashPage struct {
 	idleView  *fyne.Container
 	runView   *fyne.Container
 	steppers  []*stepper
+	pomoBatch *stepBatch // the Pomodoro arrows' changes, asked about together
 	phase     *canvas.Text
 	countdown *canvas.Text
 	workingOn *canvas.Text
@@ -405,9 +406,9 @@ type stepper struct {
 	up, down *chevButton
 	get      func(model.Settings) int
 	obj      fyne.CanvasObject
-	flow     bool // one of Flow's: changes are gathered, then asked about together
-	// Flow's: the label and unit for the question, how to set the value,
-	// and the value chosen but not yet made (nil: none).
+	batch    *stepBatch // its timer's: changes are gathered, then asked about together
+	// The label and unit for the question, how to set the value, and the
+	// value chosen but not yet made (nil: none).
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
@@ -459,7 +460,6 @@ func (s *stepper) show(st model.Settings) {
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get, label: label, unit: unit, set: set}
-	title := func(v int) string { return fmt.Sprintf("Set %s to %s %s", strings.ToLower(label), s.text(v), unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
 	s.value.TextSize = stepperSize
 	s.value.TextStyle = headingStyle
@@ -476,19 +476,14 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		if v > hi {
 			v = max(hi, cur)
 		}
-		if s.flow {
-			// Flow's timer: the value is only chosen; once the arrows rest,
-			// the changes are asked about together (flowEdited).
-			s.pending = &v
-			if v == get(st) {
-				s.pending = nil // back where it was
-			}
-			s.show(st)
-			p.flowEdited()
-			return
+		// The value is only chosen; once the arrows rest, the changes made
+		// to the timer are asked about together (stepBatch).
+		s.pending = &v
+		if v == get(st) {
+			s.pending = nil // back where it was
 		}
-		set(&st, v)
-		withUnlock(p.u.w, p.u.svc, title(v), func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
+		s.show(st)
+		s.batch.edited()
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })
@@ -514,8 +509,10 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
 		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
 	}
+	p.pomoBatch = &stepBatch{p: p, title: "Change the Pomodoro timer", steppers: p.steppers}
 	cols := make([]fyne.CanvasObject, len(p.steppers))
 	for i, s := range p.steppers {
+		s.batch = p.pomoBatch
 		cols[i] = s.obj
 	}
 	p.flow.pomoIdle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))

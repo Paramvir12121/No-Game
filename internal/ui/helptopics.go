@@ -30,7 +30,7 @@ Should the window stop changing (it can after the computer wakes from sleep, wit
 
 	{"timer", "The Pomodoro timer", `Focus, then a short break; after the set number of focus sessions, a long break.
 
-• The steppers set Focus, Short break, Long break and Long break after (how many focus sessions come before it), as Settings → Timers → Pomodoro does.
+• The steppers set Focus, Short break, Long break and Long break after (how many focus sessions come before it), as Settings → Timers → Pomodoro does. Make as many changes as you like: a value you pick shows in the accent colour, and 2 seconds after your last click they are made together, with one confirmation if the timer's protection asks for one (as with Flow's).
 • The row of icons is the set: a tomato for each focus session, a clock for each short break, a star for the long break. The outlined one is the one running or next, named under the row.
 • START SESSION (or Space) starts the next step; Pause, Skip, Stop and +5 change a running one.
 • A focus session blocks the list chosen in Settings → Blocking → Focus blocking. Stopping or skipping one asks the timer restriction, or, for a session that blocks apps, whichever of the timer and blocking restrictions asks more.
