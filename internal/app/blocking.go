@@ -37,26 +37,6 @@ func (s *Service) BlockList(id int64) (model.BlockList, bool) {
 	return l, ok
 }
 
-// strictLists returns the list IDs used by active strict sources.
-func (s *Service) strictLists() map[int64]bool {
-	out := map[int64]bool{}
-	for _, src := range s.Policy().Active {
-		if src.Strict {
-			out[src.ListID] = true
-		}
-	}
-	return out
-}
-
-// activeLists returns the list IDs used by active sources (strict or not).
-func (s *Service) activeLists() map[int64]bool {
-	out := map[int64]bool{}
-	for _, src := range s.Policy().Active {
-		out[src.ListID] = true
-	}
-	return out
-}
-
 // SaveBlockList validates and stores a list (rules tidied by
 // policy.NormalizeRule). Removing rules from a list a protected block uses
 // (on, paused or about to start) needs an unlock and waits (a *Queued
@@ -916,7 +896,7 @@ func (s *Service) PauseAll(minutes int, token string) error {
 func (s *Service) ResumeBlocking() {
 	now := s.now()
 	for _, src := range s.Policy().Overridden {
-		s.st.EndOverrides(src.Kind, src.ID, now)
+		s.logged("resuming blocking", s.st.EndOverrides(src.Kind, src.ID, now))
 	}
 	s.refreshOverrides(now)
 	s.enf.Wake()
@@ -1012,7 +992,7 @@ func (s *Service) StopManualFocus(token string) error {
 	}
 	s.manual = nil
 	s.mu.Unlock()
-	s.st.DeleteKV(kvManual)
+	s.logged("forgetting Focus now", s.st.DeleteKV(kvManual))
 	s.endSessionOverrides(model.SourceManual)
 	s.enf.Wake()
 	s.emit(Event{Kind: EvPolicy})

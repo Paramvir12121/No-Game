@@ -369,8 +369,7 @@ func showForm(title, confirm, dismiss string, items []*widget.FormItem, callback
 // Save them (going on once they are saved), Discard them, or Cancel and
 // stay. save calls its argument only when saving worked.
 func askUnsaved(message string, save func(then func()), discard func(), then func(), w fyne.Window) {
-	var m *modal
-	m = newModal("Unsaved changes", "Save", "Cancel", dialogText(message), func(ok bool) {
+	m := newModal("Unsaved changes", "Save", "Cancel", dialogText(message), func(ok bool) {
 		if ok {
 			save(then)
 		}

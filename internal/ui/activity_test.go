@@ -42,10 +42,7 @@ func TestActivitySettingsForWebsites(t *testing.T) {
 	if strings.Join(p.never, ",") != "mail.example.org,mybank.com" {
 		t.Fatalf("never %v", p.never)
 	}
-	var rm []*widget.Button
-	for _, b := range deepFind[*widget.Button](p.neverBox) {
-		rm = append(rm, b)
-	}
+	rm := deepFind[*widget.Button](p.neverBox)
 	test.Tap(rm[1])
 	p.countPriv.SetChecked(false)
 	// Saved as they change: nothing waits for Save.

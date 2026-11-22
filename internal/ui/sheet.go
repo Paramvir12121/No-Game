@@ -97,9 +97,6 @@ func (s *sheetLayer) hide() {
 	s.on = false
 }
 
-// visible reports whether the panel is up.
-func (s *sheetLayer) visible() bool { return s.on }
-
 // relayout places the backdrop's clear strip and the panel again (the
 // rail's foot strip moved).
 func (s *sheetLayer) relayout() { s.obj.Layout.Layout(s.obj.Objects, s.obj.Size()) }

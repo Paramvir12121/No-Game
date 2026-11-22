@@ -481,7 +481,7 @@ func (s *Service) Stopwatch() (model.TimeEntry, bool) {
 
 // StartStopwatch starts timing work on a task (stopping any running one).
 func (s *Service) StartStopwatch(taskID int64) error {
-	s.StopStopwatch()
+	s.logged("stopping the manual timer", s.StopStopwatch())
 	e, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: taskID, Source: model.EntryManual, Start: s.now()})
 	if err != nil {
 		return err

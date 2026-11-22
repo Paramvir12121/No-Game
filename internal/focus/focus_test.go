@@ -291,7 +291,7 @@ func TestRestore(t *testing.T) {
 	}
 
 	// Ended while closed, but app was alive until the end: completed.
-	tm, m, cl, _ = setup(Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, LongEvery: 4})
+	tm, m, _, _ = setup(Config{Focus: 25 * time.Minute, Short: 5 * time.Minute, LongEvery: 4})
 	m.sessions[1] = model.FocusSession{ID: 1}
 	tm.Restore(st, start.Add(24*time.Minute+30*time.Second))
 	if s := m.sessions[1]; !s.Completed || s.ActualSec != 1500 {

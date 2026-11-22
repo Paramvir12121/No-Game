@@ -289,24 +289,3 @@ func (p *dashPage) dropRange(id int64) (first, last int) {
 
 // canReorder: the Home list can always be put in your own order.
 func (p *dashPage) canReorder() bool { return true }
-
-// toastSpot puts the Undo bar in empty space next to the task panel, so it
-// covers no panel; if there is no room it sits inside the task panel's
-// bottom edge rather than over another panel.
-func (p *dashPage) toastSpot(bar fyne.Size) fyne.Position {
-	b := p.board
-	tasks := b.item("tasks")
-	origin := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.obj)
-	tr := tasks.rect()
-	var others []rect
-	for _, it := range b.items {
-		if it.obj.Visible() {
-			others = append(others, it.rect())
-		}
-	}
-	want := rect{tr.x + (tr.w-bar.Width)/2, tr.y + tr.h + boardGap, bar.Width, bar.Height}
-	if r, ok := b.freeSpot(want, others); ok {
-		return origin.AddXY(r.x, r.y)
-	}
-	return origin.AddXY(tr.x+(tr.w-bar.Width)/2, tr.y+tr.h-bar.Height-10)
-}

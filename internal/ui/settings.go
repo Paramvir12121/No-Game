@@ -1044,17 +1044,6 @@ func (p *settingsPage) showNumberErrors(t int) {
 	}
 }
 
-// validate says which number is missing or out of range, if one is, on
-// either tab. Saving it anyway would quietly put the default back.
-func (p *settingsPage) validate() error {
-	for _, t := range formTabs {
-		if err := p.validateTab(t); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 // validateTab is validate for tab t's numbers.
 func (p *settingsPage) validateTab(t int) error {
 	for _, f := range p.numberFields() {
@@ -1067,9 +1056,6 @@ func (p *settingsPage) validateTab(t int) error {
 	}
 	return nil
 }
-
-// save saves the changes of both tabs.
-func (p *settingsPage) save() { p.saveThen(func() {}) }
 
 // saveThen saves the changes of both tabs, Timers first, and calls then
 // once they are all saved (not if one isn't).

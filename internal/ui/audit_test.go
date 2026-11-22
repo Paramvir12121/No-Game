@@ -294,3 +294,52 @@ func TestCalendarNowInTheAccent(t *testing.T) {
 	}
 	t.Fatal("no now-line")
 }
+
+// Space on a control with nothing to press (the Pomodoro | Flow tabs)
+// stays with it: it doesn't reach the window, which would start the timer.
+func TestSpaceOnTabsLeavesTheTimer(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	c := u.w.Canvas()
+	tabs := u.dash.flow.tabs
+	c.Focus(tabs)
+	var got []fyne.KeyName
+	c.SetOnTypedKey(func(e *fyne.KeyEvent) { got = append(got, e.Name) })
+	ran := false
+	c.SetOnTypedRune(func(r rune) { ran = true })
+	tabs.TypedKey(&fyne.KeyEvent{Name: fyne.KeySpace})
+	tabs.TypedRune(' ')
+	if len(got) != 0 || ran || u.svc.Focus().Active() {
+		t.Fatalf("Space reached the window: keys %v, rune %v, timer running %v", got, ran, u.svc.Focus().Active())
+	}
+	tabs.TypedKey(&fyne.KeyEvent{Name: fyne.KeyF1})
+	if len(got) != 1 {
+		t.Fatal("other keys still reach the window")
+	}
+}
+
+// A forgotten background's small copy doesn't stay in memory.
+func TestForgottenThumbsAreDropped(t *testing.T) {
+	u, _ := newVideoUI(t)
+	b := u.settings.bgs
+	for i := 0; i < 2; i++ {
+		u.svc.SetBackground(testPhoto(t, 30+i))
+	}
+	b.refresh()
+	gone := u.svc.Settings().RecentBackgrounds[1]
+	b.mu.Lock()
+	_, had := b.thumbs[gone]
+	b.mu.Unlock()
+	if !had {
+		t.Fatal("no thumbnail made")
+	}
+	u.svc.ForgetRecentBackground(gone)
+	b.refresh()
+	b.mu.Lock()
+	_, kept := b.thumbs[gone]
+	n := len(b.thumbs)
+	b.mu.Unlock()
+	if kept || n != len(u.svc.Settings().RecentBackgrounds) {
+		t.Fatalf("kept the forgotten one %v, %d thumbnails for %d recent", kept, n, len(u.svc.Settings().RecentBackgrounds))
+	}
+}

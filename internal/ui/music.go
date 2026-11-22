@@ -233,9 +233,6 @@ func (c *musicCtl) reload() {
 	}
 }
 
-// tracks returns the library in its order.
-func (c *musicCtl) tracks() []model.MusicTrack { return c.tracksOf(srcAll) }
-
 // songsOf are the songs of source src, in its order: the library's, the
 // starred ones, or a playlist's.
 func (c *musicCtl) songsOf(src int64) []int64 {
@@ -480,6 +477,7 @@ func (c *musicCtl) load(id int64, at int64) {
 // noAudio explains an audio device that can't be opened or stopped
 // working, keeping the system's own message for whoever needs it.
 func noAudio(err error) error {
+	//lint:ignore ST1005 a sentence shown to the user as it is
 	return fmt.Errorf("Music can't play: no working sound output was found. Check that speakers or headphones "+
 		"are connected and turned on, then press Play again.\n\n(%v)", err)
 }

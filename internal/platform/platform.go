@@ -318,6 +318,7 @@ type originalNames struct {
 // fileStamp tells a file from another put at the same path since: a
 // running program's file can be renamed, and another copied in its place.
 type fileStamp struct {
+	//lint:ignore U1000 set and compared on Windows (platform_windows.go)
 	mod  time.Time
 	size int64
 }
@@ -384,6 +385,8 @@ func (c *originalNames) fill(procs []Proc) {
 }
 
 // statFile is a file's fileStamp (zero if it can't be read).
+//
+//lint:ignore U1000 used on Windows (platform_windows.go)
 func statFile(path string) fileStamp {
 	fi, err := os.Stat(path)
 	if err != nil {

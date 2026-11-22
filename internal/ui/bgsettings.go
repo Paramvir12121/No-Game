@@ -221,6 +221,7 @@ func (b *bgSettings) refresh() {
 			func() { b.forgetVideo(p) }))
 	}
 	fillThumbs(b.videos, objs, fmt.Sprintf("Videos you use show here, to pick again (the last %d).", model.MaxRecentVideos))
+	b.pruneThumbs(st)
 	if b.relayout != nil {
 		b.relayout()
 	}
@@ -273,6 +274,26 @@ func (b *bgSettings) forgetVideo(path string) {
 			showErr(u.w, u.svc.ForgetRecentVideo(path))
 		}
 	}, u.w)
+}
+
+// pruneThumbs drops the small copies of backgrounds no longer among the
+// recent ones (forgotten, or pushed off the end), so they don't stay in
+// memory until the app closes.
+func (b *bgSettings) pruneThumbs(st model.Settings) {
+	keep := map[string]bool{}
+	for _, p := range st.RecentBackgrounds {
+		keep[p] = true
+	}
+	for _, p := range st.RecentVideos {
+		keep[app.VideoPoster(p)] = true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for p := range b.thumbs {
+		if !keep[p] {
+			delete(b.thumbs, p)
+		}
+	}
 }
 
 // setThumb shows a small copy of the image at path on img, made off the

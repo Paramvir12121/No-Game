@@ -35,10 +35,14 @@ func (k *keyFocus) FocusGained() { k.focused = true; k.self.Refresh() }
 func (k *keyFocus) FocusLost()   { k.focused = false; k.self.Refresh() }
 
 // TypedRune presses it on Space. Other characters go to the window, as
-// when nothing has the keyboard.
+// when nothing has the keyboard. Space is the control's even when it has
+// nothing to press (the tabs, a colour slider): the window would take it
+// to start or pause the timer.
 func (k *keyFocus) TypedRune(r rune) {
-	if r == ' ' && k.activate != nil {
-		k.activate()
+	if r == ' ' {
+		if k.activate != nil {
+			k.activate()
+		}
 		return
 	}
 	if c := k.canvas(); c != nil && c.OnTypedRune() != nil {
@@ -53,8 +57,8 @@ func (k *keyFocus) TypedKey(e *fyne.KeyEvent) {
 	case (e.Name == fyne.KeyReturn || e.Name == fyne.KeyEnter) && k.activate != nil:
 		k.activate()
 		return
-	case e.Name == fyne.KeySpace && k.activate != nil:
-		return // the rune presses it
+	case e.Name == fyne.KeySpace:
+		return // the rune presses it (see TypedRune)
 	case k.keys != nil && k.keys(e):
 		return
 	}

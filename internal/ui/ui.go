@@ -989,18 +989,6 @@ func (u *UI) quit() {
 	u.a.Quit()
 }
 
-// openTasks returns open tasks for selectors.
-func (u *UI) openTasks() []model.Task {
-	all, _ := u.svc.Tasks()
-	var out []model.Task
-	for _, t := range all {
-		if t.Status == model.TaskTodo || t.Status == model.TaskDoing {
-			out = append(out, t)
-		}
-	}
-	return out
-}
-
 // taskEntry is a text field for a task: what you type is matched to an
 // open task with that title, or creates a new one (quick-add syntax such
 // as "~2 tomorrow" works).

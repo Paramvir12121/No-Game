@@ -386,9 +386,6 @@ func (c *rowCache) end() {
 	}
 }
 
-// forget drops one row so it is rebuilt next time.
-func (c *rowCache) forget(key int64) { delete(c.rows, key) }
-
 // ---------------------------------------------------------------- grip
 
 // rowGrip is the six dots on the left of a row that hint it can be

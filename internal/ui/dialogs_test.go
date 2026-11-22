@@ -373,8 +373,8 @@ func TestUnlockDialogStaysOpenOnAWrongPassword(t *testing.T) {
 func TestNoPasteEntry(t *testing.T) {
 	u := newTestUI(t)
 	e := newNoPasteEntry()
-	u.w.Clipboard().SetContent("pasted")
-	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.w.Clipboard()})
+	u.a.Clipboard().SetContent("pasted")
+	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.a.Clipboard()})
 	if e.Text != "" {
 		t.Fatalf("pasted %q", e.Text)
 	}

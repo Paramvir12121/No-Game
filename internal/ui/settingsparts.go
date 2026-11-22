@@ -152,17 +152,6 @@ func (p *settingsPage) showChanges() {
 	}
 }
 
-// changed lists the settings whose fields show as changed (for tests).
-func (p *settingsPage) changed() []string {
-	var out []string
-	for _, m := range p.marks {
-		if m.look.Theme.(changedInk).on {
-			out = append(out, m.key)
-		}
-	}
-	return out
-}
-
 // saveField saves one change of the tabs that save as they change, on
 // the settings as they are now (so a change waiting for Save on Timers or
 // Blocking stays where it is). A change to what is saved already is

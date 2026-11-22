@@ -296,6 +296,8 @@ func TestConcurrentWritesStayInOrder(t *testing.T) {
 			if !o.st.Active() {
 				continue
 			}
+		case "return":
+			continue // a wait after a break ended: of no session
 		case "entry":
 			n[3]++
 			if o.e.Start.Before(last) {

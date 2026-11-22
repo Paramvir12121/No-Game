@@ -137,5 +137,3 @@ func PIDAlive(pid int) bool {
 	r, _ := windows.WaitForSingleObject(h, 0)
 	return r == uint32(windows.WAIT_TIMEOUT)
 }
-
-func pollInterval() time.Duration { return time.Second }
