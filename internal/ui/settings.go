@@ -78,6 +78,7 @@ type settingsPage struct {
 	blur                               *kbCheck
 	followBg                           *kbCheck // the accent follows the background
 	clock12                            *kbCheck
+	miniStart                          *kbCheck // open as the mini timer (a preference, saved at once)
 	clockSize                          *widget.Select
 	font, notesFont, notesSize         *widget.Select
 	fontKeys                           []string   // the app fonts p.font offers
@@ -355,6 +356,11 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.saveAppearance(func(st *model.Settings) { st.UIScale = pct })
 		}
 	}
+	p.miniStart = newCheck("Open as the mini timer", func(on bool) {
+		if !p.loading {
+			showErr(u.w, u.svc.SavePref(miniStartPref, on))
+		}
+	})
 	p.clock12 = newCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
@@ -421,7 +427,11 @@ func newSettingsPage(u *UI) *settingsPage {
 			"is designed so that look-alike characters, such as I, l and 1 or O and 0, are easy to tell apart. Notes, on the "+
 			"Notes page and on Home, can have their own font and text size: PT Serif reads like a printed book.")),
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
-		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)))...)...)
+		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)),
+		fi("Mini timer", container.NewVBox(p.miniStart, p.help("The mini timer is a small window with only the timer: "+
+			"what it's doing, the time, and Start or Pause, Stop and a button back to No-Game. It stays on top of other "+
+			"windows, so you can drag it to a corner while you work, and it opens where you last left it. Open it from "+
+			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer."))))...)...)
 	p.bgs.attach(appearanceForm)
 	appearance := settingsCard("Appearance", appearanceForm)
 	volume := settingsCard("Volume", p.volume.obj)
@@ -559,6 +569,9 @@ func (p *settingsPage) refreshAppearance() {
 	ccb := p.clock12.OnChanged
 	p.clock12.OnChanged = nil
 	p.clock12.SetChecked(st.Clock12h)
+	var mini bool
+	p.u.svc.LoadPref(miniStartPref, &mini)
+	p.miniStart.SetChecked(mini)
 	p.clock12.OnChanged = ccb
 	fcb := p.followBg.OnChanged
 	p.followBg.OnChanged = nil

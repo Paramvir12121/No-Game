@@ -1,0 +1,60 @@
+package platform
+
+import (
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+)
+
+// Window helpers for a window of the app's own (the mini timer), by its
+// HWND: kept above other windows, dragged by its body, and placed where
+// it was left.
+
+var (
+	procSetWindowPos   = user32.NewProc("SetWindowPos")
+	procReleaseCapture = user32.NewProc("ReleaseCapture")
+	procSendMessageW   = user32.NewProc("SendMessageW")
+)
+
+const (
+	hwndTopmost     = ^uintptr(0) // HWND_TOPMOST (-1)
+	hwndNotTopmost  = ^uintptr(1) // HWND_NOTOPMOST (-2)
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
+	swpNoActivate   = 0x0010
+	wmNCLButtonDown = 0x00A1
+	htCaption       = 2
+)
+
+// KeepOnTop keeps the window hwnd above other windows (on), or lets them
+// cover it again.
+func KeepOnTop(hwnd uintptr, on bool) {
+	after := hwndNotTopmost
+	if on {
+		after = hwndTopmost
+	}
+	procSetWindowPos.Call(hwnd, after, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+}
+
+// DragWindow lets the mouse, pressed on the window hwnd, move it as if it
+// had been pressed on a title bar: Windows moves it until the button is
+// let go. Called as the button goes down.
+func DragWindow(hwnd uintptr) {
+	procReleaseCapture.Call()
+	procSendMessageW.Call(hwnd, wmNCLButtonDown, htCaption, 0)
+}
+
+// WindowPos is where the window hwnd is on the screen, in pixels.
+func WindowPos(hwnd uintptr) (x, y int, ok bool) {
+	var r windows.Rect
+	if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+		return 0, 0, false
+	}
+	return int(r.Left), int(r.Top), true
+}
+
+// MoveWindow puts the window hwnd at x, y on the screen, in pixels.
+func MoveWindow(hwnd uintptr, x, y int) {
+	procSetWindowPos.Call(hwnd, 0, uintptr(int32(x)), uintptr(int32(y)), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+}

@@ -586,6 +586,12 @@ func (p *dashPage) showFrame(fs focus.State, at time.Time) {
 	if p.timerFrame == nil {
 		return
 	}
+	p.showFrameOn(p.timerFrame, fs, at)
+}
+
+// showFrameOn outlines f as showFrame does the timer panel (the mini
+// timer's edge too).
+func (p *dashPage) showFrameOn(f *canvas.Rectangle, fs focus.State, at time.Time) {
 	c, w := panelStroke(), float32(1)
 	switch {
 	case fs.Active() && fs.Phase == model.PhaseFocus:
@@ -598,7 +604,7 @@ func (p *dashPage) showFrame(fs focus.State, at time.Time) {
 	if fs.Paused {
 		c = withAlpha(c, 0x80)
 	}
-	if f := p.timerFrame; f.StrokeColor != c || f.StrokeWidth != w {
+	if f.StrokeColor != c || f.StrokeWidth != w {
 		f.StrokeColor, f.StrokeWidth = c, w
 		f.Refresh()
 	}

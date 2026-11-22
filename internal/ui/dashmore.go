@@ -38,6 +38,7 @@ func (p *dashPage) buildMore() {
 	p.moreBtns = []*navButton{ // top to bottom
 		btn(iconUnlock, "Lock", p.toggleLock),
 		btn(theme.ViewFullScreenIcon(), "Full screen", u.toggleFullScreen),
+		btn(theme.ViewRestoreIcon(), "Mini timer", func() { p.closeMore(); u.openMini() }),
 		btn(theme.ViewRefreshIcon(), "Reset", p.resetLayout),
 		btn(theme.QuestionIcon(), "Help", func() { u.showHelp("home") }),
 	}

@@ -202,12 +202,12 @@ func TestMoreColumn(t *testing.T) {
 		}
 		names = append(names, b.label)
 	}
-	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
+	if got := strings.Join(names, ", "); got != "Lock, Full screen, Mini timer, Reset, Help" {
 		t.Fatalf("More's column: %s", got)
 	}
 	standsOnMore("open")
 	cp, cs := abs(glass()), glass().Size()
-	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[3]).Y+d.moreBtns[3].Size().Height > cp.Y+cs.Height {
+	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[len(d.moreBtns)-1]).Y+d.moreBtns[len(d.moreBtns)-1].Size().Height > cp.Y+cs.Height {
 		t.Fatal("the buttons are on the column's panel")
 	}
 
@@ -279,7 +279,11 @@ func TestMoreColumn(t *testing.T) {
 
 	// Help opens over the column; the column closing leaves it there.
 	open()
-	test.Tap(d.moreBtns[3])
+	for _, b := range d.moreBtns {
+		if b.label == "Help" {
+			test.Tap(b)
+		}
+	}
 	help := dialogShown(u)
 	if help == nil || help == d.moreLayer || !d.moreOpen {
 		t.Fatal("Help opens Home's help over the column")

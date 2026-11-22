@@ -1,0 +1,81 @@
+package ui
+
+import (
+	"testing"
+	"time"
+
+	"fyne.io/fyne/v2/test"
+
+	"nogame/internal/focus"
+	"nogame/internal/model"
+)
+
+// The mini timer shows the step and its time: what's left while a step
+// runs (Flow's focus counted up), the time since a break ended, and when
+// idle the next step and its length.
+func TestMiniFace(t *testing.T) {
+	test.NewTempApp(t)
+	st := model.DefaultSettings()
+	now := time.Date(2026, 11, 22, 10, 0, 0, 0, time.Local)
+	for _, c := range []struct {
+		name        string
+		fs          focus.State
+		phase, time string
+	}{
+		{"idle", focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus}, "NEXT: FOCUS", "25:00"},
+		{"next short break", focus.State{Phase: model.PhaseIdle, Next: model.PhaseShortBreak}, "NEXT: SHORT BREAK", "05:00"},
+		{"focus", focus.State{Phase: model.PhaseFocus, Cycle: 1, StartedAt: now.Add(-5 * time.Minute), EndsAt: now.Add(20 * time.Minute)},
+			"FOCUS · 2 OF 4", "20:00"},
+		{"paused", focus.State{Phase: model.PhaseFocus, Paused: true, PausedAt: now.Add(-time.Minute), StartedAt: now.Add(-6 * time.Minute),
+			EndsAt: now.Add(20 * time.Minute)}, "FOCUS · 1 OF 4 · PAUSED", "21:00"},
+		{"break", focus.State{Phase: model.PhaseShortBreak, StartedAt: now.Add(-time.Minute), EndsAt: now.Add(4 * time.Minute)}, "SHORT BREAK", "04:00"},
+		{"after a break", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{Break: model.PhaseShortBreak, EndedAt: now.Add(-90 * time.Second)}},
+			"BREAK OVER", "01:30"},
+		{"flow focus", focus.State{Phase: model.PhaseFocus, Mode: focus.ModeFlow, StartedAt: now.Add(-12 * time.Minute), RunStart: now.Add(-12 * time.Minute),
+			EndsAt: now.Add(108 * time.Minute)}, "FOCUS", "12:00"},
+	} {
+		phase, tm, _ := miniFace(c.fs, st, now)
+		if phase != c.phase || tm != c.time {
+			t.Errorf("%s: %q %q, want %q %q", c.name, phase, tm, c.phase, c.time)
+		}
+	}
+}
+
+// Opening the mini timer hides the full window; its Start starts focus;
+// its way back brings the full window again, and opening the full window
+// any other way closes it.
+func TestMiniTimerWindow(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.openMini()
+	m := u.mini
+	if !m.shown || u.visible {
+		t.Fatal("the mini timer takes the full window's place")
+	}
+	if m.time.Text == "" || m.stop.Visible() || m.toggle.name != "Start" {
+		t.Fatalf("idle: %q, stop shown %v, %q", m.time.Text, m.stop.Visible(), m.toggle.name)
+	}
+	test.Tap(m.toggle)
+	if !u.svc.Focus().Running() || m.toggle.name != "Pause" || !m.stop.Visible() {
+		t.Fatalf("Start: running %v, %q", u.svc.Focus().Running(), m.toggle.name)
+	}
+	if m.phase.Text != "FOCUS · 1 OF 4" {
+		t.Fatalf("phase %q", m.phase.Text)
+	}
+	u.fromMini()
+	if m.shown || !u.visible {
+		t.Fatal("back to the full window")
+	}
+	u.toggleMini()
+	u.Show() // a tray action, say
+	if m.shown {
+		t.Fatal("the full window closes the mini timer")
+	}
+	// Settings → Appearance: open as the mini timer.
+	p := u.settings
+	p.miniStart.SetChecked(true)
+	var on bool
+	if !u.svc.LoadPref(miniStartPref, &on) || !on {
+		t.Fatal("the option isn't saved")
+	}
+}

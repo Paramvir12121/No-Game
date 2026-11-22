@@ -1,0 +1,275 @@
+package ui
+
+import (
+	"image/color"
+	"strings"
+	"time"
+
+	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/driver"
+	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
+
+	"nogame/internal/focus"
+	"nogame/internal/model"
+	"nogame/internal/platform"
+)
+
+// The mini timer is No-Game made small: a little borderless window with
+// only the timer (what it is doing, the time, and Start or Pause, Stop and
+// a way back), kept above other windows and dragged by its body, so it can
+// sit in a corner while you work. On Windows it opens where it was left.
+// It opens from Home's More, the tray or Ctrl+M, or at start with Settings
+// → Appearance → Open as the mini timer. The main window hides meanwhile.
+
+const (
+	miniPosPref   = "mini.pos"   // [x, y] in screen pixels, where it was left
+	miniStartPref = "mini.start" // open as the mini timer
+)
+
+// miniW, miniH are the mini timer's size.
+const miniW, miniH = 270, 96
+
+type miniTimer struct {
+	u      *UI
+	w      fyne.Window
+	shown  bool
+	frame  *canvas.Rectangle // its edge, in the session's colour
+	phase  *canvas.Text
+	time   *canvas.Text
+	toggle *namedButton // Start, Pause or Resume
+	stop   *namedButton
+}
+
+// openMini shows the mini timer in place of the main window.
+func (u *UI) openMini() {
+	if u.mini == nil {
+		u.mini = newMiniTimer(u)
+	}
+	m := u.mini
+	if u.visible {
+		u.hide()
+	}
+	m.shown = true
+	m.update()
+	m.w.Show()
+	m.place()
+	m.native(func(hwnd uintptr) { platform.KeepOnTop(hwnd, true) })
+}
+
+// closeMini hides the mini timer, remembering where it was.
+func (u *UI) closeMini() {
+	m := u.mini
+	if m == nil || !m.shown {
+		return
+	}
+	m.native(func(hwnd uintptr) {
+		if x, y, ok := platform.WindowPos(hwnd); ok {
+			u.svc.SavePref(miniPosPref, [2]int{x, y})
+		}
+	})
+	m.shown = false
+	m.w.Hide()
+}
+
+// fromMini goes back to the full window.
+func (u *UI) fromMini() {
+	u.closeMini()
+	u.Show()
+}
+
+// toggleMini opens the mini timer, or goes back from it.
+func (u *UI) toggleMini() {
+	if u.mini != nil && u.mini.shown {
+		u.fromMini()
+	} else {
+		u.openMini()
+	}
+}
+
+func newMiniTimer(u *UI) *miniTimer {
+	m := &miniTimer{u: u}
+	if d, ok := u.a.Driver().(desktop.Driver); ok {
+		m.w = d.CreateSplashWindow() // borderless
+	} else {
+		m.w = u.a.NewWindow("No-Game timer")
+	}
+	m.w.SetTitle("No-Game timer")
+	m.w.SetCloseIntercept(u.fromMini) // Alt+F4: back to the full window
+
+	bg := canvas.NewRectangle(panelFill())
+	m.frame = canvas.NewRectangle(color.Transparent)
+	m.frame.StrokeWidth, m.frame.StrokeColor = sessionFrameW, panelStroke()
+	m.phase = canvas.NewText("", cMuted())
+	m.phase.TextSize, m.phase.TextStyle = theme.CaptionTextSize()+1, headingStyle
+	m.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
+	m.time.TextSize, m.time.TextStyle = 38, headingStyle
+
+	btn := func(name string, icon fyne.Resource, tap func()) *namedButton {
+		b := newIconButton(name, icon, tap)
+		b.Importance = widget.LowImportance
+		return b
+	}
+	m.toggle = btn("Start", theme.MediaPlayIcon(), func() {
+		u.trayFocusAction()
+		m.update()
+	})
+	m.stop = btn("Stop", theme.MediaStopIcon(), func() {
+		// Stopping may ask for the unlock: that is asked in the full window.
+		u.fromMini()
+		u.stopFocusDialog()
+	})
+	back := btn("Open No-Game", theme.ViewFullScreenIcon(), u.fromMini)
+	buttons := container.NewHBox(m.toggle, m.stop, back)
+
+	// The step and time on the left, the buttons on the right, both
+	// halfway down.
+	text := container.NewVBox(layout.NewSpacer(), m.phase, m.time, layout.NewSpacer())
+	body := container.New(layout.NewCustomPaddedLayout(6, 6, 16, 8),
+		container.NewBorder(nil, nil, nil, container.NewCenter(buttons), text))
+	drag := newMiniDrag(m)
+	m.w.SetContent(container.NewStack(bg, drag, body, m.frame))
+	m.w.SetFixedSize(true)
+	m.w.Resize(fyne.NewSize(miniW, miniH))
+	return m
+}
+
+// native runs f with the window's HWND, on Windows (and not at all
+// elsewhere, or before the window has one).
+func (m *miniTimer) native(f func(hwnd uintptr)) {
+	nw, ok := m.w.(driver.NativeWindow)
+	if !ok {
+		return
+	}
+	nw.RunNative(func(ctx any) {
+		if c, ok := ctx.(driver.WindowsWindowContext); ok && c.HWND != 0 {
+			f(c.HWND)
+		}
+	})
+}
+
+// place puts the window where it was last left, if it was.
+func (m *miniTimer) place() {
+	var pos [2]int
+	if !m.u.svc.LoadPref(miniPosPref, &pos) {
+		return // centred, as it opens
+	}
+	m.native(func(hwnd uintptr) { platform.MoveWindow(hwnd, pos[0], pos[1]) })
+}
+
+// update shows what the timer is doing now: its step and time, in the
+// session's colour, and the buttons that fit.
+func (m *miniTimer) update() {
+	if !m.shown {
+		return
+	}
+	svc := m.u.svc
+	fs, st, at := svc.Focus(), svc.Settings(), svc.Now()
+	phase, t, ink := miniFace(fs, st, at)
+	m.u.dash.showFrameOn(m.frame, fs, at)
+	if m.phase.Text != phase || m.phase.Color != ink {
+		m.phase.Text, m.phase.Color = phase, ink
+		m.phase.Refresh()
+	}
+	if m.time.Text != t {
+		m.time.Text = t
+		m.time.Refresh()
+	}
+	name, icon := "Start", theme.MediaPlayIcon()
+	switch {
+	case fs.Running():
+		name, icon = "Pause", theme.MediaPauseIcon()
+	case fs.Active():
+		name, icon = "Resume", theme.MediaPlayIcon()
+	}
+	if m.toggle.name != name {
+		m.toggle.name = name
+		m.toggle.SetIcon(icon)
+	}
+	if fs.Active() {
+		m.stop.Show()
+	} else {
+		m.stop.Hide()
+	}
+}
+
+// miniFace is what the mini timer shows for fs: the step ("FOCUS · 2 OF
+// 4", "SHORT BREAK", "BREAK OVER", "NEXT: FOCUS"), the time (left, or
+// counted up in Flow's focus and after a break), and the step's colour.
+func miniFace(fs focus.State, st model.Settings, at time.Time) (phase, t string, ink color.Color) {
+	flow := fs.Mode == focus.ModeFlow
+	switch {
+	case fs.Active():
+		phase = strings.ToUpper(fs.Phase.Label())
+		if !fs.Phase.IsBreak() && !flow {
+			phase += " · " + itoa(min(fs.Cycle+1, max(st.LongBreakEvery, 1))) + " OF " + itoa(max(st.LongBreakEvery, 1))
+		}
+		t, ink = clock(fs.Remaining(at)), breakInk
+		if flow && fs.Phase == model.PhaseFocus {
+			t = clock(fs.Elapsed(at))
+		}
+		if !fs.Phase.IsBreak() {
+			ink = focusInk
+		}
+		if fs.Paused {
+			phase += " · PAUSED"
+			ink = cMuted()
+		}
+	case fs.Wait.On():
+		since := at.Sub(fs.Wait.EndedAt)
+		return "BREAK OVER", clock(since), driftInk(since)
+	default:
+		next := fs.Next
+		if next == "" {
+			next = model.PhaseFocus
+		}
+		phase, ink = "NEXT: "+strings.ToUpper(next.Label()), cMuted()
+		mins := st.FocusMin
+		switch {
+		case flow:
+			mins = 0 // Flow's focus counts up
+		case next == model.PhaseShortBreak:
+			mins = st.ShortBreakMin
+		case next == model.PhaseLongBreak:
+			mins = st.LongBreakMin
+		}
+		t = clock(time.Duration(mins) * time.Minute)
+	}
+	return phase, t, ink
+}
+
+func itoa(n int) string {
+	if n < 10 {
+		return string(rune('0' + n))
+	}
+	return itoa(n/10) + string(rune('0'+n%10))
+}
+
+// miniDrag lies under the mini timer's text: pressing on it moves the
+// window (on Windows), as a title bar would.
+type miniDrag struct {
+	widget.BaseWidget
+	m *miniTimer
+}
+
+func newMiniDrag(m *miniTimer) *miniDrag {
+	d := &miniDrag{m: m}
+	d.ExtendBaseWidget(d)
+	return d
+}
+
+func (d *miniDrag) MouseDown(e *desktop.MouseEvent) {
+	if e.Button == desktop.MouseButtonPrimary {
+		d.m.native(platform.DragWindow)
+	}
+}
+func (d *miniDrag) MouseUp(*desktop.MouseEvent) {}
+func (d *miniDrag) Cursor() desktop.Cursor      { return desktop.DefaultCursor }
+
+func (d *miniDrag) CreateRenderer() fyne.WidgetRenderer {
+	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+}
