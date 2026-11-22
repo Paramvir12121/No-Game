@@ -151,3 +151,21 @@ func TestFocusStepperLeads(t *testing.T) {
 		t.Fatalf("focus %v tall, break %v", f.obj.MinSize().Height, b.obj.MinSize().Height)
 	}
 }
+
+// The step outlined in the cycle is as thin as the panel's own outline.
+func TestCycleOutlineAsThinAsThePanels(t *testing.T) {
+	newTestUI(t)
+	objs, _ := cycleDraw(4, focusView{currentStep: 2})(fyne.NewSize(360, 40))
+	n := 0
+	for _, o := range objs {
+		if r, ok := o.(*canvas.Rectangle); ok && r.StrokeWidth > 0 {
+			n++
+			if r.StrokeWidth != sessionFrameW {
+				t.Fatalf("outline %v, the panel's %v", r.StrokeWidth, sessionFrameW)
+			}
+		}
+	}
+	if n != 1 {
+		t.Fatalf("%d outlined steps", n)
+	}
+}

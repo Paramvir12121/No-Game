@@ -581,7 +581,8 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 // drags on); faint while paused; the plain glass edge when idle. The
 // panel is then Home's peak whenever a session runs. at is the app's time.
 // sessionFrameW is the timer panel's outline while a session runs or
-// waits: as thin as its plain edge, the colour saying what it does.
+// waits, and the step outlined in its cycle: as thin as its plain edge,
+// the colour saying what it does.
 const sessionFrameW = 1
 
 func (p *dashPage) showFrame(fs focus.State, at time.Time) {
@@ -693,7 +694,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 				state = "done"
 			case i == fs.currentStep:
 				bg.StrokeColor = s.c
-				bg.StrokeWidth = 2
+				bg.StrokeWidth = sessionFrameW // as the panel's own outline
 				state = "now"
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
