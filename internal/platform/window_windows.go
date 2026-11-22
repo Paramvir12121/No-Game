@@ -12,13 +12,15 @@ import (
 // it was left.
 
 var (
-	procSetWindowPos   = user32.NewProc("SetWindowPos")
-	procReleaseCapture = user32.NewProc("ReleaseCapture")
-	procSendMessageW   = user32.NewProc("SendMessageW")
-	procGetWindowLongW = user32.NewProc("GetWindowLongW")
-	procSetWindowLongW = user32.NewProc("SetWindowLongW")
-	procSetLayeredWA   = user32.NewProc("SetLayeredWindowAttributes")
-	procGetCursorPos   = user32.NewProc("GetCursorPos")
+	procSetWindowPos    = user32.NewProc("SetWindowPos")
+	procReleaseCapture  = user32.NewProc("ReleaseCapture")
+	procSendMessageW    = user32.NewProc("SendMessageW")
+	procGetWindowLongW  = user32.NewProc("GetWindowLongW")
+	procSetWindowLongW  = user32.NewProc("SetWindowLongW")
+	procSetLayeredWA    = user32.NewProc("SetLayeredWindowAttributes")
+	procGetCursorPos    = user32.NewProc("GetCursorPos")
+	procWindowFromPoint = user32.NewProc("WindowFromPoint")
+	procGetAncestor     = user32.NewProc("GetAncestor")
 )
 
 const (
@@ -79,17 +81,40 @@ func SetOpacity(hwnd uintptr, alpha uint8) error {
 	return nil
 }
 
-// CursorOver reports whether the mouse pointer is over the window hwnd.
+const gaRoot = 2 // GA_ROOT
+
+// CursorOver reports whether the mouse pointer is over the window hwnd:
+// whether the window under the pointer is it (or inside it). Windows
+// answers in one coordinate system, so display scaling can't make it
+// wrong, as comparing the pointer with the window's rectangle can (the two
+// may come in scaled and unscaled pixels).
 func CursorOver(hwnd uintptr) bool {
 	var p struct{ X, Y int32 }
 	if ok, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); ok == 0 {
 		return false
 	}
-	var r windows.Rect
-	if ok, _, _ := procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r))); ok == 0 {
+	// POINT goes by value: on amd64 and arm64 in one register, x low.
+	under, _, _ := procWindowFromPoint.Call(uintptr(uint32(p.X)) | uintptr(uint32(p.Y))<<32)
+	if under == 0 {
 		return false
 	}
-	return p.X >= r.Left && p.X < r.Right && p.Y >= r.Top && p.Y < r.Bottom
+	if under == hwnd {
+		return true
+	}
+	root, _, _ := procGetAncestor.Call(under, gaRoot)
+	return root == hwnd
+}
+
+// CursorReport says where the pointer and the window hwnd are, and which
+// window is under the pointer, for the log when hovering misbehaves.
+func CursorReport(hwnd uintptr) string {
+	var p struct{ X, Y int32 }
+	procGetCursorPos.Call(uintptr(unsafe.Pointer(&p)))
+	var r windows.Rect
+	procGetWindowRect.Call(hwnd, uintptr(unsafe.Pointer(&r)))
+	under, _, _ := procWindowFromPoint.Call(uintptr(uint32(p.X)) | uintptr(uint32(p.Y))<<32)
+	return fmt.Sprintf("pointer %d,%d; window %#x at %d,%d–%d,%d; under the pointer %#x", p.X, p.Y, hwnd,
+		r.Left, r.Top, r.Right, r.Bottom, under)
 }
 
 // MoveWindow puts the window hwnd at x, y on the screen, in pixels.

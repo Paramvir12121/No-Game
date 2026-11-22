@@ -101,7 +101,7 @@ func TestMiniSolidOnHover(t *testing.T) {
 	if !m.solid {
 		t.Fatal("see-through with the mouse over a button")
 	}
-	m.setSolid(false) // the pointer gone, as Windows says
+	m.setSolid(false, "test") // the pointer gone, as Windows says
 	if m.solid {
 		t.Fatal("still solid")
 	}

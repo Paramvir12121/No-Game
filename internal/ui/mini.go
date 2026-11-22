@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"log/slog"
+	"runtime"
 	"strings"
 	"time"
 
@@ -68,6 +69,7 @@ type miniTimer struct {
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	warned    bool                                  // a failed opacity change is logged once
+	logged    int                                   // opacity changes logged since it opened (the first few)
 }
 
 // openMini shows the mini timer in place of the main window.
@@ -85,8 +87,8 @@ func (u *UI) openMini() {
 	m.place()
 	m.native(func(hwnd uintptr) {
 		platform.KeepOnTop(hwnd, true)
-		m.solid = true // so setSolid makes it see-through
-		m.setSolid(false)
+		m.solid, m.logged = true, 0 // so setSolid makes it see-through
+		m.setSolid(false, "opening")
 		m.watchHover(hwnd)
 	})
 }
@@ -112,7 +114,9 @@ func (u *UI) closeMini() {
 
 // setSolid makes the mini timer solid (on) or see-through, if it isn't
 // already. On the UI thread.
-func (m *miniTimer) setSolid(on bool) {
+// why says what asked (for the log: the first few changes each time it
+// opens are logged, to tell where hovering goes wrong if it does).
+func (m *miniTimer) setSolid(on bool, why string) {
 	if on == m.solid || !m.shown {
 		return
 	}
@@ -121,12 +125,23 @@ func (m *miniTimer) setSolid(on bool) {
 	if on {
 		alpha = miniSolid
 	}
+	done := false
 	m.native(func(hwnd uintptr) {
-		if err := m.opacity(hwnd, alpha); err != nil && !m.warned {
+		done = true
+		err := m.opacity(hwnd, alpha)
+		if m.logged < 6 {
+			m.logged++
+			slog.Info("mini timer: opacity", "solid", on, "alpha", alpha, "asked by", why, "err", err)
+		}
+		if err != nil && !m.warned {
 			m.warned = true
 			slog.Warn("mini timer: its opacity can't be changed", "err", err)
 		}
 	})
+	if !done && m.logged < 6 && runtime.GOOS == "windows" {
+		m.logged++
+		slog.Warn("mini timer: no window handle to change its opacity", "solid", on, "asked by", why)
+	}
 }
 
 // watchHover asks Windows, while the mini timer shows, whether the mouse is
@@ -140,6 +155,9 @@ func (m *miniTimer) watchHover(hwnd uintptr) {
 	stop := make(chan struct{})
 	m.stopHover = stop
 	over := m.over
+	if r := platform.CursorReport(hwnd); r != "" {
+		slog.Info("mini timer: watching the pointer", "where", r, "over", over(hwnd))
+	}
 	go func() {
 		t := time.NewTicker(miniHoverEvery)
 		defer t.Stop()
@@ -151,7 +169,8 @@ func (m *miniTimer) watchHover(hwnd uintptr) {
 			case <-t.C:
 				if now := over(hwnd); now != was {
 					was = now
-					fyne.Do(func() { m.setSolid(now) })
+					slog.Debug("mini timer: pointer", "over", now)
+					fyne.Do(func() { m.setSolid(now, "the pointer check") })
 				}
 			}
 		}
@@ -172,9 +191,9 @@ func newMiniHover(m *miniTimer) *miniHover {
 	return h
 }
 
-func (h *miniHover) MouseIn(*desktop.MouseEvent)    { h.m.setSolid(true) }
-func (h *miniHover) MouseMoved(*desktop.MouseEvent) { h.m.setSolid(true) }
-func (h *miniHover) MouseOut()                      { h.m.setSolid(false) }
+func (h *miniHover) MouseIn(*desktop.MouseEvent)    { h.m.setSolid(true, "the pointer coming in") }
+func (h *miniHover) MouseMoved(*desktop.MouseEvent) { h.m.setSolid(true, "the pointer moving") }
+func (h *miniHover) MouseOut()                      { h.m.setSolid(false, "the pointer going out") }
 
 func (h *miniHover) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
