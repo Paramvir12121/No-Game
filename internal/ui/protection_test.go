@@ -93,6 +93,9 @@ func labelsText(o fyne.CanvasObject) string {
 	for _, l := range deepFind[*widget.Label](o) {
 		parts = append(parts, l.Text)
 	}
+	for _, r := range deepFind[*widget.RichText](o) {
+		parts = append(parts, r.String())
+	}
 	return strings.Join(parts, " | ")
 }
 

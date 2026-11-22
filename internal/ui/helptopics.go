@@ -7,116 +7,153 @@ package ui
 type helpTopic struct{ key, title, text string }
 
 var helpTopics = []helpTopic{
-	{"start", "Getting started", `No-Game blocks distracting apps and websites while you focus, and keeps your tasks, notes and focus time. Everything stays on this computer.
+	{"start", "Getting started", `No-Game helps you focus: it blocks distracting apps and websites while you work, and keeps your tasks, notes and focus time. Everything stays on this computer.
 
-• Pick what to block. Block lists (the eye at the foot of the rail on the left) holds lists of programs and websites; "Games" comes ready. Settings → Blocking → Focus blocking picks the list a focus session blocks.
-• Choose how hard loosening is: the timer restriction at the top of Settings → Timers, and the blocking restriction at the top of Settings → Blocking.
-• Start a focus session: START SESSION on Home, or Space.
+Three steps get you going:
+• Choose what to block. Open Block lists (the eye icon at the bottom of the bar on the left). A list called "Games" is ready to use. To choose which list a focus session blocks, go to Settings → Blocking → Focus blocking.
+• Choose how hard it should be to give up. The timer restriction (top of Settings → Timers) and the blocking restriction (top of Settings → Blocking) decide what you must do before you can stop a session or loosen blocking.
+• Start focusing. Press START SESSION on Home, or the Space bar.
 
-The getting-started guide walks through these three, after asking the name and tone the notifications use: it opens by itself the first time, and again from Settings → Instructions.
+A short guide walks you through these steps the first time you open No-Game. You can open it again from Settings → Instructions.
 
-Should the window stop changing (it can after the computer wakes from sleep, with some graphics drivers), Restart No-Game in the tray menu starts it afresh: the timer and blocking carry on.`},
+If the window ever stops updating (some graphics drivers do this after the computer wakes from sleep), choose Restart No-Game from the tray icon's menu. Your timer and blocking carry on.`},
 
-	{"home", "Home", `Home is made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
+	{"home", "Home", `Home is your dashboard. It's made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
-• The round buttons at the bottom show and hide each panel. More opens Lock (keeps the panels in place), Full screen (F11), Reset (puts the panels back where they started) and Help.
-• While a session runs, a line under the big clock says what it blocks and until when (or, on a break, when focus is back), in the session's colour. The session's own time and task are on the timer.
-• Colours mean the same everywhere: amber is focus, green a break (and time on productive apps, tasks done), red-orange blocking (and distractions, tasks not done). Your accent colour is for buttons and what is selected. While you focus the background warms a little, and on a break it cools.
-• Drag a panel by its background or the dots on its top edge; resize it from a corner; click it and use the arrow keys to nudge it. Panels never overlap.
-• Today shows the day's numbers (focus against your goal, Pomodoros, the streak, tasks done), what is blocked now, how hard loosening is, and how many changes wait to take effect. Tap the restrictions or the changes waiting to open them in Settings.
-• "Create new task" adds a to-do as you press Enter; the line under it says what it will add.
-• Sounds: tap a sound to play it, again to stop it; several play together. Each sound playing gets a slider under the tiles, and All sounds sets them all (as Settings → Volume's Sounds does). A mix along the top plays its sounds at its volumes; Save mix keeps the sounds playing as a mix of your own, after the others. Right-click any mix to delete it; the ones that come with No-Game come back from the same menu.
-• Music: drop music files or folders onto the window to add songs. For a folder you choose where its songs go besides All songs: a new playlist named after it, the current playlist, or nowhere else. The list button on the player opens Music: All songs, Favourites (the starred songs) and your playlists along the top, the most recent first. Click a song to play it, drag it to change the order, and use its playlist button to put it in a playlist. Songs are copied into No-Game's data folder, so they play on if the originals move.`},
+Arranging Home
+• The round buttons along the bottom show and hide each panel. More holds Lock (keeps the panels where they are), Full screen (F11), Reset (puts every panel back where it started) and Help.
+• Move a panel by dragging its background or the dots along its top. Resize it from any corner, or click it and nudge it with the arrow keys. Panels never overlap.
 
-	{"timer", "The Pomodoro timer", `Focus, then a short break; after the set number of focus sessions, a long break.
+What the colours mean
+• The same colours mean the same thing everywhere: amber is focus; green is a break (and productive time and tasks done); red-orange is blocking (and distractions and tasks not done). Your accent colour is used for buttons and selections.
+• While you focus, the background warms slightly; on a break it cools.
+• While a session runs, a line under the big clock says what's blocked and until when (or, on a break, when focus starts again).
 
-• The steppers set Focus, Short break, Long break and Long break after (how many focus sessions come before it), as Settings → Timers → Pomodoro does. Make as many changes as you like: a value you pick shows in the accent colour, and 2 seconds after your last click they are made together, with one confirmation if the timer's protection asks for one (as with Flow's).
-• The row of icons is the set: a tomato for each focus session, a clock for each short break, a star for the long break. The outlined one is the one running or next, named under the row.
-• START SESSION (or Space) starts the next step; Pause, Skip, Stop and +5 change a running one.
-• A focus session blocks the list chosen in Settings → Blocking → Focus blocking. Stopping or skipping one asks the timer restriction, or, for a session that blocks apps, whichever of the timer and blocking restrictions asks more.
-• When a break ends, the timer waits for you: it counts the time since, says what the next session earns (your goal, your streak, the next task), and offers Start now or Done for now. After a short break, what the focus session blocked stays blocked until the next session starts or you choose Done for now (Settings → Blocking → Focus blocking); Done for now then asks for the same unlock as stopping a session. The line under the clock turns ember after 5 minutes, and the scene cools.
-• Settings → Timers can start the next focus session on its own, a minute after a break ends.
-• Sound cues tell the start and end of each step; Settings → Timers → Pomodoro turns them on or off and plays them.
-• A notification tells when a session or a break ends, naming the task, and marks the day: the first session, the daily goal reached, the streak kept, a new best streak. Settings → Timers → Notifications sets the name it calls you by and its tone: Calm, Encouraging or Minimal.`},
+The panels
+• Today shows the day at a glance: focus time against your goal, Pomodoros, your streak, tasks done, what's blocked right now, your restrictions, and any changes waiting to take effect. Tap the restrictions or the waiting changes to open them in Settings.
+• Tasks: type in "Create new task" and press Enter to add a to-do. The line under the field shows what will be added.
+• Sounds: tap a sound to play it and tap again to stop it. Several can play at once, each with its own volume slider; All sounds sets them all. The mixes along the top play several sounds together. Save mix turns what's playing into a mix of your own. Right-click a mix to delete it; the built-in mixes can be brought back from the same menu.
+• Music: drop music files or folders onto the window to add them. For a folder, you choose whether its songs also go into a new playlist named after it, into the current playlist, or nowhere else. The list button on the player opens your music: All songs, Favourites (starred songs) and your playlists. Click a song to play it, drag to reorder, and use its playlist button to add it to a playlist. No-Game keeps its own copy of each song, so it still plays if you move the original.`},
 
-	{"flow", "The Flow timer", `Flow is for long, open-ended work: focus counts up from zero and earns break time as it goes, 1 minute per 5 minutes of focus unless you change it (in half minutes too: 1 per 3½).
+	{"timer", "The Pomodoro timer", `The Pomodoro timer alternates focus and breaks: focus, then a short break, and after a set number of focus sessions, a long break.
 
-• A break can be taken once a session has run 10 minutes, and lasts as long as the break time saved up (at most 20 minutes). Ending a break early keeps the rest for the next one.
-• Break time not taken is lost 12 hours after the session that earned it.
-• The long break opens after 90 minutes of focus since the last one, over several sessions if need be. While a session runs, LONG fills up from the left as that focus adds up; its tooltip says how much is left.
-• A session ends at 120 minutes. After 15 minutes away from the keyboard, mouse and game controller it pauses itself; coming back asks whether that time counts.
-• Flow blocks as a Pomodoro session does, and its time counts as focus everywhere.
-• Changing Flow's numbers in a way that loosens it (shorter sessions, longer breaks, breaks earned faster) asks the timer restriction; a tighter change is made at once. All of it is under Settings → Timers → Flow.`},
+• The four steppers set the length of Focus, Short break and Long break, and how many focus sessions come before the long break (the same settings as in Settings → Timers → Pomodoro). You can make several changes in a row: each new value shows in your accent colour, and 2 seconds after your last click they're all saved together, with a single confirmation if your timer restriction asks for one.
+• The row of icons shows the whole set: a tomato for each focus session, a clock for each short break and a star for the long break. The outlined icon is the step running now (or next), and its name appears under the row.
+• START SESSION (or Space) starts the next step. While it runs, use Pause, Skip, Stop or +5 (five more minutes).
+• A focus session blocks the list chosen in Settings → Blocking → Focus blocking. Stopping or skipping a session asks for your timer restriction; if the session is also blocking apps, it asks for whichever restriction is stricter.
 
-	{"tasks", "Tasks", `Two kinds of task, each on its own tab:
+When a break ends
+• The timer waits for you. It shows how long it has been and what the next session will earn you (your goal, your streak, the next task), with two buttons: Start now and Done for now.
+• After a short break, whatever the focus session blocked stays blocked until the next session starts or you choose Done for now. Done for now needs the same unlock as stopping a session.
+• After 5 minutes, the line under the clock turns red-orange and the background cools, as a nudge.
+• Settings → Timers can start the next focus session automatically, a minute after a break ends.
 
-• Daily tasks repeat every day, on weekdays, on weekends or on the days you pick, and are ticked off once a day.
-• To-dos are done once, and can have a due date, a priority (Low, Medium or High) and steps.
-• Type a task in the field and press Enter. The buttons under it set a to-do's due date, priority and pomodoros, or a daily task's days; they write the words into the text, which can be typed too: "Read ch.4 !2 ~3 tomorrow 9am", "Gym *mon *thu". Type # to be offered the tags used before.
-• The line under the field says what will be added. Drag a task to reorder it. Its play button starts a focus session on it; on Home, the target button makes a task the current one, which the timer records time for.
-• Deleting a task offers Undo for a few seconds; a task ticked off by mistake is unticked.
-• History shows the last 60 days: each daily task done or not on its days, and each to-do done or missed.`},
+Sounds and notifications
+• Sound cues mark the start and end of each step. Turn them on or off, and hear each one, in Settings → Timers → Pomodoro.
+• A notification tells you when a session or a break ends, names the task you worked on, and celebrates milestones: your first session of the day, reaching your daily goal, keeping your streak and a new best streak. Set the name it uses and its tone (Calm, Encouraging or Minimal) in Settings → Timers → Notifications.`},
 
-	{"notes", "Notes", `As many notes as you like.
+	{"flow", "The Flow timer", `Flow is for long, open-ended work. Instead of counting down, focus counts up from zero, and you earn break time as you go: by default 1 minute of break for every 5 minutes of focus (half minutes work too, like 1 per 3½).
 
-• New note opens a blank one, kept once you write in it. A note is saved a moment after you stop typing, and at once with Ctrl+S.
-• Pinned notes stay at the top of the list; search finds notes by title or text.
-• The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes 30 days, to restore or delete for good.
-• Home's note panel shows one note; its name opens a menu of the others.
-• Settings → Appearance → Notes sets the notes' font (the app's, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and text size.`},
+All the numbers below are defaults; change them in Settings → Timers → Flow.
+• You can take a break once a session has run for 10 minutes. The break lasts as long as the break time you've saved up, up to 20 minutes. End it early and the rest is kept for next time.
+• Break time you don't use runs out 12 hours after the session that earned it.
+• The long break unlocks after 90 minutes of focus since the last one, even across several sessions. While a session runs, the LONG button fills up from the left as you get closer; hover over it to see how much is left.
+• A session ends on its own at 120 minutes.
+• If there's no keyboard, mouse or game controller input for 15 minutes, the session pauses itself. When you come back, you're asked whether that time should count.
+• Flow blocks exactly as a Pomodoro session does, and its time counts as focus everywhere.
+• Changes that make Flow easier (shorter sessions, longer breaks, breaks earned faster) ask for your timer restriction. Changes that make it stricter apply straight away.`},
 
-	{"calendar", "Calendar", `One week at a time.
+	{"tasks", "Tasks", `There are two kinds of task, each on its own tab.
 
-• Each day shows the time focused, as blocks with their tasks, and the tasks done and not done.
-• Schedule blocks are drawn in their colours: weekly times that block a list (overnight too, such as 23:00–06:00), with date ranges and skip dates. A block can start a focus session by itself.
-• Click an empty hour to schedule a block there, or a block to edit it. Schedule blocks lists them all, with Skip today, edit and delete.
-• Skipping a block that is on right now counts as a pause: pauses must be allowed, and it uses one of the day's.`},
+• Daily tasks repeat: every day, on weekdays, on weekends, or on the days you choose. You tick them off once each day.
+• To-dos are done once. They can have a due date, a priority (Low, Medium or High) and steps.
 
-	{"lists", "Block lists", `A block list is a group of programs and websites. Schedule blocks, focus sessions and Focus now each pick one.
+Adding tasks
+• Type a task in the field and press Enter.
+• The buttons under the field set a to-do's due date, priority and number of Pomodoros, or a daily task's days. They write short codes into the text, which you can also type yourself, for example "Read ch.4 !2 ~3 tomorrow 9am" (priority 2, 3 Pomodoros, due tomorrow at 9) or "Gym *mon *thu" (every Monday and Thursday). Type # to pick from tags you've used before.
+• The line under the field shows exactly what will be added.
 
-• Programs: add a program by name (steam.exe), by full path, or with a pattern (*launcher*.exe, or C:\Games\* for a folder). Installed apps… lists the programs in the Start Menu to tick several at once; Running apps… lists the ones running; or browse for one, or use the quick-add buttons. Windows' own programs are never blocked.
-• Websites: type a site or paste a link; youtube.com also covers www.youtube.com and m.youtube.com. They are blocked in every browser that follows Windows' proxy setting, with no extension.
-• Press Save. Adding applies at once; taking items off a list a block is using may need an unlock and wait, and isn't possible while a strict block uses it (it can be made once that block ends).
-• Focus now… blocks a list for a while; Pause blocking… pauses what is blocking now, within the day's pauses.
-• Delete list is at the foot of the editor.`},
+Working with tasks
+• Drag a task to reorder it.
+• A task's play button starts a focus session on it. On Home, the target button makes a task the current one, so the timer records time for it.
+• Deleting a task offers Undo for a few seconds. To undo a tick, just untick the task.
+• History shows the last 60 days: for each daily task, whether it was done on its days, and for each to-do, whether it was done or missed.`},
 
-	{"stats", "Stats", `Stats shows the range chosen at the top right.
+	{"notes", "Notes", `Keep as many notes as you like.
 
-• Tiles: focus time, daily average, productive time (apps and websites marked productive), Pomodoros, completed sessions, tasks done and times blocked.
-• Charts: focus per day against your goal, the last 12 months, when you focus, computer time by category, tasks done and missed, time by task, the apps and sites used most, why sessions were stopped, and what was blocked.
-• The manual timer records work that doesn't fit a Pomodoro; Add time… records time afterwards; Today's log lists it.
-• Coming back from breaks: how long it took to start focus again after each break, on average and day by day, and each break with how its wait ended (back, started on its own, Done for now, or not back within 2 hours).
-• Unlocks lists each time the timer or blocking was loosened, and why.
-• The daily table and CSV export are at the end.`},
+• New note opens a blank note; it's kept as soon as you write in it. Notes save themselves a moment after you stop typing, or straight away with Ctrl+S.
+• Pin a note to keep it at the top of the list. Search finds notes by title or text.
+• The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes for 30 days, so you can restore them or delete them for good.
+• The note panel on Home shows one note. Click its name to switch to another.
+• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and their text size.`},
 
-	{"settings", "Settings", `• Appearance: colours, the background image or video, Scale (how big everything is, 50% to 200%, as Windows' Scale; 150% is the standard size), the clock, volume. Each change is saved as you make it.
-• Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait for Save; Revert takes them back.
-• Blocking: the blocking restriction, then focus blocking, protection (the password, pauses, Advanced) and what keeps No-Game running. Changes wait for Save.
-• Tracking & data: app and website tracking, backup and restore, importing, updates.
-• Instructions: these instructions and the keyboard shortcuts. Attributions: credits for the sounds, fonts and libraries.
+	{"calendar", "Calendar", `The calendar shows one week at a time.
 
-A number out of range is said under its field. A change that loosens the timer or blocking asks for an unlock (see Restrictions and unlocking).`},
+• Each day shows the time you focused, as blocks with their tasks, and the tasks you did and didn't do.
+• Schedule blocks appear in their own colours. A schedule block blocks a list at the same times each week (overnight too, like 23:00–06:00). It can have start and end dates, skip particular dates, and start a focus session by itself.
+• Click an empty hour to schedule a block there, or click a block to edit it. The Schedule blocks button lists them all, with Skip today, edit and delete.
+• Skipping a block that's running right now counts as a pause: pausing must be allowed, and it uses one of the day's pauses.`},
 
-	{"restrictions", "Restrictions and unlocking", `Two restrictions set how hard loosening is, each on a slider at the top of its tab.
+	{"lists", "Block lists", `A block list is a named group of programs and websites. Schedule blocks, focus sessions and Focus now each choose a list to block.
 
-• The timer restriction (Settings → Timers) is asked for stopping or skipping a focus session and for loosening the timer. No restriction asks nothing. Wait counts down first (5 seconds to 5 minutes), then Confirm. Strict asks for random characters to type, 20 at first and longer with each of the day's timer unlocks, at most 50. It never asks for the password.
-• The blocking restriction (Settings → Blocking) is asked for pausing, Skip today, stopping Focus now, weakening a block or a list, loosening the protection, quitting, restoring a backup and importing. Password only asks for the password, then a moment to think it over. Wait counts down first, and can ask for the password too. Strict asks for the characters and the password. Custom is set one by one under Protection → Advanced.
-• A focus session that blocks apps asks whichever of the two asks more.
-• Raising a level needs nothing; lowering one takes an unlock at the level there is.
-• In the unlock dialog, Backspace fixes a typo in the characters; unlocking with a wrong character brings a new set. Wrong passwords lock unlocking for 30 seconds, then 2 minutes, then 10, counted down in the dialog.`},
+• Programs: add a program by its file name (steam.exe), by its full path, or with a pattern (*launcher*.exe, or C:\Games\* for a whole folder). Installed apps… lists the programs in the Start menu so you can tick several at once; Running apps… lists what's running now. You can also browse for a program or use the quick-add buttons. Windows' own programs are never blocked.
+• Websites: type a site or paste a link. A site covers its subdomains too: youtube.com also blocks www.youtube.com and m.youtube.com. Websites are blocked in every browser that uses Windows' proxy setting, with no browser extension.
+• Press Save to keep your changes. Adding items takes effect at once. Removing items from a list that a block is using may need an unlock and a wait, and isn't possible while a strict block uses the list (you can ask for it to happen once that block ends).
+• Focus now… blocks a list for a set time. Pause blocking… pauses whatever is blocking now, within the day's allowed pauses.
+• Delete list is at the bottom of the editor.`},
 
-	{"waiting", "Changes that wait", `Some changes take effect only after a wait, so a moment's impulse passes before blocking is weakened.
+	{"stats", "Stats", `Stats shows your activity over the range chosen at the top right.
 
-• A block is protected while it is on, while it is paused, and in the protected time before it starts. Weakening a protected block or the list it uses (turning it off, shortening it, taking items off its list) needs an unlock, then waits 15 minutes.
-• A strict block can't be weakened, paused or skipped while it is protected. Its refusal says until when, and a change to a block or list can be asked for then instead ("Do it then"): it waits until the block is over.
+• The tiles show your focus time and daily average, productive time (apps and websites you've marked productive), Pomodoros, completed sessions, tasks done and how often something was blocked.
+• The charts show focus per day against your goal, the last 12 months, when in the day you focus, computer time by category, tasks done and missed, time per task, the apps and sites you use most, why sessions were stopped, and what was blocked.
+• The manual timer records work that doesn't fit a Pomodoro, and Add time… records time afterwards. Today's log lists everything recorded today.
+• Coming back from breaks shows how long it took you to start focusing again after each break, on average and day by day, and how each wait ended: you came back, the next session started by itself, you chose Done for now, or you didn't come back within 2 hours.
+• Unlocks lists each time the timer or blocking was loosened, and the reason given.
+• The daily table and the CSV export are at the bottom.`},
+
+	{"settings", "Settings", `Settings has six tabs.
+
+• Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size), the clock and volume. Changes here are saved as you make them.
+• Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait until you press Save; Revert undoes them.
+• Blocking: the blocking restriction, then focus blocking, protection (the password, pauses and Advanced options) and what keeps No-Game running. Changes wait until you press Save.
+• Tracking & data: app and website tracking, backup and restore, importing and updates.
+• Instructions: these instructions and the keyboard shortcuts.
+• Attributions: credits for the sounds, fonts and libraries No-Game uses.
+
+If a number is out of range, the reason appears under its field. A change that makes the timer or blocking easier asks for an unlock (see Restrictions and unlocking).`},
+
+	{"restrictions", "Restrictions and unlocking", `Restrictions decide how hard it is to give up. There are two, each set with a slider at the top of its tab.
+
+The timer restriction (Settings → Timers)
+• Asked when you stop or skip a focus session, or make the timer easier.
+• No restriction: nothing is asked.
+• Wait: a countdown (5 seconds to 5 minutes), then Confirm.
+• Strict: you type a string of random characters, 20 at first and longer with each timer unlock that day, up to 50. It never asks for the password.
+
+The blocking restriction (Settings → Blocking)
+• Asked when you pause blocking, use Skip today, stop Focus now, weaken a block or a list, loosen your protection, quit No-Game, restore a backup or import.
+• Password: asks for the password, then gives you a moment to think it over.
+• Wait: a countdown first, and optionally the password too.
+• Strict: the random characters and the password.
+• Custom: set each part yourself under Protection → Advanced.
+
+Good to know
+• If a focus session is also blocking apps, stopping it asks for whichever restriction is stricter.
+• Raising a restriction needs nothing; lowering one needs an unlock at the current level.
+• In the unlock dialog, Backspace fixes a typo in the characters, and a wrong character gives you a new set. Wrong passwords lock unlocking for 30 seconds, then 2 minutes, then 10; the dialog counts down.`},
+
+	{"waiting", "Changes that wait", `Some changes only take effect after a wait, so a moment's impulse can pass before blocking gets weaker.
+
+• A block is protected while it's on, while it's paused, and for a short time before it starts. Weakening a protected block or the list it uses (turning it off, shortening it, removing items from its list) needs an unlock and then waits 15 minutes.
+• A strict block can't be weakened, paused or skipped while it's protected. The message says until when, and for a change to a block or list you can choose Do it then: the change waits until the block is over.
 • At other times, weakening a strict block waits a day, as changing or removing the password does.
-• What focus sessions block (Settings → Blocking → Focus sessions) is weakened only with an unlock, between sessions too: a list that blocks less or none, a weaker action, no blocking in breaks or between sessions, or items taken off the list they use. Between sessions it is made at once; during one it waits.
-• The changes waiting are listed in Settings → Blocking → Protection, each with Cancel; Home's Today panel says how many there are.`},
+• What focus sessions block (Settings → Blocking → Focus blocking) can only be weakened with an unlock, even between sessions: choosing a list that blocks less or nothing, a weaker action, turning off blocking during or between sessions, or removing items from the list. Between sessions the change applies at once; during a session it waits.
+• Changes waiting to take effect are listed in Settings → Blocking → Protection, each with a Cancel button. Home's Today panel shows how many there are.`},
 
-	{"backup", "Backups and importing", `• Back up… (Settings → Tracking & data) saves one .zip file with all your data: tasks, history, block lists, schedules, settings, notes, music and the background.
-• Restore… replaces all current data with a backup and restarts No-Game. It needs an unlock and isn't possible while a strict block is protected; the current password, restrictions and protection settings are kept.
-• Import from No-Game-Python… reads the old app's config file: its schedules, its blocked apps as block lists, and its password if none is set.
-• A backup holds your password in plain text, as the data does: keep it where others can't read it.`},
+	{"backup", "Backups and importing", `• Back up… (in Settings → Tracking & data) saves all your data in one .zip file: tasks and their history, block lists, schedules, settings, notes, music and the background.
+• Restore… replaces everything in No-Game with a backup, then restarts the app. It needs an unlock and isn't possible while a strict block is protected. Your current password, restrictions and protection settings are kept.
+• Import from No-Game-Python… reads the old app's settings file: its schedules, its blocked apps (as block lists), and its password if you haven't set one.
+• A backup contains your password in plain text, just as No-Game's data does, so keep it somewhere others can't read.`},
 
 	{"shortcuts", "Keyboard shortcuts", ""}, // the table: shortcutHelp
 }

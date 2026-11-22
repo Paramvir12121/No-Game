@@ -85,9 +85,38 @@ func helpBody(t helpTopic) fyne.CanvasObject {
 		}
 		return widget.NewForm(items...)
 	}
-	l := widget.NewLabel(t.text)
-	l.Wrapping = fyne.TextWrapWord
-	return l
+	rt := widget.NewRichText(helpSegments(t.text)...)
+	rt.Wrapping = fyne.TextWrapWord
+	return rt
+}
+
+// helpSection is a section's name in a topic: bold, on its own line.
+var helpSection = widget.RichTextStyle{ColorName: theme.ColorNameForeground, SizeName: theme.SizeNameText,
+	TextStyle: fyne.TextStyle{Bold: true}}
+
+// helpSegments lays a topic's text out: a line each, paragraphs apart, and
+// a section's name ("Arranging Home": short, with no stop, and points
+// under it) in bold.
+func helpSegments(text string) []widget.RichTextSegment {
+	lines := strings.Split(text, "\n")
+	var segs []widget.RichTextSegment
+	for i, line := range lines {
+		style := widget.RichTextStyleParagraph
+		if isHelpSection(line, i+1 < len(lines) && strings.HasPrefix(lines[i+1], "• ")) {
+			style = helpSection
+		}
+		segs = append(segs, &widget.TextSegment{Text: line, Style: style})
+	}
+	return segs
+}
+
+// isHelpSection reports whether line names a section: it is short, ends
+// without a stop or colon, and the points of the section follow it.
+func isHelpSection(line string, pointsNext bool) bool {
+	if !pointsNext || line == "" || strings.HasPrefix(line, "• ") || len([]rune(line)) > 48 {
+		return false
+	}
+	return !strings.ContainsAny(line[len(line)-1:], ".:!?)")
 }
 
 // showHelp opens topic k's instructions in a dialog; All instructions goes

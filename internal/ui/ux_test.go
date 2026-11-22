@@ -437,7 +437,7 @@ func TestShortcuts(t *testing.T) {
 		t.Fatal("Space again pauses it")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF1})
-	if top := u.w.Canvas().Overlays().Top(); top == nil || !strings.Contains(labelsText(top), "Home is made of panels") {
+	if top := u.w.Canvas().Overlays().Top(); top == nil || !strings.Contains(labelsText(top), "Home is your dashboard") {
 		t.Fatal("F1: the page's help")
 	}
 	closeDialogs(u)
@@ -458,7 +458,7 @@ func TestHelpInTheApp(t *testing.T) {
 	u.showPage(pageTasks)
 	u.showHelp(pageHelp[u.current])
 	top := u.w.Canvas().Overlays().Top()
-	if top == nil || !strings.Contains(labelsText(top), "Two kinds of task") {
+	if top == nil || !strings.Contains(labelsText(top), "two kinds of task") {
 		t.Fatal("Tasks' help")
 	}
 	test.Tap(dialogButton(t, u, "All instructions"))
@@ -487,7 +487,7 @@ func TestHelpInTheApp(t *testing.T) {
 		t.Fatal("the blocking restriction's What's this?")
 	}
 	test.Tap(link)
-	if top := u.w.Canvas().Overlays().Top(); !strings.Contains(labelsText(top), "Two restrictions set how hard loosening is") {
+	if top := u.w.Canvas().Overlays().Top(); !strings.Contains(labelsText(top), "Restrictions decide how hard it is to give up") {
 		t.Fatal("What's this? opens its topic")
 	}
 }
@@ -553,5 +553,25 @@ func TestGettingStartedGuide(t *testing.T) {
 	u.svc.LoadPref("guide.done", &seen)
 	if !u.svc.Focus().Running() || !seen || u.w.Canvas().Overlays().Top() != nil {
 		t.Fatalf("started %v, seen %v", u.svc.Focus().Running(), seen)
+	}
+}
+
+// A topic's section names (a short line, no stop, points under it) are
+// bold; the lines and points around them aren't.
+func TestHelpSectionsBold(t *testing.T) {
+	test.NewTempApp(t)
+	var bold []string
+	for _, s := range helpSegments(helpFor("home").text) {
+		if ts, ok := s.(*widget.TextSegment); ok && ts.Style.TextStyle.Bold {
+			bold = append(bold, ts.Text)
+		}
+	}
+	if strings.Join(bold, "|") != "Arranging Home|What the colours mean|The panels" {
+		t.Fatalf("bold: %q", bold)
+	}
+	for _, s := range helpSegments(helpFor("start").text) {
+		if ts := s.(*widget.TextSegment); ts.Style.TextStyle.Bold {
+			t.Fatalf("%q isn't a section: it ends with a colon", ts.Text)
+		}
 	}
 }
