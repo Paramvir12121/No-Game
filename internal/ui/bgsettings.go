@@ -129,11 +129,12 @@ var (
 
 // items are the form rows, after the image's own row.
 func (b *bgSettings) items() []*widget.FormItem {
-	help := b.u.appearanceHelp("A video is pictures only: MP4, MOV, WMV or WebM (whatever Windows can play) or an animated GIF. " +
-		"It pauses while the window is hidden or another app fills the screen, and, unless you press play by the music " +
-		"player, on battery and when Windows' animation effects are off. Settings → Timers → Pomodoro can have the timer " +
-		"pause it too. Power saver shows smaller frames less often, for the least power; High, sharper and smoother ones, " +
-		"for more. On the graphics card a big video takes far less of the processor; turn it off if the video looks wrong.")
+	help := b.u.appearanceHelp("A video background shows pictures only, with no sound. It can be an MP4, MOV, WMV or WebM file (anything " +
+		"Windows can play) or an animated GIF. To save power it pauses while No-Game is hidden or another app is full " +
+		"screen, and also on battery and when Windows' animation effects are off, unless you press play next to the " +
+		"music player. The timer can pause it too (Settings → Timers → Pomodoro).\n" +
+		"Quality: Power saver uses the least power; High looks sharpest and smoothest but uses more. Decoding on the " +
+		"graphics card takes far less of the processor; turn it off if the video looks wrong.")
 	b.opts = []*widget.FormItem{
 		widget.NewFormItem("", b.battery),
 		widget.NewFormItem("Quality", container.NewGridWrap(fyne.NewSize(260, 36), b.quality)),

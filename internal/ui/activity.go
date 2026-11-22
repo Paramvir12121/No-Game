@@ -49,7 +49,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	idleHelp := p.help("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
+	idleHelp := p.help("If there's no keyboard, mouse or game controller input for this long, No-Game stops recording time for apps and websites until you're back. A full-screen game or video always counts as in use.")
 	p.idleErr = widget.NewLabel("")
 	p.idleErr.Importance = widget.DangerImportance
 	p.idleErr.Hide()
@@ -57,7 +57,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	return container.NewVBox(
 		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes (1–60)"), p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
-		caption("The category is used in Stats. The bin deletes an app's recorded time."),
+		caption("Give each app a category: Stats uses it to show your productive and distracting time. The bin deletes that app's recorded time."),
 		p.apps,
 		container.NewHBox(delAll),
 	)
@@ -94,9 +94,9 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	p.neverEntry.OnSubmitted = func(string) { addNever() }
 	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
 
-	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
-		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
-		"no site is recorded.")
+	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox: No-Game reads the address bar the " +
+		"same way screen readers do. A site's time is counted within its browser's time. If a window can't be read, or " +
+		"looks private, no site is recorded for it. Check a browser window… shows what No-Game can read.")
 	check := newButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
@@ -116,8 +116,9 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 			fi("Never record", container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.neverEntry), p.neverBox)),
 			fi("", siteHelp), fi("", container.NewHBox(check))),
 		subHeading(fmt.Sprintf("Most-visited websites (top %d)", topUsage)),
-		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. "+
-			"A site without its own category has its parent site's (m.youtube.com has youtube.com's). The bin deletes a website's recorded time, its subdomains included."),
+		caption("Give each website a category for Stats; time in the browser on that site then counts in the site's "+
+			"category. A site without its own category uses its parent site's (m.youtube.com uses youtube.com's). "+
+			"The bin deletes a website's recorded time, including its subdomains."),
 		p.siteRows,
 		container.NewHBox(delAll),
 	)

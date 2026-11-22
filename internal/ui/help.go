@@ -129,13 +129,16 @@ func (u *UI) whatsThis(k string) *kbButton {
 	return b
 }
 
-// appearanceHelp is help text on Settings → Appearance (see shortHelp).
-func (u *UI) appearanceHelp(text string) fyne.CanvasObject {
-	return newShortHelp(text, func() {
-		if u.settings != nil {
-			u.settings.relayoutTab(tabAppearance)
-		}
-	}).obj
+// appearanceHelp is help text on Settings → Appearance (see settingsHelp).
+func (u *UI) appearanceHelp(text string) fyne.CanvasObject { return settingsHelp(text) }
+
+// settingsHelp is a Settings explanation, shown whole: no More… to open,
+// so what a setting does is there to read beside it.
+func settingsHelp(text string) fyne.CanvasObject {
+	l := widget.NewLabel(text)
+	l.Wrapping = fyne.TextWrapWord
+	l.Importance = widget.LowImportance
+	return l
 }
 
 // shortHelp is help text that shows its first sentence, with More… to read

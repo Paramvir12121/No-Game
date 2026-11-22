@@ -258,7 +258,7 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 		container.NewBorder(nil, nil, nil, r.tag, container.NewHBox(heading, p.u.whatsThis("restrictions"))),
 		r.slider, names, r.say, r.waitRow, r.pwRow)
 	if kind.timer {
-		help := widget.NewLabel("A focus session that blocks apps asks whichever of this and the blocking restriction asks more.")
+		help := widget.NewLabel("If a focus session is also blocking apps, stopping it asks for whichever is stricter: this restriction or the Blocking restriction.")
 		help.Wrapping = fyne.TextWrapWord
 		help.Importance = widget.LowImportance
 		r.rows.Add(help)
