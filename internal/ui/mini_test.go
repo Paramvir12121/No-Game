@@ -1,8 +1,7 @@
 package ui
 
 import (
-	"runtime"
-
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -113,19 +112,35 @@ func TestMiniSolidOnHover(t *testing.T) {
 	}
 }
 
-// While it shows, the mini timer watches the mouse; closing stops that.
+// While it shows, the mini timer watches the pointer; closing stops the
+// watch. The test driver has no window handle, so the watch is started
+// here as openMini starts it on Windows, with a pointer check that counts
+// its calls (and says the pointer is away: the test driver runs fyne.Do
+// at once, off the UI thread, so a change would race with the test).
 func TestMiniWatchesHoverWhileShown(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.openMini()
 	m := u.mini
-	stop := m.stopHover
-	if runtime.GOOS == "windows" && stop == nil {
-		t.Fatal("no watch on Windows")
+	var checks atomic.Int32
+	m.over = func(uintptr) bool { checks.Add(1); return false }
+	m.watchHover(1)
+	if m.stopHover == nil {
+		t.Fatal("no watch")
+	}
+	for deadline := time.Now().Add(2 * time.Second); checks.Load() < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the pointer isn't checked")
+		}
 	}
 	u.fromMini()
 	if m.stopHover != nil {
 		t.Fatal("the watch goes on after it closes")
+	}
+	after := checks.Load()
+	time.Sleep(3 * miniHoverEvery)
+	if n := checks.Load(); n > after+1 {
+		t.Fatalf("still checking after it closed: %d more", n-after)
 	}
 }
 
