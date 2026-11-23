@@ -19,9 +19,9 @@ import (
 // only greyer text, so the part to go is darker too, for the bar to show.)
 type waitButton struct {
 	widget.BaseWidget
-	btn      *widget.Button    // the button itself
+	btn      *kbButton         // the button itself
 	dark     *canvas.Rectangle // the darker background of the part to go…
-	shade    *widget.Button    // …and a disabled copy of the button's text and icon on it
+	shade    *kbButton         // …and a disabled copy of the button's text and icon on it
 	cut      *cutBox           // shows them from the progress on
 	block    *waitBlock        // over it all while it can't be used
 	progress float32           // 0..1
@@ -29,7 +29,7 @@ type waitButton struct {
 }
 
 func newWaitButton(tips *tipLayer, text string, icon fyne.Resource, tapped func()) *waitButton {
-	b := &waitButton{btn: widget.NewButtonWithIcon(text, icon, tapped), shade: widget.NewButtonWithIcon(text, icon, nil),
+	b := &waitButton{btn: newButtonWithIcon(text, icon, tapped), shade: newButtonWithIcon(text, icon, nil),
 		dark: canvas.NewRectangle(nil)}
 	b.shade.Importance = widget.LowImportance // no background of its own: dark is it
 	b.shade.Disable()

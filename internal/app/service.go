@@ -186,7 +186,8 @@ func New(o Options) (*Service, error) {
 	}
 	if clock != nil {
 		var cs clockState
-		s.st.GetJSON(kvClock, &cs)
+		_, err := s.st.GetJSON(kvClock, &cs)
+		s.logged("reading the clock guard's state", err)
 		clock.resume(cs, s.Settings().ClockGuard)
 		clock.check()
 	}
@@ -265,7 +266,7 @@ func (s *Service) closeOrphanSession(f model.FocusSession) {
 		worked = f.PlannedSec
 	}
 	f.EndedAt, f.ActualSec, f.InterruptReason = end, worked, "app closed"
-	s.st.FinishFocusSession(f)
+	s.logged("closing a session left open", s.st.FinishFocusSession(f))
 	if f.Kind != model.PhaseFocus {
 		return
 	}
@@ -283,8 +284,9 @@ func (s *Service) closeOrphanSession(f model.FocusSession) {
 		}
 	}
 	if left > 0 && end.After(start) {
-		s.st.StartTimeEntry(model.TimeEntry{TaskID: f.TaskID, Source: model.EntryPomodoro, SourceID: f.ID,
+		_, err := s.st.StartTimeEntry(model.TimeEntry{TaskID: f.TaskID, Source: model.EntryPomodoro, SourceID: f.ID,
 			Start: start, End: end, Seconds: min(left, int(end.Sub(start).Seconds()))})
+		s.logged("recording the focus of a session left open", err)
 	}
 }
 
@@ -396,11 +398,11 @@ func (s *Service) Shutdown() {
 	now := s.now()
 	s.mu.Lock()
 	for id, r := range s.schedEntry {
-		s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
+		s.logged("closing a scheduled block's time at shutdown", s.st.FinishTimeEntry(r.entry, r.endAt(now), -1))
 		delete(s.schedEntry, id)
 	}
 	if s.stopwatch != nil {
-		s.st.FinishTimeEntry(s.stopwatch.ID, now, -1)
+		s.logged("closing the manual timer at shutdown", s.st.FinishTimeEntry(s.stopwatch.ID, now, -1))
 		s.stopwatch = nil
 	}
 	s.mu.Unlock()
@@ -414,6 +416,15 @@ func (s *Service) Subscribe(fn func(Event)) {
 	s.subMu.Lock()
 	s.subs = append(s.subs, fn)
 	s.subMu.Unlock()
+}
+
+// logged logs err from what, if there is one: a write the caller can do
+// no more about than say so (recovering at start, closing at shutdown),
+// rather than lose it without a trace.
+func (s *Service) logged(what string, err error) {
+	if err != nil {
+		s.log.Warn(what, "err", err)
+	}
 }
 
 func (s *Service) emit(e Event) {
@@ -500,7 +511,7 @@ func (s *Service) refreshOverrides(now time.Time) {
 	s.overrides = ov
 	if s.manual != nil && !s.manual.Until.After(now) {
 		s.manual = nil
-		s.st.DeleteKV(kvManual)
+		s.logged("forgetting an ended Focus now", s.st.DeleteKV(kvManual))
 	}
 	s.mu.Unlock()
 }
@@ -545,7 +556,7 @@ func (s *Service) syncSchedules(now time.Time) {
 	// may be followed by the next block of the same schedule.
 	for id, r := range s.schedEntry {
 		if src, ok := current[id]; !ok || now.Sub(r.seen) > sleepGap || !src.Until.Equal(r.end) {
-			s.st.FinishTimeEntry(r.entry, r.endAt(now), -1)
+			s.logged("closing a scheduled block's time", s.st.FinishTimeEntry(r.entry, r.endAt(now), -1))
 			delete(s.schedEntry, id)
 			ended = append(ended, id)
 		}
@@ -652,7 +663,7 @@ func (s *Service) remind(now time.Time) {
 	}
 	for _, t := range due {
 		s.notifier.Notify("Task due", t.Title)
-		s.st.MarkReminded(t.ID, now)
+		s.logged("marking a task reminded", s.st.MarkReminded(t.ID, now))
 	}
 }
 
@@ -909,7 +920,8 @@ func (s *Service) SaveSettings(st model.Settings, token string) error {
 	if needsPassword(st.ProtectionLevel) && !needsPassword(old.ProtectionLevel) {
 		for _, p := range s.PendingChanges() {
 			if p.Kind == model.PendingSetting && (p.Key == "password" && p.Payload == `""` || p.Key == "require_password") {
-				s.st.DeletePending(p.ID)
+				_, err := s.st.DeletePending(p.ID)
+				s.logged("dropping a change no longer needed", err)
 				s.reloadPending()
 			}
 		}

@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -66,11 +68,15 @@ func newStatsPage(u *UI) *statsPage {
 	p.rng.SetSelected("30 days")
 	p.rng.OnChanged = func(string) { p.refresh() }
 
-	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time"), newStatTile("Daily average").twoLines(), newStatTile("Pomodoros")
-	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done"), newStatTile("Times blocked")
+	// The numbers wear what they mean: focus amber, done and productive the
+	// green of things done, blocking its own colour.
+	p.focusT, p.avgT, p.pomoT = newStatTile("Focus time").colored(cFocus).hero(), newStatTile("Daily average").twoLines().colored(cFocus),
+		newStatTile("Pomodoros").colored(cFocus)
+	p.rateT, p.taskT, p.blkT = newStatTile("Completed sessions"), newStatTile("Tasks done").colored(cBreak),
+		newStatTile("Times blocked").colored(cBlocks)
 
 	p.daily = newChart(fyne.NewSize(chartMinW, 220), nil)
-	p.prodT, p.prodAvgT = newStatTile("Productive time"), newStatTile("Productive per day").twoLines()
+	p.prodT, p.prodAvgT = newStatTile("Productive time").colored(cBreak), newStatTile("Productive per day").twoLines().colored(cBreak)
 	p.productive = newChart(fyne.NewSize(chartMinW, 220), nil)
 	p.year = newChart(fyne.NewSize(chartMinW, 130), nil)
 	p.hours = newChart(fyne.NewSize(chartMinW, 190), nil)
@@ -120,20 +126,26 @@ func newStatsPage(u *UI) *statsPage {
 	}
 	tableBox := container.NewGridWrap(fyne.NewSize(520, 300), p.table)
 
-	exportEntries := widget.NewButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
-	exportSessions := widget.NewButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
+	exportEntries := newButtonWithIcon("Export time entries (CSV)", theme.DownloadIcon(), func() { p.export(false) })
+	exportSessions := newButtonWithIcon("Export Pomodoro sessions (CSV)", theme.DownloadIcon(), func() { p.export(true) })
 
 	p.unlocks = container.NewVBox()
 	p.returns = newReturnsCard()
-	// Focus time and productive computer time side by side, then the rest.
-	tiles := container.NewGridWithColumns(4, p.focusT.obj, p.avgT.obj, p.prodT.obj, p.prodAvgT.obj,
-		p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj)
+	// Focus time is the page's one big number, its daily average under it;
+	// the other numbers sit quieter beside it, productive time first.
+	// A rule between the two, room around it: they are two numbers.
+	rule := canvas.NewRectangle(cHairline())
+	rule.SetMinSize(fyne.NewSize(1, 1))
+	avg := container.New(layout.NewCustomPaddedLayout(theme.Padding(), 0, 0, 0), container.NewVBox(rule, p.avgT.body))
+	hero := card("", container.NewBorder(p.focusT.body, avg, nil, nil, layout.NewSpacer()))
+	tiles := container.New(heroLayout{frac: 0.34, gap: theme.Padding()}, hero, container.NewGridWithColumns(3,
+		p.prodT.obj, p.prodAvgT.obj, p.pomoT.obj, p.rateT.obj, p.taskT.obj, p.blkT.obj))
 	two := func(a, b fyne.CanvasObject) fyne.CanvasObject { return container.NewGridWithColumns(2, a, b) }
 	// With nothing recorded in the range, one line says so in place of
 	// the tiles and charts' zeros.
 	emptyText := widget.NewLabel("")
 	emptyText.Wrapping = fyne.TextWrapWord
-	goHome := widget.NewButtonWithIcon("Go to Home", theme.HomeIcon(), func() { u.showPage(pageDash) })
+	goHome := newButtonWithIcon("Go to Home", theme.HomeIcon(), func() { u.showPage(pageDash) })
 	goHome.Importance = widget.HighImportance
 	p.empty = card("Nothing recorded yet", container.NewVBox(emptyText, container.NewHBox(goHome)))
 	p.empty.Hide()
@@ -163,6 +175,23 @@ func newStatsPage(u *UI) *statsPage {
 }
 
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
+
+// heroLayout puts its first object on the left, frac of the width, and
+// its second beside it; both are as tall as the taller.
+type heroLayout struct{ frac, gap float32 }
+
+func (h heroLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	w := max(objs[0].MinSize().Width, size.Width*h.frac)
+	objs[0].Move(fyne.NewPos(0, 0))
+	objs[0].Resize(fyne.NewSize(w, size.Height))
+	objs[1].Move(fyne.NewPos(w+h.gap, 0))
+	objs[1].Resize(fyne.NewSize(size.Width-w-h.gap, size.Height))
+}
+
+func (h heroLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	a, b := objs[0].MinSize(), objs[1].MinSize()
+	return fyne.NewSize(a.Width+h.gap+b.Width, max(a.Height, b.Height))
+}
 
 func (p *statsPage) tick(now time.Time) { p.log.tick(now) }
 

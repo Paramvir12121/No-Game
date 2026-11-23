@@ -37,6 +37,7 @@ func showAccentPicker(w fyne.Window, now color.NRGBA, done func(code string)) *a
 		func(f float64) { p.hsl.S = f; p.changed() })
 	p.light = newHSLBar(func(f float64) color.Color { return colors.HSL{H: p.hsl.H, S: p.hsl.S, L: f}.NRGBA(0xff) },
 		func(f float64) { p.hsl.L = f; p.changed() })
+	p.hue.name, p.sat.name, p.light.name = "Hue", "Saturation", "Lightness"
 	p.code = newEntry()
 	p.code.Validator = func(s string) error {
 		if _, ok := colors.Parse(s); !ok {
@@ -104,7 +105,7 @@ func (p *accentPicker) changed() {
 // buttons of c would have.
 func colorTile(label string, c color.NRGBA) (fyne.CanvasObject, *canvas.Rectangle, *canvas.Text) {
 	fill := canvas.NewRectangle(c)
-	fill.CornerRadius = 10
+	rounded(fill, 10)
 	fill.StrokeColor, fill.StrokeWidth = panelStroke(), 1
 	fill.SetMinSize(fyne.NewSize(150, 52))
 	text := canvas.NewText(label, colors.On(c))
@@ -117,9 +118,11 @@ func colorTile(label string, c color.NRGBA) (fyne.CanvasObject, *canvas.Rectangl
 // through (the others as picked), with a knob to drag or a place to click.
 type hslBar struct {
 	widget.BaseWidget
+	keyFocus
 	value     float64                     // 0 to 1
 	at        func(f float64) color.Color // the bar's colour at f
 	onChanged func(float64)
+	name      string // "Hue", for screen readers
 }
 
 const (
@@ -154,6 +157,13 @@ func (b *hslBar) pick(x float32) {
 }
 
 func (b *hslBar) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, nil)
+	b.keys = b.arrowKeys
+	b.role = fyne.AccessibleRoleText
+	return focusRinged(&b.keyFocus, b.drawn(), 6)
+}
+
+func (b *hslBar) drawn() fyne.WidgetRenderer {
 	r := &hslBarRenderer{b: b,
 		bar: canvas.NewRasterWithPixels(func(x, _, w, _ int) color.Color {
 			return b.at(float64(x) / float64(max(w-1, 1)))
@@ -162,7 +172,7 @@ func (b *hslBar) CreateRenderer() fyne.WidgetRenderer {
 		knob: canvas.NewCircle(color.Transparent),
 		ring: canvas.NewCircle(color.Transparent),
 	}
-	r.edge.CornerRadius = 3
+	rounded(r.edge, 3)
 	r.edge.StrokeWidth = 1
 	r.knob.StrokeColor, r.knob.StrokeWidth = color.White, 3
 	r.ring.StrokeColor, r.ring.StrokeWidth = color.NRGBA{A: 0x66}, 1 // shows the white edge on pale colours
@@ -207,3 +217,16 @@ func (r *hslBarRenderer) Objects() []fyne.CanvasObject {
 	return []fyne.CanvasObject{r.bar, r.edge, r.ring, r.knob}
 }
 func (r *hslBarRenderer) Destroy() {}
+
+// arrowKeys moves the knob: Left and Right a little, Page Up and Down,
+// Home and End further.
+func (b *hslBar) arrowKeys(e *fyne.KeyEvent) bool {
+	step := map[fyne.KeyName]float64{fyne.KeyLeft: -0.01, fyne.KeyRight: 0.01, fyne.KeyDown: -0.01, fyne.KeyUp: 0.01,
+		fyne.KeyPageDown: -0.1, fyne.KeyPageUp: 0.1, fyne.KeyHome: -1, fyne.KeyEnd: 1}[e.Name]
+	if step == 0 {
+		return false
+	}
+	b.set(b.value + step)
+	b.onChanged(b.value)
+	return true
+}

@@ -88,9 +88,9 @@ func pressKey(c fyne.Canvas, name fyne.KeyName) {
 	}
 }
 
-func dialogButton(t *testing.T, u *UI, text string) *widget.Button {
+func dialogButton(t *testing.T, u *UI, text string) *kbButton {
 	t.Helper()
-	for _, b := range deepFind[*widget.Button](u.w.Canvas().Overlays().Top()) {
+	for _, b := range deepFind[*kbButton](u.w.Canvas().Overlays().Top()) {
 		if b.Text == text {
 			return b
 		}
@@ -373,8 +373,8 @@ func TestUnlockDialogStaysOpenOnAWrongPassword(t *testing.T) {
 func TestNoPasteEntry(t *testing.T) {
 	u := newTestUI(t)
 	e := newNoPasteEntry()
-	u.w.Clipboard().SetContent("pasted")
-	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.w.Clipboard()})
+	u.a.Clipboard().SetContent("pasted")
+	e.TypedShortcut(&fyne.ShortcutPaste{Clipboard: u.a.Clipboard()})
 	if e.Text != "" {
 		t.Fatalf("pasted %q", e.Text)
 	}

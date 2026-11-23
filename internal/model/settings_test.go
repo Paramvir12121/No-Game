@@ -108,6 +108,18 @@ func TestUIScaleRange(t *testing.T) {
 	}
 }
 
+// Corners is 0–200 % in steps of 25 (0: square); anything else is 100 %.
+func TestCornersRange(t *testing.T) {
+	for in, want := range map[int]int{0: 0, 25: 25, 100: 100, 200: 200, 225: 100, -25: 100, 110: 100} {
+		st := DefaultSettings()
+		st.Corners = in
+		st.Sanitize()
+		if st.Corners != want {
+			t.Errorf("%d: %d, want %d", in, st.Corners, want)
+		}
+	}
+}
+
 // Settings from before half minutes keep their earn rate: the minutes
 // become seconds, and the seconds go to the nearest half minute.
 func TestFlowEarnFromMinutes(t *testing.T) {

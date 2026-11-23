@@ -34,7 +34,7 @@ When No-Game can't start (the database can't be opened or updated, the data fold
 
 ## Build
 
-You need Go 1.26+ and a C compiler, because Fyne uses OpenGL through cgo.
+You need Go 1.26.11+ (older versions download it on their own) and a C compiler, because Fyne uses OpenGL through cgo.
 
 **On Windows:** install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-ucrt-x86_64-gcc`, and add `C:\msys64\ucrt64\bin` to `PATH`. Then:
 
@@ -55,7 +55,9 @@ make installer   # dist/NoGame-0.1.0-setup.exe
 make run         # run the app on Linux (development: blocking works via /proc; minimize and tray don't)
 ```
 
-CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows and builds the installer. Pushing a `v*` tag publishes a release.
+Fyne's screen-reader support (`-tags accessibility`) is left out of the builds for now: in Fyne 2.8.1 it frees elements Windows may still be using whenever the controls shown change, which crashed No-Game as a session started. `docs/fyne-proposal/` describes that crash (`CRASH.md`) and the screen-reader gaps (`ISSUE.md`) for Fyne.
+
+CI (`.github/workflows/ci.yml`) runs the tests on Linux and Windows, staticcheck (both builds) and govulncheck, and builds the installer (through `build.ps1`). Pushing a `v*` tag publishes a release.
 
 ## Layout
 

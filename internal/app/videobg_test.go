@@ -158,26 +158,94 @@ func TestBackgroundVideo(t *testing.T) {
 	if _, ok := s.VideoShown(); ok {
 		t.Fatal("the image should show")
 	}
-	// A new video replaces the old one and its still.
+	// A new video shows; the old one stays among the recent ones, to pick again.
 	old := st.BackgroundVideo
 	*now = now.Add(time.Second)
 	if err := s.SetBackgroundVideo(clip); err != nil {
 		t.Fatal(err)
+	}
+	cur := s.Settings().BackgroundVideo
+	if r := s.Settings().RecentVideos; len(r) != 2 || r[0] != cur || r[1] != old {
+		t.Fatalf("recent videos %v", r)
+	}
+	for _, p := range []string{old, VideoPoster(old)} {
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("%s gone", p)
+		}
+	}
+	if err := s.RemoveBackgroundVideo(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(cur); err != nil || s.Settings().BackgroundShow != model.BackgroundShowImage {
+		t.Fatal("removing it from the background should keep it to pick again")
+	}
+	if err := s.ShowBackground(model.BackgroundShowVideo); err == nil {
+		t.Fatal("no video to show")
+	}
+	// Picking a recent one shows it again.
+	if err := s.ApplyRecentVideo(old); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := s.VideoShown(); !ok || v != old || s.Settings().RecentVideos[0] != old {
+		t.Fatalf("applied %q %v %v", v, ok, s.Settings().RecentVideos)
+	}
+	if err := s.ApplyRecentVideo(filepath.Join(dir, "elsewhere.mp4")); err == nil {
+		t.Fatal("not a recent video")
+	}
+	// Forgetting the one shown deletes it and shows the image.
+	if err := s.ForgetRecentVideo(old); err != nil {
+		t.Fatal(err)
+	}
+	st = s.Settings()
+	if st.BackgroundVideo != "" || st.BackgroundShow != model.BackgroundShowImage || slices.Contains(st.RecentVideos, old) {
+		t.Fatalf("forgot %+v", st.RecentVideos)
 	}
 	for _, p := range []string{old, VideoPoster(old)} {
 		if _, err := os.Stat(p); !os.IsNotExist(err) {
 			t.Fatalf("%s left", p)
 		}
 	}
-	cur := s.Settings().BackgroundVideo
-	if err := s.RemoveBackgroundVideo(); err != nil {
-		t.Fatal(err)
+}
+
+// Up to 8 videos are kept; the oldest past that is deleted with its still.
+// One whose file has gone is forgotten when picked.
+func TestRecentVideosCap(t *testing.T) {
+	s, _, now := bgService(t)
+	clip := filepath.Join(t.TempDir(), "rain.gif")
+	writeTestGIF(t, clip, 2)
+	var made []string
+	for i := 0; i < model.MaxRecentVideos+2; i++ {
+		*now = now.Add(time.Second)
+		if err := s.SetBackgroundVideo(clip); err != nil {
+			t.Fatal(err)
+		}
+		made = append(made, s.Settings().BackgroundVideo)
 	}
-	if _, err := os.Stat(cur); !os.IsNotExist(err) || s.Settings().BackgroundShow != model.BackgroundShowImage {
-		t.Fatal("video not removed")
+	r := s.Settings().RecentVideos
+	if len(r) != model.MaxRecentVideos || r[0] != made[len(made)-1] {
+		t.Fatalf("%d recent: %v", len(r), r)
 	}
-	if err := s.ShowBackground(model.BackgroundShowVideo); err == nil {
-		t.Fatal("no video to show")
+	for _, p := range made[:2] {
+		if slices.Contains(r, p) {
+			t.Fatalf("%s kept", p)
+		}
+		for _, q := range []string{p, VideoPoster(p)} {
+			if _, err := os.Stat(q); !os.IsNotExist(err) {
+				t.Fatalf("%s left", q)
+			}
+		}
+	}
+	gone := r[3]
+	os.Remove(gone)
+	if err := s.ApplyRecentVideo(gone); err == nil || slices.Contains(s.Settings().RecentVideos, gone) {
+		t.Fatal("a missing video should be forgotten")
+	}
+	// The start-up clean-up and backups keep every recent video and its still.
+	files := backgroundFiles(s.Settings())
+	for _, p := range s.Settings().RecentVideos {
+		if !slices.Contains(files, p) || !slices.Contains(files, VideoPoster(p)) {
+			t.Fatalf("%s not among the files kept", p)
+		}
 	}
 }
 

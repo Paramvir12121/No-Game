@@ -70,6 +70,7 @@ func levelSaid(level string, waitSec int) string {
 // it turns to ink under the pointer.
 type tapText struct {
 	widget.BaseWidget
+	keyFocus
 	text    *canvas.Text
 	onTap   func()
 	hovered bool
@@ -101,6 +102,11 @@ func (t *tapText) MouseOut() {
 }
 
 func (t *tapText) CreateRenderer() fyne.WidgetRenderer {
+	t.focusable(t, func() string { return t.text.Text }, func() { t.Tapped(nil) })
+	return focusRinged(&t.keyFocus, t.drawn(), 4)
+}
+
+func (t *tapText) drawn() fyne.WidgetRenderer {
 	return &tapTextRenderer{t: t}
 }
 

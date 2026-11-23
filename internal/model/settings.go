@@ -143,18 +143,25 @@ type Settings struct {
 	// pick again in Settings: up to MaxRecentBackgrounds.
 	RecentBackgrounds []string `json:"recent_backgrounds"`
 	BackgroundVideo   string   `json:"background_video"` // file in the data dir; "" = none
-	BackgroundShow    string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
-	VideoOnBattery    bool     `json:"video_on_battery"` // a background video plays on battery too
-	VideoQuality      string   `json:"video_quality"`    // VideoQualitySaver, VideoQualityBalanced or VideoQualityHigh
-	VideoHardware     bool     `json:"video_hardware"`   // a background video is decoded on the graphics card where it can be
-	BackgroundDim     int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
-	GlassBlur         bool     `json:"glass_blur"`       // frosted-glass panels
-	Clock12h          bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
-	ClockSize         int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
+	// Videos used before, newest first (the current one included), to
+	// pick again in Settings: up to MaxRecentVideos.
+	RecentVideos   []string `json:"recent_videos"`
+	BackgroundShow string   `json:"background_show"`  // BackgroundShowImage or BackgroundShowVideo
+	VideoOnBattery bool     `json:"video_on_battery"` // a background video plays on battery too
+	VideoQuality   string   `json:"video_quality"`    // VideoQualitySaver, VideoQualityBalanced or VideoQualityHigh
+	VideoHardware  bool     `json:"video_hardware"`   // a background video is decoded on the graphics card where it can be
+	BackgroundDim  int      `json:"background_dim"`   // 0–80 % darkening so text stays readable
+	GlassBlur      bool     `json:"glass_blur"`       // frosted-glass panels
+	Clock12h       bool     `json:"clock_12h"`        // dashboard clock shows 3:04 PM instead of 15:04
+	ClockSize      int      `json:"clock_size"`       // dashboard clock scale in %: 75, 100 or 130
 	// UIScale is how big everything is, in % (Settings → Appearance), as
 	// Windows' Scale: UIScaleMin to UIScaleMax in UIScaleStep steps.
 	// UIScaleStd is No-Game's standard size.
 	UIScale int `json:"ui_scale"`
+	// Corners is how round the corners of panels, buttons and fields are,
+	// in % of their designed roundness (Settings → Appearance): 0 square,
+	// 100 as designed, up to CornersMax, in CornersStep steps.
+	Corners int `json:"corners"`
 }
 
 // How hard loosening is (ProtectionLevel for blocking, TimerLevel for the
@@ -225,6 +232,10 @@ const (
 // again.
 const MaxRecentBackgrounds = 16
 
+// MaxRecentVideos is how many videos used before are kept to pick again
+// (videos are big: fewer than images).
+const MaxRecentVideos = 8
+
 // Dashboard clock sizes (percent of the default).
 const (
 	ClockSmall  = 75
@@ -282,6 +293,13 @@ const (
 	UIScaleMax  = 200
 	UIScaleStep = 25
 	UIScaleStd  = 150
+)
+
+// The Corners setting's range, in %.
+const (
+	CornersMax  = 200
+	CornersStep = 25
+	CornersStd  = 100
 )
 
 // DefaultSettings returns the settings used on first run.
@@ -348,6 +366,7 @@ func DefaultSettings() Settings {
 		GlassBlur:            true,
 		ClockSize:            ClockMedium,
 		UIScale:              UIScaleStd,
+		Corners:              CornersStd,
 		PollSeconds:          1,
 		CheckUpdates:         true,
 
@@ -429,6 +448,9 @@ func (s *Settings) Sanitize() {
 	if s.UIScale < UIScaleMin || s.UIScale > UIScaleMax || (s.UIScale-UIScaleMin)%UIScaleStep != 0 {
 		s.UIScale = UIScaleStd // also settings from before there was a Scale
 	}
+	if s.Corners < 0 || s.Corners > CornersMax || s.Corners%CornersStep != 0 {
+		s.Corners = CornersStd
+	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction
 	}
@@ -452,6 +474,18 @@ func (s *Settings) Sanitize() {
 		}
 	}
 	s.RecentBackgrounds = recent
+	// The video set is always the newest of the recent ones (one set before
+	// recent videos were kept becomes the first).
+	videos := []string{}
+	if s.BackgroundVideo != "" {
+		videos = append(videos, s.BackgroundVideo)
+	}
+	for _, p := range s.RecentVideos {
+		if p != "" && !slices.Contains(videos, p) && len(videos) < MaxRecentVideos {
+			videos = append(videos, p)
+		}
+	}
+	s.RecentVideos = videos
 	switch s.MusicWhen {
 	case MusicWhenFocus, MusicWhenFocusBreaks, MusicWhenAlways:
 	default:

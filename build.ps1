@@ -17,6 +17,9 @@ if (-not $SkipTests) {
     if ($LASTEXITCODE -ne 0) { exit 1 }
 }
 New-Item -ItemType Directory -Force dist | Out-Null
+# Fyne's screen-reader support (-tags accessibility) stays off: in Fyne
+# 2.8.1 it crashes the app when the controls shown change (a session
+# starting). See docs\fyne-proposal\CRASH.md.
 go build -trimpath -ldflags "-H windowsgui -s -w -X main.version=$Version" -o dist\NoGame.exe .\cmd\nogame
 if ($LASTEXITCODE -ne 0) { exit 1 }
 Write-Host "Built dist\NoGame.exe"

@@ -7,7 +7,6 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/theme"
-	"fyne.io/fyne/v2/widget"
 )
 
 // A page can't be narrower than what its widgets ask for: when that is
@@ -99,7 +98,7 @@ func (f *fitLabel) MinSize([]fyne.CanvasObject) fyne.Size {
 // fitButton is a button whose text is shortened to the button's width,
 // so a long name (an app or a website) doesn't widen the page.
 type fitButton struct {
-	widget.Button
+	kbButton
 	full string
 }
 

@@ -112,5 +112,8 @@ func (Linux) OnBattery() bool { return false }
 
 func (Linux) ReduceMotion() bool { return false }
 
+// ScreenRoom isn't known on Linux.
+func (Linux) ScreenRoom() (int, int, bool) { return 0, 0, false }
+
 // Beep writes the terminal bell.
 func (Linux) Beep() { os.Stdout.WriteString("\a") }

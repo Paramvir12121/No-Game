@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"cmp"
 	"image/color"
 	"strings"
 
@@ -42,7 +43,7 @@ func newColorPicker(onChanged func(string)) *colorPicker {
 	p.palette = glassPad(grid, 6, 6, 6, 6)
 	p.current = &colorSwatch{fill: color.Transparent, onTap: p.open}
 	p.current.ExtendBaseWidget(p.current)
-	change := widget.NewButton("Change…", p.open)
+	change := newButton("Change…", p.open)
 	change.Importance = widget.LowImportance
 	p.obj = container.NewHBox(p.current, change)
 	return p
@@ -84,7 +85,9 @@ const swatchD = 22
 
 type colorSwatch struct {
 	widget.BaseWidget
+	keyFocus
 	hex     string
+	name    string // for screen readers, if not the hex code
 	fill    color.Color
 	chosen  bool
 	hovered bool
@@ -111,6 +114,11 @@ func (s *colorSwatch) MouseOut() {
 }
 
 func (s *colorSwatch) CreateRenderer() fyne.WidgetRenderer {
+	s.focusable(s, func() string { return cmp.Or(s.name, s.hex, "Choose a colour") }, func() { s.Tapped(nil) })
+	return focusRinged(&s.keyFocus, s.drawn(), ringCircle)
+}
+
+func (s *colorSwatch) drawn() fyne.WidgetRenderer {
 	ring := canvas.NewCircle(color.Transparent)
 	ring.StrokeWidth = 2
 	dot := canvas.NewCircle(s.fill)

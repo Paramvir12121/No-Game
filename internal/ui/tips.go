@@ -32,7 +32,7 @@ type tipLayer struct {
 func newTipLayer() *tipLayer {
 	t := &tipLayer{bg: canvas.NewRectangle(nil), txt: canvas.NewText("", nil),
 		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
-	t.bg.CornerRadius = 6
+	rounded(t.bg, 6)
 	t.bg.StrokeWidth = 1
 	t.txt.TextSize = theme.CaptionTextSize() + 1
 	t.obj = container.New(&tipLayout{t}, t.bg, t.txt)
@@ -110,7 +110,7 @@ func (*tipLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // tipButton is a button with a tooltip.
 type tipButton struct {
-	widget.Button
+	kbButton
 	tips *tipLayer
 	Tip  string
 }

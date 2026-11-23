@@ -276,7 +276,10 @@ func (e *Enforcer) examine(now time.Time, pol policy.Policy, p platform.Proc, ch
 
 // killTree terminates p and its descendants, children first. A child only
 // counts if it started after its parent: Windows reuses PIDs, so a PPID can
-// point at an unrelated newer process.
+// point at an unrelated newer process. A child is protected as a matched
+// process is (platform.ProtectedProcess): by where its program is, so
+// Windows' own programs a game started are left alone, and by its name
+// only when its path can't be read.
 func (e *Enforcer) killTree(root platform.Proc, rootCreated time.Time, children map[uint32][]platform.Proc) error {
 	type node struct {
 		p     platform.Proc
@@ -287,7 +290,10 @@ func (e *Enforcer) killTree(root platform.Proc, rootCreated time.Time, children 
 	var walk func(pid uint32, created time.Time, depth int)
 	walk = func(pid uint32, created time.Time, depth int) {
 		for _, c := range children[pid] {
-			if seen[c.PID] || c.PID == e.selfPID || platform.IsProtected(c.Exe) {
+			if seen[c.PID] || c.PID == e.selfPID {
+				continue
+			}
+			if path, _ := e.ctl.ImagePath(c.PID); platform.ProtectedProcess(c.Exe, path) {
 				continue
 			}
 			cc, err := e.ctl.CreateTime(c.PID)

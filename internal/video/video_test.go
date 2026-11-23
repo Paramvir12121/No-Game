@@ -4,6 +4,7 @@ import (
 	"errors"
 	"image"
 	"image/color"
+	"image/draw"
 	"image/gif"
 	"io"
 	"os"
@@ -62,7 +63,7 @@ func TestGIFFramesLoopAndScale(t *testing.T) {
 		if img.Rect.Dx() != 100 || img.Rect.Dy() != 50 {
 			t.Fatalf("frame %v, want 100×50 (fitted, same shape)", img.Rect)
 		}
-		if buf != nil && img != buf {
+		if buf != nil && img != buf && !d.(*gifDecoder).keep {
 			t.Fatal("the buffer given wasn't reused")
 		}
 		buf = img
@@ -180,8 +181,8 @@ func playGIFRound(t testing.TB, d Decoder) ([]*image.RGBA, []time.Duration) {
 }
 
 // The later rounds of a GIF are the first one's frames, kept: the same
-// pictures at the same times, and changing what was given doesn't change
-// what is kept. One too big to keep plays as before.
+// pictures at the same times, given out without a copy. One too big to
+// keep plays as before.
 func TestGIFKeepsItsFrames(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "loop.gif")
 	writeGIF(t, p, 4, 400, 200, 5)
@@ -197,9 +198,13 @@ func TestGIFKeepsItsFrames(t *testing.T) {
 			if d.(*gifDecoder).keptAll != keep {
 				t.Fatalf("keep %v: kept all %v", keep, d.(*gifDecoder).keptAll)
 			}
-			// Spoil the frame given: the next round is still right.
-			img, _, _ := d.Next(nil)
-			img.Pix[0] = 99
+			// A later round gives out the frames kept, as they are: not
+			// copied into the buffer given.
+			buf := image.NewRGBA(image.Rect(0, 0, 100, 50))
+			img, _, _ := d.Next(buf)
+			if keep && (img == buf || img != d.(*gifDecoder).kept[0]) {
+				t.Fatalf("round %d: a copy of the frame kept", round+2)
+			}
 			d.Rewind()
 			again, ats2 := playGIFRound(t, d)
 			if len(again) != len(first) {
@@ -215,31 +220,75 @@ func TestGIFKeepsItsFrames(t *testing.T) {
 	}
 }
 
-// BenchmarkGIFRound: a round of a 480×270 GIF of 30 frames, scaled to
-// 320×180, the first time (drawn and scaled) and later (copies).
-func BenchmarkGIFRound(b *testing.B) {
-	p := filepath.Join(b.TempDir(), "bench.gif")
-	t := &testing.T{}
-	writeGIF(t, p, 30, 480, 270, 4)
-	for _, later := range []bool{false, true} {
-		name := "first"
-		if later {
-			name = "later"
+// A GIF frame is drawn over the picture so far as image/draw would: its
+// opaque pixels over, its transparent ones leaving what is there, only
+// where the frame is, and a palette with see-through colours by
+// image/draw itself.
+func TestDrawPalettedLikeImageDraw(t *testing.T) {
+	for _, partly := range []bool{false, true} {
+		pal := color.Palette{color.RGBA{}, color.RGBA{R: 200, G: 10, B: 30, A: 255}, color.RGBA{G: 90, B: 250, A: 255}, color.White}
+		if partly {
+			pal[2] = color.RGBA{G: 60, B: 90, A: 128}
 		}
-		b.Run(name, func(b *testing.B) {
-			d, err := Open(p, 320, 180)
-			if err != nil {
-				b.Fatal(err)
+		under := image.NewRGBA(image.Rect(0, 0, 40, 30))
+		for i := range under.Pix {
+			under.Pix[i] = byte(i * 31)
+		}
+		src := image.NewPaletted(image.Rect(7, 5, 47, 22), pal) // sticks out on the right
+		for i := range src.Pix {
+			src.Pix[i] = byte(i*7) % byte(len(pal))
+		}
+		want := image.NewRGBA(under.Rect)
+		copy(want.Pix, under.Pix)
+		draw.Draw(want, src.Bounds(), src, src.Bounds().Min, draw.Over)
+		got := image.NewRGBA(under.Rect)
+		copy(got.Pix, under.Pix)
+		drawPaletted(got, src)
+		if string(got.Pix) != string(want.Pix) {
+			t.Fatalf("partly see-through %v: differs from image/draw", partly)
+		}
+	}
+}
+
+// BenchmarkGIFRound: a round of a GIF of 30 frames: one of 480×270 scaled
+// to 320×180, and a 1280×720 one shown as it is; the first round (drawn
+// and scaled) and later ones (the frames kept).
+func BenchmarkGIFRound(b *testing.B) {
+	for _, c := range []struct {
+		name       string
+		w, h, maxW int
+	}{{"480x270", 480, 270, 320}, {"720p", 1280, 720, 1280}} {
+		p := filepath.Join(b.TempDir(), "bench.gif")
+		writeGIF(&testing.T{}, p, 30, c.w, c.h, 4)
+		for _, later := range []bool{false, true} {
+			name := c.name + "/first"
+			if later {
+				name = c.name + "/later"
 			}
-			defer d.Close()
-			d.(*gifDecoder).keep = later
-			playGIFRound(b, d)
-			d.Rewind()
-			b.ResetTimer()
-			for range b.N {
-				playGIFRound(b, d)
-				d.Rewind()
-			}
-		})
+			b.Run(name, func(b *testing.B) {
+				d, err := Open(p, c.maxW, c.maxW)
+				if err != nil {
+					b.Fatal(err)
+				}
+				defer d.Close()
+				d.(*gifDecoder).keep = later
+				round := func() {
+					var buf *image.RGBA
+					for {
+						img, _, err := d.Next(buf)
+						if err != nil {
+							break
+						}
+						buf = img
+					}
+					d.Rewind()
+				}
+				round()
+				b.ResetTimer()
+				for range b.N {
+					round()
+				}
+			})
+		}
 	}
 }

@@ -39,7 +39,7 @@ type accentSettings struct {
 	swatches []*colorSwatch
 	code     *keyEntry
 	name     *widget.Label
-	match    *widget.Button
+	match    *kbButton
 	showing  bool // refresh is filling in the code: not typing
 
 	// A choice is shown at once (ring, name, code); the UI is redrawn in
@@ -69,7 +69,7 @@ func newAccentSettings(u *UI) *accentSettings {
 	row := container.NewHBox()
 	for _, p := range accentPresets {
 		code := p.code
-		s := &colorSwatch{hex: code, fill: parseHex(code), onTap: func() { a.apply(code) }}
+		s := &colorSwatch{hex: code, name: p.name, fill: parseHex(code), onTap: func() { a.apply(code) }}
 		s.ExtendBaseWidget(s)
 		a.swatches = append(a.swatches, s)
 		row.Add(s)
@@ -98,8 +98,8 @@ func newAccentSettings(u *UI) *accentSettings {
 			a.apply(s)
 		}
 	}
-	custom := widget.NewButtonWithIcon("Custom…", theme.ColorPaletteIcon(), a.pick)
-	a.match = widget.NewButtonWithIcon(matchText, theme.MediaPhotoIcon(), a.matchBackground)
+	custom := newButtonWithIcon("Custom…", theme.ColorPaletteIcon(), a.pick)
+	a.match = newButtonWithIcon(matchText, theme.MediaPhotoIcon(), a.matchBackground)
 	a.name = widget.NewLabel("")
 	a.name.Importance = widget.LowImportance
 	a.obj = container.NewVBox(
@@ -110,10 +110,10 @@ func newAccentSettings(u *UI) *accentSettings {
 
 // help is the row's explanation.
 func (a *accentSettings) help() fyne.CanvasObject {
-	return a.u.appearanceHelp("Buttons, highlights and selection take this colour, and the panels and built-in background a hint " +
-		"of it. Type a colour code (like #0e7c7b), pick any colour with Custom…, or take the main colour of your " +
-		"background image or video: once with Match background, or each time the background changes. " +
-		"Button text turns dark on a light colour, so it stays readable.")
+	return a.u.appearanceHelp("The accent colour is used for buttons, highlights and selections, and gives the panels and the built-in " +
+		"background a hint of colour. Pick one of the colours, type a colour code (such as #0e7c7b), choose any colour " +
+		"with Custom…, or use the main colour of your background image or video: once with Match background, or every " +
+		"time the background changes. Text on buttons turns dark on a light colour so it stays readable.")
 }
 
 // apply chooses the accent colour code: shown at once, the UI redrawn in

@@ -49,6 +49,8 @@ type UI struct {
 	background func(func()) // runs slow work off the UI thread
 	bgShown    string       // what the background shows (shownBackground), to tell when it changes
 
+	mini *miniTimer // the small always-on-top timer window, once opened (mini.go)
+
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
 
@@ -128,7 +130,9 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
+	setCorners(svc.Settings().Corners)        // before anything is built
 	u.w = a.NewWindow("No-Game")
+	mainCanvas = u.w.Canvas // keys a control doesn't take go to it (passKey)
 	uiOf.Store(u.w, u)
 	u.w.SetIcon(icon)
 	u.w.Resize(fyne.NewSize(1100/f, 760/f)) // as big on the screen at any Scale
@@ -414,6 +418,7 @@ func (u *UI) applyAppearance() {
 	}
 	restyleGlass(st.GlassBlur)
 	u.applyScale(st.UIScale)
+	u.applyCorners(st.Corners)
 	// Another background: the accent colour follows it, if it should.
 	if shown := shownBackground(st); shown != u.bgShown {
 		u.bgShown = shown
@@ -472,6 +477,9 @@ func (u *UI) typedKey(e *fyne.KeyEvent) {
 
 // Show brings the window up.
 func (u *UI) Show() {
+	if u.mini != nil && u.mini.shown { // the full window takes the mini timer's place
+		u.closeMini()
+	}
 	u.visible = true
 	u.w.Show()
 	u.w.RequestFocus()
@@ -499,7 +507,13 @@ func (u *UI) Run(startHidden bool) {
 	var seen bool
 	u.svc.LoadPref("guide.done", &seen)
 	u.guideDue = u.svc.FirstRun() && !seen
-	if !startHidden {
+	var mini bool
+	u.svc.LoadPref(miniStartPref, &mini)
+	switch {
+	case startHidden:
+	case mini && !u.guideDue: // a new user meets the full window and its guide first
+		u.openMini()
+	default:
 		u.Show()
 	}
 	u.updateTray()
@@ -681,6 +695,9 @@ func (u *UI) clock() {
 			if woke {
 				u.woke(slept)
 			}
+			if u.mini != nil {
+				u.mini.update() // shown or not: it checks
+			}
 			if u.visible {
 				for _, p := range []page{u.dash, u.stats} {
 					if tk, ok := p.(ticker); ok {
@@ -799,7 +816,8 @@ func (u *UI) buildTrayMenu() *fyne.Menu {
 		end = []*fyne.MenuItem{fyne.NewMenuItem("Restart No-Game", u.restartFresh), quit}
 	}
 	u.trayItems = []*fyne.MenuItem{
-		fyne.NewMenuItem("Open No-Game", u.Show),
+		fyne.NewMenuItem("Open No-Game", u.fromMini),
+		fyne.NewMenuItem("Mini timer", u.openMini),
 		fyne.NewMenuItemSeparator(),
 		u.trayStatus,
 		u.trayFocus,
@@ -986,18 +1004,6 @@ func (u *UI) quit() {
 		u.onQuit()
 	}
 	u.a.Quit()
-}
-
-// openTasks returns open tasks for selectors.
-func (u *UI) openTasks() []model.Task {
-	all, _ := u.svc.Tasks()
-	var out []model.Task
-	for _, t := range all {
-		if t.Status == model.TaskTodo || t.Status == model.TaskDoing {
-			out = append(out, t)
-		}
-	}
-	return out
 }
 
 // taskEntry is a text field for a task: what you type is matched to an

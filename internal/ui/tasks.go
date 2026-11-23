@@ -49,7 +49,7 @@ type tasksPage struct {
 	history  *fyne.Container
 	histView *container.Scroll
 	footer   *widget.Label
-	showDone *widget.Check // To-dos: list the completed ones too
+	showDone *kbCheck // To-dos: list the completed ones too
 
 	shown     []model.Task
 	open      int              // how many of shown are open; the completed ones follow
@@ -72,7 +72,7 @@ func newTasksPage(u *UI) *tasksPage {
 
 	p.quick = newKeyEntry(u.typedKey)
 	p.quick.OnSubmitted = func(s string) { p.addTask(s) }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), func() { p.addTask(p.quick.Text) })
 	addBtn.Importance = widget.HighImportance
 	p.hint = widget.NewLabel("")
 	p.hint.Importance = widget.LowImportance
@@ -95,7 +95,7 @@ func newTasksPage(u *UI) *tasksPage {
 	p.histView = container.NewVScroll(container.NewPadded(p.history))
 	p.footer = widget.NewLabel("")
 	p.footer.Importance = widget.LowImportance
-	p.showDone = widget.NewCheck("Show completed", func(bool) { p.refresh() })
+	p.showDone = newCheck("Show completed", func(bool) { p.refresh() })
 
 	top := container.NewVBox(p.view.obj, p.addArea)
 	bottom := container.NewBorder(nil, nil, nil, p.showDone, p.footer)
@@ -323,7 +323,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	}
 	// The row lights while the pointer is over it (see styleTaskRow).
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
+	rounded(bg, 6)
 	isHeld, lit := false, false
 	hov := p.sort.hover(t.ID, func(on bool) { lit = on; styleTaskRow(bg, isHeld, lit) })
 	check := newHoverCheck(hov)
@@ -339,7 +339,8 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if !onToday && !done {
 		check.Disable() // not one of its days
 	}
-	title := newStrikeText()
+	// The title leads the row; its details sit quieter under it.
+	title := newStrikeText().emphasis(taskTitleSize(), !done)
 	title.set(t.Title, done && !t.Daily())
 	var head fyne.CanvasObject = title
 	if t.Priority > 0 {
@@ -378,7 +379,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	// the title. A row without any is as tall, its title level with the box.
 	ink := cMuted()
 	if !done && !t.Daily() && !t.DueAt.IsZero() && dayNumber(t.DueAt) < dayNumber(now) {
-		ink = theme.Color(theme.ColorNameError) // late
+		ink = blockInk // late
 	}
 	metaTxt := canvas.NewText(strings.Join(parts, "  ·  "), ink)
 	metaTxt.TextSize = theme.CaptionTextSize() + 1
@@ -388,17 +389,18 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		text = container.New(midLayout{h: text.MinSize().Height}, head)
 	}
 
-	btn := func(icon fyne.Resource, tap func()) *hoverButton {
+	btn := func(name string, icon fyne.Resource, tap func()) *hoverButton {
 		b := newHoverButton(hov, icon, tap)
+		b.name = name + " " + t.Title
 		b.Importance = widget.LowImportance
 		return b
 	}
 	buttons := container.NewHBox()
 	if !done {
-		buttons.Add(btn(theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
+		buttons.Add(btn("Focus on", theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
 	}
-	buttons.Add(btn(theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
-	buttons.Add(btn(theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
+	buttons.Add(btn("Edit", theme.DocumentCreateIcon(), func() { p.editDialog(t) }))
+	buttons.Add(btn("Delete", theme.DeleteIcon(), func() { p.u.deleteTask(t, p.toastSpot) })) // offers Undo
 
 	grip := newRowGrip()
 	held := func(on bool) {
@@ -411,6 +413,9 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
 	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), line))
 }
+
+// taskTitleSize is a Tasks page row's title size: a step over the text.
+func taskTitleSize() float32 { return theme.TextSize() + 2 }
 
 // The room inside a Tasks page row: above and below its line, and on the
 // left of the grip.
@@ -451,7 +456,10 @@ func priorityChip(pr int) fyne.CanvasObject {
 	c := theme.Color(ink)
 	r, g, b, _ := c.RGBA()
 	bg := canvas.NewRectangle(color.NRGBA{R: uint8(r >> 8), G: uint8(g >> 8), B: uint8(b >> 8), A: 0x30})
-	bg.CornerRadius = 8
+	if pr == 3 {
+		c = blockInk // the error red is under 4.5:1 on its own tint
+	}
+	rounded(bg, 8)
 	t := canvas.NewText(priorityNames[pr], c)
 	t.TextSize = theme.CaptionTextSize()
 	t.TextStyle.Bold = true
@@ -539,7 +547,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	}
 
 	// A daily task picks its days; a to-do its priority and due date.
-	var dayChecks []*widget.Check
+	var dayChecks []*kbCheck
 	prio := widget.NewSelect([]string{"None", "Low", "Medium", "High"}, nil)
 	date := newKeyDateEntry()
 	tm := newEntry()
@@ -547,7 +555,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 		days, _ := tasks.Days(t.Recurrence)
 		row := container.NewHBox()
 		for _, wd := range weekOrderMonFirst {
-			c := widget.NewCheck(tasks.DayNames[wd], nil)
+			c := newCheck(tasks.DayNames[wd], nil)
 			c.SetChecked(days[wd])
 			dayChecks = append(dayChecks, c)
 			row.Add(c)
@@ -640,12 +648,12 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 			st := st
 			txt := newStrikeText()
 			txt.set(st.Title, st.Done)
-			c := widget.NewCheck("", func(on bool) {
+			c := newCheck("", func(on bool) {
 				txt.set(st.Title, on)
 				showErr(p.u.w, p.u.svc.SetSubtaskDone(st.ID, on))
 			})
 			c.Checked = st.Done
-			x := widget.NewButtonWithIcon("", theme.ContentClearIcon(), func() {
+			x := newIconButton("Remove step", theme.ContentClearIcon(), func() {
 				showErr(p.u.w, p.u.svc.DeleteSubtask(st.ID))
 				fill()
 			})

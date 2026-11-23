@@ -33,9 +33,11 @@ func IsVideo(name string) bool {
 // Decoder gives a video's frames in order. It isn't safe for concurrent
 // use.
 type Decoder interface {
-	// Next decodes the next frame into dst when dst has the frame's size
-	// (otherwise into a new image) and returns it with the time it is
-	// shown at, from the start. After the last frame it returns io.EOF.
+	// Next decodes the next frame and returns it with the time it is
+	// shown at, from the start. It decodes into dst when dst has the
+	// frame's size, otherwise into a new image, or gives out a frame of
+	// its own (a GIF's kept frames): a frame given out is only to be
+	// read. After the last frame it returns io.EOF.
 	Next(dst *image.RGBA) (*image.RGBA, time.Duration, error)
 	// Rewind goes back to the first frame.
 	Rewind() error

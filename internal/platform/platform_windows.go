@@ -28,6 +28,7 @@ var (
 	procGetWindowRect       = user32.NewProc("GetWindowRect")
 	procMonitorFromWindow   = user32.NewProc("MonitorFromWindow")
 	procGetMonitorInfoW     = user32.NewProc("GetMonitorInfoW")
+	procGetActiveWindow     = user32.NewProc("GetActiveWindow")
 	procIsZoomed            = user32.NewProc("IsZoomed")
 	procQueryNotifyState    = windows.NewLazySystemDLL("shell32.dll").NewProc("SHQueryUserNotificationState")
 	procGetTickCount64      = kernel32.NewProc("GetTickCount64")
@@ -38,12 +39,13 @@ var (
 )
 
 const (
-	swMinimize           = 6
-	gwOwner              = 4
-	mbIconAsterisk       = 0x40
-	monitorDefaultToNull = 0
-	qunsRunningD3DFull   = 3 // QUNS_RUNNING_D3D_FULL_SCREEN
-	qunsPresentationMode = 4 // QUNS_PRESENTATION_MODE
+	swMinimize              = 6
+	gwOwner                 = 4
+	mbIconAsterisk          = 0x40
+	monitorDefaultToNull    = 0
+	monitorDefaultToPrimary = 1
+	qunsRunningD3DFull      = 3 // QUNS_RUNNING_D3D_FULL_SCREEN
+	qunsPresentationMode    = 4 // QUNS_PRESENTATION_MODE
 )
 
 // Windows is the Win32 implementation of Controller.
@@ -381,6 +383,23 @@ func (Windows) FullScreen() bool {
 		}
 	}
 	return true
+}
+
+// ScreenRoom is the work area (the monitor less the taskbar) of the
+// monitor the calling thread's active window is on: the app's window, as
+// the UI thread calls it. With no active window, the main monitor's.
+func (Windows) ScreenRoom() (int, int, bool) {
+	hwnd, _, _ := procGetActiveWindow.Call()
+	mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToPrimary)
+	if mon == 0 {
+		return 0, 0, false
+	}
+	mi := monitorInfo{cbSize: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return 0, 0, false
+	}
+	w, h := int(mi.work.Right-mi.work.Left), int(mi.work.Bottom-mi.work.Top)
+	return w, h, w > 0 && h > 0
 }
 
 // coversMonitor reports whether hwnd covers the whole of its monitor.

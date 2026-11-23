@@ -22,6 +22,7 @@ var shortcutHelp = []keyHelp{
 	{"Ctrl+B", "Block lists (again: close them)"},
 	{"Ctrl+,", "Settings (again: close it)"},
 	{"Ctrl+Shift+F", "Focus now…: block a list for a while"},
+	{"Ctrl+M", "The mini timer: a small window with only the timer, kept on top"},
 	{"F1", "Help for the page shown"},
 	{"F11", "Full screen, on and off"},
 	{"Esc", "Close a dialog, Block lists or Settings; leave full screen"},
@@ -49,6 +50,7 @@ func (u *UI) addShortcuts() {
 		{fyne.KeyB, ctrl}:                         func() { u.navTapped(pageLists) },
 		{fyne.KeyComma, ctrl}:                     func() { u.navTapped(pageSettings) },
 		{fyne.KeyF, ctrl | fyne.KeyModifierShift}: u.focusNowDialog,
+		{fyne.KeyM, ctrl}:                         u.openMini,
 	}
 	for i, k := range pages {
 		pg := order[i]

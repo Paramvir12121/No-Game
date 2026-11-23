@@ -48,8 +48,8 @@ type soundsPanel struct {
 	u        *UI
 	obj      fyne.CanvasObject
 	tiles    []*soundTile
-	stop     *widget.Button
-	saveMix  *widget.Button  // on while sounds play
+	stop     *kbButton
+	saveMix  *kbButton       // on while sounds play
 	mixer    *fyne.Container // the sliders of the sounds playing
 	chips    *fyne.Container
 	mixChips []*mixChip
@@ -133,10 +133,10 @@ func (p *dashPage) buildSounds() fyne.CanvasObject {
 	sp.buildChips()
 
 	title := panelTitle("Sounds")
-	sp.stop = widget.NewButtonWithIcon("Stop all", theme.MediaStopIcon(), sp.stopAll)
+	sp.stop = newButtonWithIcon("Stop all", theme.MediaStopIcon(), sp.stopAll)
 	sp.stop.Importance = widget.LowImportance
 	sp.stop.Disable()
-	sp.saveMix = widget.NewButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
+	sp.saveMix = newButtonWithIcon("Save mix", theme.ContentAddIcon(), sp.askSaveMix)
 	sp.saveMix.Importance = widget.LowImportance
 	sp.saveMix.Disable()
 	sp.chips.Layout = &wrapLayout{gap: 5, changed: sp.refit}
@@ -629,6 +629,7 @@ func (soundGrid) MinSize(objs []fyne.CanvasObject) fyne.Size {
 // filled with the accent and glowing when on.
 type soundButton struct {
 	widget.BaseWidget
+	keyFocus
 	id, name string
 	on       bool
 	hovered  bool
@@ -661,6 +662,11 @@ func (b *soundButton) MouseOut() {
 }
 
 func (b *soundButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), 8)
+}
+
+func (b *soundButton) drawn() fyne.WidgetRenderer {
 	glow := canvas.NewRectangle(color.Transparent)
 	glow.StrokeWidth = 3
 	bg := canvas.NewRectangle(tileFill())
@@ -692,9 +698,9 @@ const (
 func (r *soundButtonRenderer) Layout(size fyne.Size) {
 	r.glow.Move(fyne.NewPos(-2, -2))
 	r.glow.Resize(size.AddWidthHeight(4, 4))
-	r.glow.CornerRadius = (size.Height + 4) / 2
+	r.glow.CornerRadius = roundness((size.Height + 4) / 2)
 	r.bg.Resize(size)
-	r.bg.CornerRadius = size.Height / 2
+	r.bg.CornerRadius = roundness(size.Height / 2)
 	r.img.Move(fyne.NewPos(soundPadX, (size.Height-soundIconD)/2))
 	r.img.Resize(fyne.NewSize(soundIconD, soundIconD))
 	x := float32(soundPadX + soundIconD + 6)

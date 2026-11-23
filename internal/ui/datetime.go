@@ -27,7 +27,7 @@ func newDateField(w fyne.Window, placeholder string, pick func(e *keyEntry, d ti
 		pick = func(e *keyEntry, d time.Time) { e.SetText(d.Format(stats.DayLayout)) }
 	}
 	var pop *widget.PopUp
-	e.ActionItem = widget.NewButtonWithIcon("", theme.CalendarIcon(), func() {
+	e.ActionItem = newIconButton("Pick a date", theme.CalendarIcon(), func() {
 		start := time.Now()
 		if d, err := time.ParseInLocation(stats.DayLayout, strings.TrimSpace(e.Text), time.Local); err == nil {
 			start = d
@@ -59,12 +59,12 @@ func newTimeField(w fyne.Window) *keyEntry {
 	e := newEntry()
 	e.SetPlaceHolder("HH:MM")
 	var pop *widget.PopUp
-	e.ActionItem = widget.NewButtonWithIcon("", theme.HistoryIcon(), func() {
+	e.ActionItem = newIconButton("Pick a time", theme.HistoryIcon(), func() {
 		h, m := 9, 0
 		if v, ok := schedule.ParseHHMM(strings.TrimSpace(e.Text)); ok {
 			h, m = v/60, v%60
 		}
-		var hours, mins []*widget.Button
+		var hours, mins []*kbButton
 		mark := func() {
 			for i, b := range hours {
 				b.Importance = pickImportance(i == h)
@@ -79,14 +79,14 @@ func newTimeField(w fyne.Window) *keyEntry {
 		hourGrid := container.New(layout.NewGridLayoutWithColumns(6))
 		for i := 0; i < 24; i++ {
 			i := i
-			b := widget.NewButton(fmt.Sprintf("%02d", i), func() { h = i; set(); mark() })
+			b := newButton(fmt.Sprintf("%02d", i), func() { h = i; set(); mark() })
 			hours = append(hours, b)
 			hourGrid.Add(b)
 		}
 		minGrid := container.New(layout.NewGridLayoutWithColumns(6))
 		for i := 0; i < 12; i++ {
 			i := i
-			b := widget.NewButton(fmt.Sprintf(":%02d", i*5), func() {
+			b := newButton(fmt.Sprintf(":%02d", i*5), func() {
 				m = i * 5
 				set()
 				if pop != nil {

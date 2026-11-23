@@ -29,6 +29,30 @@ jobs:
       - name: Test in another time zone
         run: TZ=Pacific/Kiritimati go test -count=1 ./...
 
+  checks:
+    name: Static checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Fyne build dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc libgl1-mesa-dev xorg-dev libwayland-dev libxkbcommon-dev libasound2-dev
+      # Bugs and unused code go vet doesn't catch, in the Linux build and
+      # the Windows one (whose platform code Linux never compiles).
+      - name: staticcheck
+        run: |
+          go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+          staticcheck ./...
+          GOOS=windows staticcheck ./internal/...
+      # Known vulnerabilities in the libraries compiled in, that the app's
+      # code actually reaches.
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          govulncheck ./...
+
   windows:
     name: Test and build (Windows)
     runs-on: windows-latest

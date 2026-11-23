@@ -219,34 +219,89 @@ func (s *Service) SetBackgroundVideo(src string) error {
 	}
 	s.bgMu.Lock()
 	defer s.bgMu.Unlock()
-	st := s.Settings()
-	old := st.BackgroundVideo
-	st.BackgroundVideo, st.BackgroundShow = dst, model.BackgroundShowVideo
-	if err := s.SaveSettings(st, ""); err != nil {
+	if err := s.showVideo(dst); err != nil {
 		os.Remove(dst)
 		os.Remove(VideoPoster(dst))
 		return err
-	}
-	if old != dst {
-		s.removeVideo(old)
 	}
 	s.log.Info("background video set", "from", src, "to", dst)
 	return nil
 }
 
-// RemoveBackgroundVideo deletes the background video; the image (or the
-// gradient) shows again.
+// showVideo makes path, one of our copies, the background video shown,
+// and the newest of the recent videos. One pushed off the end of those is
+// deleted, with its still. The caller holds bgMu.
+func (s *Service) showVideo(path string) error {
+	st := s.Settings()
+	recent := []string{path}
+	for _, p := range append([]string{st.BackgroundVideo}, st.RecentVideos...) {
+		if p != "" && !slices.Contains(recent, p) {
+			recent = append(recent, p)
+		}
+	}
+	var dropped []string
+	if len(recent) > model.MaxRecentVideos {
+		recent, dropped = recent[:model.MaxRecentVideos], recent[model.MaxRecentVideos:]
+	}
+	st.BackgroundVideo, st.RecentVideos, st.BackgroundShow = path, recent, model.BackgroundShowVideo
+	if err := s.SaveSettings(st, ""); err != nil {
+		return err
+	}
+	for _, p := range dropped {
+		s.removeVideo(p)
+	}
+	return nil
+}
+
+// ApplyRecentVideo shows a video used before again.
+func (s *Service) ApplyRecentVideo(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	if !slices.Contains(s.Settings().RecentVideos, path) {
+		return fmt.Errorf("that video isn't among the recent ones")
+	}
+	if _, err := os.Stat(path); err != nil {
+		s.forgetVideo(path)
+		return fmt.Errorf("that video is gone")
+	}
+	return s.showVideo(path)
+}
+
+// ForgetRecentVideo takes a video off the recent ones and deletes our
+// copy and its still. The one set stops being the background video: the
+// image (or the gradient) shows again.
+func (s *Service) ForgetRecentVideo(path string) error {
+	s.bgMu.Lock()
+	defer s.bgMu.Unlock()
+	return s.forgetVideo(path)
+}
+
+func (s *Service) forgetVideo(path string) error {
+	st := s.Settings()
+	i := slices.Index(st.RecentVideos, path)
+	if i < 0 {
+		return nil
+	}
+	st.RecentVideos = slices.Delete(slices.Clone(st.RecentVideos), i, i+1)
+	if st.BackgroundVideo == path {
+		st.BackgroundVideo, st.BackgroundShow = "", model.BackgroundShowImage
+	}
+	if err := s.SaveSettings(st, ""); err != nil {
+		return err
+	}
+	s.removeVideo(path)
+	return nil
+}
+
+// RemoveBackgroundVideo stops showing a background video; the image (or
+// the gradient) shows again. The video stays among the recent ones, to
+// pick again.
 func (s *Service) RemoveBackgroundVideo() error {
 	s.bgMu.Lock()
 	defer s.bgMu.Unlock()
 	st := s.Settings()
-	old := st.BackgroundVideo
 	st.BackgroundVideo, st.BackgroundShow = "", model.BackgroundShowImage
-	if err := s.SaveSettings(st, ""); err != nil {
-		return err
-	}
-	s.removeVideo(old)
-	return nil
+	return s.SaveSettings(st, "")
 }
 
 // ShowBackground chooses what the background shows: model.BackgroundShowImage,
@@ -277,6 +332,10 @@ func (s *Service) OnBattery() bool { return s.ctl.OnBattery() }
 // ReduceMotion reports whether the system asks for fewer animations.
 func (s *Service) ReduceMotion() bool { return s.ctl.ReduceMotion() }
 
+// ScreenRoom is the room on the app's screen, in pixels (see
+// platform.Controller); ok false where it isn't known.
+func (s *Service) ScreenRoom() (w, h int, ok bool) { return s.ctl.ScreenRoom() }
+
 // OtherFullScreen reports whether another app fills the screen (a game, a
 // film).
 func (s *Service) OtherFullScreen() bool { return s.ctl.FullScreen() }
@@ -290,11 +349,13 @@ func (s *Service) removeVideo(path string) {
 }
 
 // backgroundFiles are the files of the backgrounds folder that settings
-// refer to: the image, the recent ones, the video and its still.
+// refer to: the image, the recent ones, the videos and their stills.
 func backgroundFiles(st model.Settings) []string {
 	out := append([]string{st.BackgroundImage}, st.RecentBackgrounds...)
-	if st.BackgroundVideo != "" {
-		out = append(out, st.BackgroundVideo, VideoPoster(st.BackgroundVideo))
+	for _, v := range append([]string{st.BackgroundVideo}, st.RecentVideos...) {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v, VideoPoster(v))
+		}
 	}
 	return slices.DeleteFunc(out, func(p string) bool { return p == "" })
 }

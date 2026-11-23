@@ -55,9 +55,9 @@ func newSchedPage(u *UI) *schedPage {
 	p.scroll = container.NewVScroll(p.grid)
 	p.list = container.NewVBox()
 
-	prev := widget.NewButtonWithIcon("", theme.NavigateBackIcon(), func() { p.showWeek(p.start.AddDate(0, 0, -7)) })
-	next := widget.NewButtonWithIcon("", theme.NavigateNextIcon(), func() { p.showWeek(p.start.AddDate(0, 0, 7)) })
-	today := widget.NewButton("Today", func() { p.showWeek(time.Now()) })
+	prev := newIconButton("Week before", theme.NavigateBackIcon(), func() { p.showWeek(p.start.AddDate(0, 0, -7)) })
+	next := newIconButton("Week after", theme.NavigateNextIcon(), func() { p.showWeek(p.start.AddDate(0, 0, 7)) })
+	today := newButton("Today", func() { p.showWeek(time.Now()) })
 	p.weekLb = widget.NewLabelWithStyle("", fyne.TextAlignLeading, headingStyle)
 	p.sum = widget.NewLabel("")
 	p.sum.Importance = widget.LowImportance
@@ -68,7 +68,7 @@ func newSchedPage(u *UI) *schedPage {
 
 	p.body = container.NewBorder(container.NewVBox(top, p.head, widget.NewSeparator()),
 		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)
-	blocks := widget.NewButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
+	blocks := newButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
 	blocks.Importance = widget.HighImportance
 	p.root = u.newPageFrame("Calendar", "Your week: tasks done, not done and to come, time focused, and schedule blocks. Click an empty hour to schedule a block there.",
 		container.NewHBox(blocks, u.helpButton("calendar")), glass(p.body))
@@ -192,7 +192,7 @@ func (p *schedPage) dayDialog(i int) {
 		state.Importance = widget.LowImportance
 		var name fyne.CanvasObject = widget.NewLabel(t.Title)
 		if t.TaskID != 0 { // 0: deleted since
-			b := widget.NewButton(t.Title, func() {
+			b := newButton(t.Title, func() {
 				if task, err := p.u.svc.Task(t.TaskID); err == nil {
 					d.Hide()
 					p.u.tasks.editDialog(task)
@@ -211,7 +211,7 @@ func (p *schedPage) dayDialog(i int) {
 
 // blocksDialog lists the schedule blocks, with a button for a new one.
 func (p *schedPage) blocksDialog() {
-	add := widget.NewButtonWithIcon("New block", theme.ContentAddIcon(), func() {
+	add := newButtonWithIcon("New block", theme.ContentAddIcon(), func() {
 		p.editDialog(p.newBlock(0b0111110, 9*60, 17*60, time.Now()))
 	})
 	add.Importance = widget.HighImportance
@@ -262,18 +262,18 @@ func (p *schedPage) refreshList(scheds []model.Schedule, now time.Time) {
 		meta := widget.NewLabel(strings.Join(bits, "  ·  "))
 		meta.Importance = widget.LowImportance
 		meta.Wrapping = fyne.TextWrapWord
-		edit := widget.NewButtonWithIcon("", theme.DocumentCreateIcon(), func() { p.editDialog(sc) })
-		skip := widget.NewButton("Skip today", func() {
+		edit := newIconButton("Edit "+sc.Title, theme.DocumentCreateIcon(), func() { p.editDialog(sc) })
+		skip := newButton("Skip today", func() {
 			withUnlock(p.u.w, p.u.svc, "Skip "+sc.Title+" today", func(pw string) error { return p.u.svc.SkipScheduleToday(sc.ID, pw) })
 		})
-		del := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+		del := newIconButton("Delete "+sc.Title, theme.DeleteIcon(), func() {
 			showConfirm("Delete schedule block", fmt.Sprintf("Delete “%s”?", sc.Title), func(ok bool) {
 				if ok {
 					withUnlock(p.u.w, p.u.svc, "Delete the block "+sc.Title, func(pw string) error { return p.u.svc.DeleteSchedule(sc.ID, pw) })
 				}
 			}, p.u.w)
 		})
-		for _, b := range []*widget.Button{edit, del} {
+		for _, b := range []*namedButton{edit, del} {
 			b.Importance = widget.LowImportance
 		}
 		p.list.Add(container.NewBorder(nil, nil, swatch(sc.Color), container.NewHBox(skip, edit, del), container.NewVBox(title, meta)))
@@ -335,12 +335,12 @@ func (p *schedPage) editDialog(sc model.Schedule) {
 	lists.load(svc.BlockLists(), sc.BlockListID)
 	action := widget.NewSelect(actionOptions(), nil)
 	action.SetSelected(actionLabels[sc.Action])
-	auto := widget.NewCheck("Start a focus session when it begins", nil)
+	auto := newCheck("Start a focus session when it begins", nil)
 	auto.SetChecked(sc.AutoStartFocus)
-	strict := widget.NewCheck("Strict: can't be paused, skipped, weakened or quit while on or about to start; always closes programs", nil)
+	strict := newCheck("Strict: can't be paused, skipped, weakened or quit while on or about to start; always closes programs", nil)
 	strict.SetChecked(sc.Strict)
 	strictCloses(strict, action)
-	enabled := widget.NewCheck("Enabled", nil)
+	enabled := newCheck("Enabled", nil)
 	enabled.SetChecked(sc.Enabled)
 	from := newDateField(p.u.w, "YYYY-MM-DD (optional)", nil)
 	from.SetText(sc.ValidFrom)

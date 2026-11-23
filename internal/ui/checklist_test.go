@@ -20,11 +20,31 @@ import (
 )
 
 // findAll returns the objects of type T under o, in tree order.
+// asButton is o as a button: a button, or the button an icon-only
+// (named) one is; nil if it is neither.
+func asButton(o fyne.CanvasObject) *widget.Button {
+	switch b := o.(type) {
+	case *widget.Button:
+		return b
+	case *kbButton:
+		return &b.Button
+	case *namedButton:
+		return &b.Button
+	}
+	return nil
+}
+
+// anyPlace puts the Undo bar at the top left: for tests of what Undo
+// does, not of where its bar goes.
+func anyPlace(fyne.Size) fyne.Position { return fyne.Position{} }
+
 func findAll[T any](o fyne.CanvasObject) []T {
 	var out []T
 	var walk func(fyne.CanvasObject)
 	walk = func(o fyne.CanvasObject) {
 		if v, ok := o.(T); ok {
+			out = append(out, v)
+		} else if v, ok := any(unwrapped(o)).(T); ok && unwrapped(o) != nil {
 			out = append(out, v)
 		}
 		if c, ok := o.(*fyne.Container); ok {
@@ -177,7 +197,7 @@ func TestChecklistUndo(t *testing.T) {
 	// (from the Tasks page) hides at once without asking; Undo brings it
 	// back.
 	alpha := d.items[0].Task
-	u.deleteTask(alpha, d.toastSpot)
+	u.deleteTask(alpha, anyPlace)
 	if strings.Contains(titles(d), "Alpha") {
 		t.Fatal("deleted task should disappear at once")
 	}
@@ -189,14 +209,14 @@ func TestChecklistUndo(t *testing.T) {
 		t.Fatalf("Undo should bring it back: %s", titles(d))
 	}
 	// Without Undo the delete happens when the bar goes away.
-	u.deleteTask(alpha, d.toastSpot)
+	u.deleteTask(alpha, anyPlace)
 	expire()
 	if _, err := u.svc.Task(alpha.ID); err == nil {
 		t.Fatal("the task should be deleted once Undo is no longer offered")
 	}
 	// A pending delete is made final on quit.
 	bravo := d.items[0].Task
-	u.deleteTask(bravo, d.toastSpot)
+	u.deleteTask(bravo, anyPlace)
 	u.toast.flush()
 	if _, err := u.svc.Task(bravo.ID); err == nil {
 		t.Fatal("quitting makes a pending delete final")
@@ -442,9 +462,9 @@ func TestUndoStacksActions(t *testing.T) {
 	var expire func()
 	u.toast.after = func(_ time.Duration, f func()) { expire = f }
 	a, b, c := d.items[0].Task, d.items[1].Task, d.items[2].Task
-	u.deleteTask(a, d.toastSpot)
-	u.deleteTask(b, d.toastSpot)
-	u.deleteTask(c, d.toastSpot)
+	u.deleteTask(a, anyPlace)
+	u.deleteTask(b, anyPlace)
+	u.deleteTask(c, anyPlace)
 	if got := u.toast.msg.Text; got != "Deleted 3 tasks" {
 		t.Fatalf("message %q", got)
 	}
@@ -456,8 +476,8 @@ func TestUndoStacksActions(t *testing.T) {
 		t.Fatalf("Undo should revert all three: %s", titles(d))
 	}
 	// Two deletes become final together.
-	u.deleteTask(b, d.toastSpot)
-	u.deleteTask(c, d.toastSpot)
+	u.deleteTask(b, anyPlace)
+	u.deleteTask(c, anyPlace)
 	if u.toast.msg.Text != "Deleted 2 tasks" {
 		t.Fatalf("message %q", u.toast.msg.Text)
 	}
@@ -470,47 +490,13 @@ func TestUndoStacksActions(t *testing.T) {
 	}
 }
 
-func TestUndoBarAvoidsPanels(t *testing.T) {
-	u, d := newChecklistUI(t)
+// On the Tasks page the Undo bar sits inside the task panel.
+func TestUndoBarInTheTaskPanel(t *testing.T) {
+	u, _ := newChecklistUI(t)
 	u.toast.after = func(time.Duration, func()) {}
 	abs := func(o fyne.CanvasObject) fyne.Position {
 		return fyne.CurrentApp().Driver().AbsolutePositionForObject(o)
 	}
-	check := func(when string) {
-		t.Helper()
-		bar := u.toast.bar
-		br := rect{bar.Position().X, bar.Position().Y, bar.Size().Width, bar.Size().Height}
-		tasks := d.board.item("tasks")
-		for _, it := range d.board.items {
-			if !it.obj.Visible() {
-				continue
-			}
-			p := abs(it.obj)
-			r := rect{p.X, p.Y, it.obj.Size().Width, it.obj.Size().Height}
-			hit := br.x < r.x+r.w && r.x < br.x+br.w && br.y < r.y+r.h && r.y < br.y+br.h
-			inside := br.x >= r.x && br.x+br.w <= r.x+r.w && br.y >= r.y && br.y+br.h <= r.y+r.h
-			if hit && !(it == tasks && inside) {
-				t.Errorf("%s: Undo bar %+v covers the %s panel %+v", when, br, it.key, r)
-			}
-		}
-	}
-	u.deleteTask(d.items[0].Task, d.toastSpot)
-	check("default layout")
-	u.toast.doUndo()
-
-	// With every panel shown there may be no free space: it then stays
-	// inside the task panel.
-	for _, dp := range d.panels {
-		if !dp.obj.Visible() {
-			test.Tap(dp.btn)
-		}
-	}
-	u.w.Resize(fyne.NewSize(900, 700))
-	u.deleteTask(d.items[0].Task, d.toastSpot)
-	check("crowded window")
-	u.toast.doUndo()
-
-	// The Tasks page shows it inside its own panel.
 	u.showPage(pageTasks)
 	u.deleteTask(u.tasks.shown[0], u.tasks.toastSpot)
 	bar, panel := u.toast.bar, u.tasks.panel
@@ -691,7 +677,7 @@ func TestPendingDeleteHiddenEverywhere(t *testing.T) {
 	if len(where()) != 3 {
 		t.Fatalf("setup: %v", where())
 	}
-	u.deleteTask(exam, d.toastSpot)
+	u.deleteTask(exam, anyPlace)
 	if got := where(); len(got) != 0 {
 		t.Fatalf("a task being deleted still shows in %v", got)
 	}
@@ -715,7 +701,7 @@ func TestChangingPageDropsFocusAndUndo(t *testing.T) {
 	}
 	p0 := clock.obj.Position()
 	alpha := d.items[0].Task
-	u.deleteTask(alpha, d.toastSpot)
+	u.deleteTask(alpha, anyPlace)
 	u.showPage(pageTasks)
 	if f := c.Focused(); f != nil {
 		f.TypedKey(&fyne.KeyEvent{Name: fyne.KeyUp})

@@ -57,11 +57,11 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	heading.TextSize = dialogTitleSize
 	heading.TextStyle = headingStyle
 
-	no := widget.NewButtonWithIcon(dismiss, theme.CancelIcon(), func() { m.answer(false) })
+	no := newButtonWithIcon(dismiss, theme.CancelIcon(), func() { m.answer(false) })
 	buttons := container.NewHBox(layout.NewSpacer(), no)
 	m.buttons = buttons
 	if confirm != "" {
-		yes := widget.NewButtonWithIcon(confirm, theme.ConfirmIcon(), func() { m.answer(true) })
+		yes := newButtonWithIcon(confirm, theme.ConfirmIcon(), func() { m.answer(true) })
 		yes.Importance = widget.HighImportance
 		buttons.Add(yes)
 	} else {
@@ -91,12 +91,12 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	body := container.NewBorder(top, bottom, nil, nil, container.New(&cappedLayout{room: room}, scroll))
 
 	blur := canvas.NewBlur(16)
-	blur.CornerRadius = glassRadius
+	roundedBlur(blur, glassRadius)
 	if !blurOn {
 		blur.Hide()
 	}
 	bg := canvas.NewRectangle(dialogFill())
-	bg.CornerRadius = glassRadius
+	rounded(bg, glassRadius)
 	bg.StrokeColor = panelStroke()
 	bg.StrokeWidth = 1
 	panel := container.NewStack(blur, bg, minW,
@@ -369,13 +369,12 @@ func showForm(title, confirm, dismiss string, items []*widget.FormItem, callback
 // Save them (going on once they are saved), Discard them, or Cancel and
 // stay. save calls its argument only when saving worked.
 func askUnsaved(message string, save func(then func()), discard func(), then func(), w fyne.Window) {
-	var m *modal
-	m = newModal("Unsaved changes", "Save", "Cancel", dialogText(message), func(ok bool) {
+	m := newModal("Unsaved changes", "Save", "Cancel", dialogText(message), func(ok bool) {
 		if ok {
 			save(then)
 		}
 	}, w)
-	drop := widget.NewButtonWithIcon("Discard", theme.DeleteIcon(), func() {
+	drop := newButtonWithIcon("Discard", theme.DeleteIcon(), func() {
 		m.Hide()
 		discard()
 		then()

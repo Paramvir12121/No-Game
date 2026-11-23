@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -32,19 +33,20 @@ type flowParts struct {
 	steppers    []*stepper
 	focusCtl    *fyne.Container // PAUSE · BREAK · LONG BREAK · STOP
 	breakCtl    *fyne.Container // PAUSE · FOCUS · STOP
-	pause       *widget.Button
-	brk         *widget.Button
+	pause       *kbButton
+	brk         *kbButton
 	long        *waitButton // fills up toward the long break
-	breakPause  *widget.Button
-	barKey      string // what the bar shows, to redraw it only when that changes
-	// The arrows' changes are asked about once they rest for flowQuiet.
-	quietGen int
-	after    func(time.Duration, func()) // a timer; tests replace it
+	breakPause  *kbButton
+	barKey      string     // what the bar shows, to redraw it only when that changes
+	batch       *stepBatch // the Flow arrows' changes, asked about together
+	// A timer for the arrows' rest (stepBatch), Pomodoro's too; tests
+	// replace it.
+	after func(time.Duration, func())
 }
 
-// flowQuiet is how long the Flow arrows rest before the changes made with
-// them are asked about.
-const flowQuiet = 2 * time.Second
+// stepQuiet is how long a timer's arrows rest before the changes made
+// with them are asked about.
+const stepQuiet = 2 * time.Second
 
 // buildFlow makes the Flow side and the tabs. Called by buildPomodoro.
 func (p *dashPage) buildFlow() {
@@ -67,27 +69,30 @@ func (p *dashPage) buildFlow() {
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.FlowLongBreakMin }, func(s *model.Settings, v int) { s.FlowLongBreakMin = v }),
 		p.newStepper("Long break after", "min focus", 10, 10, 600, func(s model.Settings) int { return s.FlowLongAfterMin }, func(s *model.Settings, v int) { s.FlowLongAfterMin = v }),
 		p.newStepper("1 min break per", "min focus", model.FlowEarnStepSec, model.FlowEarnMinSec, model.FlowEarnMaxSec, func(s model.Settings) int { return s.FlowEarnEverySec }, func(s *model.Settings, v int) { s.FlowEarnEverySec = v }),
-		p.newStepper("Breaks after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
+		p.newStepper("Break available after", "min", 5, 0, 120, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }),
 	}
 	f.steppers[2].format = halfMin // in seconds, shown in minutes
+	f.batch = &stepBatch{p: p, title: "Change the Flow timer", steppers: f.steppers}
 	cols := make([]fyne.CanvasObject, len(f.steppers))
 	for i, s := range f.steppers {
-		s.flow = true
+		s.batch = f.batch
 		cols[i] = s.obj
 	}
-	f.idle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
+	// Each column as wide as its label needs, the room left shared out:
+	// equal columns would all be as wide as "Break available after".
+	f.idle = container.New(vstack{}, container.New(fitColumns{gap: theme.Padding()}, cols...))
 	f.idle.Hide()
 
 	svc := p.u.svc
-	f.pause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	f.brk = widget.NewButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
+	f.pause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	f.brk = newButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
 	f.long = newWaitButton(p.u.tips, "LONG", iconStar, func() { svc.FocusTakeBreak(true) })
-	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	f.focusCtl = container.NewGridWithColumns(4, f.pause, f.brk, f.long, stop)
 	f.focusCtl.Hide()
-	f.breakPause = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	back := widget.NewButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
-	stop2 := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	f.breakPause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	back := newButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
+	stop2 := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
 	f.breakCtl = container.NewGridWithColumns(3, f.breakPause, back, stop2)
 	f.breakCtl.Hide()
 }
@@ -133,11 +138,9 @@ func (p *dashPage) tickFlow(fs focus.State, st model.Settings, flow bool, now, a
 			pause = f.breakPause
 		}
 		if fs.Paused {
-			pause.SetText("RESUME")
-			pause.SetIcon(theme.MediaPlayIcon())
+			pause.show("RESUME", theme.MediaPlayIcon())
 		} else {
-			pause.SetText("PAUSE")
-			pause.SetIcon(theme.MediaPauseIcon())
+			pause.show("PAUSE", theme.MediaPauseIcon())
 		}
 	}
 
@@ -182,7 +185,7 @@ func flowBar(fs focus.State, v focus.FlowView, st model.Settings, now, at time.T
 		case v.LongIn == 0:
 			text, tip = "Long break ready", longTip
 		default:
-			text = fmt.Sprintf("Focus earns 1 min of break per %s min", halfMin(st.FlowEarnEverySec))
+			text = fmt.Sprintf("Focus earns 1 min of break per %s min of focus", halfMin(st.FlowEarnEverySec))
 			tip = longTip
 		}
 	}
@@ -211,11 +214,9 @@ func flowDraw(fill float64, text, tip string) drawFunc {
 	return func(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 		w, h := size.Width, size.Height
 		var objs []fyne.CanvasObject
+		// On the panel itself, no box or outline: only the focus adding up
+		// toward the long break fills in, in amber.
 		if fill >= 0 {
-			bg := canvas.NewRectangle(tileFill())
-			bg.CornerRadius = 8
-			bg.StrokeColor, bg.StrokeWidth = withAlpha(cFocus(), 0xc0), 2 // focus adding up toward the long break
-			objs = append(objs, place(bg, 0, 0, w, h))
 			if f := progressFill(float32(fill), w, h, cFocus()); f != nil {
 				objs = append(objs, f)
 			}
@@ -234,7 +235,7 @@ func flowDraw(fill float64, text, tip string) drawFunc {
 }
 
 // enable enables or disables a button, only touching it on a change.
-func enable(b *widget.Button, on bool) {
+func enable(b *kbButton, on bool) {
 	if on && b.Disabled() {
 		b.Enable()
 	} else if !on && !b.Disabled() {
@@ -269,6 +270,7 @@ func mins(d time.Duration) string {
 // tabs): as tall as its text, so the panel stays compact.
 type segTabs struct {
 	widget.BaseWidget
+	keyFocus
 	options   []string
 	Selected  string
 	OnChanged func(string)
@@ -313,6 +315,12 @@ func (t *segTabs) Cursor() desktop.Cursor {
 }
 
 func (t *segTabs) CreateRenderer() fyne.WidgetRenderer {
+	t.focusable(t, func() string { return "Timer: " + t.Selected }, nil)
+	t.keys = t.arrowKeys
+	return focusRinged(&t.keyFocus, t.drawn(), 10)
+}
+
+func (t *segTabs) drawn() fyne.WidgetRenderer {
 	r := &segRenderer{t: t, bg: canvas.NewRectangle(color.Transparent), pill: canvas.NewRectangle(accent())}
 	for _, o := range t.options {
 		txt := canvas.NewText(o, cInk())
@@ -343,7 +351,7 @@ func (r *segRenderer) MinSize() fyne.Size {
 
 func (r *segRenderer) Layout(size fyne.Size) {
 	r.bg.Resize(size)
-	r.bg.CornerRadius = size.Height / 2
+	r.bg.CornerRadius = roundness(size.Height / 2)
 	w := size.Width / float32(len(r.texts))
 	for i, t := range r.texts {
 		t.Move(fyne.NewPos(w*float32(i), (size.Height-t.MinSize().Height)/2))
@@ -353,7 +361,7 @@ func (r *segRenderer) Layout(size fyne.Size) {
 			r.pill.Resize(fyne.NewSize(w, size.Height))
 		}
 	}
-	r.pill.CornerRadius = size.Height / 2
+	r.pill.CornerRadius = roundness(size.Height / 2)
 }
 
 func (r *segRenderer) Refresh() {
@@ -384,26 +392,36 @@ func (r *segRenderer) Objects() []fyne.CanvasObject {
 
 func (r *segRenderer) Destroy() {}
 
-// flowEdited notes a change made with the Flow arrows: once they have
-// rested for flowQuiet, all the changes made are asked about together.
-func (p *dashPage) flowEdited() {
-	f := &p.flow
-	f.quietGen++
-	gen := f.quietGen
-	f.after(flowQuiet, func() {
-		if gen == f.quietGen {
-			p.askFlowChanges()
+// stepBatch gathers the changes made with one timer's arrows (Pomodoro's
+// or Flow's): each click only chooses a value, shown in the accent; once
+// the arrows have rested for stepQuiet, all the changes are asked about
+// together, so several can be made with one confirmation.
+type stepBatch struct {
+	p        *dashPage
+	title    string // the question's: "Change the Pomodoro timer"
+	steppers []*stepper
+	gen      int // counts edits: only the last one's rest asks
+}
+
+// edited notes a change made with the arrows.
+func (b *stepBatch) edited() {
+	b.gen++
+	gen := b.gen
+	b.p.flow.after(stepQuiet, func() {
+		if gen == b.gen {
+			b.ask()
 		}
 	})
 }
 
-// askFlowChanges makes the values chosen with the Flow arrows, together:
-// at once, or, loosening the timer (longer breaks, shorter sessions…),
-// once the timer's unlock is given. Not given, they are all put back.
-func (p *dashPage) askFlowChanges() {
-	st := p.u.svc.Settings()
+// ask makes the values chosen, together: at once, or, loosening the timer
+// (longer breaks, shorter sessions…), once the timer's unlock is given.
+// Not given, they are all put back.
+func (b *stepBatch) ask() {
+	u := b.p.u
+	st := u.svc.Settings()
 	var lines []string
-	for _, s := range p.flow.steppers {
+	for _, s := range b.steppers {
 		if s.pending != nil {
 			lines = append(lines, fmt.Sprintf("%s: %s → %s %s", s.label, s.text(s.get(st)), s.text(*s.pending), s.unit))
 		}
@@ -411,18 +429,64 @@ func (p *dashPage) askFlowChanges() {
 	if len(lines) == 0 {
 		return
 	}
-	withUnlockWhat(p.u.w, p.u.svc, "Change the Flow timer", strings.Join(lines, "\n"), func(tok string) error {
-		st := p.u.svc.Settings() // as it is now
-		for _, s := range p.flow.steppers {
+	withUnlockWhat(u.w, u.svc, b.title, strings.Join(lines, "\n"), func(tok string) error {
+		st := u.svc.Settings() // as it is now
+		for _, s := range b.steppers {
 			if s.pending != nil {
 				s.set(&st, *s.pending)
 			}
 		}
-		return p.u.svc.SaveSettings(st, tok)
+		return u.svc.SaveSettings(st, tok)
 	}, func() {
-		for _, s := range p.flow.steppers {
+		for _, s := range b.steppers {
 			s.pending = nil
 		}
-		p.refresh()
+		b.p.refresh()
 	})
+}
+
+// arrowKeys moves the choice left or right, as a click on that side would.
+func (t *segTabs) arrowKeys(e *fyne.KeyEvent) bool {
+	d := map[fyne.KeyName]int{fyne.KeyLeft: -1, fyne.KeyRight: 1}[e.Name]
+	if d == 0 || t.disabled || len(t.options) == 0 {
+		return d != 0
+	}
+	i := slices.Index(t.options, t.Selected) + d
+	if i >= 0 && i < len(t.options) {
+		t.SetSelected(t.options[i])
+	}
+	return true
+}
+
+// fitColumns lays its objects out in a row, each at least as wide as it
+// needs and the room left over shared out equally, all as tall as the
+// tallest.
+type fitColumns struct{ gap float32 }
+
+func (l fitColumns) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	if len(objs) == 0 {
+		return
+	}
+	need := l.MinSize(objs).Width
+	extra := max(size.Width-need, 0) / float32(len(objs))
+	x := float32(0)
+	for _, o := range objs {
+		w := o.MinSize().Width + extra
+		o.Move(fyne.NewPos(x, 0))
+		o.Resize(fyne.NewSize(w, size.Height))
+		x += w + l.gap
+	}
+}
+
+func (l fitColumns) MinSize(objs []fyne.CanvasObject) fyne.Size {
+	var w, h float32
+	for _, o := range objs {
+		m := o.MinSize()
+		w += m.Width
+		h = max(h, m.Height)
+	}
+	if n := len(objs); n > 1 {
+		w += l.gap * float32(n-1)
+	}
+	return fyne.NewSize(w, h)
 }

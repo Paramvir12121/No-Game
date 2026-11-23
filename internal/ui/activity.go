@@ -41,7 +41,7 @@ func subHeading(s string) fyne.CanvasObject {
 // buildAppTracking is the App tracking card's content.
 func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	u := p.u
-	delAll := widget.NewButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
+	delAll := newButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
 		showConfirm("Delete app history", "Remove the recorded time of every app?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllAppHistory())
@@ -49,7 +49,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 			}
 		}, u.w)
 	})
-	idleHelp := p.help("No time is recorded after this long without keyboard, mouse or game controller input, for apps or websites. A full-screen game or video always counts.")
+	idleHelp := p.help("If there's no keyboard, mouse or game controller input for this long, No-Game stops recording time for apps and websites until you're back. A full-screen game or video always counts as in use.")
 	p.idleErr = widget.NewLabel("")
 	p.idleErr.Importance = widget.DangerImportance
 	p.idleErr.Hide()
@@ -57,7 +57,7 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	return container.NewVBox(
 		activityForm(fi("", p.track), fi("Idle after", container.NewVBox(shortField(p.idle, "minutes (1–60)"), p.idleErr)), fi("", idleHelp)),
 		subHeading(fmt.Sprintf("Most-used apps (top %d)", topUsage)),
-		caption("The category is used in Stats. The bin deletes an app's recorded time."),
+		caption("Give each app a category: Stats uses it to show your productive and distracting time. The bin deletes that app's recorded time."),
 		p.apps,
 		container.NewHBox(delAll),
 	)
@@ -66,11 +66,11 @@ func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 // buildWebTracking is the Website tracking card's content.
 func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	u := p.u
-	p.sites = widget.NewCheck("Track websites in browsers (the site only, like youtube.com, never full links)", func(on bool) {
+	p.sites = newCheck("Track websites in browsers (the site only, like youtube.com, never full links)", func(on bool) {
 		p.syncSiteChecks()
 	})
-	p.skipPriv = widget.NewCheck("Skip private and incognito windows", func(bool) { p.syncSiteChecks() })
-	p.countPriv = widget.NewCheck("Still count private windows as browser time (without the site)", nil)
+	p.skipPriv = newCheck("Skip private and incognito windows", func(bool) { p.syncSiteChecks() })
+	p.countPriv = newCheck("Still count private windows as browser time (without the site)", nil)
 
 	p.neverBox = container.NewVBox()
 	p.neverEntry = newEntry()
@@ -92,16 +92,16 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 		p.renderNever()
 	}
 	p.neverEntry.OnSubmitted = func(string) { addNever() }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), addNever)
 
-	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox by reading the browser's address bar, " +
-		"the way screen readers do. A site's time is part of its browser's time. When a window can't be read, or looks private, " +
-		"no site is recorded.")
-	check := widget.NewButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
+	siteHelp := p.help("Works with Chrome, Edge, Brave, Opera, Vivaldi and Firefox: No-Game reads the address bar the " +
+		"same way screen readers do. A site's time is counted within its browser's time. If a window can't be read, or " +
+		"looks private, no site is recorded for it. Check a browser window… shows what No-Game can read.")
+	check := newButtonWithIcon("Check a browser window…", theme.SearchIcon(), p.checkBrowser)
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
 	}
-	delAll := widget.NewButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
+	delAll := newButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
 		showConfirm("Delete website history", "Remove the recorded time of every website?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllSiteHistory())
@@ -116,8 +116,9 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 			fi("Never record", container.NewVBox(container.NewBorder(nil, nil, nil, addBtn, p.neverEntry), p.neverBox)),
 			fi("", siteHelp), fi("", container.NewHBox(check))),
 		subHeading(fmt.Sprintf("Most-visited websites (top %d)", topUsage)),
-		caption("The category is used in Stats; on a categorised site the browser's time counts as the site's. "+
-			"A site without its own category has its parent site's (m.youtube.com has youtube.com's). The bin deletes a website's recorded time, its subdomains included."),
+		caption("Give each website a category for Stats; time in the browser on that site then counts in the site's "+
+			"category. A site without its own category uses its parent site's (m.youtube.com uses youtube.com's). "+
+			"The bin deletes a website's recorded time, including its subdomains."),
 		p.siteRows,
 		container.NewHBox(delAll),
 	)
@@ -143,7 +144,7 @@ func (p *settingsPage) renderNever() {
 	p.neverBox.RemoveAll()
 	for i, s := range p.never {
 		i := i
-		rm := widget.NewButtonWithIcon("", theme.ContentRemoveIcon(), func() {
+		rm := newIconButton("Remove", theme.ContentRemoveIcon(), func() {
 			p.never = append(p.never[:i:i], p.never[i+1:]...)
 			p.renderNever()
 		})
@@ -190,7 +191,7 @@ func (p *settingsPage) watchTracking() {
 	if p.after == nil {
 		p.after = func(d time.Duration, f func()) { settingsLater(d, f) }
 	}
-	check := func(c *widget.Check, set func(*model.Settings, bool)) {
+	check := func(c *kbCheck, set func(*model.Settings, bool)) {
 		prev := c.OnChanged
 		c.OnChanged = func(on bool) {
 			if prev != nil {
@@ -251,8 +252,8 @@ func (p *settingsPage) renderUsage() {
 		}
 	}
 	siteCats, _ := u.svc.SiteCategories()
-	del := func(name string, f func(string) error) *widget.Button {
-		b := widget.NewButtonWithIcon("", theme.DeleteIcon(), func() {
+	del := func(name string, f func(string) error) *namedButton {
+		b := newIconButton("Delete", theme.DeleteIcon(), func() {
 			showConfirm("Delete history", fmt.Sprintf("Remove all recorded time of %s?", name), func(ok bool) {
 				if ok {
 					showErr(u.w, f(name))

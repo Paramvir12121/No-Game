@@ -176,6 +176,9 @@ func (p *videoPlayer) run(dec video.Decoder, gen, fps int, stop, done chan struc
 	var last, lastShown time.Duration = 0, -time.Hour
 	gap := time.Second / time.Duration(fps)
 	least := videoPlay{fps: fps}.frameGap()
+	wake := time.NewTimer(time.Hour) // one timer for every frame's wait
+	wake.Stop()
+	defer wake.Stop()
 	for {
 		select {
 		case <-stop:
@@ -208,12 +211,11 @@ func (p *videoPlayer) run(dec video.Decoder, gen, fps int, stop, done chan struc
 		}
 		due := start.Add(at)
 		if wait := time.Until(due); wait > 0 {
-			t := time.NewTimer(wait)
+			wake.Reset(wait)
 			select {
 			case <-stop:
-				t.Stop()
 				return
-			case <-t.C:
+			case <-wake.C:
 			}
 		} else if -wait > time.Second {
 			// Far behind (the computer slept, or can't keep up): go on
@@ -272,6 +274,7 @@ func newVideoCtl(u *UI) *videoCtl {
 	c := &videoCtl{u: u}
 	c.btn = newNavButton(theme.MediaPauseIcon(), "", c.toggle)
 	c.btn.d = 36
+	c.btn.tip = "Play the background video"
 	c.btn.Hide()
 	return c
 }
@@ -352,8 +355,10 @@ func (c *videoCtl) update() {
 		p.pause()
 	}
 	icon := theme.MediaPauseIcon()
+	c.btn.tip = "Pause the background video" // its name, for screen readers
 	if !p.isPlaying() {
 		icon = theme.MediaPlayIcon()
+		c.btn.tip = "Play the background video"
 	}
 	if c.btn.icon != icon {
 		c.btn.icon = icon

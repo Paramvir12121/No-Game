@@ -202,12 +202,12 @@ func TestMoreColumn(t *testing.T) {
 		}
 		names = append(names, b.label)
 	}
-	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
+	if got := strings.Join(names, ", "); got != "Lock, Full screen, Mini timer, Reset, Help" {
 		t.Fatalf("More's column: %s", got)
 	}
 	standsOnMore("open")
 	cp, cs := abs(glass()), glass().Size()
-	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[3]).Y+d.moreBtns[3].Size().Height > cp.Y+cs.Height {
+	if abs(d.moreBtns[0]).Y < cp.Y || abs(d.moreBtns[len(d.moreBtns)-1]).Y+d.moreBtns[len(d.moreBtns)-1].Size().Height > cp.Y+cs.Height {
 		t.Fatal("the buttons are on the column's panel")
 	}
 
@@ -279,7 +279,11 @@ func TestMoreColumn(t *testing.T) {
 
 	// Help opens over the column; the column closing leaves it there.
 	open()
-	test.Tap(d.moreBtns[3])
+	for _, b := range d.moreBtns {
+		if b.label == "Help" {
+			test.Tap(b)
+		}
+	}
 	help := dialogShown(u)
 	if help == nil || help == d.moreLayer || !d.moreOpen {
 		t.Fatal("Help opens Home's help over the column")
@@ -368,7 +372,7 @@ func TestQuickAddPickersAndTags(t *testing.T) {
 	if !p.pick.tags.Visible() || len(p.pick.tags.Objects) != 1 {
 		t.Fatal("#fr: #french offered")
 	}
-	test.Tap(p.pick.tags.Objects[0].(*widget.Button))
+	test.Tap(p.pick.tags.Objects[0].(*kbButton))
 	if p.quick.Text != "Read #french " {
 		t.Fatalf("completed: %q", p.quick.Text)
 	}
@@ -437,7 +441,7 @@ func TestShortcuts(t *testing.T) {
 		t.Fatal("Space again pauses it")
 	}
 	u.typedKey(&fyne.KeyEvent{Name: fyne.KeyF1})
-	if top := u.w.Canvas().Overlays().Top(); top == nil || !strings.Contains(labelsText(top), "Home is made of panels") {
+	if top := u.w.Canvas().Overlays().Top(); top == nil || !strings.Contains(labelsText(top), "Home is your dashboard") {
 		t.Fatal("F1: the page's help")
 	}
 	closeDialogs(u)
@@ -445,28 +449,6 @@ func TestShortcuts(t *testing.T) {
 	key(fyne.Key2, ctrl)
 	if u.current != pageDash {
 		t.Fatal("a dialog holds the shortcuts")
-	}
-}
-
-// Help text shows its first sentence; More… opens the rest there, Less
-// folds it again.
-func TestShortHelp(t *testing.T) {
-	test.NewTempApp(t)
-	laid := 0
-	h := newShortHelp("First thing. Then more about it. And more.", func() { laid++ })
-	if h.label.Text != "First thing." || h.more == nil {
-		t.Fatalf("folded: %q", h.label.Text)
-	}
-	test.Tap(h.more)
-	if h.label.Text != "First thing. Then more about it. And more." || h.more.Text != "Less" || laid != 1 {
-		t.Fatalf("opened: %q", h.label.Text)
-	}
-	test.Tap(h.more)
-	if h.label.Text != "First thing." || h.more.Text != "More…" {
-		t.Fatal("folded again")
-	}
-	if one := newShortHelp("Only one sentence.", nil); one.more != nil {
-		t.Fatal("nothing more to open")
 	}
 }
 
@@ -480,7 +462,7 @@ func TestHelpInTheApp(t *testing.T) {
 	u.showPage(pageTasks)
 	u.showHelp(pageHelp[u.current])
 	top := u.w.Canvas().Overlays().Top()
-	if top == nil || !strings.Contains(labelsText(top), "Two kinds of task") {
+	if top == nil || !strings.Contains(labelsText(top), "two kinds of task") {
 		t.Fatal("Tasks' help")
 	}
 	test.Tap(dialogButton(t, u, "All instructions"))
@@ -509,7 +491,7 @@ func TestHelpInTheApp(t *testing.T) {
 		t.Fatal("the blocking restriction's What's this?")
 	}
 	test.Tap(link)
-	if top := u.w.Canvas().Overlays().Top(); !strings.Contains(labelsText(top), "Two restrictions set how hard loosening is") {
+	if top := u.w.Canvas().Overlays().Top(); !strings.Contains(labelsText(top), "Restrictions decide how hard it is to give up") {
 		t.Fatal("What's this? opens its topic")
 	}
 }
@@ -575,5 +557,25 @@ func TestGettingStartedGuide(t *testing.T) {
 	u.svc.LoadPref("guide.done", &seen)
 	if !u.svc.Focus().Running() || !seen || u.w.Canvas().Overlays().Top() != nil {
 		t.Fatalf("started %v, seen %v", u.svc.Focus().Running(), seen)
+	}
+}
+
+// A topic's section names (a short line, no stop, points under it) are
+// bold; the lines and points around them aren't.
+func TestHelpSectionsBold(t *testing.T) {
+	test.NewTempApp(t)
+	var bold []string
+	for _, s := range helpSegments(helpFor("home").text) {
+		if ts, ok := s.(*widget.TextSegment); ok && ts.Style.TextStyle.Bold {
+			bold = append(bold, ts.Text)
+		}
+	}
+	if strings.Join(bold, "|") != "Arranging Home|What the colours mean|The panels" {
+		t.Fatalf("bold: %q", bold)
+	}
+	for _, s := range helpSegments(helpFor("start").text) {
+		if ts := s.(*widget.TextSegment); ts.Style.TextStyle.Bold {
+			t.Fatalf("%q isn't a section: it ends with a colon", ts.Text)
+		}
 	}
 }

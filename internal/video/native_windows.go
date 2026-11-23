@@ -248,11 +248,13 @@ func mfStart() error {
 	mfOnce.Do(func() {
 		for _, p := range []*windows.LazyProc{procMFStartup, procMFCreateAttributes, procMFCreateMediaType, procMFCreateSourceReaderFromURL} {
 			if p.Find() != nil {
+				//lint:ignore ST1005 a sentence shown to the user; "Windows" is a name
 				mfErr = errors.New("Windows Media Foundation isn't installed (on Windows N editions, add the Media Feature Pack)")
 				return
 			}
 		}
 		if hr, _, _ := procMFStartup.Call(mfVersion, mfStartupLite); int32(hr) < 0 {
+			//lint:ignore ST1005 a sentence shown to the user; "Windows" is a name
 			mfErr = fmt.Errorf("Windows Media Foundation didn't start (error 0x%08X)", uint32(hr))
 		}
 	})

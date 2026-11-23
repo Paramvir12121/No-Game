@@ -93,6 +93,9 @@ func labelsText(o fyne.CanvasObject) string {
 	for _, l := range deepFind[*widget.Label](o) {
 		parts = append(parts, l.Text)
 	}
+	for _, r := range deepFind[*widget.RichText](o) {
+		parts = append(parts, r.String())
+	}
 	return strings.Join(parts, " | ")
 }
 
@@ -270,5 +273,64 @@ func TestSettingsSaveKeepsAChangeMadeMeanwhile(t *testing.T) {
 	}
 	if p.unsaved() {
 		t.Fatal("saved: not dirty")
+	}
+}
+
+// The Pomodoro arrows work as Flow's: each click only chooses a value;
+// once they rest, one question covers every change made (here the
+// timer's unlock, as a longer break loosens it), and Cancel puts the
+// numbers back.
+func TestPomodoroArrowsAskOnceTheyRest(t *testing.T) {
+	u, c := newFlowUI(t)
+	st := u.svc.Settings()
+	st.TimerMode = model.TimerPomodoro
+	st.TimerLevel, st.TimerWaitSec = model.LevelWait, 5
+	if err := u.svc.SaveSettings(st, ""); err != nil {
+		t.Fatal(err)
+	}
+	var ticks []func()
+	confirmTick = func(f func()) { ticks = append(ticks, f) }
+	var rests []func()
+	u.dash.flow.after = func(_ time.Duration, f func()) { rests = append(rests, f) }
+	focus, short := u.dash.steppers[0], u.dash.steppers[1]
+	was := u.svc.Settings()
+	test.Tap(focus.down) // 25 → 20 min
+	test.Tap(focus.down) // → 15
+	test.Tap(short.up)   // 5 → 6 min
+	if u.w.Canvas().Overlays().Top() != nil || u.svc.Settings().FocusMin != was.FocusMin {
+		t.Fatal("asked, or made, while the arrows are used")
+	}
+	if focus.value.Text != fmt.Sprint(was.FocusMin-10) || short.value.Text != fmt.Sprint(was.ShortBreakMin+1) {
+		t.Fatalf("shown: %q %q", focus.value.Text, short.value.Text)
+	}
+	for _, r := range rests[:len(rests)-1] {
+		r()
+	}
+	if u.w.Canvas().Overlays().Top() != nil {
+		t.Fatal("asked before the arrows rested")
+	}
+	rests[len(rests)-1]()
+	top := u.w.Canvas().Overlays().Top()
+	want := []string{fmt.Sprintf("Focus: %d → %d min", was.FocusMin, was.FocusMin-10),
+		fmt.Sprintf("Short break: %d → %d min", was.ShortBreakMin, was.ShortBreakMin+1)}
+	if top == nil || !strings.Contains(labelsText(top), want[0]) || !strings.Contains(labelsText(top), want[1]) {
+		t.Fatalf("one question for both: %q", labelsText(top))
+	}
+	c.run(u, 5*time.Second)
+	for len(ticks) > 0 {
+		f := ticks[len(ticks)-1]
+		ticks = ticks[:len(ticks)-1]
+		f()
+	}
+	test.Tap(dialogButton(t, u, "Confirm"))
+	if got := u.svc.Settings(); got.FocusMin != was.FocusMin-10 || got.ShortBreakMin != was.ShortBreakMin+1 {
+		t.Fatalf("made: %d %d", got.FocusMin, got.ShortBreakMin)
+	}
+	// Cancel: the number goes back.
+	test.Tap(short.up)
+	rests[len(rests)-1]()
+	test.Tap(dialogButton(t, u, "Cancel"))
+	if short.pending != nil || short.value.Text != fmt.Sprint(was.ShortBreakMin+1) {
+		t.Fatalf("after Cancel: %q", short.value.Text)
 	}
 }

@@ -9,11 +9,13 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
 
 	"nogame/assets"
@@ -559,5 +561,65 @@ func TestVideoQuality(t *testing.T) {
 	u.applyAppearance() // nothing changed: not opened again
 	if _, n := last(); n != 3 {
 		t.Fatalf("opened again for nothing: %d", n)
+	}
+}
+
+// The videos used before show by their stills, to pick again (the one
+// showing ringed) or delete, after asking; up to 8.
+func TestRecentVideosSettings(t *testing.T) {
+	u, _ := newVideoUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1100, 760))
+	u.showPage(pageSettings)
+	u.settings.tabs.SelectIndex(tabAppearance)
+	b := u.settings.bgs
+	b.refresh()
+	if len(b.videos.Objects) != 1 || deepFind[*tapArea](b.videos.Objects[0]) != nil {
+		t.Fatal("with no video, a line saying where they show")
+	}
+	for i := 0; i < model.MaxRecentVideos+1; i++ {
+		if err := u.svc.SetBackgroundVideo(testClip(t, 2+i%2)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b.refresh()
+	st := u.svc.Settings()
+	if len(b.videos.Objects) != model.MaxRecentVideos || len(st.RecentVideos) != model.MaxRecentVideos {
+		t.Fatalf("%d thumbnails", len(b.videos.Objects))
+	}
+	ringed := func(i int) bool {
+		for _, r := range deepFind[*canvas.Rectangle](b.videos.Objects[i]) {
+			if r.StrokeWidth > 0 && r.Visible() {
+				return true
+			}
+		}
+		return false
+	}
+	if !ringed(0) || ringed(1) {
+		t.Fatal("the video showing is ringed")
+	}
+	older := st.RecentVideos[3]
+	test.Tap(deepFind[*tapArea](b.videos.Objects[3])[0])
+	if v, ok := u.svc.VideoShown(); !ok || v != older {
+		t.Fatal("not picked")
+	}
+	b.refresh()
+	if !ringed(0) {
+		t.Fatal("the one picked comes first")
+	}
+	// The removed video stays to pick again.
+	u.svc.RemoveBackgroundVideo()
+	b.refresh()
+	if len(b.videos.Objects) != model.MaxRecentVideos || ringed(0) {
+		t.Fatal("removing it from the background keeps it")
+	}
+	test.Tap(deepFind[*musicButton](b.videos.Objects[0])[0])
+	test.Tap(dialogButton(t, u, "Yes"))
+	b.refresh()
+	if slices.Contains(u.svc.Settings().RecentVideos, older) || len(b.videos.Objects) != model.MaxRecentVideos-1 {
+		t.Fatal("not deleted")
+	}
+	if _, err := os.Stat(older); !os.IsNotExist(err) {
+		t.Fatal("file kept")
 	}
 }

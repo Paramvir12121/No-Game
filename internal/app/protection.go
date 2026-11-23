@@ -771,7 +771,8 @@ func (s *Service) dropPending(k model.PendingKind, target int64, key string) {
 	changed := false
 	for _, p := range s.PendingChanges() {
 		if same(p) {
-			s.st.DeletePending(p.ID)
+			_, err := s.st.DeletePending(p.ID)
+			s.logged("dropping a change made again", err)
 			changed = true
 		}
 	}

@@ -1,0 +1,279 @@
+diff --git a/internal/driver/accessibility.go b/internal/driver/accessibility.go
+new file mode 100644
+index 0000000..5c10eb5
+--- /dev/null
++++ b/internal/driver/accessibility.go
+@@ -0,0 +1,59 @@
++package driver
++
++import (
++	"fyne.io/fyne/v2"
++)
++
++// AccessibleNode is one element a screen reader is told about: an object
++// that implements fyne.Accessible with a role other than container, and
++// where it shows, in canvas coordinates.
++type AccessibleNode struct {
++	Object   fyne.CanvasObject
++	Label    string
++	Role     fyne.AccessibleRole
++	Position fyne.Position
++	Size     fyne.Size
++}
++
++// AccessibleNodes lists the accessible elements under root, in drawing
++// order, for a platform's accessibility bridge. It walks the tree the painter draws: into containers and into
++// widgets' renderers (so the content of a Scroll, AppTabs, Split, a
++// custom widget… is reached), visible objects only. An element scrolled
++// out of its Scroll's view is left out, and one partly in view is
++// trimmed to the part that shows. Inside an element, nothing more is
++// listed: its own label speaks for what it draws.
++func AccessibleNodes(root fyne.CanvasObject) []AccessibleNode {
++	var out []AccessibleNode
++	var leaf fyne.CanvasObject // the element being walked inside, if any
++	WalkVisibleObjectTree(root,
++		func(obj fyne.CanvasObject, pos, clipPos fyne.Position, clipSize fyne.Size) bool {
++			if leaf != nil {
++				return false
++			}
++			a, ok := obj.(fyne.Accessible)
++			if !ok {
++				return false
++			}
++			role := a.AccessibilityRole()
++			if role == fyne.AccessibleRoleContainer {
++				return false
++			}
++			size := obj.Size()
++			x0, y0 := max(pos.X, clipPos.X), max(pos.Y, clipPos.Y)
++			x1 := min(pos.X+size.Width, clipPos.X+clipSize.Width)
++			y1 := min(pos.Y+size.Height, clipPos.Y+clipSize.Height)
++			leaf = obj
++			if x1 <= x0 || y1 <= y0 { // scrolled out of view
++				return false
++			}
++			out = append(out, AccessibleNode{Object: obj, Label: a.AccessibilityLabel(), Role: role,
++				Position: fyne.NewPos(x0, y0), Size: fyne.NewSize(x1-x0, y1-y0)})
++			return false
++		},
++		func(obj fyne.CanvasObject, _ fyne.Position, _ fyne.CanvasObject) {
++			if obj == leaf {
++				leaf = nil
++			}
++		})
++	return out
++}
+diff --git a/internal/driver/accessibility_test.go b/internal/driver/accessibility_test.go
+new file mode 100644
+index 0000000..62ad758
+--- /dev/null
++++ b/internal/driver/accessibility_test.go
+@@ -0,0 +1,125 @@
++package driver_test
++
++import (
++	"testing"
++
++	"github.com/stretchr/testify/assert"
++
++	"fyne.io/fyne/v2"
++	"fyne.io/fyne/v2/container"
++	"fyne.io/fyne/v2/internal/driver"
++	"fyne.io/fyne/v2/test"
++	"fyne.io/fyne/v2/widget"
++)
++
++// labels lists the labels of the accessible elements under root.
++func labels(root fyne.CanvasObject) []string {
++	var out []string
++	for _, n := range driver.AccessibleNodes(root) {
++		out = append(out, n.Label)
++	}
++	return out
++}
++
++// wrapper is a custom widget that draws a button in its renderer, as a
++// panel or a card of an app's own does.
++type wrapper struct {
++	widget.BaseWidget
++	inner *widget.Button
++}
++
++func newWrapper(label string) *wrapper {
++	w := &wrapper{inner: widget.NewButton(label, nil)}
++	w.ExtendBaseWidget(w)
++	return w
++}
++
++func (w *wrapper) CreateRenderer() fyne.WidgetRenderer {
++	return widget.NewSimpleRenderer(container.NewPadded(w.inner))
++}
++
++// namedWrapper is accessible itself: what it draws isn't listed again.
++type namedWrapper struct{ wrapper }
++
++func newNamedWrapper() *namedWrapper {
++	w := &namedWrapper{wrapper{inner: widget.NewButton("inside", nil)}}
++	w.ExtendBaseWidget(w)
++	return w
++}
++
++func (w *namedWrapper) AccessibilityLabel() string             { return "named" }
++func (w *namedWrapper) AccessibilityRole() fyne.AccessibleRole { return fyne.AccessibleRoleButton }
++
++func TestAccessibleNodes_ContainersAsBefore(t *testing.T) {
++	test.NewTempApp(t)
++	hidden := widget.NewButton("Hidden", nil)
++	hidden.Hide()
++	root := container.NewVBox(widget.NewButton("One", nil), container.NewHBox(widget.NewLabel("Two")), hidden)
++	root.Resize(fyne.NewSize(200, 200))
++
++	assert.Equal(t, []string{"One", "Two"}, labels(root))
++}
++
++func TestAccessibleNodes_IntoWidgets(t *testing.T) {
++	test.NewTempApp(t)
++	root := container.NewVBox(newWrapper("In a custom widget"), widget.NewCard("Card", "", widget.NewLabel("In a card")))
++	root.Resize(fyne.NewSize(300, 300))
++
++	got := labels(root)
++	assert.Contains(t, got, "In a custom widget")
++	assert.Contains(t, got, "In a card")
++}
++
++func TestAccessibleNodes_NotInsideAnElement(t *testing.T) {
++	test.NewTempApp(t)
++	root := container.NewVBox(newNamedWrapper())
++	root.Resize(fyne.NewSize(200, 100))
++
++	assert.Equal(t, []string{"named"}, labels(root))
++}
++
++func TestAccessibleNodes_Scroll(t *testing.T) {
++	test.NewTempApp(t)
++	var items []fyne.CanvasObject
++	for _, l := range []string{"A", "B", "C", "D", "E", "F", "G", "H"} {
++		items = append(items, widget.NewButton(l, nil))
++	}
++	list := container.NewVBox(items...)
++	scroll := container.NewVScroll(list)
++	root := container.NewStack(scroll)
++	root.Resize(fyne.NewSize(200, 3*items[0].MinSize().Height))
++
++	got := labels(root)
++	assert.Contains(t, got, "A")
++	assert.NotContains(t, got, "H", "below the view")
++
++	scroll.ScrollToBottom()
++	got = labels(root)
++	assert.Contains(t, got, "H")
++	assert.NotContains(t, got, "A", "above the view")
++
++	// One partly in view is trimmed to what shows.
++	for _, n := range driver.AccessibleNodes(root) {
++		assert.GreaterOrEqual(t, n.Position.Y, scroll.Position().Y)
++		assert.LessOrEqual(t, n.Position.Y+n.Size.Height, scroll.Position().Y+scroll.Size().Height+0.5)
++	}
++}
++
++func TestAccessibleNodes_TabsShowOne(t *testing.T) {
++	test.NewTempApp(t)
++	tabs := container.NewAppTabs(
++		container.NewTabItem("First", widget.NewButton("On the first", nil)),
++		container.NewTabItem("Second", widget.NewButton("On the second", nil)),
++	)
++	root := container.NewStack(tabs)
++	root.Resize(fyne.NewSize(400, 300))
++
++	got := labels(root)
++	assert.Contains(t, got, "On the first")
++	assert.NotContains(t, got, "On the second")
++
++	tabs.SelectIndex(1)
++	got = labels(root)
++	assert.Contains(t, got, "On the second")
++	assert.NotContains(t, got, "On the first")
++}
+diff --git a/internal/driver/glfw/accessibility_windows.go b/internal/driver/glfw/accessibility_windows.go
+index 83e7ff4..f038903 100644
+--- a/internal/driver/glfw/accessibility_windows.go
++++ b/internal/driver/glfw/accessibility_windows.go
+@@ -14,6 +14,7 @@ import (
+ 	"unsafe"
+ 
+ 	"fyne.io/fyne/v2"
++	"fyne.io/fyne/v2/internal/driver"
+ 	"fyne.io/fyne/v2/internal/scale"
+ )
+ 
+@@ -27,52 +28,35 @@ func (w *window) updateAccessibility() {
+ 	C.WinAccessibilityClearElements()
+ 
+ 	if w.canvas.Content() != nil {
+-		w.collectAccessibleElements(w.canvas.Content(), fyne.NewPos(0, 0))
++		w.addAccessibleElements(w.canvas.Content())
+ 	}
+ 
+ 	if w.canvas.menu != nil {
+-		w.collectAccessibleElements(w.canvas.menu, fyne.NewPos(0, 0))
++		w.addAccessibleElements(w.canvas.menu)
+ 	}
+ 
+ 	for _, overlay := range w.canvas.Overlays().List() {
+-		w.collectAccessibleElements(overlay, fyne.NewPos(0, 0))
++		w.addAccessibleElements(overlay)
+ 	}
+ 
+ 	C.WinAccessibilityUpdate()
+ }
+ 
+-func (w *window) collectAccessibleElements(obj fyne.CanvasObject, pos fyne.Position) {
+-	if obj == nil || !obj.Visible() {
+-		return
+-	}
+-
+-	objPos := pos.Add(obj.Position())
+-
+-	accessible, isAccessible := obj.(fyne.Accessible)
+-	if isAccessible {
+-		role := accessible.AccessibilityRole()
+-		// Use flat model: skip containers, only add leaf elements
+-		if role != fyne.AccessibleRoleContainer {
+-			label := accessible.AccessibilityLabel()
+-
+-			pixelX := scale.ToScreenCoordinate(w.canvas, objPos.X)
+-			pixelY := scale.ToScreenCoordinate(w.canvas, objPos.Y)
+-			pixelW := scale.ToScreenCoordinate(w.canvas, obj.Size().Width)
+-			pixelH := scale.ToScreenCoordinate(w.canvas, obj.Size().Height)
+-
+-			cLabel := C.CString(label)
+-			C.WinAccessibilityAddElement(cLabel, roleToCWin(role),
+-				C.double(pixelX), C.double(pixelY),
+-				C.double(pixelW), C.double(pixelH))
+-			C.free(unsafe.Pointer(cLabel))
+-		}
+-	}
+-
+-	// Recurse into container children
+-	if cont, ok := obj.(*fyne.Container); ok {
+-		for _, child := range cont.Objects {
+-			w.collectAccessibleElements(child, objPos)
+-		}
++// addAccessibleElements tells Windows of the accessible elements under
++// root (see driver.AccessibleNodes: containers and widgets alike are
++// walked, as the painter walks them).
++func (w *window) addAccessibleElements(root fyne.CanvasObject) {
++	for _, n := range driver.AccessibleNodes(root) {
++		pixelX := scale.ToScreenCoordinate(w.canvas, n.Position.X)
++		pixelY := scale.ToScreenCoordinate(w.canvas, n.Position.Y)
++		pixelW := scale.ToScreenCoordinate(w.canvas, n.Size.Width)
++		pixelH := scale.ToScreenCoordinate(w.canvas, n.Size.Height)
++
++		cLabel := C.CString(n.Label)
++		C.WinAccessibilityAddElement(cLabel, roleToCWin(n.Role),
++			C.double(pixelX), C.double(pixelY),
++			C.double(pixelW), C.double(pixelH))
++		C.free(unsafe.Pointer(cLabel))
+ 	}
+ }
+ 

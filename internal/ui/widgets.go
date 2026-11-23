@@ -11,7 +11,6 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
-	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -64,19 +63,32 @@ func shortField(field fyne.CanvasObject, unit string) fyne.CanvasObject {
 // low-importance labels, which are too faint on the card background.
 // A caption of two parts ("a · b") takes two lines, so neither is cut short.
 type statTile struct {
+	ink   func() color.Color // what the value means, in colour (nil: plain ink)
 	label *canvas.Text
 	value *canvas.Text
-	sub   *fitLabel // the caption's first part
-	sub2  *fitLabel // its second, if any
-	keep  bool      // the second line's room is kept when empty
+	sub   *fitLabel       // the caption's first part
+	sub2  *fitLabel       // its second, if any
+	keep  bool            // the second line's room is kept when empty
+	body  *fyne.Container // label, value and caption, without the card
 	obj   fyne.CanvasObject
+}
+
+// statTileSize and statHeroSize are a tile's number, and the page's one
+// big number, as a multiple of the text size.
+const statTileSize, statHeroSize = 1.6, 3.4
+
+// hero makes the tile's number the page's peak.
+func (t *statTile) hero() *statTile {
+	t.value.TextSize = theme.TextSize() * statHeroSize
+	t.label.TextStyle.Bold = true
+	return t
 }
 
 func newStatTile(label string) *statTile {
 	l := canvas.NewText(label, cMuted())
 	l.TextSize = theme.TextSize()
 	v := canvas.NewText("–", theme.Color(theme.ColorNameForeground))
-	v.TextSize = theme.TextSize() * 1.9
+	v.TextSize = theme.TextSize() * statTileSize
 	v.TextStyle = headingStyle
 	caption := func() *fitLabel {
 		c := canvas.NewText("", cMuted())
@@ -85,7 +97,14 @@ func newStatTile(label string) *statTile {
 	}
 	t := &statTile{label: l, value: v, sub: caption(), sub2: caption()}
 	t.sub2.obj.Hide()
-	t.obj = card("", container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj, t.sub2.obj))
+	t.body = container.NewVBox(newFitLabel(false, l).obj, v, t.sub.obj, t.sub2.obj)
+	t.obj = card("", t.body)
+	return t
+}
+
+// colored shows the value in the colour of what it means.
+func (t *statTile) colored(ink func() color.Color) *statTile {
+	t.ink = ink
 	return t
 }
 
@@ -100,6 +119,9 @@ func (t *statTile) twoLines() *statTile {
 func (t *statTile) set(value, sub string) {
 	t.value.Text = value
 	t.value.Color = theme.Color(theme.ColorNameForeground)
+	if t.ink != nil && strings.ContainsAny(value, "123456789") { // a nought stays plain
+		t.value.Color = t.ink()
+	}
 	t.value.Refresh()
 	first, second, _ := strings.Cut(sub, " · ")
 	t.sub.SetText(first)
@@ -114,7 +136,7 @@ func (t *statTile) set(value, sub string) {
 // swatch is a small colored square for list colors.
 func swatch(hexColor string) fyne.CanvasObject {
 	r := canvas.NewRectangle(parseHex(hexColor))
-	r.CornerRadius = 3
+	rounded(r, 3)
 	r.SetMinSize(fyne.NewSize(12, 12))
 	return container.NewCenter(r)
 }
@@ -206,8 +228,6 @@ func plural(n int, one string) string {
 	}
 	return fmt.Sprintf("%d %ss", n, one)
 }
-
-func spacer() fyne.CanvasObject { return layout.NewSpacer() }
 
 func intEntry(v int) *keyEntry {
 	e := newEntry()
@@ -362,7 +382,7 @@ func passWindowKey(o fyne.CanvasObject, k *fyne.KeyEvent) bool {
 // strictCloses shows, while strict is ticked, that a strict block always
 // closes a program it blocks (minimizing and notifying are too easy to get
 // round): the action is set to close it and can't be changed.
-func strictCloses(strict *widget.Check, action *widget.Select) {
+func strictCloses(strict *kbCheck, action *widget.Select) {
 	chosen := action.Selected
 	apply := func(on bool) {
 		if on {

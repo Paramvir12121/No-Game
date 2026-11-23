@@ -174,7 +174,7 @@ type restriction struct {
 	waitRow *fyne.Container
 	wait    *widget.Slider // an index into waitSteps
 	waitLbl *widget.Label
-	askPw   *widget.Check
+	askPw   *kbCheck
 	pwRow   *fyne.Container
 	pw      *noPasteEntry
 	pwFor   string          // the level a password is being set for (Password only, Strict, or Wait's tick)
@@ -223,7 +223,7 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 		sec := waitSteps[int(v)]
 		r.save("Change the countdown", func(st *model.Settings) { kind.setWaitSec(st, sec) })
 	}
-	r.askPw = widget.NewCheck("Also ask for the password", func(on bool) {
+	r.askPw = newCheck("Also ask for the password", func(on bool) {
 		if r.loading {
 			return
 		}
@@ -237,9 +237,9 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 	r.pw = newNoPastePassword()
 	r.pw.SetPlaceHolder("A password to unlock with")
 	r.pw.OnSubmitted = func(string) { r.setPassword() }
-	use := widget.NewButtonWithIcon("Use it", theme.ConfirmIcon(), r.setPassword)
+	use := newButtonWithIcon("Use it", theme.ConfirmIcon(), r.setPassword)
 	use.Importance = widget.HighImportance
-	notNow := widget.NewButton("Not now", func() {
+	notNow := newButton("Not now", func() {
 		r.pwFor = ""
 		r.pw.SetText("")
 		r.refresh()
@@ -252,12 +252,13 @@ func newRestriction(p *settingsPage, kind restrictionKind) *restriction {
 	r.waitRow = container.NewBorder(nil, nil, widget.NewLabel("Countdown"), container.NewHBox(right...), r.wait)
 
 	heading := widget.NewLabelWithStyle(kind.title, fyne.TextAlignLeading, headingStyle)
+	heading.SizeName = theme.SizeNameSubHeadingText // as every Settings card's title
 	names := container.New(stopNames{}, r.names[0], r.names[1], r.names[2])
 	r.rows = container.NewVBox(
 		container.NewBorder(nil, nil, nil, r.tag, container.NewHBox(heading, p.u.whatsThis("restrictions"))),
 		r.slider, names, r.say, r.waitRow, r.pwRow)
 	if kind.timer {
-		help := widget.NewLabel("A focus session that blocks apps asks whichever of this and the blocking restriction asks more.")
+		help := widget.NewLabel("If a focus session is also blocking apps, stopping it asks for whichever is stricter: this restriction or the Blocking restriction.")
 		help.Wrapping = fyne.TextWrapWord
 		help.Importance = widget.LowImportance
 		r.rows.Add(help)
@@ -663,7 +664,8 @@ func (s *levelSlider) CreateRenderer() fyne.WidgetRenderer {
 		ring:   canvas.NewCircle(color.Transparent),
 		handle: canvas.NewCircle(color.Transparent),
 		lock:   canvas.NewImageFromResource(theme.NewColoredResource(iconLock, theme.ColorNameForegroundOnPrimary))}
-	r.track.CornerRadius, r.fill.CornerRadius = 3, 3
+	rounded(r.track, 3)
+	rounded(r.fill, 3)
 	r.lock.FillMode = canvas.ImageFillContain
 	for range levelStops {
 		r.dots = append(r.dots, canvas.NewCircle(color.Transparent))

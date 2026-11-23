@@ -43,7 +43,7 @@ type chart struct {
 func newChart(min fyne.Size, draw drawFunc) *chart {
 	c := &chart{min: min, draw: draw}
 	c.tipBg = canvas.NewRectangle(theme.Color(theme.ColorNameOverlayBackground))
-	c.tipBg.CornerRadius = 4
+	rounded(c.tipBg, 4)
 	c.tipBg.StrokeWidth = 1
 	c.tipTxt = canvas.NewText("", theme.Color(theme.ColorNameForeground))
 	c.tipTxt.TextSize = theme.CaptionTextSize() + 1
@@ -178,7 +178,7 @@ func bar(x, y, w, h float32, c color.Color) []fyne.CanvasObject {
 		return nil
 	}
 	r := canvas.NewRectangle(c)
-	rad := float32(4)
+	rad := roundness(4)
 	if rad > w/2 {
 		rad = w / 2
 	}
@@ -394,7 +394,7 @@ func (h heatSpec) draw(size fyne.Size) ([]fyne.CanvasObject, []hit) {
 				f = v / max
 			}
 			rect := canvas.NewRectangle(seq(f))
-			rect.CornerRadius = 2
+			rounded(rect, 2)
 			x, y := left+float32(c)*cw, top+float32(r)*ch
 			objs = append(objs, place(rect, x+1, y+1, cw-2, ch-2)) // 2px surface gap
 			hits = append(hits, hit{pos: fyne.NewPos(x, y), size: fyne.NewSize(cw, ch), tip: h.tip(r, c)})
@@ -452,7 +452,7 @@ func hbarDraw(items []hbarItem, c color.Color) drawFunc {
 			}
 			if w > 0 {
 				r := canvas.NewRectangle(c)
-				r.CornerRadius = 3
+				rounded(r, 3)
 				objs = append(objs, place(r, labelW+6, y+4, w, row-8))
 			}
 			objs = append(objs, place(text(it.text, cMuted(), ts, fyne.TextAlignTrailing), size.Width-valueW, y+(row-ts)/2-2, valueW, ts))
@@ -488,7 +488,7 @@ func legend(names []string, colors []color.Color) fyne.CanvasObject {
 	var items []fyne.CanvasObject
 	for i, n := range names {
 		sw := canvas.NewRectangle(colors[i])
-		sw.CornerRadius = 2
+		rounded(sw, 2)
 		sw.SetMinSize(fyne.NewSize(10, 10))
 		items = append(items, container4(sw), widget.NewLabel(n))
 	}

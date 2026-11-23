@@ -44,7 +44,7 @@ func panelTitle(text string) fyne.CanvasObject {
 
 func (p *dashPage) buildChecklist() fyne.CanvasObject {
 	title := panelTitle("Tasks")
-	manage := widget.NewButtonWithIcon("", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
+	manage := newIconButton("Open the Tasks page", theme.MenuIcon(), func() { p.u.showPage(pageTasks) })
 	manage.Importance = widget.LowImportance
 	head := container.NewBorder(nil, nil, nil, manage, title)
 
@@ -190,7 +190,7 @@ func (p *dashPage) leftLabel(it app.ChecklistItem, now time.Time) string {
 // row's background picks the task up for reordering.
 func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne.CanvasObject {
 	svc, t := p.u.svc, it.Task
-	chk := widget.NewCheck("", nil)
+	chk := newCheck("", nil)
 	chk.SetChecked(it.Done)
 	chk.OnChanged = func(on bool) {
 		if on {
@@ -206,12 +206,12 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	if left != "" {
 		l := canvas.NewText(left, cMuted())
 		if strings.HasSuffix(left, "late") {
-			l.Color = theme.Color(theme.ColorNameError)
+			l.Color = blockInk // late: the error red is under 4.5:1 over a bright background
 		}
 		l.TextSize = theme.CaptionTextSize() + 1
 		right.Add(container.NewCenter(l))
 	}
-	cur := widget.NewButtonWithIcon("", iconTarget, func() {
+	cur := newIconButton("Focus on this task", iconTarget, func() {
 		if current {
 			svc.FocusSetTask(0)
 		} else {
@@ -230,7 +230,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	grip := newRowGrip()
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, chk), right, txt)
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
+	rounded(bg, 6)
 	styleRow(bg, current, false)
 	held := func(on bool) {
 		styleRow(bg, current, on)
@@ -289,24 +289,3 @@ func (p *dashPage) dropRange(id int64) (first, last int) {
 
 // canReorder: the Home list can always be put in your own order.
 func (p *dashPage) canReorder() bool { return true }
-
-// toastSpot puts the Undo bar in empty space next to the task panel, so it
-// covers no panel; if there is no room it sits inside the task panel's
-// bottom edge rather than over another panel.
-func (p *dashPage) toastSpot(bar fyne.Size) fyne.Position {
-	b := p.board
-	tasks := b.item("tasks")
-	origin := fyne.CurrentApp().Driver().AbsolutePositionForObject(b.obj)
-	tr := tasks.rect()
-	var others []rect
-	for _, it := range b.items {
-		if it.obj.Visible() {
-			others = append(others, it.rect())
-		}
-	}
-	want := rect{tr.x + (tr.w-bar.Width)/2, tr.y + tr.h + boardGap, bar.Width, bar.Height}
-	if r, ok := b.freeSpot(want, others); ok {
-		return origin.AddXY(r.x, r.y)
-	}
-	return origin.AddXY(tr.x+(tr.w-bar.Width)/2, tr.y+tr.h-bar.Height-10)
-}

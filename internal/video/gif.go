@@ -18,7 +18,8 @@ import (
 // gifDecoder plays an animated GIF: each frame is drawn onto the picture
 // so far, as the GIF's disposal methods say, then scaled to the frame
 // size asked for. The frames given out in the first round are kept (if
-// they fit in gifMaxKept), so the later rounds only copy them.
+// they fit in gifMaxKept), and the later rounds give them out again as
+// they are: nothing is drawn, scaled or copied.
 type gifDecoder struct {
 	g      *gif.GIF
 	canvas *image.RGBA // the picture at full size
@@ -168,10 +169,8 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if d.i >= len(d.g.Image) {
 		return dst, 0, io.EOF
 	}
-	if d.keptAll { // a later round: a copy of the frame kept
-		out := frame(dst, d.w, d.h)
-		copy(out.Pix, d.kept[d.i].Pix)
-		at := d.keptTime[d.i]
+	if d.keptAll { // a later round: the frame kept, as it is
+		out, at := d.kept[d.i], d.keptTime[d.i]
 		d.i++
 		return out, at, nil
 	}
@@ -189,7 +188,13 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 		}
 		copy(d.prev.Pix, d.canvas.Pix)
 	}
-	draw.Draw(d.canvas, src.Bounds(), src, src.Bounds().Min, draw.Over)
+	drawPaletted(d.canvas, src)
+	// While keeping the first round, each frame is made in its own image,
+	// which is kept: dst isn't written to (it may be a frame kept).
+	keeping := d.keep && len(d.kept) == d.i
+	if keeping {
+		dst = nil
+	}
 	out := frame(dst, d.w, d.h)
 	if d.w == d.canvas.Rect.Dx() && d.h == d.canvas.Rect.Dy() {
 		copy(out.Pix, d.canvas.Pix)
@@ -200,10 +205,8 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	if d.i < len(d.g.Delay) {
 		d.at += gifDelay(d.g.Delay[d.i])
 	}
-	if d.keep && len(d.kept) == d.i {
-		k := image.NewRGBA(out.Rect)
-		copy(k.Pix, out.Pix)
-		d.kept, d.keptTime = append(d.kept, k), append(d.keptTime, at)
+	if keeping {
+		d.kept, d.keptTime = append(d.kept, out), append(d.keptTime, at)
 	}
 	// Ready for the next frame.
 	switch disposal {
@@ -214,6 +217,39 @@ func (d *gifDecoder) Next(dst *image.RGBA) (*image.RGBA, time.Duration, error) {
 	}
 	d.i++
 	return out, at, nil
+}
+
+// drawPaletted draws a GIF frame over the picture so far: its opaque
+// pixels replace what is there, its transparent ones leave it. Colours
+// are looked up once a frame rather than once a pixel, which is what
+// image/draw does for a paletted picture. A palette with colours partly
+// see-through (GIFs have none) is drawn by image/draw.
+func drawPaletted(dst *image.RGBA, src *image.Paletted) {
+	var lut [256][4]byte
+	var opaque [256]bool
+	for i, c := range src.Palette {
+		r, g, b, a := c.RGBA()
+		switch a {
+		case 0:
+		case 0xffff:
+			lut[i], opaque[i] = [4]byte{byte(r >> 8), byte(g >> 8), byte(b >> 8), 0xff}, true
+		default:
+			draw.Draw(dst, src.Bounds(), src, src.Bounds().Min, draw.Over)
+			return
+		}
+	}
+	r := src.Bounds().Intersect(dst.Bounds())
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		si := src.PixOffset(r.Min.X, y)
+		row := src.Pix[si : si+r.Dx()]
+		di := dst.PixOffset(r.Min.X, y)
+		out := dst.Pix[di : di+4*r.Dx() : di+4*r.Dx()]
+		for x, idx := range row {
+			if opaque[idx] {
+				copy(out[4*x:4*x+4], lut[idx][:])
+			}
+		}
+	}
 }
 
 func (d *gifDecoder) Rewind() error {

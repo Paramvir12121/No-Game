@@ -17,8 +17,10 @@ type appTheme struct{}
 func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color {
 	v := theme.VariantDark
 	switch n {
-	case theme.ColorNamePrimary, theme.ColorNameFocus:
+	case theme.ColorNamePrimary:
 		return accent()
+	case theme.ColorNameFocus:
+		return focusColor()
 	case theme.ColorNameForegroundOnPrimary:
 		return colors.On(accent()) // white, or dark on a light accent
 	case theme.ColorNameSelection:
@@ -26,6 +28,10 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
+	case theme.ColorNameInputBorder:
+		// Tick boxes are outlined in this: the default (#39393a) all but
+		// vanishes on the dark glass. This is 3:1 against a field.
+		return inputBorder
 	}
 	return theme.DefaultTheme().Color(n, v)
 }
@@ -44,6 +50,12 @@ func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 	}
 	return bodyFont(s)
 }
+
+// inputBorder outlines tick boxes and fields, a grey of the panels' hue.
+var inputBorder = color.NRGBA{R: 0x6c, G: 0x68, B: 0x78, A: 0xff}
+
+// inputRadius is how round fields are, as designed (see roundness).
+const inputRadius = 7
 
 // headingStyle marks headings and large numbers (JetBrains Mono Bold).
 var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}
@@ -72,9 +84,11 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	case theme.SizeNameInlineIcon:
 		return 17
 	case theme.SizeNameInputRadius:
-		return 7
+		return roundness(inputRadius)
 	case theme.SizeNameSelectionRadius:
-		return 5
+		return roundness(5)
+	case theme.SizeNameButtonRadius:
+		return roundness(theme.DefaultTheme().Size(n))
 	case theme.SizeNameScrollBar:
 		return 8
 	case theme.SizeNameScrollBarSmall:
@@ -94,7 +108,14 @@ var (
 	// The accent as shown on the dark panels: made lighter, if needed, to
 	// stand out from them by 3:1.
 	accentShown = designAccent
+	// What shows which control has the keyboard: the accent, lighter if
+	// needed to stand out by 3:1 from the lightest surface it is drawn on
+	// (a tile, or glass over a bright picture), not only the darkest.
+	focusShown = colors.Apart(designAccent, focusSurface, 3)
 )
+
+// focusSurface is the lightest surface a focus ring is drawn on.
+var focusSurface = hex(0x2e2b45)
 
 // surface is the dark glass the accent is drawn on.
 var surface = hex(0x1a1224)
@@ -108,10 +129,14 @@ func setAccent(code string) {
 	}
 	chosenAccent = c
 	accentShown = colors.Apart(c, surface, 3)
+	focusShown = colors.Apart(c, focusSurface, 3)
 }
 
 // accent is the accent colour as shown.
 func accent() color.NRGBA { return accentShown }
+
+// focusColor shows which control has the keyboard (see focusShown).
+func focusColor() color.NRGBA { return focusShown }
 
 // accentA is the accent, see-through by alpha a.
 func accentA(a uint8) color.Color { return withAlpha(accent(), a) }
@@ -139,6 +164,9 @@ var (
 	// The same three light enough for text on the glass (6:1 or more).
 	focusInk = hex(0xe5b568)
 	breakInk = hex(0x89d0aa)
+	// Ember for text (blocking, late, High priority): 5:1 or more on the
+	// glass, on ember-tinted boxes and on the priority chip.
+	blockInk = hex(0xf08a80)
 
 	// Sequential amber ramp for focus, light to dark: one hue, 0.06 or more
 	// apart in lightness, its darkest 2.6:1 on the glass.

@@ -27,9 +27,9 @@ type notesPage struct {
 	list     *widget.List
 	shown    []model.Note
 	trash    bool // the trash is listed
-	trashBtn *widget.Button
-	emptyBtn *widget.Button
-	newBtn   *widget.Button
+	trashBtn *kbButton
+	emptyBtn *kbButton
+	newBtn   *kbButton
 
 	ed        *noteEditor
 	title     *keyEntry
@@ -39,8 +39,8 @@ type notesPage struct {
 	meta      *widget.Label
 	pinBtn    *tipButton
 	delBtn    *tipButton
-	restore   *widget.Button
-	forever   *widget.Button
+	restore   *kbButton
+	forever   *kbButton
 	editor    fyne.CanvasObject
 	none      fyne.CanvasObject
 	selecting bool // refresh is selecting the open note in the list
@@ -77,8 +77,8 @@ func newNotesPage(u *UI) *notesPage {
 
 	p.pinBtn = newTipButton(u.tips, iconPin, "Pin to the top of the list", p.togglePin)
 	p.delBtn = newTipButton(u.tips, theme.DeleteIcon(), "Move to the trash", p.trashOpen)
-	p.restore = widget.NewButtonWithIcon("Restore", theme.ContentUndoIcon(), p.restoreOpen)
-	p.forever = widget.NewButtonWithIcon("Delete for good", theme.DeleteIcon(), p.deleteOpen)
+	p.restore = newButtonWithIcon("Restore", theme.ContentUndoIcon(), p.restoreOpen)
+	p.forever = newButtonWithIcon("Delete for good", theme.DeleteIcon(), p.deleteOpen)
 	p.forever.Importance = widget.DangerImportance
 
 	// The title a heading with no box; the text on a light page with room
@@ -90,19 +90,24 @@ func newNotesPage(u *UI) *notesPage {
 	p.top = top
 	meta := newTipArea(u.tips, p.meta, p.metaTip)
 	p.editor = container.New(columnLayout{noteColumnMax}, container.NewBorder(top, meta, nil, nil, body))
-	hint := widget.NewLabel("Pick a note on the left, or make a new one.")
-	hint.Alignment = fyne.TextAlignCenter
-	p.none = container.NewCenter(hint)
+	// Nothing open: an invitation, not a shrug.
+	ask := canvas.NewText("Write it down", cInk())
+	ask.TextSize, ask.TextStyle, ask.Alignment = theme.Size(theme.SizeNameHeadingText)*0.85, headingStyle, fyne.TextAlignCenter
+	hint := canvas.NewText("Pick a note on the left, or start a new one.", cMuted())
+	hint.TextSize, hint.Alignment = theme.TextSize(), fyne.TextAlignCenter
+	// The header's New note is the page's one primary button.
+	start := newButtonWithIcon("New note", theme.ContentAddIcon(), p.newNote)
+	p.none = container.NewCenter(container.New(vstack{gap: 10}, ask, hint, container.NewCenter(start)))
 
 	left := glass(container.NewBorder(p.search, nil, nil, nil, p.list))
 	right := glass(container.NewStack(p.editor, p.none))
 	split := container.NewHSplit(left, right)
 	split.Offset = 0.34
 
-	p.newBtn = widget.NewButtonWithIcon("New note", theme.ContentAddIcon(), p.newNote)
+	p.newBtn = newButtonWithIcon("New note", theme.ContentAddIcon(), p.newNote)
 	p.newBtn.Importance = widget.HighImportance
-	p.trashBtn = widget.NewButtonWithIcon("Trash", theme.DeleteIcon(), p.toggleTrash)
-	p.emptyBtn = widget.NewButton("Empty trash", p.emptyTrash)
+	p.trashBtn = newButtonWithIcon("Trash", theme.DeleteIcon(), p.toggleTrash)
+	p.emptyBtn = newButton("Empty trash", p.emptyTrash)
 	p.emptyBtn.Importance = widget.DangerImportance
 	p.root = u.newPageFrame("Notes", "", container.NewHBox(p.emptyBtn, p.trashBtn, p.newBtn, u.helpButton("notes")), split)
 	p.showNote(model.Note{})

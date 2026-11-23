@@ -119,7 +119,7 @@ func (b *board) add(key string, content fyne.CanvasObject, width func(boardW, mi
 	it.surface.ExtendBaseWidget(it.surface)
 	it.ring = canvas.NewRectangle(color.Transparent)
 	it.ring.StrokeWidth = 2
-	it.ring.CornerRadius = glassRadius
+	rounded(it.ring, glassRadius)
 	it.ring.Hide()
 	it.obj = container.NewStack(it.surface, content, it.ring, container.New(&gripLayout{}, it.grip))
 	b.items = append(b.items, it)
@@ -306,34 +306,6 @@ func (b *board) free(it *boardItem, want rect, others []rect) rect {
 		}
 	}
 	return best
-}
-
-// freeSpot is the spot closest to want (same size) that is on the board
-// and clear of others, for things that aren't panels (the Undo bar).
-func (b *board) freeSpot(want rect, others []rect) (rect, bool) {
-	xs := []float32{want.x, 0, b.size.Width - want.w}
-	ys := []float32{want.y, 0, b.size.Height - want.h}
-	for _, o := range others {
-		xs = append(xs, o.x-boardGap-want.w, o.x+o.w+boardGap, o.x, o.x+o.w-want.w)
-		ys = append(ys, o.y-boardGap-want.h, o.y+o.h+boardGap, o.y, o.y+o.h-want.h)
-	}
-	best, bestD, found := want, float32(math.MaxFloat32), false
-	for _, x := range xs {
-		for _, y := range ys {
-			r := rect{x, y, want.w, want.h}
-			if x < 0 || y < 0 || x+r.w > b.size.Width || y+r.h > b.size.Height {
-				continue
-			}
-			if _, hit := collides(r, others); hit {
-				continue
-			}
-			dx, dy := x-want.x, y-want.y
-			if d := dx*dx + dy*dy; d < bestD {
-				best, bestD, found = r, d, true
-			}
-		}
-	}
-	return best, found
 }
 
 // snap lines a free spot up with the board edges and the other panels'

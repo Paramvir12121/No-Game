@@ -40,7 +40,7 @@ func (u *UI) buildInstructions() fyne.CanvasObject {
 	search := newEntry()
 	search.SetPlaceHolder("Search the instructions")
 	search.OnChanged = func(q string) { u.filterInstructions(q) }
-	guide := widget.NewButtonWithIcon("Show the getting-started guide", theme.HelpIcon(), u.showGuide)
+	guide := newButtonWithIcon("Show the getting-started guide", theme.HelpIcon(), u.showGuide)
 	intro := widget.NewLabel("How No-Game works, page by page. Each page's ? button (or F1) opens its own part.")
 	intro.Wrapping = fyne.TextWrapWord
 	return container.NewVBox(
@@ -85,9 +85,38 @@ func helpBody(t helpTopic) fyne.CanvasObject {
 		}
 		return widget.NewForm(items...)
 	}
-	l := widget.NewLabel(t.text)
-	l.Wrapping = fyne.TextWrapWord
-	return l
+	rt := widget.NewRichText(helpSegments(t.text)...)
+	rt.Wrapping = fyne.TextWrapWord
+	return rt
+}
+
+// helpSection is a section's name in a topic: bold, on its own line.
+var helpSection = widget.RichTextStyle{ColorName: theme.ColorNameForeground, SizeName: theme.SizeNameText,
+	TextStyle: fyne.TextStyle{Bold: true}}
+
+// helpSegments lays a topic's text out: a line each, paragraphs apart, and
+// a section's name ("Arranging Home": short, with no stop, and points
+// under it) in bold.
+func helpSegments(text string) []widget.RichTextSegment {
+	lines := strings.Split(text, "\n")
+	var segs []widget.RichTextSegment
+	for i, line := range lines {
+		style := widget.RichTextStyleParagraph
+		if isHelpSection(line, i+1 < len(lines) && strings.HasPrefix(lines[i+1], "• ")) {
+			style = helpSection
+		}
+		segs = append(segs, &widget.TextSegment{Text: line, Style: style})
+	}
+	return segs
+}
+
+// isHelpSection reports whether line names a section: it is short, ends
+// without a stop or colon, and the points of the section follow it.
+func isHelpSection(line string, pointsNext bool) bool {
+	if !pointsNext || line == "" || strings.HasPrefix(line, "• ") || len([]rune(line)) > 48 {
+		return false
+	}
+	return !strings.ContainsAny(line[len(line)-1:], ".:!?)")
 }
 
 // showHelp opens topic k's instructions in a dialog; All instructions goes
@@ -123,66 +152,20 @@ func (u *UI) helpButton(k string) fyne.CanvasObject {
 }
 
 // whatsThis is a link to topic k's instructions.
-func (u *UI) whatsThis(k string) *widget.Button {
-	b := widget.NewButtonWithIcon("What's this?", theme.QuestionIcon(), func() { u.showHelp(k) })
+func (u *UI) whatsThis(k string) *kbButton {
+	b := newButtonWithIcon("What's this?", theme.QuestionIcon(), func() { u.showHelp(k) })
 	b.Importance = widget.LowImportance
 	return b
 }
 
-// appearanceHelp is help text on Settings → Appearance (see shortHelp).
-func (u *UI) appearanceHelp(text string) fyne.CanvasObject {
-	return newShortHelp(text, func() {
-		if u.settings != nil {
-			u.settings.relayoutTab(tabAppearance)
-		}
-	}).obj
-}
+// appearanceHelp is help text on Settings → Appearance (see helpText).
+func (u *UI) appearanceHelp(text string) fyne.CanvasObject { return helpText(text) }
 
-// shortHelp is help text that shows its first sentence, with More… to read
-// the rest there (and Less to fold it again): the screen keeps to what
-// matters, and the rest is a tap away.
-type shortHelp struct {
-	obj         *fyne.Container
-	label       *widget.Label
-	more        *widget.Button
-	first, full string
-	relayout    func() // lays out what holds it, as it grows or shrinks
-}
-
-func newShortHelp(full string, relayout func()) *shortHelp {
-	h := &shortHelp{full: full, first: firstSentence(full), relayout: relayout}
-	h.label = widget.NewLabel(h.first)
-	h.label.Wrapping = fyne.TextWrapWord
-	h.label.Importance = widget.LowImportance
-	h.obj = container.NewVBox(h.label)
-	if h.first != full {
-		h.more = widget.NewButton("More…", h.toggle)
-		h.more.Importance = widget.LowImportance
-		h.obj.Add(container.NewHBox(h.more))
-	}
-	return h
-}
-
-func (h *shortHelp) toggle() {
-	if h.label.Text == h.first {
-		h.label.SetText(h.full)
-		h.more.SetText("Less")
-	} else {
-		h.label.SetText(h.first)
-		h.more.SetText("More…")
-	}
-	if h.relayout != nil {
-		h.relayout()
-	}
-}
-
-// firstSentence is s up to the end of its first sentence (all of s if it
-// has one only).
-func firstSentence(s string) string {
-	for i := 0; i+1 < len(s); i++ {
-		if (s[i] == '.' || s[i] == '!' || s[i] == '?') && s[i+1] == ' ' {
-			return s[:i+1]
-		}
-	}
-	return s
+// helpText is an explanation beside what it explains (in Settings and
+// Block lists), shown whole: no More… to open, so it's there to read.
+func helpText(text string) fyne.CanvasObject {
+	l := widget.NewLabel(text)
+	l.Wrapping = fyne.TextWrapWord
+	l.Importance = widget.LowImportance
+	return l
 }

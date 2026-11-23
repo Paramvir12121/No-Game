@@ -9,13 +9,13 @@ import (
 // The structures are passed to XInputGetState: they must match Win32's.
 func TestXInputLayout(t *testing.T) {
 	var s xinputState
-	g := &s.Gamepad
+	var g xinputGamepad // sizes and offsets only: the value isn't used
 	for _, c := range []struct {
 		name      string
 		got, want uintptr
 	}{
 		{"sizeof(XINPUT_STATE)", unsafe.Sizeof(s), 16},
-		{"sizeof(XINPUT_GAMEPAD)", unsafe.Sizeof(*g), 12},
+		{"sizeof(XINPUT_GAMEPAD)", unsafe.Sizeof(g), 12},
 		{"Gamepad", unsafe.Offsetof(s.Gamepad), 4},
 		{"bLeftTrigger", unsafe.Offsetof(g.LeftTrigger), 2},
 		{"bRightTrigger", unsafe.Offsetof(g.RightTrigger), 3},

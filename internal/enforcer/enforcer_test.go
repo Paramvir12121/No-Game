@@ -275,3 +275,21 @@ func TestFailedPathLookupIsRetried(t *testing.T) {
 		t.Fatal("the path should be read again on the next poll")
 	}
 }
+
+// A child is protected by where its program is, as a matched process is:
+// Windows' own program started by a game stays, whatever its name; a
+// game's helper named like a Windows program, in the game's folder, goes.
+func TestTreeChildrenProtectedByPath(t *testing.T) {
+	defer platform.SetWindowsFolder(`C:\Windows`)()
+	h := newHarness(model.ActionTerminate)
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 10, PPID: 1, Exe: "steam.exe"}, Path: `D:\Games\Steam\steam.exe`, Created: t0.Add(-time.Hour)})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 11, PPID: 10, Exe: "cmd.exe"}, Path: `C:\Windows\System32\cmd.exe`, Created: t0.Add(-50 * time.Minute)})
+	h.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 12, PPID: 10, Exe: "svchost.exe"}, Path: `D:\Games\Steam\svchost.exe`, Created: t0.Add(-50 * time.Minute)})
+	h.e.Tick()
+	if h.fake.Alive(10) || h.fake.Alive(12) {
+		t.Fatal("the game and its helper named like a Windows program should be closed")
+	}
+	if !h.fake.Alive(11) {
+		t.Fatal("Windows' own program, started by the game, must stay")
+	}
+}

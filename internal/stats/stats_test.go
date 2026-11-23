@@ -129,7 +129,7 @@ func TestEmptyRangeAndStreak(t *testing.T) {
 	if cur != 4 {
 		t.Fatalf("with today cur=%d", cur)
 	}
-	if FormatDuration(3900) != "1h 05m" || FormatDuration(1500) != "25m" || FormatDuration(5) != "5s" {
+	if FormatDuration(3900) != "1h 05m" || FormatDuration(1500) != "25m" || FormatDuration(5) != "5s" || FormatDuration(0) != "0m" {
 		t.Fatal("FormatDuration")
 	}
 }

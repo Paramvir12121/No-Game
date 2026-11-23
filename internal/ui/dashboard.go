@@ -31,7 +31,7 @@ type dashPage struct {
 	panels []*dockPanel
 	notes  *keyEntry // the Home note's text (dashnotes.go)
 	noteEd *noteEditor
-	pick   *widget.Button // the Home note's name: a menu of the notes
+	pick   *namedButton // the Home note's name: a menu of the notes
 	sounds *soundsPanel
 	music  *musicBar
 	more   *navButton // the dock's other actions: the layout lock, full screen, reset (dashmore.go)
@@ -49,6 +49,7 @@ type dashPage struct {
 	idleView  *fyne.Container
 	runView   *fyne.Container
 	steppers  []*stepper
+	pomoBatch *stepBatch // the Pomodoro arrows' changes, asked about together
 	phase     *canvas.Text
 	countdown *canvas.Text
 	workingOn *canvas.Text
@@ -56,7 +57,7 @@ type dashPage struct {
 	cycleView cycleKey     // what the cycle shows, to redraw it only when that changes
 	stepLbl   *canvas.Text // under the cycle: the step outlined in it, and the next
 	controls  *fyne.Container
-	startBtn  *widget.Button
+	startBtn  *kbButton
 	// After a break: Start now and Done for now, and what coming back
 	// earns (the service's pitch, asked again now and then: it reads the
 	// day's numbers).
@@ -64,8 +65,8 @@ type dashPage struct {
 	pitch    []string
 	pitchFor time.Time // the wait's break end it was asked for
 	pitchAt  time.Time
-	pauseBtn *widget.Button
-	skipBtn  *widget.Button
+	pauseBtn *kbButton
+	skipBtn  *kbButton
 	flow     flowParts         // the Flow timer's side (flowpanel.go)
 	lift     *canvas.Rectangle // drops the time to the middle (see buildPomodoro)
 
@@ -93,11 +94,12 @@ type dashPage struct {
 	taskLine         fyne.CanvasObject // the task under the clock
 
 	// Status panel: today's numbers, what blocks now, the next block today
-	stats     []*miniStat     // focus today, pomodoros, day streak, tasks done
-	statGrid  *fyne.Container // the tiles in a row (tileRow)
-	blockRows *fyne.Container
-	next      *widget.Label
-	guard     guardLines // the restrictions and what waits (dashstatus.go)
+	stats      []*miniStat       // focus today, pomodoros, day streak, tasks done
+	timerFrame *canvas.Rectangle // the timer panel's edge, in the session's colour (showFrame)
+	statGrid   *fyne.Container   // the tiles in a row (tileRow)
+	blockRows  *fyne.Container
+	next       *widget.Label
+	guard      guardLines // the restrictions and what waits (dashstatus.go)
 }
 
 // Default arrangement: timer and checklist in a 370px column on the right,
@@ -404,14 +406,25 @@ type stepper struct {
 	up, down *chevButton
 	get      func(model.Settings) int
 	obj      fyne.CanvasObject
-	flow     bool // one of Flow's: changes are gathered, then asked about together
-	// Flow's: the label and unit for the question, how to set the value,
-	// and the value chosen but not yet made (nil: none).
+	batch    *stepBatch // its timer's: changes are gathered, then asked about together
+	// The label and unit for the question, how to set the value, and the
+	// value chosen but not yet made (nil: none).
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
 	format      func(int) string // how a value shows (nil: as is)
 }
+
+// lead makes the stepper the row's first voice: its value larger, in the
+// same white as the rest. The others' values are smaller, so START and the
+// next step carry the panel.
+func (s *stepper) lead() *stepper {
+	s.value.TextSize = stepperLeadSize
+	return s
+}
+
+// The steppers' value sizes: the one that leads, and the rest.
+const stepperLeadSize, stepperSize = 28, 22
 
 // text is v as the stepper shows it.
 func (s *stepper) text(v int) string {
@@ -442,9 +455,8 @@ func (s *stepper) show(st model.Settings) {
 
 func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(model.Settings) int, set func(*model.Settings, int)) *stepper {
 	s := &stepper{get: get, label: label, unit: unit, set: set}
-	title := func(v int) string { return fmt.Sprintf("Set %s to %s %s", strings.ToLower(label), s.text(v), unit) }
 	s.value = canvas.NewText("0", theme.Color(theme.ColorNameForeground))
-	s.value.TextSize = 28
+	s.value.TextSize = stepperSize
 	s.value.TextStyle = headingStyle
 	s.value.Alignment = fyne.TextAlignCenter
 	change := func(d int) {
@@ -459,41 +471,43 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 		if v > hi {
 			v = max(hi, cur)
 		}
-		if s.flow {
-			// Flow's timer: the value is only chosen; once the arrows rest,
-			// the changes are asked about together (flowEdited).
-			s.pending = &v
-			if v == get(st) {
-				s.pending = nil // back where it was
-			}
-			s.show(st)
-			p.flowEdited()
-			return
+		// The value is only chosen; once the arrows rest, the changes made
+		// to the timer are asked about together (stepBatch).
+		s.pending = &v
+		if v == get(st) {
+			s.pending = nil // back where it was
 		}
-		set(&st, v)
-		withUnlock(p.u.w, p.u.svc, title(v), func(tok string) error { return p.u.svc.SaveSettings(st, tok) })
+		s.show(st)
+		s.batch.edited()
 	}
 	s.up = newChevButton(iconChevUp, func() { change(step) })
 	s.down = newChevButton(iconChevDown, func() { change(-step) })
+	s.up.name, s.down.name = label+": more", label+": less"
 	cap := func(t string) *canvas.Text {
 		c := canvas.NewText(t, cMuted())
 		c.TextSize = theme.CaptionTextSize() + 1
 		c.Alignment = fyne.TextAlignCenter
 		return c
 	}
-	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, s.value, cap(unit), s.down)))
+	// Every value keeps the leading one's height, so the row's labels line up.
+	room := canvas.NewRectangle(color.Transparent)
+	room.SetMinSize(fyne.NewSize(1, fyne.MeasureText("0", stepperLeadSize, headingStyle).Height))
+	value := container.NewStack(room, container.NewCenter(s.value))
+	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
 	return s
 }
 
 func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.steppers = []*stepper{
-		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }),
+		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }).lead(),
 		p.newStepper("Short break", "min", 1, 1, 60, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }),
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
 		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
 	}
+	p.pomoBatch = &stepBatch{p: p, title: "Change the Pomodoro timer", steppers: p.steppers}
 	cols := make([]fyne.CanvasObject, len(p.steppers))
 	for i, s := range p.steppers {
+		s.batch = p.pomoBatch
 		cols[i] = s.obj
 	}
 	p.flow.pomoIdle = container.New(vstack{}, container.NewGridWithColumns(4, cols...))
@@ -505,15 +519,15 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.phase.TextStyle = headingStyle
 	p.phase.Alignment = fyne.TextAlignCenter
 	p.countdown = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	p.countdown.TextSize = 46
+	p.countdown.TextSize = 58 // the panel's peak while a session runs
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
-	p.pauseBtn = widget.NewButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	p.skipBtn = widget.NewButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
+	p.pauseBtn = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
+	p.skipBtn = newButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
 		withUnlock(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
 	})
-	stop := widget.NewButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
-	more := widget.NewButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	more := newButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
 	p.workingOn = canvas.NewText("", cInk()) // empty when no task, but keeps its line so the panel doesn't grow
 	p.workingOn.TextSize = theme.TextSize()
 	p.workingOn.TextStyle.Bold = true
@@ -531,12 +545,13 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 
 	p.cycle = newChart(fyne.NewSize(260, 40), nil)
 	p.stepLbl = smallGrey("")
+	p.stepLbl.Color, p.stepLbl.TextStyle.Bold = cInk(), true // what START starts
 	p.stepLbl.Alignment = fyne.TextAlignCenter
-	p.startBtn = widget.NewButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
+	p.startBtn = newButtonWithIcon("START SESSION", theme.MediaPlayIcon(), p.start)
 	p.startBtn.Importance = widget.HighImportance
-	startNow := widget.NewButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
+	startNow := newButtonWithIcon("START NOW", theme.MediaPlayIcon(), p.start)
 	startNow.Importance = widget.HighImportance
-	p.waitCtl = container.NewGridWithColumns(2, startNow, widget.NewButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
+	p.waitCtl = container.NewGridWithColumns(2, startNow, newButtonWithIcon("DONE FOR NOW", theme.MediaStopIcon(), p.u.doneForNow))
 	p.waitCtl.Hide()
 
 	// Idle: steppers, the cycle and START. Running: the countdown, the cycle
@@ -548,7 +563,46 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	bottom := container.New(maxStack{}, p.startBtn, p.waitCtl, p.controls, p.flow.focusCtl, p.flow.breakCtl)
 	// The cycle is drawn after the buttons under it, so its tooltip (shown
 	// under the pointer) is over them rather than hidden by them.
-	return glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
+	panel := glassTop(container.NewBorder(nil, container.New(firstDrawnLast{}, p.stepLbl, bottom, p.cycle), nil, nil, top), boardPadTop)
+	p.timerFrame = panel.(*fyne.Container).Objects[1].(*canvas.Rectangle)
+	return panel
+}
+
+// showFrame outlines the timer panel in the colour of what it is doing:
+// focus, a break, the wait after one (turning to blocking's colour as it
+// drags on); faint while paused; the plain glass edge when idle. The
+// panel is then Home's peak whenever a session runs. at is the app's time.
+// sessionFrameW is the timer panel's outline while a session runs or
+// waits, and the step outlined in its cycle: as thin as its plain edge,
+// the colour saying what it does.
+const sessionFrameW = 1
+
+func (p *dashPage) showFrame(fs focus.State, at time.Time) {
+	if p.timerFrame == nil {
+		return
+	}
+	p.showFrameOn(p.timerFrame, fs, at)
+}
+
+// showFrameOn outlines f as showFrame does the timer panel (the mini
+// timer's edge too).
+func (p *dashPage) showFrameOn(f *canvas.Rectangle, fs focus.State, at time.Time) {
+	c, w := panelStroke(), float32(1)
+	switch {
+	case fs.Active() && fs.Phase == model.PhaseFocus:
+		c, w = cFocus(), sessionFrameW
+	case fs.Active():
+		c, w = cBreak(), sessionFrameW
+	case fs.Wait.On():
+		c, w = driftInk(at.Sub(fs.Wait.EndedAt)), sessionFrameW
+	}
+	if fs.Paused {
+		c = withAlpha(c, 0x80)
+	}
+	if f.StrokeColor != c || f.StrokeWidth != w {
+		f.StrokeColor, f.StrokeWidth = c, w
+		f.Refresh()
+	}
 }
 
 // topFill puts its first object on top at its height and gives the second
@@ -630,7 +684,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 		for i, s := range steps {
 			w := unit * s.units
 			bg := canvas.NewRectangle(tileFill())
-			bg.CornerRadius = 8
+			rounded(bg, 8)
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
@@ -638,7 +692,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 				state = "done"
 			case i == fs.currentStep:
 				bg.StrokeColor = s.c
-				bg.StrokeWidth = 2
+				bg.StrokeWidth = sessionFrameW // as the panel's own outline
 				state = "now"
 			}
 			objs = append(objs, place(bg, x, 0, w, h))
@@ -698,7 +752,8 @@ func progressFill(progress, w, h float32, c color.Color) *canvas.Rectangle {
 // progressRect is where progress fills a w×h tile: from its left, inside
 // its outline, rounded as its corners are (ok false: too little to draw).
 func progressRect(progress, w, h float32) (x, y, fw, fh, radius float32, ok bool) {
-	const inset, r = 2, 6 // r: the rounding inside the tile's outline
+	const inset = 2
+	r := roundness(6) // the rounding inside the tile's outline
 	iw, ih := w-2*inset, h-2*inset
 	fw = min(iw*progress, iw)
 	if fw < 0.5 {
@@ -807,11 +862,11 @@ func barLine(frac float64) drawFunc {
 		h := float32(6)
 		y := (size.Height - h) / 2
 		track := canvas.NewRectangle(tileFill())
-		track.CornerRadius = h / 2
+		track.CornerRadius = roundness(h / 2)
 		objs := []fyne.CanvasObject{place(track, 0, y, size.Width, h)}
 		if frac > 0 {
 			f := canvas.NewRectangle(tint(color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff}))
-			f.CornerRadius = h / 2
+			f.CornerRadius = roundness(h / 2)
 			objs = append(objs, place(f, 0, y, size.Width*float32(frac), h))
 		}
 		return objs, nil
@@ -936,6 +991,7 @@ func fitText(s string, size float32, bold bool, w float32) string {
 // and, on hovering, a sentence about it. Focus today's tile fills toward
 // the daily goal, as the timer's steps fill.
 type miniStat struct {
+	ink   func() color.Color // what the value means, in colour (nil: plain ink)
 	value *canvas.Text
 	label *canvas.Text
 	fill  *fillTile // nil but on focus today
@@ -962,6 +1018,9 @@ func newMiniStat(tips *tipLayer, label string, fill bool) *miniStat {
 func (m *miniStat) set(v, label string, none bool) {
 	m.value.Text, m.label.Text = v, label
 	m.value.Color = theme.Color(theme.ColorNameForeground)
+	if m.ink != nil {
+		m.value.Color = m.ink()
+	}
 	if none {
 		m.value.Color = cMuted()
 	}
@@ -980,7 +1039,7 @@ type fillTile struct {
 
 func newFillTile(content fyne.CanvasObject) *fillTile {
 	f := &fillTile{bg: canvas.NewRectangle(tileFill()), fill: canvas.NewRectangle(color.Transparent)}
-	f.bg.CornerRadius = 8
+	rounded(f.bg, 8)
 	tileFills = append(tileFills, f.bg) // recoloured with the other tiles
 	f.obj = container.NewStack(f.bg, container.New(fillTileLayout{f}, f.fill),
 		container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
@@ -1016,6 +1075,9 @@ func (p *dashPage) buildStatus() fyne.CanvasObject {
 	tips := p.u.tips
 	p.stats = []*miniStat{newMiniStat(tips, "focus today", true), newMiniStat(tips, "pomodoros", false),
 		newMiniStat(tips, "day streak", false), newMiniStat(tips, "tasks done", false)}
+	// The numbers wear what they mean: focus amber, tasks done the green of
+	// things done. Focus today keeps plain ink: its tile fills amber.
+	p.stats[1].ink, p.stats[2].ink, p.stats[3].ink = cFocus, cFocus, cBreak
 	p.statGrid = container.New(tileRow{})
 	for _, m := range p.stats {
 		p.statGrid.Add(m.obj)
@@ -1220,7 +1282,7 @@ func (p *dashPage) refreshBlocking() {
 // and, beside it, what it is about in grey.
 func blockRow(icon fyne.Resource, text string, on bool, about string) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
-	bg.CornerRadius = 10
+	rounded(bg, 10)
 	ink := theme.ColorNameForeground
 	if on {
 		bg.FillColor = cBlocks() // light text on it: 5:1
@@ -1255,6 +1317,7 @@ func (p *dashPage) tick(now time.Time) {
 	// app's (at: the clock with a change of it taken out), as the timer
 	// itself does.
 	at := svc.Now()
+	p.showFrame(fs, at)
 
 	// The clock is the time of day. While a session runs, one line under
 	// it says what the session is doing, in its colour; its time and task
@@ -1305,12 +1368,17 @@ func (p *dashPage) tick(now time.Time) {
 			p.flow.barKey = ""
 			p.cycle.setDraw(cycleDraw(n, v))
 		}
-		p.stepLbl.Text = "Next: " + stepName(v.currentStep, n)
+		line := "Next: " + stepName(v.currentStep, n)
 		if fs.Active() {
-			p.stepLbl.Text = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
+			line = "Now: " + stepName(v.currentStep, n) + " · then " + stepName((v.currentStep+1)%(2*n), n)
 		}
-		p.stepLbl.Show()
-		p.stepLbl.Refresh()
+		// Redrawn only when it changes: this runs every second, and any
+		// redraw repaints the window (its frosted panels too).
+		if line != p.stepLbl.Text || !p.stepLbl.Visible() {
+			p.stepLbl.Text = line
+			p.stepLbl.Show()
+			p.stepLbl.Refresh()
+		}
 	} else {
 		p.stepLbl.Hide()
 	}
@@ -1380,11 +1448,9 @@ func (p *dashPage) tick(now time.Time) {
 		}
 		p.workingOn.Color = cInk()
 		if fs.Paused {
-			p.pauseBtn.SetText("RESUME")
-			p.pauseBtn.SetIcon(theme.MediaPlayIcon())
+			p.pauseBtn.show("RESUME", theme.MediaPlayIcon())
 		} else {
-			p.pauseBtn.SetText("PAUSE")
-			p.pauseBtn.SetIcon(theme.MediaPauseIcon())
+			p.pauseBtn.show("PAUSE", theme.MediaPauseIcon())
 		}
 		p.startBtn.Hide()
 		p.controls.Show()
@@ -1396,11 +1462,11 @@ func (p *dashPage) tick(now time.Time) {
 		p.startBtn.Show()
 		switch {
 		case fs.Next == model.PhaseShortBreak, fs.Next == model.PhaseLongBreak:
-			p.startBtn.SetText("START " + strings.ToUpper(fs.Next.Label()))
+			p.startBtn.show("START "+strings.ToUpper(fs.Next.Label()), nil)
 		case flow:
-			p.startBtn.SetText("START FLOW")
+			p.startBtn.show("START FLOW", nil)
 		default:
-			p.startBtn.SetText("START SESSION")
+			p.startBtn.show("START SESSION", nil)
 		}
 	}
 	p.tickFlow(fs, st, flow, now, at)
@@ -1515,9 +1581,11 @@ func (l *wrapLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 // only as tall as its icon, so the Pomodoro panel stays compact.
 type chevButton struct {
 	widget.BaseWidget
+	keyFocus
 	icon    fyne.Resource
 	onTap   func()
 	hovered bool
+	name    string // for screen readers: "Focus longer"
 }
 
 func newChevButton(icon fyne.Resource, onTap func()) *chevButton {
@@ -1539,8 +1607,13 @@ func (b *chevButton) MouseOut() {
 }
 
 func (b *chevButton) CreateRenderer() fyne.WidgetRenderer {
+	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
+	return focusRinged(&b.keyFocus, b.drawn(), 6)
+}
+
+func (b *chevButton) drawn() fyne.WidgetRenderer {
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 5
+	rounded(bg, 5)
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
 	r := &chevRenderer{b: b, bg: bg, img: img}

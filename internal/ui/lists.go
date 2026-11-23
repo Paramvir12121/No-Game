@@ -65,8 +65,11 @@ type listsPage struct {
 	actions      *blockActions // Focus now and Pause blocking, on the header
 	statusBg     *canvas.Rectangle
 	statusNow    *widget.Label
+	statusHead   *canvas.Text      // while the list blocks: the page's headline
+	statusHeadAt fyne.CanvasObject // its row
 	statusChange *widget.Label
-	statusWait   *tapText // its changes waiting, if any
+	statusWait   *tapText          // its changes waiting, if any
+	statusWaitAt fyne.CanvasObject // its row: hidden with it, so it leaves no gap
 	editScroll   *container.Scroll
 	dirty        bool
 	loading      bool        // loadEditor is filling the editor in
@@ -97,13 +100,13 @@ func newListsPage(u *UI) *listsPage {
 		p.loadEditor(l)
 	}
 
-	newBtn := widget.NewButtonWithIcon("New list", theme.ContentAddIcon(), func() {
+	newBtn := newButtonWithIcon("New list", theme.ContentAddIcon(), func() {
 		if !p.canLeave(p.newList) {
 			return
 		}
 		p.newList()
 	})
-	presetBtn := widget.NewButtonWithIcon("Add preset…", theme.ContentCopyIcon(), func() {
+	presetBtn := newButtonWithIcon("Add preset…", theme.ContentCopyIcon(), func() {
 		if p.canLeave(p.presetDialog) {
 			p.presetDialog()
 		}
@@ -155,11 +158,15 @@ func newListsPage(u *UI) *listsPage {
 		value.SetText("")
 	}
 	value.OnSubmitted = func(string) { addRule() }
-	addBtn := widget.NewButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
-	installed := widget.NewButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
-	pick := widget.NewButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
-	browse := widget.NewButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
-	help := newShortHelp("Program name matches the .exe file name exactly (not part of it). Full path matches one install exactly; one with * or ? is added as a pattern. Pattern uses * and ?, e.g. *launcher*.exe; a folder ending in \\* (C:\\Games\\*) covers its subfolders too. System programs (anything in the Windows folder) are never blocked.", p.relayoutEditor).obj
+	addBtn := newButtonWithIcon("Add", theme.ContentAddIcon(), addRule)
+	installed := newButtonWithIcon("Installed apps…", theme.ComputerIcon(), p.pickInstalled)
+	pick := newButtonWithIcon("Running apps…", theme.SearchIcon(), p.pickRunning)
+	browse := newButtonWithIcon("Browse for a program…", theme.FolderOpenIcon(), p.browse)
+	help := helpText("Add a program by its file name, like steam.exe: it must match exactly, not just part of the name. " +
+		"A full path, like C:\\Games\\Witcher 3\\witcher3.exe, blocks that one copy only. A name or path with * or ? is added as " +
+		"a pattern: * stands for any run of characters and ? for any one, so *launcher*.exe blocks every program with " +
+		"“launcher” in its name, and a folder ending in \\* (C:\\Games\\*) covers everything in it, its subfolders too. " +
+		"Windows' own programs (anything in the Windows folder) are never blocked.")
 	p.mostBox = container.NewVBox()
 	// What the list holds comes first; the ways to add more fold away
 	// once it holds some.
@@ -186,7 +193,7 @@ func newListsPage(u *UI) *listsPage {
 		site.SetText("")
 	}
 	site.OnSubmitted = func(string) { addSite() }
-	addSiteBtn := widget.NewButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
+	addSiteBtn := newButtonWithIcon("Add website", theme.ContentAddIcon(), addSite)
 	addSiteBtn.Importance = widget.HighImportance
 	p.quick = map[string]*fitButton{}
 	quickRow := container.NewGridWithColumns(4)
@@ -196,8 +203,9 @@ func newListsPage(u *UI) *listsPage {
 		p.quick[q.domain] = b
 		quickRow.Add(b)
 	}
-	siteHelp := newShortHelp("A website is blocked in every browser (Chrome, Edge, Firefox, Brave, Opera) while this list is blocking, "+
-		"together with its subdomains: youtube.com also covers www.youtube.com and m.youtube.com. No browser extension is needed.", p.relayoutEditor).obj
+	siteHelp := helpText("While this list is blocking, its websites are blocked in every browser (Chrome, Edge, " +
+		"Firefox, Brave, Opera), with no browser extension needed. A website covers its subdomains too: youtube.com " +
+		"also blocks www.youtube.com and m.youtube.com.")
 	p.siteMost = container.NewVBox()
 	p.siteAdd = widget.NewAccordion(widget.NewAccordionItem("Add websites", container.NewVBox(
 		container.NewBorder(nil, nil, nil, addSiteBtn, site),
@@ -215,7 +223,7 @@ func newListsPage(u *UI) *listsPage {
 
 	p.saveBtn = newSaveButton("Save", p.save)
 	save := p.saveBtn.obj
-	del := widget.NewButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
+	del := newButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected
@@ -231,15 +239,22 @@ func newListsPage(u *UI) *listsPage {
 
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color.obj))
 	p.statusBg = canvas.NewRectangle(color.Transparent)
-	p.statusBg.CornerRadius = 8
+	rounded(p.statusBg, 8)
 	p.statusBg.StrokeWidth = 1
 	p.statusNow = widget.NewLabel("")
 	p.statusNow.Wrapping = fyne.TextWrapWord
+	p.statusHead = canvas.NewText("", blockInk)
+	p.statusHead.TextStyle = headingStyle
+	p.statusHead.TextSize = theme.TextSize() * 1.6
+	p.statusHeadAt = container.New(layout.NewCustomPaddedLayout(6, 0, 8, 8), p.statusHead)
+	p.statusHeadAt.Hide()
 	p.statusChange = widget.NewLabel("")
 	p.statusChange.Wrapping = fyne.TextWrapWord
 	p.statusWait = newTapText(u.showWaiting)
+	p.statusWaitAt = container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait)
+	p.statusWaitAt.Hide()
 	status := container.NewStack(p.statusBg, container.New(layout.NewCustomPaddedLayout(2, 2, 4, 4),
-		container.NewVBox(p.statusNow, p.statusChange, container.New(layout.NewCustomPaddedLayout(0, 4, 8, 8), p.statusWait), p.usedBy)))
+		container.NewVBox(p.statusHeadAt, p.statusNow, p.statusChange, p.statusWaitAt, p.usedBy)))
 	// Save sits at the top so it is in view whichever tab is open; Delete
 	// at the foot, away from it.
 	p.editor = container.NewVBox(
@@ -261,13 +276,6 @@ func newListsPage(u *UI) *listsPage {
 }
 
 func (p *listsPage) content() fyne.CanvasObject { return p.root }
-
-// relayoutEditor lays the editor out again as a part of it grows (help
-// opened): its scroll takes the new height.
-func (p *listsPage) relayoutEditor() {
-	p.editScroll.Refresh()
-	p.editScroll.Content.Refresh()
-}
 
 // refresh shows the lists and the selected one, unless it has changes not
 // saved yet: coming back to the page, reopening the window or a change
@@ -448,13 +456,23 @@ func (p *listsPage) showStatus() {
 	}
 	st := p.u.svc.ListStatus(p.selected)
 	now, change := listStatusText(st, p.u.svc.Settings().Clock12h)
+	// Under the headline, what blocks it, without saying "Blocking now"
+	// again; the headline carries the weight.
+	if len(st.On) > 0 {
+		now = strings.TrimPrefix(now, "Blocking now: ")
+	}
 	p.statusNow.SetText(now)
 	p.statusChange.SetText(change)
-	p.statusNow.TextStyle.Bold = len(st.On) > 0
+	p.statusNow.TextStyle.Bold = false
 	p.statusChange.Importance = widget.LowImportance
-	p.statusBg.FillColor, p.statusBg.StrokeColor = tileFill(), color.Transparent
+	p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = tileFill(), color.Transparent, 1
+	p.statusHeadAt.Hide()
 	if len(st.On) > 0 {
-		p.statusBg.FillColor, p.statusBg.StrokeColor = withAlpha(cBlocks(), 0x2a), withAlpha(cBlocks(), 0x80) // blocking's colour
+		// Blocking leads the page, in its colour.
+		p.statusBg.FillColor, p.statusBg.StrokeColor, p.statusBg.StrokeWidth = withAlpha(cBlocks(), 0x30), cBlocks(), 2
+		p.statusHead.Text, p.statusHead.Color = blockingHeadline(st, p.u.svc.Settings().Clock12h), blockInk
+		p.statusHead.Refresh()
+		p.statusHeadAt.Show()
 	}
 	p.statusNow.Refresh()
 	p.statusChange.Refresh()
@@ -468,10 +486,12 @@ func (p *listsPage) showStatus() {
 	}
 	if len(due) == 0 {
 		p.statusWait.Hide()
+		p.statusWaitAt.Hide()
 		return
 	}
 	p.statusWait.set(fmt.Sprintf("A change to this list waits until %s · see what waits", hhmm(due[0], p.u.svc.Settings().Clock12h)))
 	p.statusWait.Show()
+	p.statusWaitAt.Show()
 }
 
 // checkDirty turns Save orange when the editor differs from the saved list

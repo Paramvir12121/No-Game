@@ -332,9 +332,6 @@ type App struct {
 	Category    Category
 }
 
-// NormalizeExe lower-cases and trims an executable name for comparisons.
-func NormalizeExe(s string) string { return strings.ToLower(strings.TrimSpace(s)) }
-
 // MusicTrack is a song in the music player's library. Its file is a copy
 // kept in the data folder's music folder, so it keeps playing when the
 // original is moved or deleted.

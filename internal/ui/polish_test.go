@@ -6,7 +6,10 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/theme"
+	"fyne.io/fyne/v2/widget"
 
+	"nogame/internal/colors"
 	"nogame/internal/model"
 )
 
@@ -114,4 +117,37 @@ func absPos(t *testing.T, root, o fyne.CanvasObject) fyne.Position {
 		t.Fatal("not inside")
 	}
 	return p
+}
+
+// Tick boxes are outlined at 3:1 against a field's fill, so an empty one
+// shows on the dark glass.
+func TestTickBoxesShow(t *testing.T) {
+	th := appTheme{}
+	border, fill := th.Color(theme.ColorNameInputBorder, theme.VariantDark), th.Color(theme.ColorNameInputBackground, theme.VariantDark)
+	if c := colors.Contrast(border, fill); c < 3 {
+		t.Fatalf("contrast %.2f", c)
+	}
+}
+
+// Block lists: with nothing waiting, the waiting line's row leaves no gap;
+// Settings' restriction cards are titled as the others are.
+func TestStatusAndHeadingsTidy(t *testing.T) {
+	u := newTestUI(t)
+	u.lists.showStatus()
+	if u.lists.statusWaitAt.Visible() {
+		t.Fatal("an empty waiting row")
+	}
+	labels := deepFind[*widget.Label](u.settings.tabs.Items[tabTimers].Content)
+	found := false
+	for _, l := range labels {
+		if l.Text == "Timer restriction" {
+			found = true
+			if l.SizeName != theme.SizeNameSubHeadingText {
+				t.Fatal("the restriction's title is smaller than the other cards'")
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no Timer restriction title")
+	}
 }

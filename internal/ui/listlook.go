@@ -100,7 +100,7 @@ type pill struct {
 
 func newPill() *pill {
 	p := &pill{bg: canvas.NewRectangle(color.Transparent), txt: canvas.NewText("", nil)}
-	p.bg.CornerRadius = 8
+	rounded(p.bg, 8)
 	p.txt.TextSize = theme.CaptionTextSize()
 	p.txt.TextStyle.Bold = true
 	p.obj = container.NewStack(p.bg, container.New(layout.NewCustomPaddedLayout(2, 2, 7, 7), p.txt))
@@ -140,7 +140,7 @@ type listCard struct {
 
 func newListCard() *listCard {
 	c := &listCard{swatch: canvas.NewRectangle(mutedInk), state: newPill(), warn: widget.NewIcon(theme.WarningIcon())}
-	c.swatch.CornerRadius = 3
+	rounded(c.swatch, 3)
 	c.swatch.SetMinSize(fyne.NewSize(12, 12))
 	small := theme.CaptionTextSize() + 1
 	c.name, c.holds, c.where = newLineText(0, true, false), newLineText(small, false, true), newLineText(small, false, true)
@@ -216,7 +216,7 @@ type ruleRow struct {
 
 func newRuleRow(r model.BlockRule, tips *tipLayer, remove func()) *ruleRow {
 	row := &ruleRow{bg: canvas.NewRectangle(color.Transparent)}
-	row.bg.CornerRadius = 6
+	rounded(row.bg, 6)
 	row.x = newRemoveX(row, tips, remove)
 	title, sub := newLineText(0, false, false), newLineText(theme.CaptionTextSize()+1, false, true)
 	if name := friendlyName(r); name != "" {
@@ -264,6 +264,7 @@ func (r *ruleRow) restyle() {
 // while the pointer is on its row.
 type removeX struct {
 	widget.BaseWidget
+	keyFocus
 	row     *ruleRow
 	tips    *tipLayer
 	onTap   func()
@@ -296,6 +297,11 @@ func (x *removeX) MouseOut() {
 }
 
 func (x *removeX) CreateRenderer() fyne.WidgetRenderer {
+	x.focusable(x, func() string { return "Remove" }, func() { x.Tapped(nil) })
+	return focusRinged(&x.keyFocus, x.drawn(), ringCircle)
+}
+
+func (x *removeX) drawn() fyne.WidgetRenderer {
 	r := &removeXRenderer{x: x, bg: canvas.NewCircle(color.Transparent),
 		img: canvas.NewImageFromResource(theme.NewColoredResource(theme.CancelIcon(), theme.ColorNameForeground))}
 	r.img.FillMode = canvas.ImageFillContain
@@ -382,6 +388,24 @@ func friendlyName(r model.BlockRule) string {
 
 // listStatusText is what a list is doing now ("Blocking now: Study until
 // 12:00.") and what taking rules off it takes.
+// blockingHeadline is the headline of a list that blocks now: until when
+// (the latest of what blocks it, if all of them end).
+func blockingHeadline(st app.ListStatus, h12 bool) string {
+	var last time.Time
+	for _, s := range st.On {
+		if s.Until.IsZero() {
+			return "Blocking now"
+		}
+		if s.Until.After(last) {
+			last = s.Until
+		}
+	}
+	if last.IsZero() {
+		return "Blocking now"
+	}
+	return "Blocking until " + hhmm(last, h12)
+}
+
 func listStatusText(st app.ListStatus, h12 bool) (now, change string) {
 	until := func(srcs []policy.Source) string {
 		var parts []string

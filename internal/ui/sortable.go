@@ -149,9 +149,12 @@ func (s *litSurface) MouseOut()                      { s.hov.out() }
 // hoverButton is a button on a lit row, which stays lit while the
 // pointer is over the button.
 type hoverButton struct {
-	widget.Button
-	hov *rowHover
+	kbButton
+	hov  *rowHover
+	name string // for screen readers (an icon only)
 }
+
+func (b *hoverButton) AccessibilityLabel() string { return b.name }
 
 func newHoverButton(hov *rowHover, icon fyne.Resource, tap func()) *hoverButton {
 	b := &hoverButton{hov: hov}
@@ -382,9 +385,6 @@ func (c *rowCache) end() {
 		}
 	}
 }
-
-// forget drops one row so it is rebuilt next time.
-func (c *rowCache) forget(key int64) { delete(c.rows, key) }
 
 // ---------------------------------------------------------------- grip
 
