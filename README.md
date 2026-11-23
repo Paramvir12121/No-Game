@@ -34,7 +34,7 @@ When No-Game can't start (the database can't be opened or updated, the data fold
 
 ## Build
 
-You need Go 1.26+ and a C compiler, because Fyne uses OpenGL through cgo.
+You need Go 1.26.11+ (older versions download it on their own) and a C compiler, because Fyne uses OpenGL through cgo.
 
 **On Windows:** install [MSYS2](https://www.msys2.org), run `pacman -S mingw-w64-ucrt-x86_64-gcc`, and add `C:\msys64\ucrt64\bin` to `PATH`. Then:
 
