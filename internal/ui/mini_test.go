@@ -17,7 +17,7 @@ import (
 
 // The mini timer shows the step and its time: what's left while a step
 // runs (Flow's focus counted up), the time since a break ended, and when
-// idle the next step and its length.
+// idle only the next step's length, with no words above it.
 func TestMiniFace(t *testing.T) {
 	test.NewTempApp(t)
 	st := model.DefaultSettings()
@@ -27,8 +27,8 @@ func TestMiniFace(t *testing.T) {
 		fs          focus.State
 		phase, time string
 	}{
-		{"idle", focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus}, "NEXT: FOCUS", "25:00"},
-		{"next short break", focus.State{Phase: model.PhaseIdle, Next: model.PhaseShortBreak}, "NEXT: SHORT BREAK", "05:00"},
+		{"idle", focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus}, "", "25:00"},
+		{"next short break", focus.State{Phase: model.PhaseIdle, Next: model.PhaseShortBreak}, "", "05:00"},
 		{"focus", focus.State{Phase: model.PhaseFocus, Cycle: 1, StartedAt: now.Add(-5 * time.Minute), EndsAt: now.Add(20 * time.Minute)},
 			"FOCUS · 2 OF 4", "20:00"},
 		{"paused", focus.State{Phase: model.PhaseFocus, Paused: true, PausedAt: now.Add(-time.Minute), StartedAt: now.Add(-6 * time.Minute),
@@ -57,6 +57,9 @@ func TestMiniTimerWindow(t *testing.T) {
 	if !m.shown || u.visible {
 		t.Fatal("the mini timer takes the full window's place")
 	}
+	if m.phase.Visible() {
+		t.Fatalf("words above the time before a timer starts: %q", m.phase.Text)
+	}
 	if m.time.Text == "" || m.stop.Visible() || m.toggle.name != "Start" {
 		t.Fatalf("idle: %q, stop shown %v, %q", m.time.Text, m.stop.Visible(), m.toggle.name)
 	}
@@ -64,7 +67,7 @@ func TestMiniTimerWindow(t *testing.T) {
 	if !u.svc.Focus().Running() || m.toggle.name != "Pause" || !m.stop.Visible() {
 		t.Fatalf("Start: running %v, %q", u.svc.Focus().Running(), m.toggle.name)
 	}
-	if m.phase.Text != "FOCUS · 1 OF 4" {
+	if m.phase.Text != "FOCUS · 1 OF 4" || !m.phase.Visible() {
 		t.Fatalf("phase %q", m.phase.Text)
 	}
 	u.fromMini()

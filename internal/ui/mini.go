@@ -421,6 +421,14 @@ func (m *miniTimer) update() {
 		m.phase.Text, m.phase.Color = phase, ink
 		m.phase.Refresh()
 	}
+	// No step line: the time alone, centred.
+	if phase == "" && m.phase.Visible() {
+		m.phase.Hide()
+		m.relayout()
+	} else if phase != "" && !m.phase.Visible() {
+		m.phase.Show()
+		m.relayout()
+	}
 	if m.time.Text != t {
 		m.time.Text = t
 		m.time.Refresh()
@@ -467,8 +475,10 @@ func (m *miniTimer) updateMusic() {
 }
 
 // miniFace is what the mini timer shows for fs: the step ("FOCUS · 2 OF
-// 4", "SHORT BREAK", "BREAK OVER", "NEXT: FOCUS"), the time (left, or
-// counted up in Flow's focus and after a break), and the step's colour.
+// 4", "SHORT BREAK", "BREAK OVER"; nothing while no timer runs, to keep
+// it to the time), the time (left, or counted up in Flow's focus and
+// after a break; when idle, the next step's length), and the step's
+// colour.
 func miniFace(fs focus.State, st model.Settings, at time.Time) (phase, t string, ink color.Color) {
 	flow := fs.Mode == focus.ModeFlow
 	switch {
@@ -496,7 +506,7 @@ func miniFace(fs focus.State, st model.Settings, at time.Time) (phase, t string,
 		if next == "" {
 			next = model.PhaseFocus
 		}
-		phase, ink = "NEXT: "+strings.ToUpper(next.Label()), cMuted()
+		ink = cMuted()
 		mins := st.FocusMin
 		switch {
 		case flow:
