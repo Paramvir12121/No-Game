@@ -57,15 +57,22 @@ type miniTimer struct {
 	frame  *canvas.Rectangle // its edge, in the session's colour
 	phase  *canvas.Text
 	time   *canvas.Text
-	toggle *namedButton
-	music  *namedButton // plays and pauses the music; hidden with none // Start, Pause or Resume
-	stop   *namedButton
+	toggle *miniButton // Start, Pause or Resume
+	music  *miniButton // plays and pauses the music; hidden with none
+	stop   *miniButton
+	row    *fyne.Container // the body; laid out again as a button shows or hides
 
 	// Solid while the mouse is over it. Fyne says when the pointer comes
-	// in (miniHover, over everything); only Windows can say when it has
-	// gone, so a goroutine asks it every miniHoverEvery while the mini
-	// timer shows (watchHover). The opacity is set on the UI thread.
+	// and goes, over the body (miniDrag) and over each button, which count
+	// the pointer in and out (inside); a short wait before turning
+	// see-through again lets the pointer move from one to the next without
+	// a flicker. Windows can also say when the pointer has gone (Fyne may
+	// not hear it leave a window it isn't focused on), so a goroutine asks
+	// it every miniHoverEvery while the mini timer shows (watchHover). The
+	// opacity is set on the UI thread.
 	solid     bool
+	inside    int                         // the parts the pointer is over (0 or 1, but counted)
+	after     func(time.Duration, func()) // runs f on the UI thread after d; tests replace it
 	stopHover chan struct{}
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
@@ -82,7 +89,7 @@ func (u *UI) openMini() {
 	if u.visible {
 		u.hide()
 	}
-	m.shown = true
+	m.shown, m.inside = true, 0
 	m.update()
 	m.w.Show()
 	m.place()
@@ -178,27 +185,120 @@ func (m *miniTimer) watchHover(hwnd uintptr) {
 	}()
 }
 
-// miniHover lies over the whole mini timer and is told by Fyne when the
-// pointer comes over the window: it turns solid at once. Clicks and drags
-// go through it (it takes neither) to the buttons and the body below.
-type miniHover struct {
-	widget.BaseWidget
-	m *miniTimer
+// relayout closes the gap a hidden button leaves (and opens room for one
+// shown): a container hidden or shown doesn't lay its row out again.
+func (m *miniTimer) relayout() {
+	if m.row != nil {
+		m.row.Refresh() // down to the buttons' row
+	}
 }
 
-func newMiniHover(m *miniTimer) *miniHover {
-	h := &miniHover{m: m}
-	h.ExtendBaseWidget(h)
-	return h
+// miniLeaveWait is how long the mini timer stays solid after the pointer
+// leaves a part of it: long enough for the pointer to come over the next.
+const miniLeaveWait = 120 * time.Millisecond
+
+// pointerIn is the pointer coming over a part of the mini timer.
+func (m *miniTimer) pointerIn(why string) {
+	m.inside++
+	m.setSolid(true, why)
 }
 
-func (h *miniHover) MouseIn(*desktop.MouseEvent)    { h.m.setSolid(true, "the pointer coming in") }
-func (h *miniHover) MouseMoved(*desktop.MouseEvent) { h.m.setSolid(true, "the pointer moving") }
-func (h *miniHover) MouseOut()                      { h.m.setSolid(false, "the pointer going out") }
-
-func (h *miniHover) CreateRenderer() fyne.WidgetRenderer {
-	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
+// pointerOut is the pointer leaving a part: see-through again, unless it
+// has come over another part meanwhile.
+func (m *miniTimer) pointerOut() {
+	if m.inside > 0 {
+		m.inside--
+	}
+	m.after(miniLeaveWait, func() {
+		if m.inside == 0 {
+			m.setSolid(false, "the pointer going out")
+		}
+	})
 }
+
+// miniButton is a mini timer button that answers the pointer at once: a
+// round light behind it while the pointer is over it, brighter while
+// pressed, and a hand cursor. It also counts towards the window's hover.
+type miniButton struct {
+	namedButton
+	m    *miniTimer
+	glow *canvas.Rectangle // behind the button
+	box  *fyne.Container   // the glow and the button, for the button row
+}
+
+// Its glow: none, over, pressed (of the foreground colour, of 255).
+const (
+	miniGlowOver    = 0x30
+	miniGlowPressed = 0x58
+)
+
+func newMiniButton(m *miniTimer, name string, icon fyne.Resource, tapped func()) *miniButton {
+	b := &miniButton{m: m, glow: canvas.NewRectangle(color.NRGBA{})}
+	b.name, b.Icon, b.OnTapped = name, icon, tapped
+	b.Importance = widget.LowImportance
+	b.glow.CornerRadius = 999 // a pill: round at the ends
+	b.ExtendBaseWidget(b)
+	b.box = container.NewStack(b.glow, b)
+	return b
+}
+
+// Show and Hide show and hide the glow with the button, so a hidden
+// button takes no room in the row.
+func (b *miniButton) Show() {
+	if b.box.Visible() {
+		return
+	}
+	b.namedButton.Show()
+	b.box.Show()
+	b.m.relayout()
+}
+
+func (b *miniButton) Hide() {
+	if !b.box.Visible() {
+		return
+	}
+	b.namedButton.Hide()
+	b.box.Hide()
+	b.setGlow(0)
+	b.m.relayout()
+}
+
+func (b *miniButton) setGlow(alpha uint8) {
+	c := color.NRGBAModel.Convert(theme.Color(theme.ColorNameForeground)).(color.NRGBA)
+	c.A = alpha
+	if alpha == 0 {
+		c = color.NRGBA{}
+	}
+	if b.glow.FillColor != c {
+		b.glow.FillColor = c
+		b.glow.Refresh()
+	}
+}
+
+func (b *miniButton) MouseIn(e *desktop.MouseEvent) {
+	b.namedButton.MouseIn(e)
+	b.setGlow(miniGlowOver)
+	b.m.pointerIn("the pointer over a button")
+}
+
+func (b *miniButton) MouseOut() {
+	b.namedButton.MouseOut()
+	b.setGlow(0)
+	b.m.pointerOut()
+}
+
+func (b *miniButton) MouseDown(*desktop.MouseEvent) { b.setGlow(miniGlowPressed) }
+func (b *miniButton) MouseUp(*desktop.MouseEvent) {
+	if b.hovered() {
+		b.setGlow(miniGlowOver)
+	} else {
+		b.setGlow(0)
+	}
+}
+func (b *miniButton) Cursor() desktop.Cursor { return desktop.PointerCursor }
+
+// hovered is whether the glow shows (the pointer is over the button).
+func (b *miniButton) hovered() bool { return b.glow.FillColor != color.NRGBA{} }
 
 // fromMini goes back to the full window.
 func (u *UI) fromMini() {
@@ -216,7 +316,8 @@ func (u *UI) toggleMini() {
 }
 
 func newMiniTimer(u *UI) *miniTimer {
-	m := &miniTimer{u: u, over: platform.CursorOver, opacity: platform.SetOpacity}
+	m := &miniTimer{u: u, over: platform.CursorOver, opacity: platform.SetOpacity,
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
 	if d, ok := u.a.Driver().(desktop.Driver); ok {
 		m.w = d.CreateSplashWindow() // borderless
 	} else {
@@ -233,10 +334,8 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
 	m.time.TextSize, m.time.TextStyle = 38, headingStyle
 
-	btn := func(name string, icon fyne.Resource, tap func()) *namedButton {
-		b := newIconButton(name, icon, tap)
-		b.Importance = widget.LowImportance
-		return b
+	btn := func(name string, icon fyne.Resource, tap func()) *miniButton {
+		return newMiniButton(m, name, icon, tap)
 	}
 	m.toggle = btn("Start", theme.MediaPlayIcon(), func() {
 		u.trayFocusAction()
@@ -256,15 +355,30 @@ func newMiniTimer(u *UI) *miniTimer {
 	})
 	u.music.onChange(m.update)
 	back := btn("Open No-Game", theme.ViewFullScreenIcon(), u.fromMini)
-	buttons := container.NewHBox(m.toggle, m.stop, m.music, back)
+	// Keys, for when the mini timer has the keyboard: Space starts or
+	// pauses, M plays or pauses the music, Esc brings No-Game back.
+	m.w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
+		switch e.Name {
+		case fyne.KeySpace:
+			m.toggle.OnTapped()
+		case fyne.KeyM:
+			if !u.music.empty() {
+				m.music.OnTapped()
+			}
+		case fyne.KeyEscape:
+			u.fromMini()
+		}
+	})
+	buttons := container.NewHBox(m.toggle.box, m.stop.box, m.music.box, back.box)
 
 	// The step and time on the left, the buttons on the right, both
 	// halfway down.
 	text := container.NewVBox(layout.NewSpacer(), m.phase, m.time, layout.NewSpacer())
 	body := container.New(layout.NewCustomPaddedLayout(6, 6, 16, 8),
 		container.NewBorder(nil, nil, nil, container.NewCenter(buttons), text))
+	m.row = body
 	drag := newMiniDrag(m)
-	m.w.SetContent(container.NewStack(bg, drag, body, m.frame, newMiniHover(m)))
+	m.w.SetContent(container.NewStack(bg, drag, body, m.frame))
 	m.w.SetFixedSize(true)
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m
@@ -423,7 +537,12 @@ func (d *miniDrag) MouseDown(e *desktop.MouseEvent) {
 	}
 }
 func (d *miniDrag) MouseUp(*desktop.MouseEvent) {}
-func (d *miniDrag) Cursor() desktop.Cursor      { return desktop.DefaultCursor }
+
+// Over the body, the window is solid, as over its buttons.
+func (d *miniDrag) MouseIn(*desktop.MouseEvent)    { d.m.pointerIn("the pointer coming in") }
+func (d *miniDrag) MouseMoved(*desktop.MouseEvent) {}
+func (d *miniDrag) MouseOut()                      { d.m.pointerOut() }
+func (d *miniDrag) Cursor() desktop.Cursor         { return desktop.DefaultCursor }
 
 func (d *miniDrag) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))

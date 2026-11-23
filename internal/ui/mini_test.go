@@ -1,11 +1,13 @@
 package ui
 
 import (
+	"image/color"
 	"sync/atomic"
 	"testing"
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/driver/desktop"
 
 	"fyne.io/fyne/v2/test"
 
@@ -83,32 +85,85 @@ func TestMiniTimerWindow(t *testing.T) {
 	}
 }
 
-// The mini timer turns solid as the mouse comes over it (Fyne says so,
-// over its buttons too) and see-through again as it leaves.
+// The mini timer turns solid as the mouse comes over it, over its body
+// or a button, stays solid as the pointer moves from one to the other, and
+// turns see-through again a moment after it leaves. A button lights up
+// under the pointer, brighter while pressed, and still takes the click.
 func TestMiniSolidOnHover(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.openMini()
 	m := u.mini
+	var waiting []func()
+	m.after = func(_ time.Duration, f func()) { waiting = append(waiting, f) }
+	wait := func() {
+		for len(waiting) > 0 {
+			f := waiting[0]
+			waiting = waiting[1:]
+			f()
+		}
+	}
 	m.solid = false
 	c := m.w.Canvas()
 	test.MoveMouse(c, fyne.NewPos(20, 20)) // the body
 	if !m.solid {
 		t.Fatal("not solid with the mouse over the body")
 	}
-	test.MoveMouse(c, fyne.NewPos(miniW-20, miniH/2)) // over the buttons
-	if !m.solid {
-		t.Fatal("see-through with the mouse over a button")
+	if m.toggle.hovered() {
+		t.Fatal("a button lit with the pointer away from it")
 	}
-	m.setSolid(false, "test") // the pointer gone, as Windows says
-	if m.solid {
-		t.Fatal("still solid")
-	}
-	// Clicks still reach the buttons through it.
 	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(m.toggle).Add(fyne.NewPos(5, 5))
+	test.MoveMouse(c, at) // from the body to Start
+	wait()
+	if !m.solid {
+		t.Fatal("see-through as the pointer moved onto a button")
+	}
+	if !m.toggle.hovered() {
+		t.Fatal("the button under the pointer isn't lit")
+	}
+	m.toggle.MouseDown(&desktop.MouseEvent{})
+	pressed := m.toggle.glow.FillColor.(color.NRGBA).A
+	m.toggle.MouseUp(&desktop.MouseEvent{})
+	if pressed != miniGlowPressed || m.toggle.glow.FillColor.(color.NRGBA).A != miniGlowOver {
+		t.Fatalf("pressed %#x, then %v", pressed, m.toggle.glow.FillColor)
+	}
 	test.TapCanvas(c, at)
 	if !u.svc.Focus().Running() {
-		t.Fatal("a click on Start, through the hover layer, didn't start the timer")
+		t.Fatal("a click on Start didn't start the timer")
+	}
+	test.MoveMouse(c, fyne.NewPos(-10, -10)) // gone
+	if !m.solid {
+		t.Fatal("see-through at once: it waits a moment")
+	}
+	wait()
+	if m.solid || m.toggle.hovered() {
+		t.Fatalf("after leaving: solid %v, lit %v", m.solid, m.toggle.hovered())
+	}
+}
+
+// With the keyboard, Space starts and pauses the timer, M plays and pauses
+// the music, and Esc goes back to No-Game.
+func TestMiniKeys(t *testing.T) {
+	u, _ := musicUI(t)
+	addSongs(t, u)
+	u.openMini()
+	c := u.mini.w.Canvas()
+	key := func(k fyne.KeyName) { c.OnTypedKey()(&fyne.KeyEvent{Name: k}) }
+	key(fyne.KeySpace)
+	if !u.svc.Focus().Running() {
+		t.Fatal("Space didn't start the timer")
+	}
+	key(fyne.KeySpace)
+	if u.svc.Focus().Running() {
+		t.Fatal("Space didn't pause it")
+	}
+	key(fyne.KeyM)
+	if !u.music.playing {
+		t.Fatal("M didn't play the music")
+	}
+	key(fyne.KeyEscape)
+	if u.mini.shown || !u.visible {
+		t.Fatal("Esc didn't go back to No-Game")
 	}
 }
 
