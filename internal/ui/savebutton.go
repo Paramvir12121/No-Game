@@ -31,7 +31,7 @@ func newSaveButton(text string, onTap func()) *saveButton {
 	b.Importance = widget.HighImportance
 	b.ring = canvas.NewRectangle(color.Transparent)
 	b.ring.StrokeWidth = 3
-	b.ring.CornerRadius = theme.InputRadiusSize() + 4
+	rounded(b.ring, inputRadius+4)
 	b.layout = &ringLayout{}
 	b.obj = container.New(b.layout, b.ring, b.kbButton)
 	b.anim = fyne.NewAnimation(savePulse, func(f float32) {

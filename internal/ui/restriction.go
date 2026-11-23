@@ -664,7 +664,8 @@ func (s *levelSlider) CreateRenderer() fyne.WidgetRenderer {
 		ring:   canvas.NewCircle(color.Transparent),
 		handle: canvas.NewCircle(color.Transparent),
 		lock:   canvas.NewImageFromResource(theme.NewColoredResource(iconLock, theme.ColorNameForegroundOnPrimary))}
-	r.track.CornerRadius, r.fill.CornerRadius = 3, 3
+	rounded(r.track, 3)
+	rounded(r.fill, 3)
 	r.lock.FillMode = canvas.ImageFillContain
 	for range levelStops {
 		r.dots = append(r.dots, canvas.NewCircle(color.Transparent))

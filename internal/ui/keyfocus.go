@@ -190,10 +190,31 @@ func (k *keyFocus) AccessibilityRole() fyne.AccessibleRole {
 }
 
 // focusRinged draws the ring over r's control while k has the keyboard,
-// round at radius (half the height or more: a pill or a circle).
+// round at radius as the control is (ringCircle or more: a circle, which
+// stays one at any corner roundness).
 func focusRinged(k *keyFocus, r fyne.WidgetRenderer, radius float32) fyne.WidgetRenderer {
 	ring := canvas.NewRectangle(nil)
+	ring.StrokeWidth = 2
+	if radius >= ringCircle {
+		ring.CornerRadius = radius
+	} else {
+		rounded(ring, radius)
+	}
+	return ringed(k, r, ring)
+}
+
+// ringCircle is focusRinged's radius for a round control.
+const ringCircle = 100
+
+// focusRingedRound is focusRinged for a round control drawn at radius:
+// its ring keeps that radius at any corner roundness.
+func focusRingedRound(k *keyFocus, r fyne.WidgetRenderer, radius float32) fyne.WidgetRenderer {
+	ring := canvas.NewRectangle(nil)
 	ring.StrokeWidth, ring.CornerRadius = 2, radius
+	return ringed(k, r, ring)
+}
+
+func ringed(k *keyFocus, r fyne.WidgetRenderer, ring *canvas.Rectangle) fyne.WidgetRenderer {
 	ring.Hide()
 	return &ringRenderer{WidgetRenderer: r, k: k, ring: ring}
 }

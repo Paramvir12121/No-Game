@@ -59,12 +59,12 @@ func glassTop(content fyne.CanvasObject, top float32) fyne.CanvasObject {
 // left, right), e.g. for the slim page header and footer.
 func glassPad(content fyne.CanvasObject, top, bottom, left, right float32) fyne.CanvasObject {
 	blur := canvas.NewBlur(16)
-	blur.CornerRadius = glassRadius
+	roundedBlur(blur, glassRadius)
 	if !blurOn {
 		blur.Hide()
 	}
 	bg := canvas.NewRectangle(panelFill())
-	bg.CornerRadius = glassRadius
+	rounded(bg, glassRadius)
 	bg.StrokeColor = panelStroke()
 	bg.StrokeWidth = 1
 	glassBlurs = append(glassBlurs, blur)
@@ -76,7 +76,7 @@ func glassPad(content fyne.CanvasObject, top, bottom, left, right float32) fyne.
 // tile is a slightly lighter rounded area inside a panel.
 func tile(content fyne.CanvasObject) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
-	bg.CornerRadius = 8
+	rounded(bg, 8)
 	tileFills = append(tileFills, bg)
 	return container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
 }
@@ -356,7 +356,7 @@ func (b *navButton) drawn() fyne.WidgetRenderer {
 	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
 	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl, glow: canvas.NewRectangle(color.Transparent), dot: canvas.NewCircle(color.Transparent)}
-	r.glow.CornerRadius = 8
+	rounded(r.glow, 8)
 	r.Refresh()
 	return r
 }

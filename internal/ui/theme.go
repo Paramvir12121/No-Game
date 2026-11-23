@@ -54,6 +54,9 @@ func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 // inputBorder outlines tick boxes and fields, a grey of the panels' hue.
 var inputBorder = color.NRGBA{R: 0x6c, G: 0x68, B: 0x78, A: 0xff}
 
+// inputRadius is how round fields are, as designed (see roundness).
+const inputRadius = 7
+
 // headingStyle marks headings and large numbers (JetBrains Mono Bold).
 var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}
 
@@ -81,9 +84,11 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	case theme.SizeNameInlineIcon:
 		return 17
 	case theme.SizeNameInputRadius:
-		return 7
+		return roundness(inputRadius)
 	case theme.SizeNameSelectionRadius:
-		return 5
+		return roundness(5)
+	case theme.SizeNameButtonRadius:
+		return roundness(theme.DefaultTheme().Size(n))
 	case theme.SizeNameScrollBar:
 		return 8
 	case theme.SizeNameScrollBarSmall:

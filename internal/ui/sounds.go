@@ -698,9 +698,9 @@ const (
 func (r *soundButtonRenderer) Layout(size fyne.Size) {
 	r.glow.Move(fyne.NewPos(-2, -2))
 	r.glow.Resize(size.AddWidthHeight(4, 4))
-	r.glow.CornerRadius = (size.Height + 4) / 2
+	r.glow.CornerRadius = roundness((size.Height + 4) / 2)
 	r.bg.Resize(size)
-	r.bg.CornerRadius = size.Height / 2
+	r.bg.CornerRadius = roundness(size.Height / 2)
 	r.img.Move(fyne.NewPos(soundPadX, (size.Height-soundIconD)/2))
 	r.img.Resize(fyne.NewSize(soundIconD, soundIconD))
 	x := float32(soundPadX + soundIconD + 6)

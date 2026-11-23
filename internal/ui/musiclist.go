@@ -324,7 +324,7 @@ func (l *songList) row(t model.MusicTrack, current bool) fyne.CanvasObject {
 		}).named("Remove song")
 	}
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
+	rounded(bg, 6)
 	styleRow(bg, current, false)
 	held := func(on bool) { styleRow(bg, current, on) } // the row lifts while dragged
 	return l.sort.row(t.ID, bg, held, container.NewBorder(nil, nil, now,
@@ -645,7 +645,7 @@ func (c *listChip) MouseOut() {
 
 func (c *listChip) CreateRenderer() fyne.WidgetRenderer {
 	c.focusable(c, func() string { return c.name }, func() { c.Tapped(nil) })
-	return focusRinged(&c.keyFocus, c.drawn(), 100)
+	return focusRinged(&c.keyFocus, c.drawn(), ringCircle)
 }
 
 func (c *listChip) drawn() fyne.WidgetRenderer {
@@ -691,7 +691,7 @@ func (r *listChipRenderer) parts() (icon, name, count, mark float32) {
 
 func (r *listChipRenderer) Layout(size fyne.Size) {
 	r.bg.Resize(size)
-	r.bg.CornerRadius = size.Height / 2
+	r.bg.CornerRadius = roundness(size.Height / 2)
 	icon, name, count, mark := r.parts()
 	x := float32(chipPadH)
 	place := func(o fyne.CanvasObject, w, h float32) {

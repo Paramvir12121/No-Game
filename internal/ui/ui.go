@@ -130,6 +130,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
+	setCorners(svc.Settings().Corners)        // before anything is built
 	u.w = a.NewWindow("No-Game")
 	mainCanvas = u.w.Canvas // keys a control doesn't take go to it (passKey)
 	uiOf.Store(u.w, u)
@@ -417,6 +418,7 @@ func (u *UI) applyAppearance() {
 	}
 	restyleGlass(st.GlassBlur)
 	u.applyScale(st.UIScale)
+	u.applyCorners(st.Corners)
 	// Another background: the accent colour follows it, if it should.
 	if shown := shownBackground(st); shown != u.bgShown {
 		u.bgShown = shown

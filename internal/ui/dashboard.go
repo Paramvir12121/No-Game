@@ -689,7 +689,7 @@ func cycleDraw(n int, fs focusView) drawFunc {
 		for i, s := range steps {
 			w := unit * s.units
 			bg := canvas.NewRectangle(tileFill())
-			bg.CornerRadius = 8
+			rounded(bg, 8)
 			state := "upcoming"
 			switch {
 			case i < fs.doneSteps:
@@ -757,7 +757,8 @@ func progressFill(progress, w, h float32, c color.Color) *canvas.Rectangle {
 // progressRect is where progress fills a w×h tile: from its left, inside
 // its outline, rounded as its corners are (ok false: too little to draw).
 func progressRect(progress, w, h float32) (x, y, fw, fh, radius float32, ok bool) {
-	const inset, r = 2, 6 // r: the rounding inside the tile's outline
+	const inset = 2
+	r := roundness(6) // the rounding inside the tile's outline
 	iw, ih := w-2*inset, h-2*inset
 	fw = min(iw*progress, iw)
 	if fw < 0.5 {
@@ -866,11 +867,11 @@ func barLine(frac float64) drawFunc {
 		h := float32(6)
 		y := (size.Height - h) / 2
 		track := canvas.NewRectangle(tileFill())
-		track.CornerRadius = h / 2
+		track.CornerRadius = roundness(h / 2)
 		objs := []fyne.CanvasObject{place(track, 0, y, size.Width, h)}
 		if frac > 0 {
 			f := canvas.NewRectangle(tint(color.NRGBA{R: 0xc9, G: 0xc2, B: 0xd6, A: 0xff}))
-			f.CornerRadius = h / 2
+			f.CornerRadius = roundness(h / 2)
 			objs = append(objs, place(f, 0, y, size.Width*float32(frac), h))
 		}
 		return objs, nil
@@ -1043,7 +1044,7 @@ type fillTile struct {
 
 func newFillTile(content fyne.CanvasObject) *fillTile {
 	f := &fillTile{bg: canvas.NewRectangle(tileFill()), fill: canvas.NewRectangle(color.Transparent)}
-	f.bg.CornerRadius = 8
+	rounded(f.bg, 8)
 	tileFills = append(tileFills, f.bg) // recoloured with the other tiles
 	f.obj = container.NewStack(f.bg, container.New(fillTileLayout{f}, f.fill),
 		container.New(layout.NewCustomPaddedLayout(5, 5, 7, 7), content))
@@ -1286,7 +1287,7 @@ func (p *dashPage) refreshBlocking() {
 // and, beside it, what it is about in grey.
 func blockRow(icon fyne.Resource, text string, on bool, about string) fyne.CanvasObject {
 	bg := canvas.NewRectangle(tileFill())
-	bg.CornerRadius = 10
+	rounded(bg, 10)
 	ink := theme.ColorNameForeground
 	if on {
 		bg.FillColor = cBlocks() // light text on it: 5:1
@@ -1617,7 +1618,7 @@ func (b *chevButton) CreateRenderer() fyne.WidgetRenderer {
 
 func (b *chevButton) drawn() fyne.WidgetRenderer {
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 5
+	rounded(bg, 5)
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
 	r := &chevRenderer{b: b, bg: bg, img: img}

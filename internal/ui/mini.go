@@ -236,7 +236,7 @@ func newMiniButton(m *miniTimer, name string, icon fyne.Resource, tapped func())
 	b := &miniButton{m: m, glow: canvas.NewRectangle(color.NRGBA{})}
 	b.name, b.Icon, b.OnTapped = name, icon, tapped
 	b.Importance = widget.LowImportance
-	b.glow.CornerRadius = 999 // a pill: round at the ends
+	rounded(b.glow, 18) // a pill at 100 %: round at the ends
 	b.ExtendBaseWidget(b)
 	b.box = container.NewStack(b.glow, b)
 	return b

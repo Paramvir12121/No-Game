@@ -84,6 +84,8 @@ type settingsPage struct {
 	fontKeys                           []string   // the app fonts p.font offers
 	scale                              *keySlider // Appearance: Scale
 	scaleLbl                           *widget.Label
+	corners                            *keySlider // Appearance: Corners
+	cornersLbl                         *widget.Label
 	apps                               *fyne.Container
 
 	saveBtn  *saveButton    // orange while the tab shown has unsaved changes
@@ -356,6 +358,17 @@ func newSettingsPage(u *UI) *settingsPage {
 			p.saveAppearance(func(st *model.Settings) { st.UIScale = pct })
 		}
 	}
+	// Corners, as Scale, shows its value while dragged and applies once
+	// let go: redrawing everything mid-drag would end the drag.
+	p.cornersLbl = widget.NewLabel("")
+	p.corners = newKeySlider(0, model.CornersMax)
+	p.corners.Step = model.CornersStep
+	p.corners.OnChanged = func(v float64) { p.cornersLbl.SetText(fmt.Sprintf("%d%%", int(v))) }
+	p.corners.OnChangeEnded = func(v float64) {
+		if pct := int(v); pct != u.svc.Settings().Corners {
+			p.saveAppearance(func(st *model.Settings) { st.Corners = pct })
+		}
+	}
 	p.miniStart = newCheck("Open as the mini timer", func(on bool) {
 		if !p.loading {
 			showErr(u.w, u.svc.SavePref(miniStartPref, on))
@@ -420,6 +433,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.blur),
 		fi("Scale", container.NewBorder(nil, nil, nil, p.scaleLbl, p.scale)),
 		fi("", p.help(fmt.Sprintf("Makes everything in No-Game bigger or smaller, like Windows' own Scale setting. %d%% is the standard size; smaller fits more in the window, larger is easier to read.", model.UIScaleStd))),
+		fi("Corners", container.NewBorder(nil, nil, nil, p.cornersLbl, p.corners)),
+		fi("", p.help(fmt.Sprintf("How round the corners of panels, buttons, fields and tiles are. 0%% makes them square, %d%% is the standard look, and higher makes them rounder. Round buttons stay round.", model.CornersStd))),
 		fi("Font", shortSelect(p.font)),
 		fi("Notes", container.NewHBox(container.NewGridWrap(fyne.NewSize(220, 36), p.notesFont),
 			container.NewGridWrap(fyne.NewSize(140, 36), p.notesSize))),
@@ -562,6 +577,9 @@ func (p *settingsPage) refreshAppearance() {
 	p.scale.Value = float64(st.UIScale)
 	p.scale.Refresh()
 	p.scaleLbl.SetText(fmt.Sprintf("%d%%", st.UIScale))
+	p.corners.Value = float64(st.Corners)
+	p.corners.Refresh()
+	p.cornersLbl.SetText(fmt.Sprintf("%d%%", st.Corners))
 	bcb := p.blur.OnChanged
 	p.blur.OnChanged = nil
 	p.blur.SetChecked(st.GlassBlur)

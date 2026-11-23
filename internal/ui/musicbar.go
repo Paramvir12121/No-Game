@@ -86,7 +86,7 @@ func (b *musicButton) set(icon fyne.Resource, lit bool, badge string, disabled b
 
 func (b *musicButton) CreateRenderer() fyne.WidgetRenderer {
 	b.focusable(b, func() string { return b.name }, func() { b.Tapped(nil) })
-	return focusRinged(&b.keyFocus, b.drawn(), b.d/2)
+	return focusRingedRound(&b.keyFocus, b.drawn(), b.d/2)
 }
 
 func (b *musicButton) drawn() fyne.WidgetRenderer {
@@ -215,12 +215,12 @@ const (
 func newMusicBar(c *musicCtl) *musicBar {
 	b := &musicBar{c: c}
 	b.coverBg = canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
-	b.coverBg.CornerRadius = 7
+	rounded(b.coverBg, 7)
 	b.note = canvas.NewImageFromResource(theme.NewColoredResource(theme.MediaMusicIcon(), theme.ColorNameForegroundOnPrimary))
 	b.note.FillMode = canvas.ImageFillContain
 	b.cover = canvas.NewImageFromResource(nil)
 	b.cover.FillMode = canvas.ImageFillContain
-	b.cover.CornerRadius = 7
+	roundedImage(b.cover, 7)
 	b.cover.Hide()
 	b.title = canvas.NewText("", cInk())
 	b.title.TextStyle.Bold = true

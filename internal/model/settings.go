@@ -158,6 +158,10 @@ type Settings struct {
 	// Windows' Scale: UIScaleMin to UIScaleMax in UIScaleStep steps.
 	// UIScaleStd is No-Game's standard size.
 	UIScale int `json:"ui_scale"`
+	// Corners is how round the corners of panels, buttons and fields are,
+	// in % of their designed roundness (Settings → Appearance): 0 square,
+	// 100 as designed, up to CornersMax, in CornersStep steps.
+	Corners int `json:"corners"`
 }
 
 // How hard loosening is (ProtectionLevel for blocking, TimerLevel for the
@@ -291,6 +295,13 @@ const (
 	UIScaleStd  = 150
 )
 
+// The Corners setting's range, in %.
+const (
+	CornersMax  = 200
+	CornersStep = 25
+	CornersStd  = 100
+)
+
 // DefaultSettings returns the settings used on first run.
 func DefaultSettings() Settings {
 	return Settings{
@@ -355,6 +366,7 @@ func DefaultSettings() Settings {
 		GlassBlur:            true,
 		ClockSize:            ClockMedium,
 		UIScale:              UIScaleStd,
+		Corners:              CornersStd,
 		PollSeconds:          1,
 		CheckUpdates:         true,
 
@@ -435,6 +447,9 @@ func (s *Settings) Sanitize() {
 	}
 	if s.UIScale < UIScaleMin || s.UIScale > UIScaleMax || (s.UIScale-UIScaleMin)%UIScaleStep != 0 {
 		s.UIScale = UIScaleStd // also settings from before there was a Scale
+	}
+	if s.Corners < 0 || s.Corners > CornersMax || s.Corners%CornersStep != 0 {
+		s.Corners = CornersStd
 	}
 	if !s.FocusAction.Valid() {
 		s.FocusAction = d.FocusAction

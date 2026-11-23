@@ -230,7 +230,7 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	grip := newRowGrip()
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, chk), right, txt)
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
+	rounded(bg, 6)
 	styleRow(bg, current, false)
 	held := func(on bool) {
 		styleRow(bg, current, on)

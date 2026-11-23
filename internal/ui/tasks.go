@@ -323,7 +323,7 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	}
 	// The row lights while the pointer is over it (see styleTaskRow).
 	bg := canvas.NewRectangle(color.Transparent)
-	bg.CornerRadius = 6
+	rounded(bg, 6)
 	isHeld, lit := false, false
 	hov := p.sort.hover(t.ID, func(on bool) { lit = on; styleTaskRow(bg, isHeld, lit) })
 	check := newHoverCheck(hov)
@@ -459,7 +459,7 @@ func priorityChip(pr int) fyne.CanvasObject {
 	if pr == 3 {
 		c = blockInk // the error red is under 4.5:1 on its own tint
 	}
-	bg.CornerRadius = 8
+	rounded(bg, 8)
 	t := canvas.NewText(priorityNames[pr], c)
 	t.TextSize = theme.CaptionTextSize()
 	t.TextStyle.Bold = true

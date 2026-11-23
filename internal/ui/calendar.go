@@ -60,7 +60,7 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 			name := text(day.Format("Mon 2"), cMuted(), theme.TextSize()+1, fyne.TextAlignCenter)
 			if day.Equal(today) {
 				pill := canvas.NewRectangle(theme.Color(theme.ColorNamePrimary))
-				pill.CornerRadius = 10
+				rounded(pill, 10)
 				objs = append(objs, place(pill, x+colW/2-36, 1, 72, 21))
 				name.Color = theme.Color(theme.ColorNameForegroundOnPrimary)
 				name.TextStyle.Bold = true
@@ -78,11 +78,11 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 				objs = append(objs, place(text(plural(open[i], "task")+" to do", cMuted(), theme.CaptionTextSize(), fyne.TextAlignCenter), x, by-3, colW, 12))
 			default:
 				track := canvas.NewRectangle(calOrange())
-				track.CornerRadius = 3
+				rounded(track, 3)
 				objs = append(objs, place(track, bx, by, bw, 6))
 				if done[i] > 0 {
 					g := canvas.NewRectangle(cProductive())
-					g.CornerRadius = 3
+					rounded(g, 3)
 					objs = append(objs, place(g, bx, by, bw*float32(done[i])/float32(n), 6))
 				}
 				hits = append(hits, hit{pos: fyne.NewPos(bx, by-4), size: fyne.NewSize(bw, 14),
@@ -231,7 +231,7 @@ func calStripDraw(w *app.CalWeek) drawFunc {
 				y := float32(r)*calRowH + 1
 				fill, dotC, hollow := calTaskColors(t.State)
 				bg := canvas.NewRectangle(fill)
-				bg.CornerRadius = 5
+				rounded(bg, 5)
 				objs = append(objs, place(bg, x, y, colW-4, calRowH-2))
 				dot := canvas.NewCircle(dotC)
 				if hollow {
@@ -327,7 +327,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		// The hours sit on a darker pane than the glass around them, so
 		// that the grid and the blocks read whatever the background.
 		pane := canvas.NewRectangle(tint(color.NRGBA{R: 14, G: 10, B: 20, A: 0x8c}))
-		pane.CornerRadius = 6
+		rounded(pane, 6)
 		objs = append(objs, place(pane, calLeft, 0, size.Width-calLeft, 24*calHourH))
 		// Today's column is lit, and every hour is a slot to tap.
 		for i := 0; i < 7; i++ {
@@ -433,7 +433,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			r := canvas.NewRectangle(withAlpha(c, 0x73)) // the block's own colour, semi-transparent
 			r.StrokeColor = withAlpha(c, 0xd0)
 			r.StrokeWidth = 1.5
-			r.CornerRadius = 5
+			rounded(r, 5)
 			objs = append(objs, place(r, x, y+1, bw-2, h-2))
 			if h >= capSize+6 {
 				t := text(ellipsize(b.sc.Title, int(bw/(capSize*0.6))), cInk(), capSize, fyne.TextAlignLeading)
@@ -473,7 +473,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			}
 			y, h := sg.from*calHourH, max((sg.to-sg.from)*calHourH, 3)
 			r := canvas.NewRectangle(cFocus())
-			r.CornerRadius = 4
+			rounded(r, 4)
 			objs = append(objs, place(r, x, y+1, fw, h-1))
 			mins := int(e.End.Sub(e.Start).Minutes() + 0.5)
 			if e.Seconds > 0 {
@@ -535,7 +535,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 			l.Position1, l.Position2 = fyne.NewPos(x, y), fyne.NewPos(x+colW, y)
 			dot := canvas.NewCircle(accent())
 			pill := canvas.NewRectangle(accent())
-			pill.CornerRadius = 7
+			rounded(pill, 7)
 			at := text(now.Format("15:04"), theme.Color(theme.ColorNameForegroundOnPrimary), capSize, fyne.TextAlignCenter)
 			at.TextStyle.Bold = true
 			objs = append(objs, across, l, place(dot, x-5, y-5, 10, 10),

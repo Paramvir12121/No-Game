@@ -351,7 +351,7 @@ func (r *segRenderer) MinSize() fyne.Size {
 
 func (r *segRenderer) Layout(size fyne.Size) {
 	r.bg.Resize(size)
-	r.bg.CornerRadius = size.Height / 2
+	r.bg.CornerRadius = roundness(size.Height / 2)
 	w := size.Width / float32(len(r.texts))
 	for i, t := range r.texts {
 		t.Move(fyne.NewPos(w*float32(i), (size.Height-t.MinSize().Height)/2))
@@ -361,7 +361,7 @@ func (r *segRenderer) Layout(size fyne.Size) {
 			r.pill.Resize(fyne.NewSize(w, size.Height))
 		}
 	}
-	r.pill.CornerRadius = size.Height / 2
+	r.pill.CornerRadius = roundness(size.Height / 2)
 }
 
 func (r *segRenderer) Refresh() {

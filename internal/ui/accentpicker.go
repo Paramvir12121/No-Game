@@ -105,7 +105,7 @@ func (p *accentPicker) changed() {
 // buttons of c would have.
 func colorTile(label string, c color.NRGBA) (fyne.CanvasObject, *canvas.Rectangle, *canvas.Text) {
 	fill := canvas.NewRectangle(c)
-	fill.CornerRadius = 10
+	rounded(fill, 10)
 	fill.StrokeColor, fill.StrokeWidth = panelStroke(), 1
 	fill.SetMinSize(fyne.NewSize(150, 52))
 	text := canvas.NewText(label, colors.On(c))
@@ -172,7 +172,7 @@ func (b *hslBar) drawn() fyne.WidgetRenderer {
 		knob: canvas.NewCircle(color.Transparent),
 		ring: canvas.NewCircle(color.Transparent),
 	}
-	r.edge.CornerRadius = 3
+	rounded(r.edge, 3)
 	r.edge.StrokeWidth = 1
 	r.knob.StrokeColor, r.knob.StrokeWidth = color.White, 3
 	r.ring.StrokeColor, r.ring.StrokeWidth = color.NRGBA{A: 0x66}, 1 // shows the white edge on pale colours

@@ -214,7 +214,7 @@ func showUnlockWhat(w fyne.Window, svc *app.Service, a app.Action, title, what s
 		d.progress.Importance = widget.LowImportance
 		d.showSet()
 		bg := canvas.NewRectangle(tileFill())
-		bg.CornerRadius = 8
+		rounded(bg, 8)
 		items = append(items, container.NewStack(bg, container.New(layout.NewCustomPaddedLayout(8, 8, 12, 12), d.set)),
 			d.typed, d.progress)
 	}

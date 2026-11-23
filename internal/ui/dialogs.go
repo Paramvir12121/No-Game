@@ -91,12 +91,12 @@ func newModal(title, confirm, dismiss string, content fyne.CanvasObject, callbac
 	body := container.NewBorder(top, bottom, nil, nil, container.New(&cappedLayout{room: room}, scroll))
 
 	blur := canvas.NewBlur(16)
-	blur.CornerRadius = glassRadius
+	roundedBlur(blur, glassRadius)
 	if !blurOn {
 		blur.Hide()
 	}
 	bg := canvas.NewRectangle(dialogFill())
-	bg.CornerRadius = glassRadius
+	rounded(bg, glassRadius)
 	bg.StrokeColor = panelStroke()
 	bg.StrokeWidth = 1
 	panel := container.NewStack(blur, bg, minW,

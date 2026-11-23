@@ -273,7 +273,7 @@ func (r *scrimRenderer) Layout(size fyne.Size) {
 	if z.Width <= 0 {
 		place(r.bands[0], 0, 0, size.Width, size.Height)
 	}
-	c := min(float32(glassRadius), z.Width/2, z.Height/2)
+	c := min(roundness(glassRadius), z.Width/2, z.Height/2)
 	place(r.corners[0], a.X, a.Y, c, c)
 	place(r.corners[1], a.X+z.Width-c, a.Y, c, c)
 	place(r.corners[2], a.X, a.Y+z.Height-c, c, c)

@@ -136,7 +136,7 @@ func (t *statTile) set(value, sub string) {
 // swatch is a small colored square for list colors.
 func swatch(hexColor string) fyne.CanvasObject {
 	r := canvas.NewRectangle(parseHex(hexColor))
-	r.CornerRadius = 3
+	rounded(r, 3)
 	r.SetMinSize(fyne.NewSize(12, 12))
 	return container.NewCenter(r)
 }

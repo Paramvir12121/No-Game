@@ -119,7 +119,7 @@ func (b *board) add(key string, content fyne.CanvasObject, width func(boardW, mi
 	it.surface.ExtendBaseWidget(it.surface)
 	it.ring = canvas.NewRectangle(color.Transparent)
 	it.ring.StrokeWidth = 2
-	it.ring.CornerRadius = glassRadius
+	rounded(it.ring, glassRadius)
 	it.ring.Hide()
 	it.obj = container.NewStack(it.surface, content, it.ring, container.New(&gripLayout{}, it.grip))
 	b.items = append(b.items, it)

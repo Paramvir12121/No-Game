@@ -100,7 +100,7 @@ type pill struct {
 
 func newPill() *pill {
 	p := &pill{bg: canvas.NewRectangle(color.Transparent), txt: canvas.NewText("", nil)}
-	p.bg.CornerRadius = 8
+	rounded(p.bg, 8)
 	p.txt.TextSize = theme.CaptionTextSize()
 	p.txt.TextStyle.Bold = true
 	p.obj = container.NewStack(p.bg, container.New(layout.NewCustomPaddedLayout(2, 2, 7, 7), p.txt))
@@ -140,7 +140,7 @@ type listCard struct {
 
 func newListCard() *listCard {
 	c := &listCard{swatch: canvas.NewRectangle(mutedInk), state: newPill(), warn: widget.NewIcon(theme.WarningIcon())}
-	c.swatch.CornerRadius = 3
+	rounded(c.swatch, 3)
 	c.swatch.SetMinSize(fyne.NewSize(12, 12))
 	small := theme.CaptionTextSize() + 1
 	c.name, c.holds, c.where = newLineText(0, true, false), newLineText(small, false, true), newLineText(small, false, true)
@@ -216,7 +216,7 @@ type ruleRow struct {
 
 func newRuleRow(r model.BlockRule, tips *tipLayer, remove func()) *ruleRow {
 	row := &ruleRow{bg: canvas.NewRectangle(color.Transparent)}
-	row.bg.CornerRadius = 6
+	rounded(row.bg, 6)
 	row.x = newRemoveX(row, tips, remove)
 	title, sub := newLineText(0, false, false), newLineText(theme.CaptionTextSize()+1, false, true)
 	if name := friendlyName(r); name != "" {
@@ -298,7 +298,7 @@ func (x *removeX) MouseOut() {
 
 func (x *removeX) CreateRenderer() fyne.WidgetRenderer {
 	x.focusable(x, func() string { return "Remove" }, func() { x.Tapped(nil) })
-	return focusRinged(&x.keyFocus, x.drawn(), 100)
+	return focusRinged(&x.keyFocus, x.drawn(), ringCircle)
 }
 
 func (x *removeX) drawn() fyne.WidgetRenderer {

@@ -115,7 +115,7 @@ func (s *colorSwatch) MouseOut() {
 
 func (s *colorSwatch) CreateRenderer() fyne.WidgetRenderer {
 	s.focusable(s, func() string { return cmp.Or(s.name, s.hex, "Choose a colour") }, func() { s.Tapped(nil) })
-	return focusRinged(&s.keyFocus, s.drawn(), 100)
+	return focusRinged(&s.keyFocus, s.drawn(), ringCircle)
 }
 
 func (s *colorSwatch) drawn() fyne.WidgetRenderer {

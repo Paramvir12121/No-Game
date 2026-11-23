@@ -247,10 +247,10 @@ func fillThumbs(c *fyne.Container, objs []fyne.CanvasObject, none string) {
 func (b *bgSettings) recentThumb(thumb, path, name string, current bool, pick, forget func()) fyne.CanvasObject {
 	img := &canvas.Image{FillMode: canvas.ImageFillCover}
 	img.SetMinSize(fyne.NewSize(thumbW, thumbH))
-	img.CornerRadius = 6
+	roundedImage(img, 6)
 	b.setThumb(img, thumb)
 	ring := canvas.NewRectangle(color.Transparent)
-	ring.CornerRadius = 7
+	rounded(ring, 7)
 	if current {
 		ring.StrokeColor, ring.StrokeWidth = accent(), 3
 	}

@@ -239,7 +239,7 @@ func newListsPage(u *UI) *listsPage {
 
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color.obj))
 	p.statusBg = canvas.NewRectangle(color.Transparent)
-	p.statusBg.CornerRadius = 8
+	rounded(p.statusBg, 8)
 	p.statusBg.StrokeWidth = 1
 	p.statusNow = widget.NewLabel("")
 	p.statusNow.Wrapping = fyne.TextWrapWord
