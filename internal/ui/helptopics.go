@@ -22,7 +22,7 @@ If the window ever stops updating (some graphics drivers do this after the compu
 
 Arranging Home
 • The round buttons along the bottom show and hide each panel. More holds Lock (keeps the panels where they are), Full screen (F11), Mini timer (Ctrl+M), Reset (puts every panel back where it started) and Help.
-• The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. Its last button brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
+• The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. Its note button plays and pauses your music (crossed out while the music is paused). Its last button brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
 • Move a panel by dragging its background or the dots along its top. Resize it from any corner, or click it and nudge it with the arrow keys. Panels never overlap.
 
 What the colours mean

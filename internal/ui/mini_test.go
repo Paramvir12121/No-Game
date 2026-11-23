@@ -128,3 +128,33 @@ func TestMiniWatchesHoverWhileShown(t *testing.T) {
 		t.Fatal("the watch goes on after it closes")
 	}
 }
+
+// The mini timer plays and pauses the music, apart from the timer, and
+// hides its music button while there is no music.
+func TestMiniPlaysMusic(t *testing.T) {
+	u, _ := musicUI(t)
+	u.openMini()
+	m := u.mini
+	if m.music.Visible() {
+		t.Fatal("no music: no music button")
+	}
+	addSongs(t, u)
+	if !m.music.Visible() || m.music.name != "Play music (Lazy Sunday)" {
+		t.Fatalf("shown %v, %q", m.music.Visible(), m.music.name)
+	}
+	test.Tap(m.music)
+	if !u.music.playing || m.music.name != "Pause music (Lazy Sunday)" {
+		t.Fatalf("playing %v, %q", u.music.playing, m.music.name)
+	}
+	if u.svc.Focus().Active() {
+		t.Fatal("the music leaves the timer alone")
+	}
+	u.music.next() // from the tray, say: the button follows
+	if m.music.name != "Pause music (rain)" {
+		t.Fatalf("%q", m.music.name)
+	}
+	test.Tap(m.music)
+	if u.music.playing || m.music.name != "Play music (rain)" {
+		t.Fatalf("paused: playing %v, %q", u.music.playing, m.music.name)
+	}
+}

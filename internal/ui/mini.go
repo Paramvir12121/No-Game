@@ -48,7 +48,7 @@ const (
 const miniHoverEvery = 100 * time.Millisecond
 
 // miniW, miniH are the mini timer's size.
-const miniW, miniH = 270, 96
+const miniW, miniH = 310, 96
 
 type miniTimer struct {
 	u      *UI
@@ -57,7 +57,8 @@ type miniTimer struct {
 	frame  *canvas.Rectangle // its edge, in the session's colour
 	phase  *canvas.Text
 	time   *canvas.Text
-	toggle *namedButton // Start, Pause or Resume
+	toggle *namedButton
+	music  *namedButton // plays and pauses the music; hidden with none // Start, Pause or Resume
 	stop   *namedButton
 
 	// Solid while the mouse is over it. Fyne says when the pointer comes
@@ -246,8 +247,16 @@ func newMiniTimer(u *UI) *miniTimer {
 		u.fromMini()
 		u.stopFocusDialog()
 	})
+	// The music's own button, apart from the timer's play and pause: a note
+	// while it plays, a crossed-out note while it doesn't, as the speaker
+	// shows the sound.
+	m.music = btn("Play music", iconMusicOff, func() {
+		u.music.toggle()
+		m.update()
+	})
+	u.music.onChange(m.update)
 	back := btn("Open No-Game", theme.ViewFullScreenIcon(), u.fromMini)
-	buttons := container.NewHBox(m.toggle, m.stop, back)
+	buttons := container.NewHBox(m.toggle, m.stop, m.music, back)
 
 	// The step and time on the left, the buttons on the right, both
 	// halfway down.
@@ -317,6 +326,29 @@ func (m *miniTimer) update() {
 		m.stop.Show()
 	} else {
 		m.stop.Hide()
+	}
+	m.updateMusic()
+}
+
+// updateMusic shows whether the music plays, and hides its button when
+// there is no music to play.
+func (m *miniTimer) updateMusic() {
+	c := m.u.music
+	if c.empty() {
+		m.music.Hide()
+		return
+	}
+	m.music.Show()
+	name, icon := "Play music", iconMusicOff
+	if c.playing {
+		name, icon = "Pause music", theme.MediaMusicIcon()
+	}
+	if t, ok := c.track(); ok {
+		name += " (" + ellipsize(t.Title, 32) + ")"
+	}
+	if m.music.name != name {
+		m.music.name = name
+		m.music.SetIcon(icon)
 	}
 }
 
