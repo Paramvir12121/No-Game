@@ -135,8 +135,8 @@ func TestCalendarLeadsWithToday(t *testing.T) {
 	}
 }
 
-// Home's Focus stepper leads its row, in focus amber; the others are
-// smaller, their labels level with its.
+// Home's Focus stepper leads its row, larger but in the same white as the
+// others; theirs are smaller, their labels level with its.
 func TestFocusStepperLeads(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -144,7 +144,7 @@ func TestFocusStepperLeads(t *testing.T) {
 	d := u.dash
 	d.refresh()
 	f, b := d.steppers[0], d.steppers[1]
-	if f.value.Color != cFocus() || f.value.TextSize <= b.value.TextSize || b.value.Color == cFocus() {
+	if f.value.Color != b.value.Color || f.value.TextSize <= b.value.TextSize {
 		t.Fatalf("focus %v %v, break %v %v", f.value.Color, f.value.TextSize, b.value.Color, b.value.TextSize)
 	}
 	if f.obj.MinSize().Height != b.obj.MinSize().Height {

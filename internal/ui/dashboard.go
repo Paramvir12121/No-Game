@@ -412,15 +412,13 @@ type stepper struct {
 	label, unit string
 	set         func(*model.Settings, int)
 	pending     *int
-	format      func(int) string   // how a value shows (nil: as is)
-	ink         func() color.Color // the value's colour (nil: plain ink)
+	format      func(int) string // how a value shows (nil: as is)
 }
 
-// lead makes the stepper the row's first voice: its value larger, in ink.
-// The others' values are smaller, so START and the next step carry the
-// panel.
-func (s *stepper) lead(ink func() color.Color) *stepper {
-	s.ink = ink
+// lead makes the stepper the row's first voice: its value larger, in the
+// same white as the rest. The others' values are smaller, so START and the
+// next step carry the panel.
+func (s *stepper) lead() *stepper {
 	s.value.TextSize = stepperLeadSize
 	return s
 }
@@ -449,9 +447,6 @@ func (s *stepper) shown(st model.Settings) int {
 func (s *stepper) show(st model.Settings) {
 	s.value.Text = s.text(s.shown(st))
 	s.value.Color = theme.Color(theme.ColorNameForeground)
-	if s.ink != nil {
-		s.value.Color = s.ink()
-	}
 	if s.pending != nil {
 		s.value.Color = accent()
 	}
@@ -504,7 +499,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 
 func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.steppers = []*stepper{
-		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }).lead(cFocus),
+		p.newStepper("Focus", "min", 5, 5, 240, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }).lead(),
 		p.newStepper("Short break", "min", 1, 1, 60, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }),
 		p.newStepper("Long break", "min", 5, 5, 120, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }),
 		p.newStepper("Long break after", "sessions", 1, 1, 12, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }),
