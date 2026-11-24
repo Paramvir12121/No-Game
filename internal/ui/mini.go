@@ -47,6 +47,9 @@ const (
 // pointer comes and goes, so it asks where the pointer is).
 const miniHoverEvery = 100 * time.Millisecond
 
+// miniCornerD is the size of the buttons at its top right.
+const miniCornerD = 22
+
 // miniW, miniH are the mini timer's size.
 const miniW, miniH = 310, 96
 
@@ -76,18 +79,24 @@ type miniTimer struct {
 	inside    int                         // the parts the pointer is over (0 or 1, but counted)
 	after     func(time.Duration, func()) // runs f on the UI thread after d; tests replace it
 	stopHover chan struct{}
+	minimized bool                                  // put away with its Minimize (until brought back or closed)
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	warned    bool                                  // a failed opacity change is logged once
 	logged    int                                   // opacity changes logged since it opened (the first few)
 }
 
-// openMini shows the mini timer in place of the main window.
+// openMini shows the mini timer in place of the main window, or brings
+// it back if it was minimized.
 func (u *UI) openMini() {
 	if u.mini == nil {
 		u.mini = newMiniTimer(u)
 	}
 	m := u.mini
+	if m.shown {
+		m.restore()
+		return
+	}
 	if u.visible {
 		u.hide()
 	}
@@ -103,6 +112,38 @@ func (u *UI) openMini() {
 	})
 }
 
+// minimize puts the mini timer away: on Windows to the taskbar, elsewhere
+// (no minimize there) hidden. The tray's Mini timer brings it back.
+func (m *miniTimer) minimize() {
+	done := false
+	m.native(func(hwnd uintptr) {
+		done = true
+		platform.MinimizeWindow(hwnd)
+	})
+	if !done {
+		m.w.Hide()
+	}
+	m.minimized = true
+}
+
+// restore brings the mini timer back from minimized.
+func (m *miniTimer) restore() {
+	if !m.minimized {
+		m.w.RequestFocus()
+		return
+	}
+	m.minimized = false
+	done := false
+	m.native(func(hwnd uintptr) {
+		done = true
+		platform.RestoreWindow(hwnd)
+	})
+	if !done {
+		m.w.Show()
+	}
+	m.update()
+}
+
 // closeMini hides the mini timer, remembering where it was.
 func (u *UI) closeMini() {
 	m := u.mini
@@ -114,7 +155,7 @@ func (u *UI) closeMini() {
 			u.svc.SavePref(miniPosPref, [2]int{x, y})
 		}
 	})
-	m.shown = false
+	m.shown, m.minimized = false, false
 	if m.stopHover != nil {
 		close(m.stopHover)
 		m.stopHover = nil
@@ -366,7 +407,16 @@ func newMiniTimer(u *UI) *miniTimer {
 		m.update()
 	})
 	u.music.onChange(m.update)
+	// Top right, small, as a window's own buttons: minimize, and back to
+	// the full No-Game window.
+	minimize := btn("Minimize", theme.WindowMinimizeIcon(), m.minimize)
 	back := btn("Open No-Game", theme.ViewFullScreenIcon(), u.fromMini)
+	small := func(b *miniButton) fyne.CanvasObject {
+		rounded(b.glow, miniCornerD/2)
+		return container.NewGridWrap(fyne.NewSize(miniCornerD, miniCornerD), b.box)
+	}
+	corner := container.New(layout.NewCustomPaddedLayout(4, 0, 0, 4),
+		container.NewBorder(container.NewHBox(layout.NewSpacer(), small(minimize), small(back)), nil, nil, nil))
 	// Keys, for when the mini timer has the keyboard: Space starts or
 	// pauses, M plays or pauses the music, Esc brings No-Game back.
 	m.w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
@@ -381,7 +431,7 @@ func newMiniTimer(u *UI) *miniTimer {
 			u.fromMini()
 		}
 	})
-	m.buttons = container.NewHBox(m.toggle.box, m.brk.box, m.stop.box, m.music.box, back.box)
+	m.buttons = container.NewHBox(m.toggle.box, m.brk.box, m.stop.box, m.music.box)
 
 	// The step and time on the left, the buttons on the right, both
 	// halfway down.
@@ -390,7 +440,7 @@ func newMiniTimer(u *UI) *miniTimer {
 		container.NewBorder(nil, nil, nil, container.NewCenter(m.buttons), text))
 	m.row = body
 	drag := newMiniDrag(m)
-	m.w.SetContent(container.NewStack(bg, drag, body, m.frame))
+	m.w.SetContent(container.NewStack(bg, drag, body, corner, m.frame))
 	m.w.SetFixedSize(true)
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m

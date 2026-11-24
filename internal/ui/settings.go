@@ -444,7 +444,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)),
 		fi("Mini timer", container.NewVBox(p.miniStart, p.help("The mini timer is a small window with only the timer: "+
-			"what it's doing, the time, and Start or Pause, Stop, in Flow a button that takes a break once you've earned one, a button that plays and pauses your music (once you've added some), and a button back to No-Game. It's slightly see-through "+
+			"what it's doing, the time, and Start or Pause, Stop, in Flow a button that takes a break once you've earned one and a button that plays and pauses your music (once you've added some). At its top right, one button minimizes it (bring it back from the taskbar or the tray icon's Mini timer) and one goes back to No-Game. It's slightly see-through "+
 			"(solid while your mouse is over it) and stays on top of other windows, so you can drag it to a corner while you work, and it opens where you last left it. When it has the keyboard, Space starts or pauses the timer, M plays or pauses the music and Esc brings No-Game back. Open it from "+
 			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer."))))...)...)
 	p.bgs.attach(appearanceForm)

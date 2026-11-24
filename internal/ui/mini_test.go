@@ -259,7 +259,9 @@ func TestMiniTakesFlowBreak(t *testing.T) {
 	if m.brk.Disabled() || m.brk.name != "Take a break (2 min)" {
 		t.Fatalf("earned: off %v, %q", m.brk.Disabled(), m.brk.name)
 	}
-	// Past an hour the time shrinks to fit beside the five buttons.
+	// Past an hour the time shrinks to fit beside the four buttons (with
+	// the music's).
+	addSongs(t, u)
 	c.run(u, 62*time.Minute)
 	m.update()
 	if room := float32(miniW - 16 - 8); m.time.MinSize().Width+m.buttons.MinSize().Width > room || m.time.TextSize >= miniTimeSize {
@@ -271,5 +273,31 @@ func TestMiniTakesFlowBreak(t *testing.T) {
 	}
 	if m.brk.Visible() {
 		t.Fatal("the break button stays during the break")
+	}
+}
+
+// Its Minimize puts the mini timer away (hidden here; on Windows, to the
+// taskbar) without going back to the full window; the tray's Mini timer
+// brings it back.
+func TestMiniMinimize(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.openMini()
+	m := u.mini
+	m.minimize()
+	if !m.minimized {
+		t.Fatal("not minimized")
+	}
+	if u.visible || !m.shown {
+		t.Fatal("minimizing went back to the full window")
+	}
+	u.openMini() // the tray's Mini timer
+	if m.minimized || !m.shown || u.visible {
+		t.Fatalf("brought back: minimized %v, shown %v, full window %v", m.minimized, m.shown, u.visible)
+	}
+	m.minimize()
+	u.fromMini()
+	if m.minimized {
+		t.Fatal("still minimized after closing")
 	}
 }
