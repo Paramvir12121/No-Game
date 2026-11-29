@@ -86,6 +86,7 @@ func TestSyncSchemaRepair(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			defer s.Close() // this one too (Windows can't delete an open file)
 			s.DB().QueryRow(`SELECT count(*) FROM sync_changes`).Scan(&n)
 			s.SaveTask(model.Task{Title: "After"})
 			var m int
