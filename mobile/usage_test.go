@@ -193,3 +193,66 @@ func TestPickups(t *testing.T) {
 		t.Fatalf("today %d, want 2", td.Pickups)
 	}
 }
+
+// The Stats tab: today, the week and all along; the grids' days start on
+// a Monday GridWeeks-1 weeks back and end today; the phone's own screen
+// time and pickups on each day; focus by weekday and hour.
+func TestStatsView(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	now := time.Now()
+	if now.Hour() == 0 && now.Minute() < 30 {
+		t.Skip("too close to midnight")
+	}
+	start := now.Add(-25 * time.Minute)
+	res, err := c.st.DB().Exec(`INSERT INTO focus_sessions (kind, planned_sec, started_at, ended_at, actual_sec, completed)
+		VALUES ('focus', 1500, ?, ?, 1500, 1)`, start.Unix(), now.Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sid, _ := res.LastInsertId()
+	if _, err := c.st.DB().Exec(`INSERT INTO time_entries (source, source_id, start_at, end_at, seconds) VALUES ('pomodoro', ?, ?, ?, 1500)`,
+		sid, start.Unix(), now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	today := now.Format("2006-01-02")
+	c.st.AddAppUsage(today, map[string]int{"com.video": 600})
+	c.AddPickup(now.UnixMilli())
+
+	v, err := c.stats(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v.TodayFocusSec != 1500 || v.WeekFocusSec != 1500 || v.TotalFocusSec != 1500 || v.TotalPomodoros != 1 || v.BestDay != today {
+		t.Fatalf("totals %+v", v)
+	}
+	wantDays := 7*(GridWeeks-1) + (int(now.Weekday())+6)%7 + 1
+	if len(v.Days) != wantDays {
+		t.Fatalf("%d days, want %d", len(v.Days), wantDays)
+	}
+	first, _ := time.ParseInLocation("2006-01-02", v.Days[0].Day, time.Local)
+	last := v.Days[len(v.Days)-1]
+	if first.Weekday() != time.Monday || last.Day != today || last.PhoneSec != 600 || last.Pickups != 1 || last.FocusSec != 1500 {
+		t.Fatalf("days from %s, today %+v", v.Days[0].Day, last)
+	}
+	sum := 0
+	for _, h := range v.Hours[(int(now.Weekday())+6)%7] {
+		sum += h
+	}
+	if sum != 1500 {
+		t.Fatalf("today's hours %d", sum)
+	}
+
+	if err := c.AddDailyTask("Stretch"); err != nil {
+		t.Fatal(err)
+	}
+	var items []TaskItem
+	js, _ := c.TasksJSON()
+	json.Unmarshal([]byte(js), &items)
+	if len(items) != 1 || !items[0].Daily {
+		t.Fatalf("a daily task: %+v", items)
+	}
+}

@@ -48,7 +48,17 @@ data class TodayState(
 )
 
 /** A task on Home's list (the core's TaskItem). */
-data class TaskItem(val id: Long, val title: String, val done: Boolean, val due: String, val late: Boolean)
+data class TaskItem(
+    val id: Long,
+    val title: String,
+    val done: Boolean,
+    val due: String,
+    val late: Boolean,
+    /** Comes back each day it's set for; else a to-do. */
+    val daily: Boolean = false,
+    /** Its due date (unix ms; 0: none), for ordering. */
+    val dueAt: Long = 0,
+)
 
 data class AppTime(val label: String, val sec: Int)
 data class DayTime(val day: String, val sec: Int)
@@ -63,6 +73,28 @@ data class Note(val id: Long, val title: String, val body: String, val updated: 
 data class CalSession(val start: Long, val end: Long, val kind: String, val task: String, val device: String)
 data class CalBlock(val title: String, val startMin: Int, val endMin: Int)
 data class CalDay(val day: String, val sessions: List<CalSession>, val blocks: List<CalBlock>)
+
+/** One day on the Stats grids. */
+data class StatsDay(val day: String, val focusSec: Int, val pomodoros: Int, val tasksDone: Int, val phoneSec: Int, val pickups: Int)
+
+/** The Stats tab's numbers (the core's StatsView). */
+data class StatsView(
+    val todayFocusSec: Int = 0,
+    val goalSec: Int = 0,
+    val weekFocusSec: Int = 0,
+    val totalFocusSec: Int = 0,
+    val totalPomodoros: Int = 0,
+    val totalTasksDone: Int = 0,
+    val streak: Int = 0,
+    val bestDay: String = "",
+    val bestDaySec: Int = 0,
+    val days: List<StatsDay> = emptyList(),
+    /** Focus seconds by weekday (0 Monday) and hour. */
+    val hours: List<List<Int>> = emptyList(),
+)
+
+/** A short message at the screen's foot, with an action ("Undo") if any. */
+data class Notice(val text: String, val action: String? = null, val id: Long = System.nanoTime(), val run: () -> Unit = {})
 
 /** The phone's use over some days (the core's Usage). */
 data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList(), val apps: List<AppTime> = emptyList())
@@ -91,6 +123,12 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     val tasks: StateFlow<List<TaskItem>> = _tasks
     /** The last thing the core refused or failed at, to show once. */
     val error: StateFlow<String?> = _error
+    private val _notice = MutableStateFlow<Notice?>(null)
+    /** The message to show at the screen's foot. */
+    val notice: StateFlow<Notice?> = _notice
+    private val _syncProblem = MutableStateFlow<String?>(null)
+    /** Why the last sync didn't happen ("can't reach …"); null after one that did. */
+    val syncProblem: StateFlow<String?> = _syncProblem
     private val _sessionPickups = MutableStateFlow(0)
     /** Pickups during the running session. */
     val sessionPickups: StateFlow<Int> = _sessionPickups
@@ -104,7 +142,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
                     "notes" -> _synced.value++
                     "settings" -> { refreshDesktop(); refreshTimer() }
                     // A sync by itself brought or sent something.
-                    "synced" -> { refreshAll(); _synced.value++ }
+                    "synced" -> { _syncProblem.value = null; refreshAll(); _synced.value++ }
                     else -> refreshToday()
                 }
             }
@@ -148,16 +186,39 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         if (!_desktop.value.paired || _syncing.value) return
         _syncing.value = true
         try {
-            if (quiet) {
-                try { core.syncNow() } catch (e: Exception) { }
-            } else {
-                attempt { core.syncNow() }
-            }
+            core.syncNow()
+            _syncProblem.value = null
+            if (!quiet) notify("Synced with ${_desktop.value.name.ifEmpty { "your computer" }}")
+        } catch (e: Exception) {
+            val why = syncFailure(e)
+            _syncProblem.value = why
+            if (!quiet) notify(why, "Retry") { Thread { syncNow() }.start() }
         } finally {
             _syncing.value = false
             refreshDesktop()
             _synced.value++
         }
+    }
+
+    /** A sync's failure in words: what happened and what to do. */
+    private fun syncFailure(e: Exception): String {
+        val msg = e.message ?: ""
+        val name = _desktop.value.name.ifEmpty { "your computer" }
+        return when {
+            msg.contains("unreachable", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) ->
+                "Can't reach $name. Is No-Game open there, on the same Wi-Fi?"
+            msg.contains("not paired", ignoreCase = true) -> "$name no longer knows this phone. Pair again in Settings."
+            else -> "Couldn't sync: $msg"
+        }
+    }
+
+    /** Shows a short message; action runs if its button is pressed. */
+    fun notify(text: String, action: String? = null, run: () -> Unit = {}) {
+        _notice.value = Notice(text, action, run = run)
+    }
+
+    fun clearNotice(n: Notice) {
+        if (_notice.value?.id == n.id) _notice.value = null
     }
 
     fun unpair() = attempt {
@@ -171,7 +232,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
             val o = a.getJSONObject(i)
             val subs = o.getJSONArray("subtasks")
             FullTask(
-                TaskItem(o.getLong("id"), o.getString("title"), o.optBoolean("done"), o.optString("due"), o.optBoolean("late")),
+                taskItem(o),
                 o.optInt("priority"),
                 (0 until subs.length()).map { j ->
                     val s = subs.getJSONObject(j)
@@ -277,8 +338,36 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         val a = JSONArray(core.tasksJSON())
         _tasks.value = (0 until a.length()).map { i ->
             val o = a.getJSONObject(i)
-            TaskItem(o.getLong("id"), o.getString("title"), o.optBoolean("done"), o.optString("due"), o.optBoolean("late"))
+            taskItem(o)
         }
+    }
+
+    private fun taskItem(o: JSONObject) = TaskItem(
+        o.getLong("id"), o.getString("title"), o.optBoolean("done"), o.optString("due"), o.optBoolean("late"),
+        o.optBoolean("daily"), o.optLong("due_at"),
+    )
+
+    /** The Stats tab's numbers. */
+    fun stats(): StatsView {
+        val o = JSONObject(core.statsJSON())
+        val d = o.getJSONArray("days")
+        val h = o.getJSONArray("hours")
+        return StatsView(
+            todayFocusSec = o.optInt("today_focus_sec"),
+            goalSec = o.optInt("goal_sec"),
+            weekFocusSec = o.optInt("week_focus_sec"),
+            totalFocusSec = o.optInt("total_focus_sec"),
+            totalPomodoros = o.optInt("total_pomodoros"),
+            totalTasksDone = o.optInt("total_tasks_done"),
+            streak = o.optInt("streak"),
+            bestDay = o.optString("best_day"),
+            bestDaySec = o.optInt("best_day_sec"),
+            days = (0 until d.length()).map {
+                val x = d.getJSONObject(it)
+                StatsDay(x.getString("day"), x.optInt("focus_sec"), x.optInt("pomodoros"), x.optInt("tasks_done"), x.optInt("phone_sec"), x.optInt("pickups"))
+            },
+            hours = (0 until h.length()).map { r -> h.getJSONArray(r).let { a -> (0 until a.length()).map { a.getInt(it) } } },
+        )
     }
 
     /** The phone's use over the last days days (today one). */
@@ -308,7 +397,13 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
 
     fun addTask(text: String) = attempt { core.addTask(text) }
 
-    fun setTaskDone(id: Long, done: Boolean) = attempt { core.setTaskDone(id, done) }
+    fun addDailyTask(text: String) = attempt { core.addDailyTask(text) }
+
+    /** Ticks a task off (with Undo) or back on. */
+    fun setTaskDone(id: Long, done: Boolean, title: String = "") {
+        attempt { core.setTaskDone(id, done) }
+        if (done && title.isNotEmpty()) notify("Done: $title", "Undo") { attempt { core.setTaskDone(id, false) } }
+    }
 
     fun clearError() {
         _error.value = null

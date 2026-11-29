@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -57,7 +58,7 @@ import java.util.Locale
 
 /** Reads data again when tasks change, or a sync brings something. */
 @Composable
-private fun <T> rememberData(repo: Repo, extra: Any? = null, read: () -> T): T? {
+fun <T> rememberData(repo: Repo, extra: Any? = null, read: () -> T): T? {
     val synced by repo.synced.collectAsState()
     val tasks by repo.tasks.collectAsState()
     return remember(synced, tasks, extra) {
@@ -72,81 +73,6 @@ private fun <T> rememberData(repo: Repo, extra: Any? = null, read: () -> T): T? 
 @Composable
 private fun Empty(text: String) {
     Text(text, style = NG.small, modifier = Modifier.padding(vertical = 8.dp))
-}
-
-// ---- Tasks
-
-/** Every task, with its subtasks; tick either, add a task. */
-@Composable
-fun TasksScreen(repo: Repo) {
-    val tasks = rememberData(repo) { repo.allTasks() } ?: emptyList()
-    var text by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Panel(Modifier.fillMaxWidth()) {
-            OutlinedTextField(
-                value = text,
-                onValueChange = { text = it },
-                placeholder = { Text("Add a task (\"Essay tomorrow\")", style = NG.small) },
-                singleLine = true,
-                textStyle = NG.body,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = {
-                    if (text.isNotBlank()) {
-                        repo.addTask(text.trim())
-                        text = ""
-                    }
-                }),
-                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NG.accent, unfocusedBorderColor = NG.stroke, cursorColor = NG.accent),
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (tasks.isEmpty()) Empty("No tasks. Add one above, or on your computer.")
-            for (t in tasks) TaskRow(t, repo)
-        }
-    }
-}
-
-@Composable
-private fun TaskRow(t: FullTask, repo: Repo) {
-    val it = t.item
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(
-                checked = it.done,
-                onCheckedChange = { done -> repo.setTaskDone(it.id, done) },
-                colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted),
-            )
-            Text(
-                it.title,
-                style = NG.body.copy(
-                    color = if (it.done) NG.muted else NG.ink,
-                    textDecoration = if (it.done) TextDecoration.LineThrough else null,
-                    fontWeight = if (t.priority == 3) FontWeight.SemiBold else FontWeight.Normal,
-                ),
-                modifier = Modifier.weight(1f),
-            )
-            if (t.priority == 3) Text("High", style = NG.caption.copy(color = NG.emberInk), modifier = Modifier.padding(end = 8.dp))
-            if (it.due.isNotEmpty()) Text(it.due, style = NG.caption.copy(color = if (it.late) NG.emberInk else NG.muted))
-        }
-        for (s in t.subtasks) {
-            Row(Modifier.fillMaxWidth().padding(start = 32.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = s.done,
-                    onCheckedChange = { done -> repo.setSubtaskDone(s.id, done); repo.refreshTasks() },
-                    colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted),
-                )
-                Text(
-                    s.title,
-                    style = NG.small.copy(
-                        color = if (s.done) NG.muted else NG.ink,
-                        textDecoration = if (s.done) TextDecoration.LineThrough else null,
-                    ),
-                )
-            }
-        }
-    }
 }
 
 // ---- Calendar
@@ -230,6 +156,7 @@ private fun hhmm(min: Int): String = "%02d:%02d".format((min / 60) % 24, min % 6
 @Composable
 fun NotesScreen(repo: Repo) {
     var open by rememberSaveable { mutableLongStateOf(0L) }
+    BackHandler(open != 0L) { open = 0L } // Back: from a note to the list
     if (open != 0L) {
         NoteScreen(rememberData(repo, open) { repo.note(open) }) { open = 0L }
         return

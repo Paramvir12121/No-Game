@@ -1,0 +1,305 @@
+package app.nogame.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nogame.FullTask
+import app.nogame.R
+import app.nogame.Repo
+
+/**
+ * Tasks: the daily tasks (habits, back each day they're set for) and the
+ * to-dos (once, maybe by a date), each in its section; what was done
+ * today folded away under them. One button adds either.
+ */
+@Composable
+fun TasksScreen(repo: Repo) {
+    val tasks = rememberData(repo) { repo.allTasks() } ?: emptyList()
+    var adding by rememberSaveable { mutableStateOf(false) }
+    var showDone by rememberSaveable { mutableStateOf(false) }
+
+    val daily = tasks.filter { it.item.daily }
+    val todos = tasks.filter { !it.item.daily && !it.item.done }
+        // Late first, then by due date (none last), then as the desktop keeps them.
+        .sortedWith(compareBy({ !it.item.late }, { if (it.item.dueAt == 0L) Long.MAX_VALUE else it.item.dueAt }))
+    val doneToday = tasks.filter { !it.item.daily && it.item.done }
+    val dailyDone = daily.count { it.item.done }
+
+    Box(Modifier.fillMaxSize()) {
+        SyncOnPull(repo) {
+            Column(
+                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Panel(Modifier.fillMaxWidth()) {
+                    SectionTitle("Daily", if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
+                    if (daily.isNotEmpty()) {
+                        Progress(dailyDone.toFloat() / daily.size)
+                        // Still to do first, then those ticked off today.
+                        for (t in daily.sortedBy { it.item.done }) TaskRow(t, repo)
+                    } else {
+                        EmptyHint("No daily tasks yet", "Habits you want to do each day, like \"Read 20 pages\". Add one with Add task.")
+                    }
+                }
+                Panel(Modifier.fillMaxWidth()) {
+                    SectionTitle("To-dos", if (todos.isEmpty()) "" else "${todos.size} open")
+                    if (todos.isEmpty()) {
+                        EmptyHint(
+                            if (doneToday.isEmpty()) "Nothing to do" else "All done",
+                            "Things to do once, by a date if you like (\"Essay friday\").",
+                        )
+                    }
+                    for (t in todos) TaskRow(t, repo)
+                    if (doneToday.isNotEmpty()) {
+                        DoneToggle(doneToday.size, showDone) { showDone = !showDone }
+                        AnimatedVisibility(showDone) {
+                            Column { for (t in doneToday) TaskRow(t, repo) }
+                        }
+                    }
+                }
+                FabRoom()
+            }
+        }
+        ExtendedFloatingActionButton(
+            onClick = { adding = true },
+            icon = { Icon(painterResource(R.drawable.ic_add), null) },
+            text = { Text("Add task", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
+            containerColor = NG.accent,
+            contentColor = NG.ink,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+        )
+    }
+    if (adding) AddTaskSheet(repo) { adding = false }
+}
+
+/** A slim bar: how much of a section is done. */
+@Composable
+private fun Progress(frac: Float) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(4.dp).background(NG.stroke, RoundedCornerShape(2.dp))) {
+        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(4.dp).background(NG.breakFill, RoundedCornerShape(2.dp)))
+    }
+}
+
+@Composable
+private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
+    val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = toggle)
+            .semantics { stateDescription = if (open) "Shown" else "Hidden" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Done today ($n)", style = NG.small.copy(color = NG.ink), modifier = Modifier.weight(1f))
+        Icon(painterResource(R.drawable.ic_expand), null, tint = NG.muted, modifier = Modifier.size(20.dp).rotate(turn))
+    }
+}
+
+/**
+ * A task: tick box, title, and under it when it's due, its priority and
+ * its steps. A tap opens its steps.
+ */
+@Composable
+private fun TaskRow(t: FullTask, repo: Repo) {
+    val it = t.item
+    var open by rememberSaveable(it.id) { mutableStateOf(false) }
+    val steps = t.subtasks
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 56.dp)
+                .clickable(enabled = steps.isNotEmpty()) { open = !open },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = it.done,
+                onCheckedChange = { done -> repo.setTaskDone(it.id, done, it.title) },
+                colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
+                modifier = Modifier.semantics { contentDescription = it.title },
+            )
+            Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                Text(
+                    it.title,
+                    style = NG.body.copy(
+                        color = if (it.done) NG.muted else NG.ink,
+                        textDecoration = if (it.done) TextDecoration.LineThrough else null,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val meta = buildList {
+                    if (it.due.isNotEmpty()) add(if (it.late) it.due else "Due ${it.due}")
+                    when (t.priority) {
+                        3 -> add("High priority")
+                        2 -> add("Medium priority")
+                    }
+                    if (steps.isNotEmpty()) add("${steps.count { s -> s.done }}/${steps.size} steps")
+                }
+                if (meta.isNotEmpty() && !it.done) {
+                    Text(
+                        meta.joinToString(" · "),
+                        style = NG.caption.copy(color = if (it.late) NG.emberInk else NG.muted),
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
+            if (steps.isNotEmpty()) {
+                val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+                Icon(
+                    painterResource(R.drawable.ic_expand),
+                    if (open) "Hide steps" else "Show steps",
+                    tint = NG.muted,
+                    modifier = Modifier.padding(horizontal = 12.dp).size(20.dp).rotate(turn),
+                )
+            }
+        }
+        AnimatedVisibility(open && steps.isNotEmpty()) {
+            Column(Modifier.padding(start = 40.dp)) {
+                for (s in steps) {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = s.done,
+                            onCheckedChange = { done -> repo.setSubtaskDone(s.id, done); repo.refreshTasks() },
+                            colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
+                            modifier = Modifier.semantics { contentDescription = s.title },
+                        )
+                        Text(
+                            s.title,
+                            style = NG.small.copy(
+                                color = if (s.done) NG.muted else NG.ink,
+                                textDecoration = if (s.done) TextDecoration.LineThrough else null,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Adding a task: daily or to-do, then its name. Dates and priority can
+ * go in the name, as on the desktop ("Essay friday !3").
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
+    val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var daily by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val add = {
+        val name = text.trim()
+        if (name.isNotEmpty()) {
+            if (daily) repo.addDailyTask(name) else repo.addTask(name)
+            repo.notify(if (daily) "Daily task added" else "To-do added")
+            close()
+        }
+    }
+    ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = NG.ground) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
+            Text("New task", style = NG.heading.copy(fontSize = 18.sp))
+            SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
+                listOf("To-do" to false, "Daily" to true).forEachIndexed { i, (label, isDaily) ->
+                    SegmentedButton(
+                        selected = daily == isDaily,
+                        onClick = { daily = isDaily },
+                        shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
+                    ) { Text(label, style = NG.small.copy(color = NG.ink)) }
+                }
+            }
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it },
+                label = { Text(if (daily) "Daily task" else "To-do") },
+                supportingText = {
+                    Text(
+                        if (daily) "Every day, or say which: \"Stretch *weekdays\", \"Gym *mon *thu\"."
+                        else "Add a date or priority in words: \"Essay friday\", \"Call bank tomorrow 9am !3\".",
+                        style = NG.caption,
+                    )
+                },
+                singleLine = true,
+                textStyle = NG.body,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { add() }),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = NG.accent,
+                    unfocusedBorderColor = NG.stroke,
+                    cursorColor = NG.accent,
+                    focusedLabelColor = NG.ink,
+                    unfocusedLabelColor = NG.muted,
+                ),
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp).focusRequester(focus),
+            )
+            Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", style = NG.body) }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = { add() },
+                    enabled = text.isNotBlank(),
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
+                    modifier = Modifier.heightIn(min = 48.dp),
+                ) { Text("Add", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            }
+        }
+    }
+}

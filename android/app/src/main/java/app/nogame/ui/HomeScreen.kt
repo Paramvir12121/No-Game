@@ -260,12 +260,12 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
     var text by remember { mutableStateOf("") }
     Panel(Modifier.fillMaxWidth()) {
         Heading("Tasks", Modifier.padding(bottom = 4.dp))
-        if (tasks.isEmpty()) Text("Nothing for today yet.", style = NG.small, modifier = Modifier.padding(vertical = 8.dp))
+        if (tasks.isEmpty()) EmptyHint("Nothing for today yet", "Add a task below, or plan your day in the Tasks tab.")
         for (t in tasks) {
             Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
                 Checkbox(
                     checked = t.done,
-                    onCheckedChange = { repo.setTaskDone(t.id, it) },
+                    onCheckedChange = { repo.setTaskDone(t.id, it, t.title) },
                     colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted),
                 )
                 Text(
@@ -276,7 +276,10 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
                     ),
                     modifier = Modifier.weight(1f),
                 )
-                if (t.due.isNotEmpty()) Text(t.due, style = NG.caption.copy(color = if (t.late) NG.emberInk else NG.muted))
+                when {
+                    t.due.isNotEmpty() -> Text(t.due, style = NG.caption.copy(color = if (t.late) NG.emberInk else NG.muted))
+                    t.daily -> Text("daily", style = NG.caption)
+                }
                 if (t.id == activeTask) {
                     Spacer(Modifier.width(8.dp))
                     Box(Modifier.size(10.dp).background(NG.focusInk, RoundedCornerShape(5.dp)).semantics { contentDescription = "Active task" })

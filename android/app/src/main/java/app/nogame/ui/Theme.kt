@@ -37,11 +37,13 @@ object NG {
     val ink = Color(0xFFF3F3F3)
     val muted = Color(0xFFA5A29C) // 4.5:1 or more on the glass
     val accent = Color(0xFF0E7C7B) // teal: actions and selection only
+    val accentInk = Color(0xFF7FD1CF) // teal light enough for text on the glass (text buttons, snackbar actions)
     val focus = Color(0xFFBF881E) // amber: fills, bars
     val focusInk = Color(0xFFE5B568) // amber text
     val breakFill = Color(0xFF45A075)
     val breakInk = Color(0xFF89D0AA) // sage text: a break is always named too
     val emberInk = Color(0xFFF08A80) // late, distracting
+    val phone = Color(0xFF7FA7D9) // the phone's use: a cool blue, apart from teal and the session colours
 
     val sans = FontFamily(
         Font(R.font.plex_sans_regular, FontWeight.Normal),

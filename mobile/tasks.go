@@ -68,6 +68,13 @@ func (c *Core) AddTask(text string) error {
 	return err
 }
 
+// AddDailyTask adds a daily task from what was typed: every day, unless
+// it says otherwise ("Stretch weekdays").
+func (c *Core) AddDailyTask(text string) error {
+	_, err := c.svc.QuickAddDaily(text)
+	return err
+}
+
 // SetTaskDone ticks a task off (a daily task for today) or unticks it.
 func (c *Core) SetTaskDone(id int64, done bool) error {
 	if done {

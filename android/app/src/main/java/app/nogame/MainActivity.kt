@@ -15,6 +15,15 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import app.nogame.ui.clock
+import app.nogame.ui.SyncOnPull
+import app.nogame.ui.syncedText
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -166,18 +175,19 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
                 !setupDone -> SetupScreen(requestNotifications, resumes)
                 settings -> SettingsScreen(app.repo, app.prefs, scan, requestNotifications, resumes) { settings = false }
                 else -> Column {
-                    TopBar(tab) { settings = true }
+                    TopBar(tab, app.repo) { settings = true }
                     Box(Modifier.weight(1f)) {
                         when (tab) {
-                            Tab.Home -> HomeScreen(app.repo)
+                            Tab.Home -> SyncOnPull(app.repo) { HomeScreen(app.repo) }
                             Tab.Stats -> StatsScreen(app.repo)
                             Tab.Tasks -> TasksScreen(app.repo)
-                            Tab.Calendar -> CalendarScreen(app.repo)
-                            Tab.Notes -> NotesScreen(app.repo)
+                            Tab.Calendar -> SyncOnPull(app.repo) { CalendarScreen(app.repo) }
+                            Tab.Notes -> SyncOnPull(app.repo) { NotesScreen(app.repo) }
                         }
                     }
                 }
             }
+            Notices(app.repo, Modifier.align(Alignment.BottomCenter))
         }
         if (setupDone && !settings) {
             NavigationBar(containerColor = Color(0xEB0A1416)) {
@@ -200,7 +210,7 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
 }
 
 @Composable
-private fun TopBar(tab: Tab, openSettings: () -> Unit) {
+private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (tab == Tab.Home) {
@@ -210,6 +220,7 @@ private fun TopBar(tab: Tab, openSettings: () -> Unit) {
                 Text(tab.label, style = NG.heading.copy(fontSize = 24.sp))
             }
         }
+        SyncStatus(repo)
         IconButton(onClick = openSettings) {
             Icon(painterResource(R.drawable.ic_settings), "Settings", tint = NG.ink)
         }
@@ -242,6 +253,64 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
             modifier = Modifier.weight(1f),
         )
         Text("Back to timer", style = NG.small.copy(color = if (brk) NG.breakInk else NG.focusInk))
+    }
+}
+
+/**
+ * Whether the phone is in step with the desktop: when it last synced,
+ * that it's syncing, or that it can't reach it. A tap syncs (or says
+ * why it can't).
+ */
+@Composable
+private fun SyncStatus(repo: Repo) {
+    val desktop by repo.desktop.collectAsState()
+    val syncing by repo.syncing.collectAsState()
+    val problem by repo.syncProblem.collectAsState()
+    if (!desktop.paired) return
+    // Read again each minute: "1 min ago" moves on.
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000)
+            tick++
+        }
+    }
+    val text = remember(desktop.lastSyncAt, syncing, problem, tick) {
+        when {
+            syncing -> "Syncing…"
+            problem != null -> "Not synced"
+            else -> syncedText(desktop.lastSyncAt, false).removePrefix("Synced ").let { if (it.startsWith("Not")) "Not synced" else it }
+        }
+    }
+    Row(
+        Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Sync now") {
+            val why = problem
+            if (why != null && !syncing) repo.notify(why, "Retry") { Thread { repo.syncNow() }.start() }
+            else Thread { repo.syncNow() }.start()
+        }.padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(8.dp).background(if (problem != null) NG.emberInk else NG.breakInk, RoundedCornerShape(4.dp)))
+        Spacer(Modifier.width(6.dp))
+        Icon(painterResource(R.drawable.ic_sync), null, tint = NG.muted, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(text, style = NG.caption.copy(color = if (problem != null) NG.emberInk else NG.muted))
+    }
+}
+
+/** The short messages at the screen's foot ("Done: Essay · Undo"). */
+@Composable
+private fun Notices(repo: Repo, modifier: Modifier) {
+    val notice by repo.notice.collectAsState()
+    val host = remember { SnackbarHostState() }
+    LaunchedEffect(notice) {
+        val n = notice ?: return@LaunchedEffect
+        val r = host.showSnackbar(n.text, actionLabel = n.action, withDismissAction = n.action == null, duration = SnackbarDuration.Short)
+        if (r == SnackbarResult.ActionPerformed) n.run()
+        repo.clearNotice(n)
+    }
+    SnackbarHost(host, modifier.padding(8.dp)) { data ->
+        Snackbar(data, containerColor = Color(0xFF1E3133), contentColor = NG.ink, actionColor = NG.accentInk, dismissActionContentColor = NG.muted)
     }
 }
 
