@@ -231,7 +231,7 @@ func TestAttributions(t *testing.T) {
 			t.Errorf("no credit for the photo %q", b.File)
 		}
 	}
-	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "Inter", "JetBrains Mono", "Fyne", "regional_weather",
+	for _, must := range []string{"Ocean waves", "Luftrum", "CC BY 3.0", "IBM Plex Sans", "IBM Plex Mono", "Fyne", "regional_weather",
 		"Dusk sky", "freezydreamin", "Unsplash", "Autumn lake", "Pixabay"} {
 		if !strings.Contains(all, must) {
 			t.Errorf("the tab doesn't show %q", must)

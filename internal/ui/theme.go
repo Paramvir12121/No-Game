@@ -36,8 +36,8 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	return theme.DefaultTheme().Color(n, v)
 }
 
-// Font: the font chosen for body text (Inter at first, see fonts.go);
-// JetBrains Mono for headings and large numbers, which are marked with
+// Font: the font chosen for body text (IBM Plex Sans at first, see
+// fonts.go); IBM Plex Mono for headings and large numbers, which are marked with
 // headingStyle (the monospace style).
 func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 	switch {
@@ -57,7 +57,7 @@ var inputBorder = color.NRGBA{R: 0x6c, G: 0x68, B: 0x78, A: 0xff}
 // inputRadius is how round fields are, as designed (see roundness).
 const inputRadius = 7
 
-// headingStyle marks headings and large numbers (JetBrains Mono Bold).
+// headingStyle marks headings and large numbers (IBM Plex Mono Bold).
 var headingStyle = fyne.TextStyle{Bold: true, Monospace: true}
 
 func (t appTheme) Icon(n fyne.ThemeIconName) fyne.Resource { return theme.DefaultTheme().Icon(n) }
@@ -78,7 +78,10 @@ func (t appTheme) Size(n fyne.ThemeSizeName) float32 {
 	case theme.SizeNamePadding:
 		return 3
 	case theme.SizeNameInnerPadding:
-		return 6
+		// IBM Plex's lines are taller than Inter's were (1.30 em to 1.21):
+		// half a point less inside each label, button and field keeps them
+		// as tall as they were, so the panels still fit a 1280×720 screen.
+		return 5.5
 	case theme.SizeNameLineSpacing:
 		return 3
 	case theme.SizeNameInlineIcon:

@@ -36,7 +36,7 @@ type Settings struct {
 	UserName   string `json:"user_name"`
 	NotifyTone string `json:"notify_tone"`
 
-	// Fonts: the app's text (FontInter, FontAtkinson or FontSystem), and
+	// Fonts: the app's text (FontPlex, FontAtkinson or FontSystem), and
 	// the Notes' text ("" for the app's, FontAtkinson, FontSerif or
 	// FontMono) at NotesTextSize points.
 	Font          string `json:"font"`
@@ -255,17 +255,17 @@ var Tones = []string{ToneCalm, ToneEncouraging, ToneMinimal}
 
 // Fonts (Settings: Font, NotesFont).
 const (
-	FontInter    = "inter"    // the app's own
+	FontPlex     = "plex"     // IBM Plex Sans, the app's own (before it, Inter: "inter", read as this)
 	FontAtkinson = "atkinson" // Atkinson Hyperlegible: letters told apart easily
 	FontSystem   = "system"   // Windows' own, Segoe UI
 	FontSerif    = "serif"    // PT Serif, for Notes
-	FontMono     = "mono"     // JetBrains Mono, for Notes
+	FontMono     = "mono"     // IBM Plex Mono, for Notes
 )
 
 // AppFonts and NotesFonts are the fonts offered, in order ("" for Notes:
 // the app's).
 var (
-	AppFonts   = []string{FontInter, FontAtkinson, FontSystem}
+	AppFonts   = []string{FontPlex, FontAtkinson, FontSystem}
 	NotesFonts = []string{"", FontAtkinson, FontSerif, FontMono}
 )
 
@@ -313,7 +313,7 @@ func DefaultSettings() Settings {
 		AutoStartFocus:       false,
 		BlockBetweenSessions: true,
 		NotifyTone:           ToneCalm,
-		Font:                 FontInter,
+		Font:                 FontPlex,
 		NotesTextSize:        NotesTextStd,
 		FocusAction:          ActionTerminate,
 		Sound:                true,
@@ -388,7 +388,7 @@ func (s *Settings) Sanitize() {
 		s.NotifyTone = ToneCalm
 	}
 	if !slices.Contains(AppFonts, s.Font) {
-		s.Font = FontInter
+		s.Font = FontPlex
 	}
 	if !slices.Contains(NotesFonts, s.NotesFont) {
 		s.NotesFont = ""

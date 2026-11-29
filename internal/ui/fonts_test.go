@@ -12,7 +12,7 @@ import (
 	"nogame/internal/model"
 )
 
-// The app font is the body text's, in its styles; headings keep JetBrains
+// The app font is the body text's, in its styles; headings keep IBM Plex
 // Mono. Notes' entries take the Notes font and size, a set size (the
 // title's) staying; with "Same as the app" they keep the app's.
 func TestFontsChosen(t *testing.T) {
@@ -21,8 +21,8 @@ func TestFontsChosen(t *testing.T) {
 	st := model.DefaultSettings()
 	setFonts(st)
 	th := appTheme{}
-	if th.Font(fyne.TextStyle{}) != assets.InterRegular || th.Font(headingStyle) != assets.MonoBold {
-		t.Fatal("standard: Inter, headings in JetBrains Mono")
+	if th.Font(fyne.TextStyle{}) != assets.SansRegular || th.Font(headingStyle) != assets.MonoBold {
+		t.Fatal("standard: IBM Plex Sans, headings in IBM Plex Mono")
 	}
 	st.Font, st.NotesFont, st.NotesTextSize = model.FontAtkinson, model.FontSerif, 16
 	if !setFonts(st) || setFonts(st) {
@@ -45,12 +45,12 @@ func TestFontsChosen(t *testing.T) {
 	if body.Font(fyne.TextStyle{}) != assets.AtkinsonRegular || (entryLook{}).Font(fyne.TextStyle{}) != assets.AtkinsonRegular {
 		t.Fatal("Same as the app")
 	}
-	// Windows' own font, where there is none: Inter, and not offered.
+	// Windows' own font, where there is none: IBM Plex Sans, and not offered.
 	if _, ok := systemFonts(); !ok {
 		st.Font = model.FontSystem
 		setFonts(st)
-		if th.Font(fyne.TextStyle{}) != assets.InterRegular {
-			t.Fatal("no Segoe UI: Inter")
+		if th.Font(fyne.TextStyle{}) != assets.SansRegular {
+			t.Fatal("no Segoe UI: IBM Plex Sans")
 		}
 		if _, keys := appFontLabels(); slices.Contains(keys, model.FontSystem) {
 			t.Fatal("Segoe UI offered where there is none")
@@ -65,7 +65,7 @@ func TestFontSettings(t *testing.T) {
 	u.Show()
 	p := u.settings
 	p.refreshAppearance()
-	if p.font.Selected != "Inter (standard)" || p.notesFont.Selected != "Same as the app" || p.notesSize.Selected != "Standard" {
+	if p.font.Selected != "IBM Plex Sans (standard)" || p.notesFont.Selected != "Same as the app" || p.notesSize.Selected != "Standard" {
 		t.Fatalf("at first: %q %q %q", p.font.Selected, p.notesFont.Selected, p.notesSize.Selected)
 	}
 	p.font.SetSelected("Atkinson Hyperlegible")

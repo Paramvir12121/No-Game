@@ -493,7 +493,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	room := canvas.NewRectangle(color.Transparent)
 	room.SetMinSize(fyne.NewSize(1, fyne.MeasureText("0", stepperLeadSize, headingStyle).Height))
 	value := container.NewStack(room, container.NewCenter(s.value))
-	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
+	s.obj = container.New(vstack{gap: 2}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
 	return s
 }
 

@@ -86,7 +86,7 @@ Working with tasks
 • Pin a note to keep it at the top of the list. Search finds notes by title or text.
 • The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes for 30 days, so you can restore them or delete them for good.
 • The note panel on Home shows one note. Click its name to switch to another.
-• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and their text size.`},
+• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or IBM Plex Mono) and their text size.`},
 
 	{"calendar", "Calendar", `The calendar shows one week at a time.
 

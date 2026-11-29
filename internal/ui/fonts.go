@@ -12,10 +12,10 @@ import (
 	"nogame/internal/model"
 )
 
-// The fonts (Settings → Appearance): the app's text in Inter, Atkinson
+// The fonts (Settings → Appearance): the app's text in IBM Plex Sans, Atkinson
 // Hyperlegible or Windows' own Segoe UI; the Notes' text in the app's
 // font or one of their own, at a size of their own. Headings and large
-// numbers stay in JetBrains Mono.
+// numbers stay in IBM Plex Mono.
 
 // fontSet is a font's four styles (a missing one falls back to regular,
 // or bold).
@@ -37,7 +37,7 @@ func (f fontSet) style(s fyne.TextStyle) fyne.Resource {
 }
 
 var (
-	interFonts    = fontSet{assets.InterRegular, assets.InterSemiBold, assets.InterItalic, assets.InterSemiBoldItalic}
+	sansFonts     = fontSet{assets.SansRegular, assets.SansSemiBold, assets.SansItalic, assets.SansSemiBoldItalic}
 	atkinsonFonts = fontSet{assets.AtkinsonRegular, assets.AtkinsonBold, assets.AtkinsonItalic, assets.AtkinsonBoldItalic}
 	serifFonts    = fontSet{regular: assets.SerifRegular, bold: assets.SerifBold}
 	monoFonts     = fontSet{regular: assets.MonoSemiBold, bold: assets.MonoBold}
@@ -65,13 +65,13 @@ var systemFonts = sync.OnceValues(func() (fontSet, bool) {
 // The fonts shown now (setFonts sets them).
 var (
 	fontsMu    sync.RWMutex
-	bodyFonts  = interFonts
+	bodyFonts  = sansFonts
 	notesFonts *fontSet // nil: the app's
 	notesText  float32  = model.NotesTextStd
 	fontsKey   string
 )
 
-// appFontSet is the set for the app font f (Inter if it can't be had).
+// appFontSet is the set for the app font f (IBM Plex Sans if it can't be had).
 func appFontSet(f string) fontSet {
 	switch f {
 	case model.FontAtkinson:
@@ -81,7 +81,7 @@ func appFontSet(f string) fontSet {
 			return s
 		}
 	}
-	return interFonts
+	return sansFonts
 }
 
 // setFonts shows st's fonts, and reports whether they changed: the theme
@@ -106,7 +106,7 @@ func setFonts(st model.Settings) bool {
 		nf = &monoFonts
 	}
 	notesFonts, notesText = nf, float32(st.NotesTextSize)
-	return !first || st.Font != model.FontInter || st.NotesFont != "" || st.NotesTextSize != model.NotesTextStd
+	return !first || st.Font != model.FontPlex || st.NotesFont != "" || st.NotesTextSize != model.NotesTextStd
 }
 
 // bodyFont is the app font's style s.
@@ -137,8 +137,8 @@ func notesTextSize() float32 {
 func appFontLabels() (labels, keys []string) {
 	for _, f := range model.AppFonts {
 		switch f {
-		case model.FontInter:
-			labels = append(labels, "Inter (standard)")
+		case model.FontPlex:
+			labels = append(labels, "IBM Plex Sans (standard)")
 		case model.FontAtkinson:
 			labels = append(labels, "Atkinson Hyperlegible")
 		case model.FontSystem:
@@ -153,6 +153,6 @@ func appFontLabels() (labels, keys []string) {
 }
 
 var notesFontLabels = map[string]string{"": "Same as the app", model.FontAtkinson: "Atkinson Hyperlegible",
-	model.FontSerif: "PT Serif", model.FontMono: "JetBrains Mono"}
+	model.FontSerif: "PT Serif", model.FontMono: "IBM Plex Mono"}
 
 var notesSizeLabels = map[int]string{12: "Standard", 14: "Large", 16: "Larger", 18: "Largest"}

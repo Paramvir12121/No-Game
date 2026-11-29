@@ -6,11 +6,14 @@ Why: with Atkinson as the app font, Fyne draws a missing arrow from its
 symbol font, and the space after it too, which that font lacks: "45 → 30"
 showed as "45 →� 30". With the arrows in Atkinson, nothing falls back.
 
-The arrows are Inter's (assets/fonts, the matching weight and slant),
-scaled from Inter's cap height to Atkinson's so they sit with its letters,
-without Inter's hinting. Both fonts are under the SIL Open Font License
-1.1 with no Reserved Font Name, so the result keeps Atkinson's name and
-stays under the OFL (assets/fonts/AtkinsonHyperlegible-OFL.txt).
+The arrows are IBM Plex Sans's (assets/fonts, the matching weight and
+slant), scaled from its cap height to Atkinson's so they sit with its
+letters, without its hinting. (The files shipped got Inter's, the app's
+font then; Inter is no longer in assets/fonts.) Both fonts are under the
+SIL Open Font License 1.1, and Atkinson has no Reserved Font Name, so the
+result keeps Atkinson's name and stays under the OFL
+(assets/fonts/AtkinsonHyperlegible-OFL.txt). Only Atkinson is changed:
+Plex's name is reserved, but its outlines may be used.
 
 Run from the repository root; it changes assets/fonts in place, and a
 font that has the arrows already is left as it is:
@@ -28,12 +31,12 @@ from fontTools.ttLib.tables import ttProgram
 
 ARROWS = {0x2190: "arrowleft", 0x2191: "arrowup", 0x2192: "arrowright", 0x2193: "arrowdown"}
 
-# Each Atkinson style and the Inter style its arrows come from.
+# Each Atkinson style and the IBM Plex Sans style its arrows come from.
 PAIRS = {
-    "AtkinsonHyperlegible-Regular.ttf": "Inter-Regular.ttf",
-    "AtkinsonHyperlegible-Bold.ttf": "Inter-SemiBold.ttf",
-    "AtkinsonHyperlegible-Italic.ttf": "Inter-Italic.ttf",
-    "AtkinsonHyperlegible-BoldItalic.ttf": "Inter-SemiBoldItalic.ttf",
+    "AtkinsonHyperlegible-Regular.ttf": "IBMPlexSans-Regular.ttf",
+    "AtkinsonHyperlegible-Bold.ttf": "IBMPlexSans-SemiBold.ttf",
+    "AtkinsonHyperlegible-Italic.ttf": "IBMPlexSans-Italic.ttf",
+    "AtkinsonHyperlegible-BoldItalic.ttf": "IBMPlexSans-SemiBoldItalic.ttf",
 }
 
 FONTS = os.path.join("assets", "fonts")
@@ -58,7 +61,7 @@ def add_arrows(dst_path, src_path):
             sys.exit(f"{src_path}: U+{cp:04X} is a composite glyph; this script copies simple ones")
         g.coordinates.scale((scale, scale))
         g.coordinates.toInt()
-        g.program = ttProgram.Program()  # Inter's hints don't fit the new outline
+        g.program = ttProgram.Program()  # the source's hints don't fit the new outline
         g.program.fromBytecode(b"")
         order.append(name)
         dst.setGlyphOrder(order)
