@@ -2,8 +2,6 @@ package syncer
 
 import (
 	"net"
-	"slices"
-	"strings"
 
 	"github.com/hashicorp/mdns"
 )
@@ -68,7 +66,9 @@ func (c *Client) Found(deviceID, addr string) (bool, error) {
 	if err != nil || p.ID != deviceID {
 		return false, nil
 	}
-	addrs := append([]string{addr}, slices.DeleteFunc(slices.Clone(p.addrs), func(a string) bool { return a == addr })...)
-	_, err = c.st.DB().Exec(`UPDATE devices SET addrs = ? WHERE id = ?`, strings.Join(addrs, ","), p.ID)
-	return true, err
+	if !usableAddr(addr) {
+		return true, nil // link-local: can't be dialled without its interface
+	}
+	c.keepAddrs(p, append([]string{addr}, p.addrs...))
+	return true, nil
 }

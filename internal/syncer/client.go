@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"slices"
 	"strconv"
@@ -219,28 +220,93 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 
 // reach finds an address the desktop answers on, the last that worked
 // first, and remembers it first for next time.
+// reach finds the address the desktop answers at: all it is known at are
+// tried at once (an old one that no longer answers can't hold up the
+// others), the first to answer wins. The desktop's reply says where it is
+// now: those become the addresses known, the one that answered first.
 func (c *Client) reach(ctx context.Context, hc *http.Client, p peer) (string, error) {
-	for i, addr := range p.addrs {
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/changes?since="+strconv.FormatInt(1<<62, 10), nil)
-		resp, err := hc.Do(req)
-		if err != nil {
-			continue
-		}
-		err = readReply(resp, &changesPage{})
-		if err != nil {
-			return "", err // it answered, but no: unpaired there, say
-		}
-		if i > 0 {
-			addrs := append([]string{addr}, slices.Delete(slices.Clone(p.addrs), i, i+1)...)
-			c.st.DB().Exec(`UPDATE devices SET addrs = ? WHERE id = ?`, strings.Join(addrs, ","), p.ID)
-		}
-		return addr, nil
+	if len(p.addrs) == 0 {
+		return "", ErrUnreachable
 	}
-	return "", ErrUnreachable
+	type answer struct {
+		addr string
+		now  []string // where the desktop says it is
+		err  error
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	answers := make(chan answer, len(p.addrs))
+	for _, addr := range p.addrs {
+		go func() {
+			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/changes?since="+strconv.FormatInt(1<<62, 10), nil)
+			resp, err := hc.Do(req)
+			if err != nil {
+				answers <- answer{addr: addr, err: ErrUnreachable}
+				return
+			}
+			now := splitAddrs(resp.Header.Get(addrsHeader))
+			answers <- answer{addr: addr, now: now, err: readReply(resp, &changesPage{})}
+		}()
+	}
+	err := ErrUnreachable
+	for range p.addrs {
+		a := <-answers
+		if a.err == nil {
+			c.keepAddrs(p, append([]string{a.addr}, a.now...))
+			return a.addr, nil
+		}
+		if !errors.Is(a.err, ErrUnreachable) {
+			err = a.err // it answered, but no: unpaired there, say
+		}
+	}
+	return "", err
+}
+
+// maxAddrs bounds the addresses kept for the desktop.
+const maxAddrs = 8
+
+// addrsHeader carries, on the desktop's replies, where it can be reached.
+const addrsHeader = "Nogame-Addrs"
+
+// keepAddrs keeps addrs (the best first) as where the desktop is, if they
+// differ from what's kept: without repeats, nor addresses that can't be
+// dialled without the interface they're on (IPv6 link-local), at most
+// maxAddrs.
+func (c *Client) keepAddrs(p peer, addrs []string) {
+	var out []string
+	for _, a := range addrs {
+		if !slices.Contains(out, a) && usableAddr(a) {
+			out = append(out, a)
+		}
+	}
+	if len(out) > maxAddrs {
+		out = out[:maxAddrs]
+	}
+	if slices.Equal(out, p.addrs) || len(out) == 0 {
+		return
+	}
+	c.st.DB().Exec(`UPDATE devices SET addrs = ? WHERE id = ?`, strings.Join(out, ","), p.ID)
+}
+
+// usableAddr: a host:port with an IP that can be dialled as it is.
+func usableAddr(hp string) bool {
+	host, _, err := net.SplitHostPort(hp)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && !ip.IsLinkLocalUnicast() && !ip.IsUnspecified()
 }
 
 func (c *Client) httpClient(fp string, timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{TLSClientConfig: clientTLS(c.id, fp), ForceAttemptHTTP2: true}}
+	return &http.Client{Timeout: timeout, Transport: &http.Transport{
+		TLSClientConfig:   clientTLS(c.id, fp),
+		ForceAttemptHTTP2: true,
+		// A desktop that isn't there is given up on soon: the Wi-Fi gone,
+		// or an old address.
+		DialContext:         (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 15 * time.Second}).DialContext,
+		TLSHandshakeTimeout: 10 * time.Second,
+	}}
 }
 
 func (c *Client) get(ctx context.Context, hc *http.Client, url string, into any) error {

@@ -515,3 +515,44 @@ func TestAnnounce(t *testing.T) {
 		t.Fatal("closing nothing failed")
 	}
 }
+
+// Back on the Wi-Fi, an address that no longer answers (it takes the
+// connection and says nothing) doesn't hold sync up: the addresses are
+// tried at once. The desktop's reply says where it is now, and that's
+// kept; a link-local address found on the network isn't.
+func TestStaleAddress(t *testing.T) {
+	r := paired(t)
+	r.srv.Addrs = func() []string { return []string{r.addr, "192.168.1.20:47613", "[fe80::1]:47613"} }
+	silent, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	go func() {
+		for {
+			c, err := silent.Accept()
+			if err != nil {
+				return
+			}
+			defer c.Close() // held open, never answered
+		}
+	}()
+	r.phone.DB().Exec(`UPDATE devices SET addrs = ? WHERE self = 0`, silent.Addr().String()+",127.0.0.1:1,"+r.addr)
+	start := time.Now()
+	r.sync(t)
+	if d := time.Since(start); d > 5*time.Second {
+		t.Fatalf("sync took %v", d)
+	}
+	addrs := func() string {
+		var a string
+		r.phone.DB().QueryRow(`SELECT addrs FROM devices WHERE self = 0`).Scan(&a)
+		return a
+	}
+	if got := addrs(); got != r.addr+",192.168.1.20:47613" {
+		t.Fatalf("addresses %q", got)
+	}
+	desk, _ := r.desk.Self()
+	if ok, err := r.cl.Found(desk.ID, "[fe80::2]:47613"); !ok || err != nil || addrs() != r.addr+",192.168.1.20:47613" {
+		t.Fatalf("a link-local address: %v %v %q", ok, err, addrs())
+	}
+}

@@ -30,6 +30,7 @@ class NoGameApp : Application() {
         repo = Repo(core, prefs) { TimerService.update(this) }
         UsageWorker.schedule(this)
         SyncWorker.schedule(this)
+        NetworkWatch.start(this)
     }
 
     /** The phone's name as the user set it ("Pixel 8"), else its model. */

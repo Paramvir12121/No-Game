@@ -101,6 +101,8 @@ func (s *Service) startSyncServer(always bool) error {
 	}
 	s.sync.ln, s.sync.port = ln, ln.Addr().(*net.TCPAddr).Port
 	srv := s.sync.server
+	port := s.sync.port
+	srv.Addrs = func() []string { return SyncAddrs(port) }
 	go func() {
 		if err := srv.Serve(ln); err != nil {
 			s.log.Warn("sync server stopped", "err", err)

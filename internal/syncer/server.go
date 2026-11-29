@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -40,6 +41,9 @@ type Server struct {
 	// none served.
 	Timer TimerHost
 	feed  timerFeed
+	// Addrs are where the phone can reach this desktop now (host:port),
+	// sent with each reply so the phone keeps up with a new address.
+	Addrs func() []string
 
 	mu      sync.Mutex
 	code    string
@@ -205,6 +209,9 @@ type peerHandler func(w http.ResponseWriter, r *http.Request, peer store.Device)
 // paired lets through only a paired device's certificate.
 func (s *Server) paired(h peerHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if s.Addrs != nil {
+			w.Header().Set(addrsHeader, strings.Join(s.Addrs(), ","))
+		}
 		peer, ok, err := peerOf(s.st.DB(), clientFP(r))
 		if err != nil {
 			s.fail(w, "finding the paired device", err)
