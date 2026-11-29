@@ -74,7 +74,7 @@ func TestSyncSchemaRepair(t *testing.T) {
 			// The triggers are the current ones.
 			var trig string
 			s.DB().QueryRow(`SELECT sql FROM sqlite_master WHERE name = 'tasks_sync_update'`).Scan(&trig)
-			cur, _ := migrations.ReadFile(syncMigration)
+			_, cur, _ := syncSchemaHash()
 			for _, st := range sqlStatements(string(cur)) {
 				if reTrigger.MatchString(st) && reTrigger.FindStringSubmatch(st)[1] == "tasks_sync_update" && st != trig+";" {
 					t.Fatalf("an old trigger:\n%s", trig)

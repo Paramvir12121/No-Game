@@ -27,6 +27,8 @@ func syncSchemaHash() (string, []byte, error) {
 	if err != nil {
 		return "", nil, err
 	}
+	// The same on every system: a Windows checkout may have CRLF lines.
+	body = []byte(strings.ReplaceAll(string(body), "\r\n", "\n"))
 	h := sha256.Sum256(body)
 	return hex.EncodeToString(h[:]), body, nil
 }
