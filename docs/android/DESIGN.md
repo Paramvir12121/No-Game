@@ -1,6 +1,6 @@
 # No-Game for Android: design
 
-Status: steps 1 and 2 of the plan done (section 12); the rest not started. Scope: version 1 (track only, Wi-Fi sync only).
+Status: steps 1 to 4 of the plan built (section 12); steps 5 and 6 not started. The app is built by CI; it hasn't been tried on a phone yet. Scope: version 1 (track only, Wi-Fi sync only).
 Mockup: the five main screens (Home, the timer screen, the timer screen after a tap, Stats, Phone settings), in the desktop's look, are on a separate design canvas.
 
 ## 1. Goal
@@ -185,8 +185,9 @@ After this, each side accepts only the other's pinned certificate (mutual TLS), 
 
 ### 6.2 Finding each other
 
-- The desktop announces itself over mDNS as `_nogame._tcp` with its device ID. The phone looks for it with Android's `NsdManager`. **Moved to step 4**, with the phone app: it can only be tested end to end against Android's side, and the addresses below already cover a home network.
-- Built in step 2: the addresses from the QR code (the computer's private-network addresses), tried in turn; the one that answers is kept first for next time.
+- The desktop announces itself over mDNS as `_nogame._tcp` while it serves, the instance named by its device ID (`hashicorp/mdns`). The phone looks for it with Android's `NsdManager` for 10 seconds when the app opens; the paired desktop's address goes first in its list. (Built in step 4.)
+- The addresses from the QR code (the computer's private-network addresses), tried in turn; the one that answers is kept first for next time. (Step 2.)
+- App use, which has no uids, syncs on its own endpoint (`/v1/usage`): each device sends its own days whole, from the last day it sent; the other keeps them per device.
 - The desktop is the server (one fixed port, for example 47613, configurable). The phone connects. Windows asks once, the first time, to let No-Game through the firewall on private networks; public networks stay closed.
 
 ### 6.3 The protocol
@@ -300,8 +301,8 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 
 1. **Core split** (section 3) and sync columns (section 5) in the desktop. The desktop looks and works the same; all tests pass. **Done.**
 2. **Sync** in the core: pairing, `/v1/changes`, with two cores syncing against each other in tests. This tests the protocol before any Android code. **Done** (discovery moved to step 4).
-3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own.
-4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs.
+3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own. **Built.**
+4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs. **Built.**
 5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration.
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 

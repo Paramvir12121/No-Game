@@ -476,3 +476,42 @@ func TestUsageBothWays(t *testing.T) {
 		t.Fatalf("yesterday on the desktop: %d", n)
 	}
 }
+
+// Found on the network: the paired desktop's new address is tried first
+// (and works); another device's announcement changes nothing.
+func TestFoundOnTheNetwork(t *testing.T) {
+	r := paired(t)
+	desk, _ := r.desk.Self()
+	// The address it was paired at changes: only a dead one is known.
+	r.phone.DB().Exec(`UPDATE devices SET addrs = '127.0.0.1:1' WHERE self = 0`)
+	if _, err := r.cl.Sync(context.Background()); err == nil {
+		t.Fatal("synced at a dead address")
+	}
+	if ok, err := r.cl.Found("someone-else", "10.0.0.9:1"); ok || err != nil {
+		t.Fatalf("another device: %v %v", ok, err)
+	}
+	if ok, err := r.cl.Found(desk.ID, r.addr); !ok || err != nil {
+		t.Fatalf("the paired desktop: %v %v", ok, err)
+	}
+	var addrs string
+	r.phone.DB().QueryRow(`SELECT addrs FROM devices WHERE self = 0`).Scan(&addrs)
+	if addrs != r.addr+",127.0.0.1:1" {
+		t.Fatalf("addresses %q", addrs)
+	}
+	r.sync(t)
+}
+
+// The desktop announces itself where the network allows multicast.
+func TestAnnounce(t *testing.T) {
+	a, err := announce(strings.Repeat("a", 32), "Home PC", 47613, []net.IP{net.IPv4(192, 168, 1, 20)})
+	if err != nil {
+		t.Skipf("no multicast here: %v", err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var none *Announcer
+	if none.Close() != nil {
+		t.Fatal("closing nothing failed")
+	}
+}

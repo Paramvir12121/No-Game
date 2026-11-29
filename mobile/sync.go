@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"context"
+	"net"
+	"strconv"
 	"time"
 )
 
@@ -87,4 +89,11 @@ func (c *Core) Unpair() error {
 		return err
 	}
 	return c.svc.Unpair(d.ID)
+}
+
+// FoundDesktop records a desktop found on the network (Android's
+// NsdManager, service "_nogame._tcp", named by its device id): if it is
+// the paired one, its address is tried first from now on.
+func (c *Core) FoundDesktop(deviceID, host string, port int64) (bool, error) {
+	return c.svc.FoundDesktop(deviceID, net.JoinHostPort(host, strconv.FormatInt(port, 10)))
 }

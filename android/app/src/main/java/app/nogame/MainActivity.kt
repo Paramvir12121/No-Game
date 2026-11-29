@@ -101,6 +101,7 @@ class MainActivity : ComponentActivity() {
         val app = application as NoGameApp
         // Bring the phone's time up to date and sync with the desktop (off
         // the UI thread), then the timer.
+        Discovery.look(app) // where the desktop is now, for this sync and the next
         Thread {
             UsageReader.read(app)
             app.repo.syncNow(quiet = true)

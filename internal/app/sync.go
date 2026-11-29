@@ -25,6 +25,7 @@ type syncState struct {
 	ln     net.Listener
 	port   int
 	client *syncer.Client
+	mdns   *syncer.Announcer // the desktop announced on the network while it serves
 }
 
 // SyncPort is the port the desktop serves its phone on.
@@ -104,6 +105,14 @@ func (s *Service) startSyncServer(always bool) error {
 			s.log.Warn("sync server stopped", "err", err)
 		}
 	}()
+	// Announced on the network, so the phone finds a new address. Sync
+	// works without it (the addresses the phone knows), so a failure is
+	// only logged.
+	if self, err := s.st.Self(); err == nil {
+		a, err := syncer.Announce(self.ID, self.Name, s.sync.port)
+		s.logged("announcing the sync server on the network", err)
+		s.sync.mdns = a
+	}
 	return nil
 }
 
@@ -112,6 +121,10 @@ func (s *Service) stopSyncServer() {
 	defer s.sync.mu.Unlock()
 	if s.sync.server != nil {
 		s.logged("stopping the sync server", s.sync.server.Close())
+	}
+	if s.sync.mdns != nil {
+		s.logged("stopping the network announcement", s.sync.mdns.Close())
+		s.sync.mdns = nil
 	}
 	s.sync.ln = nil
 }
@@ -212,4 +225,14 @@ func (s *Service) SyncNow(ctx context.Context) (syncer.Result, error) {
 		return syncer.Result{}, err
 	}
 	return c.Sync(ctx)
+}
+
+// FoundDesktop records where a desktop answered on the network (mDNS):
+// the paired one's address is tried first from now on.
+func (s *Service) FoundDesktop(deviceID, addr string) (bool, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return false, err
+	}
+	return c.Found(deviceID, addr)
 }
