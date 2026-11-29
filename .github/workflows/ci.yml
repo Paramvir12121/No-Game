@@ -86,11 +86,10 @@ jobs:
       # the runner's Android SDK. Test builds are signed with the
       # committed test key (android/app/debug.keystore), so each one
       # installs over the last.
+      # The project's Gradle wrapper (android/gradlew) brings Gradle itself.
       - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.11.1"
       - name: Build the app
-        run: gradle -p android --no-daemon assembleDebug
+        run: ./android/gradlew -p android --no-daemon assembleDebug
       # The APK, to install. Storage running out (the account's artifact
       # quota) doesn't fail the build: the app built.
       - uses: actions/upload-artifact@v4
@@ -110,10 +109,11 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk NoGame-android-test.apk
+          cp android/app/libs/nogame-core.aar nogame-core.aar
           gh release delete android-test --cleanup-tag --yes || true
-          gh release create android-test NoGame-android-test.apk --prerelease --target "$SHA" \
+          gh release create android-test NoGame-android-test.apk nogame-core.aar --prerelease --target "$SHA" \
             --title "Android test build" \
-            --notes "A test build of the Android app, from commit ${SHA:0:7}. Not a release: it's replaced by each new build. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked)."
+            --notes "A test build of the Android app, from commit ${SHA:0:7}. Not a release: it's replaced by each new build. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked). nogame-core.aar is the app's Go core from the same commit: to build the app in Android Studio, put it in android/app/libs."
 
   windows:
     name: Test and build (Windows)
