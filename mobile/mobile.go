@@ -27,6 +27,7 @@ import (
 	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/platform"
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -242,6 +243,8 @@ type Today struct {
 	PhoneSec  int    `json:"phone_sec"`
 	TopApp    string `json:"top_app"` // its name ("" if none yet)
 	TopAppSec int    `json:"top_app_sec"`
+	// The paired desktop's screen time today (as last synced).
+	DesktopSec int `json:"desktop_sec"`
 }
 
 // TodayJSON is today's numbers, as a Today in JSON.
@@ -262,6 +265,10 @@ func (c *Core) TodayJSON() (string, error) {
 		TasksDone: done, TasksTotal: total, PhoneSec: u.TotalSec}
 	if len(u.Apps) > 0 {
 		out.TopApp, out.TopAppSec = u.Apps[0].Label, u.Apps[0].Sec
+	}
+	if d, ok, err := c.desktop(); err == nil && ok {
+		c.st.DB().QueryRow(`SELECT coalesce(sum(seconds), 0) FROM device_app_usage WHERE device_id = ? AND day = ?`,
+			d.ID, time.Now().Format(stats.DayLayout)).Scan(&out.DesktopSec)
 	}
 	return mustJSON(out), nil
 }
