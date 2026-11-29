@@ -63,6 +63,8 @@ func main() {
 			return
 		case "--uninstall-check":
 			os.Exit(uninstallCheck())
+		case "--check-shared":
+			os.Exit(checkShared())
 		}
 	}
 	defer recoverStartup()
@@ -306,6 +308,28 @@ func uninstallCheck() int {
 	}
 	system.MarkCleanExitAll() // the running instance, not this process, is about to be stopped
 	return checkAllowed
+}
+
+// checkShared tries the shared database's migrations on a copy of the
+// database, and says whether every row came through unchanged
+// (store.CheckShared). The database itself is only read.
+func checkShared() int {
+	setupLogging("nogame.log")
+	path, err := store.DefaultPath()
+	if err == nil {
+		var report string
+		report, err = store.CheckShared(path, os.TempDir())
+		if err == nil {
+			slog.Info("check-shared passed", "report", report)
+			system.ShowInfo("No-Game: the check passed",
+				"Every table came through the change unchanged, on a copy of your data. Your database was only read.\n\n"+report)
+			return 0
+		}
+		slog.Error("check-shared failed", "err", err, "report", report)
+		err = fmt.Errorf("%w\n\n%s", err, report)
+	}
+	showError("No-Game: the check found a problem", "Your database was only read, not changed.\n\n"+err.Error())
+	return 1
 }
 
 // logPath is the log file setupLogging opened, "" if none.

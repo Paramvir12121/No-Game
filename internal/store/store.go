@@ -44,8 +44,13 @@ func DefaultPath() (string, error) {
 }
 
 // Open opens (creating if needed) the database at path and applies
-// migrations. Use ":memory:" for tests.
-func Open(path string) (*Store, error) {
+// migrations: No-Game's own, then the shared ones (shared.go), which make a
+// checked copy of the database first. Use ":memory:" for tests.
+func Open(path string) (*Store, error) { return openStore(path, true) }
+
+// openStore is Open, with the shared migrations or (for tests that need a file as
+// No-Game left it before sharing) without.
+func openStore(path string, shared bool) (*Store, error) {
 	dsn := "file::memory:?_pragma=foreign_keys(1)"
 	if path != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -65,6 +70,12 @@ func Open(path string) (*Store, error) {
 	if err := s.migrate(); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
+	}
+	if shared {
+		if err := s.migrateShared(path, time.Now()); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("shared database: %w", err)
+		}
 	}
 	return s, nil
 }
