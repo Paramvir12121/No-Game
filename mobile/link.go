@@ -27,6 +27,9 @@ type link struct {
 	cancel context.CancelFunc
 	// wait is the pause before trying again, growing to maxWait.
 	wait time.Duration
+	// poke cuts a pause short (Reconnect); attempt ends the current try.
+	poke    chan struct{}
+	attempt context.CancelFunc
 }
 
 const (
@@ -44,6 +47,9 @@ func (c *Core) StartLink() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	c.link.cancel = cancel
+	if c.link.poke == nil {
+		c.link.poke = make(chan struct{}, 1)
+	}
 	go c.keepLinked(ctx)
 	go c.syncWhileLinked(ctx)
 }
@@ -60,13 +66,38 @@ func (c *Core) StopLink() {
 	}
 }
 
+// Reconnect tries the desktop again at once, from scratch: the phone has
+// just joined a network (back on the Wi-Fi, another one), where a link
+// still open may be dead and a pause before the next try is wasted. It
+// also syncs.
+func (c *Core) Reconnect() {
+	c.link.mu.Lock()
+	c.link.wait = 0
+	attempt, poke := c.link.attempt, c.link.poke
+	c.link.mu.Unlock()
+	if attempt != nil {
+		attempt() // a try still open on the old network ends now
+	}
+	if poke != nil {
+		select {
+		case poke <- struct{}{}:
+		default:
+		}
+	}
+	c.syncSoon(afterDesktop)
+}
+
 // Linked reports whether the timer shown is the desktop's.
 func (c *Core) Linked() bool { return c.linked(time.Now()) }
 
 func (c *Core) keepLinked(ctx context.Context) {
 	for ctx.Err() == nil {
 		began := time.Now()
-		err := c.svc.WatchDesktopTimer(ctx, func(v app.TimerView) {
+		try, stop := context.WithCancel(ctx)
+		c.link.mu.Lock()
+		c.link.attempt = stop
+		c.link.mu.Unlock()
+		err := c.svc.WatchDesktopTimer(try, func(v app.TimerView) {
 			c.heard(v, time.Now())
 			c.link.mu.Lock()
 			was := c.link.open
@@ -90,6 +121,7 @@ func (c *Core) keepLinked(ctx context.Context) {
 		if was {
 			c.notify("timer") // back to this phone's timer
 		}
+		stop()
 		if err != nil && ctx.Err() == nil {
 			c.log("the link to the desktop's timer", err)
 		}
@@ -97,6 +129,7 @@ func (c *Core) keepLinked(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-time.After(wait):
+		case <-c.link.poke:
 		}
 	}
 }

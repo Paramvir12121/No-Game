@@ -90,7 +90,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 ### While a session runs: the timer screen
 
 - When a session starts, on this phone or on the desktop, the app shows **only the timer**: the step ("FOCUS · 3 OF 4"), the time, its progress, the active task, and Pause, Stop and Skip. The window's edge takes the session's colour, as the desktop's timer panel does.
-- **A tap** anywhere else brings up a sheet: change the active task, open Notes (to read), add 5 minutes, and Home. It returns to the timer alone after a few seconds without a touch (5 by default, set in Phone settings), and at once with Back.
+- **A tap** anywhere else brings up a sheet: change the active task, open Notes (to read), add 5 minutes, and Home. It returns to the timer alone after 5 seconds without a touch, and at once with Back.
 - The sheet doesn't hide while TalkBack or a keyboard is moving through it; it waits until focus leaves it.
 - During a break the same screen is sage, with "Back to focus" for Flow.
 - Under the buttons: how many times the phone has been picked up this session.
@@ -108,7 +108,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 The phone keeps its own settings, never synced, and shows none of the desktop's:
 
 - **Desktop:** the paired desktop, its connection and last sync, Unpair.
-- **During focus:** Do Not Disturb while focus runs (an option, off by default; not built yet); keep the screen on; return to the timer after 5, 8 or 15 seconds; vibrate when you pick up the phone; vibrate when a step ends.
+- **During focus:** Do Not Disturb while focus runs (an option, off by default; not built yet); keep the screen on; vibrate when you pick up the phone; vibrate when a step ends.
 - **Stay linked:** keep the connection to the desktop open on its Wi-Fi (section 6.5).
 - **Tracking:** usage access, battery use (with the phone maker's steps), and app categories (productive, distracting, neutral) for Stats.
 

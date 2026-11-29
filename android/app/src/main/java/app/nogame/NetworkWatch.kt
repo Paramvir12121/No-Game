@@ -45,6 +45,13 @@ object NetworkWatch {
         if (!app.repo.desktop.value.paired) return
         Discovery.look(app)
         TimerService.update(app)
-        Thread { app.repo.syncNow(quiet = true) }.start()
+        // A link still open belongs to the old network: start it afresh,
+        // now, and sync (the core's reconnect does both).
+        Thread {
+            try {
+                app.core.reconnect()
+            } catch (e: Exception) {
+            }
+        }.start()
     }
 }

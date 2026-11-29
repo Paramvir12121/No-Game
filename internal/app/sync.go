@@ -7,7 +7,9 @@ import (
 	"net"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
+	"time"
 
 	"nogame/internal/focus"
 	"nogame/internal/store"
@@ -26,7 +28,13 @@ type syncState struct {
 	port   int
 	client *syncer.Client
 	mdns   *syncer.Announcer // the desktop announced on the network while it serves
+	// stopWatch ends the watch on this computer's addresses.
+	stopWatch chan struct{}
 }
+
+// addrsEvery is how often the desktop looks whether its addresses
+// changed (another Wi-Fi, a new lease), to announce the new ones.
+var addrsEvery = 30 * time.Second
 
 // SyncPort is the port the desktop serves its phone on.
 var SyncPort = syncer.DefaultPort
@@ -96,6 +104,13 @@ func (s *Service) startSyncServer(always bool) error {
 		s.sync.server = srv
 	}
 	ln, err := net.Listen("tcp", ":"+strconv.Itoa(SyncPort))
+	if err != nil && SyncPort != 0 {
+		// The port is taken (another program): any free one. A paired
+		// phone finds it by the desktop's announcement on the network
+		// (with its port), and is told it with each reply from then on.
+		s.log.Warn("the sync port is taken: using another", "port", SyncPort, "err", err)
+		ln, err = net.Listen("tcp", ":0")
+	}
 	if err != nil {
 		return fmt.Errorf("listening for the phone on port %d: %w", SyncPort, err)
 	}
@@ -115,8 +130,41 @@ func (s *Service) startSyncServer(always bool) error {
 		a, err := syncer.Announce(self.ID, self.Name, s.sync.port)
 		s.logged("announcing the sync server on the network", err)
 		s.sync.mdns = a
+		stop := make(chan struct{})
+		s.sync.stopWatch = stop
+		go s.watchAddrs(self, port, stop)
 	}
 	return nil
+}
+
+// watchAddrs announces the desktop again when its addresses change, so a
+// phone looking for it finds where it is now, not where it was.
+func (s *Service) watchAddrs(self store.Device, port int, stop chan struct{}) {
+	last := strings.Join(SyncAddrs(port), ",")
+	t := time.NewTicker(addrsEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-t.C:
+		}
+		now := strings.Join(SyncAddrs(port), ",")
+		if now == last {
+			continue
+		}
+		last = now
+		s.sync.mu.Lock()
+		if s.sync.stopWatch == stop { // still serving
+			if s.sync.mdns != nil {
+				s.sync.mdns.Close()
+			}
+			a, err := syncer.Announce(self.ID, self.Name, port)
+			s.logged("announcing the sync server on the network again", err)
+			s.sync.mdns = a
+		}
+		s.sync.mu.Unlock()
+	}
 }
 
 func (s *Service) stopSyncServer() {
@@ -124,6 +172,10 @@ func (s *Service) stopSyncServer() {
 	defer s.sync.mu.Unlock()
 	if s.sync.server != nil {
 		s.logged("stopping the sync server", s.sync.server.Close())
+	}
+	if s.sync.stopWatch != nil {
+		close(s.sync.stopWatch)
+		s.sync.stopWatch = nil
 	}
 	if s.sync.mdns != nil {
 		s.logged("stopping the network announcement", s.sync.mdns.Close())

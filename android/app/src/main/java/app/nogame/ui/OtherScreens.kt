@@ -45,9 +45,6 @@ import app.nogame.Prefs
 import app.nogame.R
 import app.nogame.TimerService
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.semantics.Role
@@ -195,18 +192,6 @@ private fun PhonePanel(prefs: Prefs) {
         }
         Toggle("Vibrate when a step ends", null, s.vibrateStep) { v -> prefs.update { it.copy(vibrateStep = v) } }
         Toggle("Keep the screen on", "While the timer is shown", s.keepScreenOn) { v -> prefs.update { it.copy(keepScreenOn = v) } }
-        Text("Back to the timer alone after", style = NG.body, modifier = Modifier.padding(top = 10.dp))
-        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
-            val choices = listOf(5, 8, 15)
-            choices.forEachIndexed { i, sec ->
-                SegmentedButton(
-                    selected = s.returnAfter == sec,
-                    onClick = { prefs.update { it.copy(returnAfter = sec) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, choices.size),
-                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
-                ) { Text("$sec s", style = NG.small.copy(color = NG.ink)) }
-            }
-        }
         Heading("Stay linked", Modifier.padding(top = 16.dp))
         Toggle(
             "Keep in step with your computer on Wi-Fi",

@@ -55,3 +55,24 @@ func waitLong(t *testing.T, what string, ok func() bool) {
 		}
 	}
 }
+
+// Back on a network, Reconnect drops the open try and links again at
+// once; with the desktop gone, a sync by itself that fails is tried again
+// later, waiting longer each time.
+func TestReconnectAndRetry(t *testing.T) {
+	desk, c := desktopService(t)
+	c.StartLink()
+	waitFor(t, "the link", c.Linked)
+	c.Reconnect()
+	waitLong(t, "linked again", c.Linked)
+
+	desk.Shutdown() // the desktop off
+	if err := c.AddTask("While it's off"); err != nil {
+		t.Fatal(err)
+	}
+	waitLong(t, "a retry set", func() bool {
+		c.auto.mu.Lock()
+		defer c.auto.mu.Unlock()
+		return c.auto.retry == retryFirst && c.auto.due
+	})
+}

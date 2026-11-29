@@ -3,6 +3,7 @@ package syncer
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"strings"
@@ -555,4 +556,44 @@ func TestStaleAddress(t *testing.T) {
 	if ok, err := r.cl.Found(desk.ID, "[fe80::2]:47613"); !ok || err != nil || addrs() != r.addr+",192.168.1.20:47613" {
 		t.Fatalf("a link-local address: %v %v %q", ok, err, addrs())
 	}
+}
+
+// A change that can never be written here (it breaks a rule of this
+// database: a task without a title) is left out, and the rest of the
+// batch is written: it doesn't hold up every sync after it.
+func TestUnwritableChangeLeftOut(t *testing.T) {
+	src := openStore(t, "Home PC", store.DeviceWindows)
+	good, _ := src.SaveTask(model.Task{Title: "Good"})
+	bad, _ := src.SaveTask(model.Task{Title: "Bad"})
+	recGood, err := export(src.DB(), mustTable(t, "tasks"), uidOf(t, src, "tasks", good.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recBad, err := export(src.DB(), mustTable(t, "tasks"), uidOf(t, src, "tasks", bad.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recBad.Row["title"] = nil // NOT NULL here
+
+	dst := openStore(t, "Pixel 8", store.DeviceAndroid)
+	touched, err := applyAll(dst.DB(), []Record{recBad, recGood}, true)
+	if err != nil {
+		t.Fatalf("the batch failed: %v", err)
+	}
+	titles := taskTitles(t, dst)
+	if len(titles) != 1 || titles[recGood.UID] != "Good" || len(touched) != 1 {
+		t.Fatalf("written %v, touched %v", titles, touched)
+	}
+	if !transient(errors.New("database is locked (5) (SQLITE_BUSY)")) || transient(errors.New("NOT NULL constraint failed: tasks.title")) {
+		t.Fatal("transient errors told apart wrongly")
+	}
+}
+
+func mustTable(t *testing.T, name string) table {
+	t.Helper()
+	tb, ok := tableNamed(name)
+	if !ok {
+		t.Fatalf("no table %s", name)
+	}
+	return tb
 }

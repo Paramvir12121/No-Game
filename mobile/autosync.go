@@ -17,6 +17,8 @@ const (
 	afterDesktop   = time.Second
 	whileLinked    = time.Minute
 	autoSyncFor    = 30 * time.Second
+	retryFirst     = 30 * time.Second
+	retryMost      = 5 * time.Minute
 	syncedListener = "synced" // what the listener hears after a sync that brought something
 )
 
@@ -24,9 +26,10 @@ type autoSync struct {
 	run     sync.Mutex // one sync at a time, automatic or asked for
 	mu      sync.Mutex
 	timer   *time.Timer
-	syncing bool // a sync runs
-	again   bool // something changed while it ran: sync once more after
-	due     bool // a sync is set to start
+	syncing bool          // a sync runs
+	again   bool          // something changed while it ran: sync once more after
+	due     bool          // a sync is set to start
+	retry   time.Duration // after a failed sync, the wait before the next try
 	stopped bool
 }
 
@@ -58,8 +61,19 @@ func (c *Core) autoSyncNow() {
 		return
 	}
 	brought, err := c.syncOnce(autoSyncFor)
+	c.auto.mu.Lock()
+	if err != nil {
+		// The desktop off, the Wi-Fi gone: tried again later, less often
+		// the longer it lasts, so what changed here still gets there.
+		c.auto.retry = min(max(2*c.auto.retry, retryFirst), retryMost)
+	} else {
+		c.auto.retry = 0
+	}
+	wait := c.auto.retry
+	c.auto.mu.Unlock()
 	if err != nil {
 		c.log("syncing by itself", err)
+		c.syncSoon(wait)
 		return
 	}
 	if brought {

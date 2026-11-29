@@ -189,6 +189,7 @@ func (c *Client) TimerCommand(ctx context.Context, name string, arg int64) ([]by
 		return nil, err
 	}
 	hc := c.httpClient(p.fp, c.Timeout)
+	defer hc.CloseIdleConnections()
 	addr, err := c.reach(ctx, hc, p)
 	if err != nil {
 		return nil, err
@@ -221,11 +222,13 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges
 		return err
 	}
 	hc := c.httpClient(p.fp, c.Timeout)
+	defer hc.CloseIdleConnections()
 	addr, err := c.reach(ctx, hc, p)
 	if err != nil {
 		return err
 	}
 	stream := c.httpClient(p.fp, 0) // open as long as it lasts
+	defer stream.CloseIdleConnections()
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/timer/stream", nil)
 	resp, err := stream.Do(req)
 	if err != nil {

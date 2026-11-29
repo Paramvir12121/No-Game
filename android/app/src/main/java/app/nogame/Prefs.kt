@@ -8,8 +8,6 @@ import kotlinx.coroutines.flow.StateFlow
 data class PhoneSettings(
     val vibratePickup: Boolean = true,
     val vibrateStep: Boolean = true,
-    /** Seconds before the timer screen's sheet hides: 5, 8 or 15. */
-    val returnAfter: Int = 5,
     val keepScreenOn: Boolean = false,
     val stayLinked: Boolean = true,
 )
@@ -22,7 +20,6 @@ class Prefs(ctx: Context) {
     private fun read() = PhoneSettings(
         vibratePickup = sp.getBoolean("vibrate_pickup", true),
         vibrateStep = sp.getBoolean("vibrate_step", true),
-        returnAfter = sp.getInt("return_after", 5),
         keepScreenOn = sp.getBoolean("keep_screen_on", false),
         stayLinked = sp.getBoolean("stay_linked", true),
     )
@@ -32,7 +29,6 @@ class Prefs(ctx: Context) {
         sp.edit()
             .putBoolean("vibrate_pickup", s.vibratePickup)
             .putBoolean("vibrate_step", s.vibrateStep)
-            .putInt("return_after", s.returnAfter)
             .putBoolean("keep_screen_on", s.keepScreenOn)
             .putBoolean("stay_linked", s.stayLinked)
             .apply()

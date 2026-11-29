@@ -75,6 +75,7 @@ func (c *Client) Pair(ctx context.Context, invite string) (store.Device, error) 
 	}
 	body, _ := json.Marshal(pairRequest{Code: inv.Code, ID: self.ID, Name: self.Name, Kind: self.Kind})
 	hc := c.httpClient(inv.FP, 0) // the desktop's user is asked: no timeout but ctx's
+	defer hc.CloseIdleConnections()
 	var lastErr error = ErrUnreachable
 	for _, addr := range inv.Addrs {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+"/v1/pair", bytes.NewReader(body))
@@ -146,6 +147,7 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		return Result{}, err
 	}
 	hc := c.httpClient(p.fp, c.Timeout)
+	defer hc.CloseIdleConnections() // a client per sync: its connections go with it
 	addr, err := c.reach(ctx, hc, p)
 	if err != nil {
 		return Result{}, err
@@ -167,6 +169,12 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		}
 	}
 	res := Result{Pulled: len(recs)}
+	// What was written is shown, even if a later step fails.
+	defer func() {
+		if len(res.Tables) > 0 && c.OnApplied != nil {
+			c.OnApplied(res.Tables)
+		}
+	}()
 	if len(recs) > 0 {
 		res.Tables, err = applyAll(c.st.DB(), recs, p.Kind != store.DeviceAndroid)
 		if err != nil {
@@ -211,9 +219,6 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	}
 	if res.UsagePulled > 0 {
 		res.Tables = append(res.Tables, "device_app_usage")
-	}
-	if len(res.Tables) > 0 && c.OnApplied != nil {
-		c.OnApplied(res.Tables)
 	}
 	return res, nil
 }

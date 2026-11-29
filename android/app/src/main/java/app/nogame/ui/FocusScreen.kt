@@ -129,7 +129,7 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
             exit = slideOutVertically { it / 2 } + fadeOut(),
         ) {
             Box(Modifier.onSizeChanged { sheetHeight = it.height }) {
-                Sheet(repo, t, settings.returnAfter, { sheet = false }, onNotes, onHome)
+                Sheet(repo, t, { sheet = false }, onNotes, onHome)
             }
         }
     }
@@ -220,17 +220,20 @@ private fun RowScope.Outlined(label: String, icon: Int, onClick: () -> Unit) {
 
 /**
  * The sheet: the active task, Notes, 5 minutes more, Home. It hides
- * after returnAfter seconds untouched, but not while TalkBack or a
+ * after 5 seconds untouched, but not while TalkBack or a
  * keyboard is in it.
  */
+/** The sheet hides after this long untouched. */
+private const val SHEET_HIDES_MS = 5_000L
+
 @Composable
-private fun Sheet(repo: Repo, t: TimerState, returnAfter: Int, hide: () -> Unit, onNotes: () -> Unit, onHome: () -> Unit) {
+private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Unit, onHome: () -> Unit) {
     val tasks by repo.tasks.collectAsState()
     var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
     var focused by remember { mutableStateOf(false) }
     val ctx = LocalContext.current
     LaunchedEffect(touched, focused) {
-        delay(returnAfter * 1000L)
+        delay(SHEET_HIDES_MS)
         val am = ctx.getSystemService(AccessibilityManager::class.java)
         if (!focused && am?.isTouchExplorationEnabled != true) hide()
     }

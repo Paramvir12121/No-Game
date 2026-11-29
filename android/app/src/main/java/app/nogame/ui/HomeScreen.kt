@@ -92,7 +92,7 @@ private fun TodayPanel(t: TodayState) {
             }
             Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.pomodoros}", NG.focusInk); Label("pomodoros") }
             Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.streak}", NG.focusInk); Label("day streak") }
-            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Label("tasks done") }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Label("due today done") }
         }
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ScreenTime(R.drawable.ic_phone, "Phone", t.phoneSec)
@@ -109,10 +109,10 @@ private fun TodayPanel(t: TodayState) {
     }
 }
 
-/** A tile's label: one line, under its number. */
+/** A tile's label, under its number: up to two lines (the tiles keep one height). */
 @Composable
 private fun Label(text: String) {
-    Text(text, style = NG.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+    Text(text, style = NG.caption, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
 }
 
 /** "[phone] Phone ............ 12h 05m" */

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"slices"
 	"strings"
@@ -135,15 +136,43 @@ func applyAll(db *sql.DB, recs []Record, fromDesktop bool) ([]string, error) {
 	defer tx.Rollback()
 	var touched []string
 	for _, r := range recs {
+		// Each change on its own: one that can never be written here (it
+		// breaks a rule of this database) is left out, logged, rather than
+		// holding up every sync after it; one that failed for now (the
+		// database busy) fails the lot, to be tried again.
+		if _, err := tx.Exec(`SAVEPOINT rec`); err != nil {
+			return nil, err
+		}
 		res, err := apply(tx, r, fromDesktop)
 		if err != nil {
-			return nil, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
+			if _, rerr := tx.Exec(`ROLLBACK TO rec`); rerr != nil {
+				return nil, rerr
+			}
+			if transient(err) {
+				return nil, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
+			}
+			slog.Warn("sync: a change that can't be written here, left out", "table", r.Tbl, "uid", r.UID, "err", err)
 		}
-		if res == applied && !slices.Contains(touched, r.Tbl) {
+		if _, err := tx.Exec(`RELEASE rec`); err != nil {
+			return nil, err
+		}
+		if err == nil && res == applied && !slices.Contains(touched, r.Tbl) {
 			touched = append(touched, r.Tbl)
 		}
 	}
 	return touched, tx.Commit()
+}
+
+// transient: an error that may not happen next time (the database busy
+// or locked, the disk), as against one about the change itself.
+func transient(err error) bool {
+	msg := strings.ToLower(err.Error())
+	for _, s := range []string{"locked", "busy", "disk i/o", "interrupted", "out of memory", "no space", "readonly"} {
+		if strings.Contains(msg, s) {
+			return true
+		}
+	}
+	return false
 }
 
 // peerOf is the paired device with a certificate.

@@ -181,3 +181,27 @@ func TestOtherDeviceUsage(t *testing.T) {
 		t.Fatalf("the PC: %+v", u)
 	}
 }
+
+// The sync port taken by another program: the desktop serves on another
+// one, rather than not at all.
+func TestSyncPortTaken(t *testing.T) {
+	taken, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	old := SyncPort
+	SyncPort = taken.Addr().(*net.TCPAddr).Port
+	t.Cleanup(func() { SyncPort = old })
+	e := newEnv(t)
+	if err := e.s.startSyncServer(true); err != nil {
+		t.Fatal(err)
+	}
+	defer e.s.stopSyncServer()
+	e.s.sync.mu.Lock()
+	port := e.s.sync.port
+	e.s.sync.mu.Unlock()
+	if port == 0 || port == SyncPort {
+		t.Fatalf("serving on %d (the taken one is %d)", port, SyncPort)
+	}
+}
