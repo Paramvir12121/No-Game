@@ -32,9 +32,11 @@ Either:
 - **Usage access:** Settings › Apps › Special app access › Usage access ›
   No-Game. An app run from Android Studio isn't held back by Android's
   restricted settings.
-- **Pairing with No-Game on this computer:** the emulator reaches the
-  computer at `10.0.2.2`, not at its Wi-Fi address, so the QR code's
-  addresses don't work from it. Pair a real phone instead, or (for
-  testing) forward the port: `adb reverse tcp:<port> tcp:<port>`.
+- **Pairing with No-Game on this computer:** on the computer, Settings ›
+  Devices › Pair a phone, then **Copy the code instead**; in the app,
+  Settings › paste it (easier than scanning with the emulator's camera).
+  The code holds the computer's network addresses, which the emulator
+  reaches through the computer itself. Windows Firewall may ask to let
+  No-Game accept connections: allow it on private networks.
 - Pickups (unlocks during focus): lock the emulator with the power
   button, then unlock it.
