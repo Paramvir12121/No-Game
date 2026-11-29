@@ -454,7 +454,8 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	appTrack := settingsCard("App tracking", p.buildAppTracking())
 	webTrack := settingsCard("Website tracking", p.buildWebTracking())
-	phone := settingsCard("Phone", p.buildPhone())
+	devices := settingsCard("Phones", p.buildPhone())
+	phoneTrack := settingsCard("Phone app tracking", p.phone.buildTracking())
 
 	dir, _ := system.DataDir()
 	importBtn := newButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -492,7 +493,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
 		tab(tabTimers, formTitles[tabTimers], iconBreak, timers),
 		tab(tabBlocking, formTitles[tabBlocking], theme.VisibilityOffIcon(), blocking),
-		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phone, data)),
+		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phoneTrack, data)),
+		tab(tabDevices, "Devices", iconDevices, container.NewVBox(devices)),
 		tab(tabInstructions, "Instructions", theme.HelpIcon(), u.buildInstructions()),
 		tab(tabAttributions, "Attributions", theme.InfoIcon(), buildAttributions()),
 	)

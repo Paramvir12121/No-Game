@@ -280,7 +280,7 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
     var code by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Text(
-        "Pair with No-Game on your computer to keep the timer, tasks and stats in step, over your Wi-Fi. On your computer: Settings › Tracking & data › Phone › Pair a phone.",
+        "Pair with No-Game on your computer to keep the timer, tasks and stats in step, over your Wi-Fi. On your computer: Settings › Devices › Pair a phone.",
         style = NG.small,
         modifier = Modifier.padding(top = 6.dp),
     )

@@ -14,12 +14,16 @@ import (
 	"fyne.io/fyne/v2/widget"
 	"rsc.io/qr"
 
+	"nogame/internal/app"
 	"nogame/internal/store"
 )
 
-// Settings › Tracking & data › Phone: pairing No-Game for Android with
-// this computer (docs/android/DESIGN.md, section 6), and the phones
-// paired.
+// Settings › Devices: pairing No-Game for Android with this computer
+// (docs/android/DESIGN.md, section 6), and the phones paired. Settings ›
+// Tracking & data › Phone app tracking: what the phones send.
+
+// iconDevices is the Devices tab's icon.
+var iconDevices = theme.ComputerIcon()
 
 // phoneCard is the Phone card's live parts.
 type phoneCard struct {
@@ -30,6 +34,8 @@ type phoneCard struct {
 	confirm func(name string) bool
 	// pairing is the pairing dialog while it shows.
 	pairing *modal
+	// track is Phone app tracking's summary (buildTracking).
+	track *fyne.Container
 }
 
 // pairAnswerWait is how long the desktop waits for the user to answer
@@ -61,6 +67,76 @@ func (c *phoneCard) refresh() {
 		c.list.Add(c.row(d))
 	}
 	c.list.Refresh()
+	c.refreshTracking(peers)
+}
+
+// buildTracking is Phone app tracking: what the paired phones sent, a
+// switch for showing it in Stats, and a way to forget it.
+func (c *phoneCard) buildTracking() fyne.CanvasObject {
+	c.track = container.NewVBox()
+	svc := c.p.u.svc
+	show := widget.NewCheck("Show the phone's screen time in Stats", nil)
+	show.SetChecked(svc.ShowPhoneInStats()) // before OnChanged: showing it isn't a change
+	show.OnChanged = func(on bool) {
+		showErr(c.p.u.w, svc.SavePref(app.PrefStatsPhone, on))
+		if c.p.u.stats != nil {
+			c.p.u.stats.refreshSoon()
+		}
+	}
+	del := newButtonWithIcon("Delete phone usage history", theme.DeleteIcon(), func() {
+		showConfirm("Delete the phone's usage history?", "The screen time your phones sent is deleted from this computer. "+
+			"Their focus sessions and pickups stay. From now on, what they send is kept again.", func(ok bool) {
+			if ok {
+				showErr(c.p.u.w, svc.DeletePhoneUsage())
+				c.refresh()
+			}
+		}, c.p.u.w)
+	})
+	peers, _ := svc.PairedDevices()
+	c.refreshTracking(peers)
+	return container.NewVBox(
+		c.p.help("No-Game for Android counts the time you spend in each app on your phone, and how often you unlock it during focus. "+
+			"It sends both to this computer when it syncs, for Stats: the phone's screen time next to this computer's."),
+		c.track, show, container.NewHBox(del))
+}
+
+// refreshTracking shows, for each paired phone, what it sent.
+func (c *phoneCard) refreshTracking(peers []store.Peer) {
+	if c.track == nil {
+		return
+	}
+	c.track.RemoveAll()
+	var phones []store.Peer
+	for _, d := range peers {
+		if d.Kind == store.DeviceAndroid {
+			phones = append(phones, d)
+		}
+	}
+	if len(phones) == 0 {
+		goDevices := newButtonWithIcon("Pair a phone in Devices", iconDevices, func() { c.p.tabs.SelectIndex(tabDevices) })
+		c.track.Add(caption("No phone paired."))
+		c.track.Add(container.NewHBox(goDevices))
+		c.track.Refresh()
+		return
+	}
+	u, err := c.p.u.svc.OtherDeviceUsage(store.DeviceAndroid, time.Now(), 1)
+	if err != nil {
+		slog.Warn("reading the phones' usage", "err", err)
+	}
+	for _, d := range phones {
+		name := widget.NewLabel(d.Name)
+		name.TextStyle.Bold = true
+		c.track.Add(container.NewHBox(name, caption(lastSync(d.LastSyncAt, time.Now()))))
+	}
+	today := "Nothing from the phone yet today: it sends its use each time it syncs."
+	if u.TotalSec > 0 || u.Pickups > 0 {
+		today = fmt.Sprintf("Today: %s on the phone, %s during focus.", fmtDur(u.TotalSec), plural(u.Pickups, "pickup"))
+		if len(u.Apps) > 0 {
+			today += fmt.Sprintf(" Most used: %s (%s).", u.Apps[0].Label, fmtDur(u.Apps[0].Sec))
+		}
+	}
+	c.track.Add(caption(today))
+	c.track.Refresh()
 }
 
 func (c *phoneCard) row(d store.Peer) fyne.CanvasObject {

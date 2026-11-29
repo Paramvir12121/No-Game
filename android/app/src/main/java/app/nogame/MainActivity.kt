@@ -4,6 +4,7 @@ import android.Manifest
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -79,7 +80,7 @@ class MainActivity : ComponentActivity() {
         scanCode.launch(
             ScanOptions()
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("Scan the code in No-Game on your computer: Settings › Tracking & data › Phone")
+                .setPrompt("Scan the code in No-Game on your computer: Settings › Devices")
                 .setBeepEnabled(false)
                 .setOrientationLocked(false),
         )
@@ -145,6 +146,11 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
     var browsing by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(timer.active) { if (!timer.active) browsing = false }
     val focusOnly = setupDone && !settings && timer.active && !browsing
+    // Back: from Settings to Home, from the tabs during a session to the
+    // timer; only from Home itself out of the app.
+    BackHandler(settings) { settings = false }
+    BackHandler(!settings && setupDone && timer.active && browsing) { browsing = false }
+    BackHandler(!settings && setupDone && !focusOnly && !(timer.active && browsing) && tab != Tab.Home) { tab = Tab.Home }
     if (focusOnly) {
         Box(Modifier.fillMaxSize()) {
             FocusScreen(app.repo, phone, onNotes = { tab = Tab.Notes; browsing = true }, onHome = { tab = Tab.Home; browsing = true })
@@ -224,7 +230,7 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
             .background(NG.panel, RoundedCornerShape(10.dp))
-            .border(1.dp, if (brk) NG.breakInk else NG.focusInk, RoundedCornerShape(10.dp))
+            .border(1.dp, NG.stroke, RoundedCornerShape(10.dp))
             .clickable(onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp),
@@ -235,7 +241,7 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
             style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
         )
-        Text("Back to timer", style = NG.small.copy(color = NG.ink))
+        Text("Back to timer", style = NG.small.copy(color = if (brk) NG.breakInk else NG.focusInk))
     }
 }
 

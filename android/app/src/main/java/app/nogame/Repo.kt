@@ -103,6 +103,8 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
                     "tasks" -> { refreshTasks(); refreshToday(); _synced.value++ }
                     "notes" -> _synced.value++
                     "settings" -> { refreshDesktop(); refreshTimer() }
+                    // A sync by itself brought or sent something.
+                    "synced" -> { refreshAll(); _synced.value++ }
                     else -> refreshToday()
                 }
             }
@@ -280,8 +282,9 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     }
 
     /** The phone's use over the last days days (today one). */
-    fun usage(days: Int): UsageState {
-        val o = JSONObject(core.usageJSON(days.toLong()))
+    fun usage(days: Int): UsageState = parseUsage(JSONObject(core.usageJSON(days.toLong())))
+
+    private fun parseUsage(o: JSONObject): UsageState {
         val d = o.getJSONArray("days")
         val a = o.getJSONArray("apps")
         return UsageState(
@@ -290,6 +293,9 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
             apps = (0 until a.length()).map { AppTime(a.getJSONObject(it).getString("label"), a.getJSONObject(it).getInt("sec")) },
         )
     }
+
+    /** The paired desktop's screen time over the last days days, as sync brought it. */
+    fun desktopUsage(days: Int): UsageState = parseUsage(JSONObject(core.desktopUsageJSON(days.toLong())))
 
     /**
      * A timer command ("start", "pause", "resume", "stop", "skip",

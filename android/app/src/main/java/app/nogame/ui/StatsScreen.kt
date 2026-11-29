@@ -41,11 +41,19 @@ fun StatsScreen(repo: Repo) {
     var period by remember { mutableIntStateOf(0) }
     val days = listOf(1, 7, 30)[period]
     // Read again when the period changes, or today's numbers do.
+    val desktop by repo.desktop.collectAsState()
     val usage = remember(days, today) {
         try {
             repo.usage(days)
         } catch (e: Exception) {
             UsageState()
+        }
+    }
+    val computer = remember(days, today, desktop) {
+        try {
+            if (desktop.paired) repo.desktopUsage(days) else null
+        } catch (e: Exception) {
+            null
         }
     }
     Column(
@@ -84,41 +92,56 @@ fun StatsScreen(repo: Repo) {
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        Panel(Modifier.fillMaxWidth()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Heading("Screen time", Modifier.weight(1f))
-                Text(hm(usage.totalSec), style = NG.heading.copy(fontSize = 22.sp))
-            }
-            if (days > 1 && usage.days.isNotEmpty()) {
-                // A bar per day, the most used day full height.
-                val top = usage.days.maxOf { it.sec }.coerceAtLeast(1)
-                Row(
-                    Modifier.fillMaxWidth().height(64.dp).padding(top = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.Bottom,
-                ) {
-                    for (d in usage.days) {
-                        Box(
-                            Modifier.weight(1f).fillMaxWidth()
-                                .height((54 * d.sec / top).coerceAtLeast(2).dp)
-                                .background(NG.muted, RoundedCornerShape(2.dp)),
-                        )
-                    }
+        UsagePanel("Screen time", "Most used on this phone", "No app use counted yet. It's read about every hour.", usage, days)
+        if (computer != null) {
+            UsagePanel(
+                "Computer",
+                "Most used on ${desktop.name.ifEmpty { "your computer" }}",
+                "Nothing from your computer yet. It comes with each sync; app tracking must be on there.",
+                computer,
+                days,
+            )
+        }
+    }
+}
+
+/** A device's screen time: the total, a bar a day, its most used apps. */
+@Composable
+private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: UsageState, days: Int) {
+    Panel(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Heading(title, Modifier.weight(1f))
+            Text(hm(usage.totalSec), style = NG.heading.copy(fontSize = 22.sp))
+        }
+        if (days > 1 && usage.days.isNotEmpty()) {
+            // A bar per day, the most used day full height.
+            val top = usage.days.maxOf { it.sec }.coerceAtLeast(1)
+            Row(
+                Modifier.fillMaxWidth().height(64.dp).padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                for (d in usage.days) {
+                    Box(
+                        Modifier.weight(1f).fillMaxWidth()
+                            .height((54 * d.sec / top).coerceAtLeast(2).dp)
+                            .background(NG.muted, RoundedCornerShape(2.dp)),
+                    )
                 }
             }
-            Text("Most used on this phone", style = NG.small, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
-            if (usage.apps.isEmpty()) {
-                Text("No app use counted yet. It's read about every hour.", style = NG.small)
-            }
-            val most = usage.apps.firstOrNull()?.sec?.coerceAtLeast(1) ?: 1
-            for (a in usage.apps.take(8)) {
-                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(a.label, style = NG.body.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(104.dp))
-                    Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                        Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(NG.muted, RoundedCornerShape(4.dp)))
-                    }
-                    Text(hm(a.sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
+        }
+        Text(mostTitle, style = NG.small, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        if (usage.apps.isEmpty()) {
+            Text(empty, style = NG.small)
+        }
+        val most = usage.apps.firstOrNull()?.sec?.coerceAtLeast(1) ?: 1
+        for (a in usage.apps.take(8)) {
+            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(a.label, style = NG.body.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(104.dp))
+                Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                    Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(NG.muted, RoundedCornerShape(4.dp)))
                 }
+                Text(hm(a.sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
             }
         }
     }

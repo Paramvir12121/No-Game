@@ -49,6 +49,8 @@ type SyncResult struct {
 
 // SyncNow syncs with the paired desktop, as a SyncResult in JSON.
 func (c *Core) SyncNow() (string, error) {
+	c.auto.run.Lock() // not while an automatic sync runs
+	defer c.auto.run.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), SyncFor)
 	defer cancel()
 	res, err := c.svc.SyncNow(ctx)

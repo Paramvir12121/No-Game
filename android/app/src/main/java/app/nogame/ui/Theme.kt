@@ -91,7 +91,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
         modifier
             .background(NG.panel, shape)
             .border(1.dp, NG.stroke, shape)
-            .padding(12.dp),
+            .padding(14.dp),
         content = content,
     )
 }
@@ -99,7 +99,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 /** A lighter area inside a panel. */
 @Composable
 fun Tile(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.background(NG.tile, RoundedCornerShape(8.dp)).padding(8.dp), content = content)
+    Column(modifier.background(NG.tile, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 10.dp), content = content)
 }
 
 @Composable
@@ -107,10 +107,14 @@ fun Heading(text: String, modifier: Modifier = Modifier) {
     Text(text.uppercase(), style = NG.heading, modifier = modifier)
 }
 
-/** "1h 24m", "12m", "0m". */
+/** "1h 24m", "2h", "12m", "0m". */
 fun hm(sec: Int): String {
     val m = sec / 60
-    return if (m >= 60) "${m / 60}h ${"%02d".format(m % 60)}m" else "${m}m"
+    return when {
+        m < 60 -> "${m}m"
+        m % 60 == 0 -> "${m / 60}h"
+        else -> "${m / 60}h ${"%02d".format(m % 60)}m"
+    }
 }
 
 /** "25:00", "1:02:03". */

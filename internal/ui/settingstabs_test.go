@@ -38,10 +38,10 @@ func TestSettingsTabs(t *testing.T) {
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Instructions, Attributions" {
+	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Devices, Instructions, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
-	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabInstructions: false, tabAttributions: false} {
+	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabDevices: false, tabInstructions: false, tabAttributions: false} {
 		p.tabs.SelectIndex(tab)
 		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
 			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)

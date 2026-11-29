@@ -247,3 +247,13 @@ func (c *Core) usage(now time.Time, days int) (Usage, error) {
 	})
 	return u, nil
 }
+
+// DesktopUsageJSON is the paired desktop's screen time over the last days
+// days (today one), as sync brought it: an app.OtherUsage in JSON.
+func (c *Core) DesktopUsageJSON(days int) (string, error) {
+	u, err := c.svc.OtherDeviceUsage("", time.Now(), days)
+	if err != nil {
+		return "", err
+	}
+	return mustJSON(u), nil
+}

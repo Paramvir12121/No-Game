@@ -191,6 +191,15 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, pairReply{ID: self.ID, Name: self.Name, Kind: self.Kind})
 }
 
+// fail answers a request the desktop couldn't do, saying why: the phone
+// shows it ("the desktop said: saving the phone's changes: ..."), so a
+// problem can be told apart from another. The phone is paired, so it may
+// know.
+func (s *Server) fail(w http.ResponseWriter, what string, err error) {
+	s.log.Error("sync: "+what, "err", err)
+	http.Error(w, what+": "+err.Error(), http.StatusInternalServerError)
+}
+
 type peerHandler func(w http.ResponseWriter, r *http.Request, peer store.Device)
 
 // paired lets through only a paired device's certificate.
@@ -198,7 +207,7 @@ func (s *Server) paired(h peerHandler) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		peer, ok, err := peerOf(s.st.DB(), clientFP(r))
 		if err != nil {
-			http.Error(w, "server error", http.StatusInternalServerError)
+			s.fail(w, "finding the paired device", err)
 			return
 		}
 		if !ok {
@@ -215,8 +224,7 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request, peer store.Device)
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
 	recs, next, more, err := recordsSince(s.st.DB(), since, pageSize, nil, peer.ID)
 	if err != nil {
-		s.log.Error("sync: reading changes", "err", err)
-		http.Error(w, "server error", http.StatusInternalServerError)
+		s.fail(w, "reading its changes", err)
 		return
 	}
 	if recs == nil {
@@ -237,8 +245,7 @@ func (s *Server) push(w http.ResponseWriter, r *http.Request, peer store.Device)
 	}
 	touched, err := applyAll(s.st.DB(), page.Records, peer.Kind != store.DeviceAndroid)
 	if err != nil {
-		s.log.Error("sync: applying the phone's changes", "err", err)
-		http.Error(w, "server error", http.StatusInternalServerError)
+		s.fail(w, "saving the phone's changes", err)
 		return
 	}
 	s.touch(peer)

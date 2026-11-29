@@ -95,6 +95,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	sort.Strings(names)
+	syncFresh := false // the sync migration ran just now
 	for _, name := range names {
 		base := filepath.Base(name)
 		v, err := strconv.Atoi(strings.SplitN(base, "_", 2)[0])
@@ -129,6 +130,12 @@ func (s *Store) migrate() error {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		if v == syncVersion {
+			syncFresh = true
+		}
+	}
+	if cur >= syncVersion || syncFresh {
+		return s.ensureSyncSchema(syncFresh)
 	}
 	return nil
 }

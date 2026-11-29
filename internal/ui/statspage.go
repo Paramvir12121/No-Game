@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"image/color"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"nogame/internal/app"
 	"nogame/internal/stats"
+	"nogame/internal/store"
 )
 
 var ranges = []struct {
@@ -35,14 +37,19 @@ type statsPage struct {
 	taskDays, taskBars, reasons             *chart
 	blockApps, blockSrc, topApps            *chart
 	topSites                                *chart
-	usageLegend, taskLegend                 *fyne.Container
-	unlocks                                 *fyne.Container   // each time blocking was loosened, and why
-	returns                                 *returnsCard      // coming back from breaks
-	tiles, numbers, empty                   fyne.CanvasObject // the tiles, the charts; what shows instead with nothing recorded
-	emptyText                               *widget.Label
-	table                                   *widget.Table
-	report                                  *stats.Report
-	log                                     *workLog
+	// The paired phone's screen time (sync brings it): shown once a
+	// phone is paired.
+	phone                          fyne.CanvasObject
+	phoneT, phoneAvgT, pickT, allT *statTile
+	phoneDaily, phoneApps          *chart
+	usageLegend, taskLegend        *fyne.Container
+	unlocks                        *fyne.Container   // each time blocking was loosened, and why
+	returns                        *returnsCard      // coming back from breaks
+	tiles, numbers, empty          fyne.CanvasObject // the tiles, the charts; what shows instead with nothing recorded
+	emptyText                      *widget.Label
+	table                          *widget.Table
+	report                         *stats.Report
+	log                            *workLog
 
 	// Time recorded, sessions and ticked tasks redraw the page a moment
 	// later, once for a burst of them.
@@ -89,6 +96,10 @@ func newStatsPage(u *UI) *statsPage {
 	p.topApps = newChart(fyne.NewSize(chartMinW, 40), nil)
 	p.topSites = newChart(fyne.NewSize(chartMinW, 40), nil)
 	p.usageLegend, p.taskLegend = container.NewHBox(), container.NewHBox() // filled in by refresh, in the theme's colours
+	p.phoneT, p.phoneAvgT = newStatTile("Phone screen time"), newStatTile("Phone per day").twoLines()
+	p.pickT, p.allT = newStatTile("Pickups during focus").colored(cDistracting), newStatTile("Phone and computer").twoLines()
+	p.phoneDaily = newChart(fyne.NewSize(chartMinW, 180), nil)
+	p.phoneApps = newChart(fyne.NewSize(chartMinW, 40), nil)
 
 	p.table = widget.NewTable(
 		func() (int, int) {
@@ -158,6 +169,7 @@ func newStatsPage(u *UI) *statsPage {
 		two(card("When you focus (hour × weekday)", p.hours), card("Computer time by category", container.NewBorder(p.usageLegend, nil, nil, nil, p.usage))),
 		two(card("Tasks done and missed", container.NewBorder(p.taskLegend, nil, nil, nil, p.taskDays)), card("By task (time · pomodoros done / estimated)", p.taskBars)),
 		two(card("Most-used apps", p.topApps), card("Most-visited websites", p.topSites)),
+		p.phoneSection(two),
 		two(card("Why sessions were stopped", p.reasons), card("Blocks by source", p.blockSrc)),
 		card("Blocked apps", p.blockApps),
 		card("Unlocks (the timer or blocking loosened, and why)", p.unlocks),
@@ -415,7 +427,73 @@ func (p *statsPage) refresh() {
 		items = append(items, hbarItem{x.Name, float64(x.Value), fmtDur(x.Value)})
 	}
 	setBars(p.topSites, items, cNeutral())
+	p.refreshPhone(r, from, n, setBars)
 	p.table.Refresh()
+}
+
+// phoneSection is the paired phone's screen time: its numbers, a bar a
+// day, and its most-used apps.
+func (p *statsPage) phoneSection(two func(a, b fyne.CanvasObject) fyne.CanvasObject) fyne.CanvasObject {
+	tiles := container.NewGridWithColumns(4, p.phoneT.obj, p.phoneAvgT.obj, p.pickT.obj, p.allT.obj)
+	p.phone = container.NewVBox(
+		tiles,
+		two(card("Phone screen time per day", p.phoneDaily), card("Most-used phone apps", p.phoneApps)),
+	)
+	p.phone.Hide()
+	return p.phone
+}
+
+// refreshPhone shows the phone's screen time over the range, if a phone
+// is paired.
+func (p *statsPage) refreshPhone(r *stats.Report, from time.Time, n int, setBars func(*chart, []hbarItem, color.Color)) {
+	peers, _ := p.u.svc.PairedDevices()
+	paired := slices.ContainsFunc(peers, func(d store.Peer) bool { return d.Kind == store.DeviceAndroid }) && p.u.svc.ShowPhoneInStats()
+	setVisible(p.phone, paired)
+	if !paired {
+		return
+	}
+	u, err := p.u.svc.OtherDeviceUsage(store.DeviceAndroid, time.Now(), n)
+	if err != nil {
+		showErr(p.u.w, err)
+		return
+	}
+	days := max(1, min(n, r.AvgDays))
+	note := ""
+	if u.LastDay == "" {
+		note = "nothing from the phone yet: it sends its use when it syncs"
+	}
+	p.phoneT.set(fmtDur(u.TotalSec), note)
+	p.phoneAvgT.set(fmtDur(u.TotalSec/days), "")
+	p.pickT.set(fmt.Sprint(u.Pickups), "times the phone was unlocked during focus")
+	computer := 0
+	for _, d := range r.Usage {
+		computer += d.Productive + d.Neutral + d.Distracting
+	}
+	p.allT.set(fmtDur(computer+u.TotalSec), fmt.Sprintf("computer %s · phone %s", fmtDur(computer), fmtDur(u.TotalSec)))
+
+	vals := make([]float64, len(u.Days))
+	labels := make([]string, len(u.Days))
+	tips := make([]string, len(u.Days))
+	for i, d := range u.Days {
+		day, _ := time.ParseInLocation(stats.DayLayout, d.Day, time.Local)
+		vals[i] = float64(d.Sec) / 3600
+		if n <= 7 {
+			labels[i] = day.Format("Mon")
+		} else {
+			labels[i] = day.Format("2 Jan")
+		}
+		tips[i] = day.Format("Mon 2 Jan") + ": " + fmtDur(d.Sec) + " on the phone"
+	}
+	p.phoneDaily.setDraw(barSpec{values: vals, labels: labels, tips: tips, color: cNeutral(), fmtY: hoursAxis}.draw)
+	p.phoneDaily.Refresh()
+	var items []hbarItem
+	for i, a := range u.Apps {
+		if i == 10 {
+			break
+		}
+		items = append(items, hbarItem{a.Label, float64(a.Sec), fmtDur(a.Sec)})
+	}
+	setBars(p.phoneApps, items, cNeutral())
 }
 
 func prevVal(r *stats.Report, f func(*stats.Report) int) int {

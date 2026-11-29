@@ -1,8 +1,16 @@
 package app.nogame.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import kotlin.math.abs
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +50,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.R
@@ -71,37 +81,80 @@ fun HomeScreen(repo: Repo) {
 @Composable
 private fun TodayPanel(t: TodayState) {
     Panel(Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            // Focus against the goal: the tile fills amber as it's reached.
+        Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Focus against the goal, with a bar that fills as it's reached.
             val frac = if (t.goalSec > 0) (t.focusSec.toFloat() / t.goalSec).coerceIn(0f, 1f) else 0f
-            Box(Modifier.weight(1f)) {
-                Box(
-                    Modifier.matchParentSize().padding(2.dp),
-                ) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(frac).background(Color(0x6BBF881E), RoundedCornerShape(6.dp)))
-                }
-                Tile(Modifier.fillMaxWidth()) {
-                    Stat(hm(t.focusSec), NG.ink)
-                    Text("of ${hm(t.goalSec)} goal", style = NG.caption.copy(color = Color(0xFFD9D5CF)))
+            Tile(Modifier.weight(1.25f).fillMaxHeight()) {
+                Stat(hm(t.focusSec), NG.ink)
+                Label(if (t.goalSec > 0) "of ${hm(t.goalSec)} goal" else "focus")
+                Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
+                Box(Modifier.fillMaxWidth().height(4.dp).background(NG.stroke, RoundedCornerShape(2.dp))) {
+                    Box(Modifier.fillMaxWidth(frac).height(4.dp).background(NG.focus, RoundedCornerShape(2.dp)))
                 }
             }
-            Tile(Modifier.weight(1f)) { Stat("${t.pomodoros}", NG.focusInk); Text("pomodoros", style = NG.caption) }
-            Tile(Modifier.weight(1f)) { Stat("${t.streak}", NG.focusInk); Text("day streak", style = NG.caption) }
-            Tile(Modifier.weight(1f)) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Text("tasks done", style = NG.caption) }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.pomodoros}", NG.focusInk); Label("pomodoros") }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.streak}", NG.focusInk); Label("day streak") }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Label("tasks done") }
         }
-        Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(painterResource(R.drawable.ic_phone), null, tint = NG.muted, modifier = Modifier.size(14.dp))
-            Spacer(Modifier.width(8.dp))
-            val desk = if (t.desktopSec > 0) " · Desktop ${hm(t.desktopSec)}" else ""
-            val top = if (t.topApp.isNotEmpty()) " · most: ${t.topApp} ${hm(t.topAppSec)}" else ""
-            Text("Phone ${hm(t.phoneSec)}$desk$top", style = NG.small)
+        Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            ScreenTime(R.drawable.ic_phone, "Phone", t.phoneSec)
+            if (t.desktopSec > 0) ScreenTime(R.drawable.ic_computer, "Computer", t.desktopSec)
+            if (t.topApp.isNotEmpty()) {
+                Text(
+                    "Most used on the phone: ${t.topApp}, ${hm(t.topAppSec)}",
+                    style = NG.caption,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
     }
 }
 
+/** A tile's label: one line, under its number. */
+@Composable
+private fun Label(text: String) {
+    Text(text, style = NG.caption, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+}
+
+/** "[phone] Phone ............ 12h 05m" */
+@Composable
+private fun ScreenTime(icon: Int, label: String, sec: Int) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Icon(painterResource(icon), null, tint = NG.muted, modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = NG.small, modifier = Modifier.weight(1f))
+        Text(hm(sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 13.sp))
+    }
+}
+
+/** Pomodoro or Flow: two tabs, the chosen one filled; a swipe does the same. */
+@Composable
+private fun ModeSwitch(flow: Boolean, choose: (Boolean) -> Unit) {
+    Row(
+        Modifier.background(NG.tile, RoundedCornerShape(9.dp)).padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for ((label, isFlow) in listOf("Pomodoro" to false, "Flow" to true)) {
+            val on = flow == isFlow
+            Box(
+                Modifier
+                    .background(if (on) NG.accent else Color.Transparent, RoundedCornerShape(7.dp))
+                    .selectable(selected = on, role = Role.Tab) { if (!on) choose(isFlow) }
+                    .heightIn(min = 36.dp)
+                    .padding(horizontal = 16.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, style = NG.small.copy(color = if (on) NG.ink else NG.muted, fontWeight = FontWeight.SemiBold))
+            }
+        }
+    }
+    Spacer(Modifier.height(6.dp))
+}
+
 @Composable
 private fun Stat(text: String, color: Color) {
-    Text(text, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = color))
+    Text(text, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 18.sp, color = color), maxLines = 1)
 }
 
 @Composable
@@ -120,18 +173,33 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
         breakPhase -> NG.breakInk
         else -> NG.focusInk
     }
-    Panel(Modifier.fillMaxWidth()) {
+    val flow = t.mode == "flow"
+    // Idle, a swipe either way switches the timer: Pomodoro or Flow.
+    val swipe = with(LocalDensity.current) { 56.dp.toPx() }
+    Panel(
+        Modifier.fillMaxWidth().pointerInput(t.active, flow) {
+            if (t.active) return@pointerInput
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { dx = 0f },
+                onDragEnd = { if (abs(dx) > swipe) repo.command("set_mode", if (flow) 0 else 1) },
+            ) { _, d -> dx += d }
+        },
+    ) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!t.active) ModeSwitch(flow) { repo.command("set_mode", if (it) 1 else 0) }
             val step = when (t.phase) {
                 "focus" -> if (t.mode == "flow") "FOCUS" else "FOCUS · ${minOf(t.cycle + 1, t.longEvery)} OF ${t.longEvery}"
                 "short_break" -> "SHORT BREAK"
                 "long_break" -> "LONG BREAK"
                 else -> if (t.mode == "flow") "FLOW" else "POMODORO"
             }
-            Text(
-                if (t.paused) "$step · PAUSED" else step,
-                style = NG.heading.copy(fontSize = 13.sp, letterSpacing = 2.sp, color = if (t.active) edge else NG.muted),
-            )
+            if (t.active) {
+                Text(
+                    if (t.paused) "$step · PAUSED" else step,
+                    style = NG.heading.copy(fontSize = 13.sp, letterSpacing = 2.sp, color = edge),
+                )
+            }
             val time = when {
                 !t.active -> clock(t.nextMs)
                 t.mode == "flow" && t.phase == "focus" -> clock(t.elapsedMs)
@@ -140,9 +208,13 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
             Text(time, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 64.sp))
             if (t.taskTitle.isNotEmpty()) Text(t.taskTitle, style = NG.small)
             if (!t.active) {
-                val next = if (t.next == "focus") "focus session ${minOf(t.cycle + 1, t.longEvery)} of ${t.longEvery}" else t.next.replace('_', ' ')
-                Text("Next: $next", style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold))
-                Text("Lengths are set on the desktop", style = NG.caption)
+                val next = when {
+                    t.next != "focus" -> t.next.replace('_', ' ')
+                    flow -> "focus, counting up; breaks are earned"
+                    else -> "focus session ${minOf(t.cycle + 1, t.longEvery)} of ${t.longEvery}"
+                }
+                Text("Next: $next", style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
+                Text("Swipe to switch timers · lengths are set on the desktop", style = NG.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }
             Spacer(Modifier.heightIn(min = 8.dp))
             if (!t.active) {

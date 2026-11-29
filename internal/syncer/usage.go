@@ -88,7 +88,7 @@ func lastDay(rows []UsageRow, since string) string {
 func (s *Server) usageOut(w http.ResponseWriter, r *http.Request, _ store.Device) {
 	rows, err := ownUsage(s.st.DB(), r.URL.Query().Get("since"))
 	if err != nil {
-		http.Error(w, "server error", http.StatusInternalServerError)
+		s.fail(w, "reading its app use", err)
 		return
 	}
 	writeJSON(w, usagePage{Rows: rows})
@@ -101,8 +101,7 @@ func (s *Server) usageIn(w http.ResponseWriter, r *http.Request, peer store.Devi
 		return
 	}
 	if err := keepUsage(s.st.DB(), peer.ID, page.Rows); err != nil {
-		s.log.Error("sync: keeping the phone's app use", "err", err)
-		http.Error(w, "server error", http.StatusInternalServerError)
+		s.fail(w, "saving the phone's app use", err)
 		return
 	}
 	if s.OnApplied != nil && len(page.Rows) > 0 {

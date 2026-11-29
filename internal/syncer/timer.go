@@ -33,40 +33,71 @@ type TimerHost interface {
 // keepAlive is how often a quiet stream says it's still there.
 const keepAlive = 25 * time.Second
 
-// timerFeed tells each open stream the timer changed.
+// What a stream is told changed.
+const (
+	feedTimer   = 1 << iota // the timer: its state is sent
+	feedChanges             // records: the phone pulls them
+)
+
+// timerFeed tells each open stream what changed.
 type timerFeed struct {
 	mu   sync.Mutex
-	subs map[chan struct{}]bool
+	subs map[*feedSub]bool
 }
 
-func (f *timerFeed) sub() chan struct{} {
+// feedSub is one stream's news: what changed since it last looked.
+type feedSub struct {
+	mu    sync.Mutex
+	what  int
+	ready chan struct{} // something is waiting
+}
+
+func (f *timerFeed) sub() *feedSub {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.subs == nil {
-		f.subs = map[chan struct{}]bool{}
+		f.subs = map[*feedSub]bool{}
 	}
-	ch := make(chan struct{}, 1)
-	f.subs[ch] = true
-	return ch
+	sub := &feedSub{ready: make(chan struct{}, 1)}
+	f.subs[sub] = true
+	return sub
 }
 
-func (f *timerFeed) unsub(ch chan struct{}) {
+func (f *timerFeed) unsub(sub *feedSub) {
 	f.mu.Lock()
-	delete(f.subs, ch)
+	delete(f.subs, sub)
 	f.mu.Unlock()
 }
 
-// TimerChanged tells the phones watching that the timer changed.
-func (s *Server) TimerChanged() {
-	s.feed.mu.Lock()
-	defer s.feed.mu.Unlock()
-	for ch := range s.feed.subs {
+func (f *timerFeed) tell(what int) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for sub := range f.subs {
+		sub.mu.Lock()
+		sub.what |= what
+		sub.mu.Unlock()
 		select {
-		case ch <- struct{}{}:
-		default: // a change already waiting to be sent: it'll send the latest
+		case sub.ready <- struct{}{}:
+		default: // already waiting: it'll send the latest
 		}
 	}
 }
+
+// take is what changed since the last take.
+func (sub *feedSub) take() int {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+	w := sub.what
+	sub.what = 0
+	return w
+}
+
+// TimerChanged tells the phones watching that the timer changed.
+func (s *Server) TimerChanged() { s.feed.tell(feedTimer) }
+
+// DataChanged tells the phones watching that records changed here (a
+// task, a note, a session): they sync at once.
+func (s *Server) DataChanged() { s.feed.tell(feedChanges) }
 
 type timerCommand struct {
 	Name string `json:"name"`
@@ -92,8 +123,8 @@ func (s *Server) timerStream(w http.ResponseWriter, r *http.Request, _ store.Dev
 	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
-	ch := s.feed.sub()
-	defer s.feed.unsub(ch)
+	sub := s.feed.sub()
+	defer s.feed.unsub(sub)
 	send := func() bool {
 		_, err := fmt.Fprintf(w, "data: %s\n\n", s.Timer.TimerState())
 		fl.Flush()
@@ -108,9 +139,16 @@ func (s *Server) timerStream(w http.ResponseWriter, r *http.Request, _ store.Dev
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ch:
-			if !send() {
+		case <-sub.ready:
+			what := sub.take()
+			if what&feedTimer != 0 && !send() {
 				return
+			}
+			if what&feedChanges != 0 {
+				if _, err := io.WriteString(w, "event: changes\ndata: {}\n\n"); err != nil {
+					return
+				}
+				fl.Flush()
 			}
 		case <-tick.C:
 			if _, err := io.WriteString(w, ": still here\n\n"); err != nil {
@@ -174,9 +212,10 @@ func (c *Client) TimerCommand(ctx context.Context, name string, arg int64) ([]by
 }
 
 // WatchTimer follows the paired desktop's timer: onState gets its state
-// (JSON) now and at each change, until ctx ends or the line drops (then
-// it returns the error; the caller tries again later).
-func (c *Client) WatchTimer(ctx context.Context, onState func([]byte)) error {
+// (JSON) now and at each change, and onChanges (if not nil) hears that
+// its records changed, until ctx ends or the line drops (then it returns
+// the error; the caller tries again later).
+func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges func()) error {
 	p, err := c.peer()
 	if err != nil {
 		return err
@@ -212,6 +251,7 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte)) error {
 		}
 		errc <- sc.Err()
 	}()
+	event := "" // the event being read ("": the timer's state)
 	quiet := time.NewTimer(3 * keepAlive)
 	defer quiet.Stop()
 	for {
@@ -227,8 +267,22 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte)) error {
 			return errors.New("the desktop went quiet")
 		case line := <-lines:
 			quiet.Reset(3 * keepAlive)
+			if name, ok := strings.CutPrefix(line, "event: "); ok {
+				event = name
+				continue
+			}
 			if data, ok := strings.CutPrefix(line, "data: "); ok {
-				onState([]byte(data))
+				switch event {
+				case "":
+					onState([]byte(data))
+				case "changes":
+					if onChanges != nil {
+						onChanges()
+					}
+				}
+			}
+			if line == "" {
+				event = "" // the end of an event
 			}
 		}
 	}

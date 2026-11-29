@@ -306,3 +306,62 @@ func (s *Store) RecordAppUsage(byDay map[string]map[string]int, labels map[strin
 		return nil
 	})
 }
+
+// DeviceAppUsage is one row of another device's app use (device_app_usage).
+type DeviceAppUsage struct {
+	Device  string
+	Day     string
+	App     string
+	Label   string // the name to show ("YouTube"); "" if none came
+	Seconds int
+}
+
+// DeviceAppUsageBetween returns other devices' app use for days in
+// [fromDay, toDay]; kind ("android", "windows"; "" for any) picks the
+// devices by kind.
+func (s *Store) DeviceAppUsageBetween(kind, fromDay, toDay string) ([]DeviceAppUsage, error) {
+	rows, err := s.db.Query(`SELECT u.device_id, u.day, u.app, u.label, u.seconds FROM device_app_usage u
+		JOIN devices d ON d.id = u.device_id
+		WHERE u.day >= ? AND u.day <= ? AND (? = '' OR d.kind = ?) ORDER BY u.day`, fromDay, toDay, kind, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DeviceAppUsage
+	for rows.Next() {
+		var u DeviceAppUsage
+		if err := rows.Scan(&u.Device, &u.Day, &u.App, &u.Label, &u.Seconds); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// PickupsBetween counts the phones' pickups (unlocks during focus) from
+// one moment to another, by day ("2006-01-02", local time).
+func (s *Store) PickupsBetween(from, to time.Time) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT date(at, 'unixepoch', 'localtime'), count(*) FROM pickups
+		WHERE at >= ? AND at < ? GROUP BY 1`, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var day string
+		var n int
+		if err := rows.Scan(&day, &n); err != nil {
+			return nil, err
+		}
+		out[day] = n
+	}
+	return out, rows.Err()
+}
+
+// DeleteDeviceAppUsage deletes the app use other devices of kind sent
+// ("android": the phones'). What they send next is kept again.
+func (s *Store) DeleteDeviceAppUsage(kind string) error {
+	_, err := s.db.Exec(`DELETE FROM device_app_usage WHERE device_id IN (SELECT id FROM devices WHERE kind = ?)`, kind)
+	return err
+}

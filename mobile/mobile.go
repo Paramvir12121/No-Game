@@ -44,7 +44,8 @@ type Core struct {
 	listener Listener
 	closed   bool
 
-	link link   // to the desktop's timer (link.go)
+	link link // to the desktop's timer (link.go)
+	auto autoSync
 	name string // this phone's, as the desktop knows it
 }
 
@@ -85,6 +86,7 @@ func (c *Core) Close() {
 	}
 	c.closed = true
 	c.mu.Unlock()
+	c.stopAutoSync()
 	c.StopLink()
 	c.svc.Shutdown()
 	c.st.Close()
@@ -112,6 +114,9 @@ func (c *Core) event(e app.Event) {
 		what = "time"
 	default:
 		return // blocking: not the phone's in version 1
+	}
+	if what != "settings" {
+		c.syncSoon(afterChange) // to the desktop (not if a sync brought it)
 	}
 	c.notify(what)
 }
@@ -154,6 +159,7 @@ const (
 	CmdEndBreak  = app.CmdEndBreak  // Flow: back to focus, keeping the break left
 	CmdSetTask   = app.CmdSetTask   // the active task (arg: its id, 0 for none)
 	CmdAddMin    = app.CmdAddMin    // more time on the phase (arg: minutes)
+	CmdSetMode   = app.CmdSetMode   // the timer, while idle (arg 0: Pomodoro, 1: Flow)
 )
 
 // Command runs a timer command (CmdStart, ...) with its argument: on the

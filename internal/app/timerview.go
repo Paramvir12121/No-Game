@@ -107,6 +107,7 @@ const (
 	CmdEndBreak  = "end_break"  // Flow: back to focus, keeping the break left
 	CmdSetTask   = "set_task"   // the active task (arg: its id, 0 for none)
 	CmdAddMin    = "add_min"    // more time on the phase (arg: minutes)
+	CmdSetMode   = "set_mode"   // the timer, while idle (arg 0: Pomodoro, 1: Flow)
 )
 
 // ErrUnknownCommand is TimerCommand's error for a name it doesn't know.
@@ -145,6 +146,12 @@ func (s *Service) TimerCommand(name string, arg int64, by string) error {
 			return errors.New("add 1 to 60 minutes")
 		}
 		s.FocusExtend(int(arg))
+	case CmdSetMode:
+		mode := model.TimerPomodoro
+		if arg == 1 {
+			mode = model.TimerFlow
+		}
+		return s.SetTimerMode(mode)
 	default:
 		return fmt.Errorf("%w %q", ErrUnknownCommand, name)
 	}

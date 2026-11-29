@@ -130,3 +130,28 @@ func TestStartedFromThePhone(t *testing.T) {
 		t.Fatal("the phone ran a session of its own too")
 	}
 }
+
+// The phone switches the timer between Pomodoro and Flow: its own when
+// unlinked, the desktop's when linked; not while a session runs.
+func TestSetMode(t *testing.T) {
+	desk, c := desktopService(t)
+	if err := c.Command(CmdSetMode, 1); err != nil {
+		t.Fatal(err)
+	}
+	if tm := timerOf(t, c); tm.Mode != "flow" {
+		t.Fatalf("unlinked: %s", tm.Mode)
+	}
+	c.StartLink()
+	waitFor(t, "the link", c.Linked)
+	if err := c.Command(CmdSetMode, 1); err != nil {
+		t.Fatal(err)
+	}
+	if desk.TimerView(time.Now()).Mode != "flow" {
+		t.Fatal("the desktop's timer wasn't switched")
+	}
+	waitFor(t, "flow on the phone", func() bool { return timerOf(t, c).Mode == "flow" })
+	desk.FocusStart(0)
+	if err := c.Command(CmdSetMode, 0); err == nil {
+		t.Fatal("switched while a session runs")
+	}
+}

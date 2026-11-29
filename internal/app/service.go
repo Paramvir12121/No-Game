@@ -474,6 +474,10 @@ func (s *Service) emit(e Event) {
 	if e.Kind == EvFocus || e.Kind == EvSettings { // the timer, or its lengths
 		s.timerChanged()
 	}
+	switch e.Kind {
+	case EvFocus, EvSettings, EvTasks, EvNotes, EvTime: // records a phone has
+		s.dataChanged()
+	}
 	s.subMu.Lock()
 	subs := append([]func(Event){}, s.subs...)
 	s.subMu.Unlock()

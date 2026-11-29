@@ -45,6 +45,7 @@ func (c *Core) StartLink() {
 	ctx, cancel := context.WithCancel(context.Background())
 	c.link.cancel = cancel
 	go c.keepLinked(ctx)
+	go c.syncWhileLinked(ctx)
 }
 
 // StopLink closes the link: the phone runs its own timer.
@@ -68,9 +69,13 @@ func (c *Core) keepLinked(ctx context.Context) {
 		err := c.svc.WatchDesktopTimer(ctx, func(v app.TimerView) {
 			c.heard(v, time.Now())
 			c.link.mu.Lock()
+			was := c.link.open
 			c.link.open, c.link.wait = true, 0
 			c.link.mu.Unlock()
-		})
+			if !was {
+				c.syncSoon(afterDesktop) // just linked: catch up
+			}
+		}, func() { c.syncSoon(afterDesktop) })
 		c.link.mu.Lock()
 		was := c.link.open
 		c.link.open = false

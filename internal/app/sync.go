@@ -260,10 +260,21 @@ func (s *Service) timerChanged() {
 	}
 }
 
+// dataChanged tells a linked phone that records changed here, so it
+// syncs at once.
+func (s *Service) dataChanged() {
+	s.sync.mu.Lock()
+	srv := s.sync.server
+	s.sync.mu.Unlock()
+	if srv != nil {
+		srv.DataChanged()
+	}
+}
+
 // WatchDesktopTimer follows the paired desktop's timer (the phone):
-// onState gets its TimerView now and at each change, until ctx ends or
-// the line drops.
-func (s *Service) WatchDesktopTimer(ctx context.Context, onState func(TimerView)) error {
+// onState gets its TimerView now and at each change, and onChanges hears
+// that the desktop's records changed, until ctx ends or the line drops.
+func (s *Service) WatchDesktopTimer(ctx context.Context, onState func(TimerView), onChanges func()) error {
 	c, err := s.syncClient()
 	if err != nil {
 		return err
@@ -273,7 +284,7 @@ func (s *Service) WatchDesktopTimer(ctx context.Context, onState func(TimerView)
 		if json.Unmarshal(b, &v) == nil {
 			onState(v)
 		}
-	})
+	}, onChanges)
 }
 
 // DesktopTimerCommand runs a timer command on the paired desktop (the

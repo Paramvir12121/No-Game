@@ -14,6 +14,9 @@ import (
 // AddPickup records a pickup at at (unix ms).
 func (c *Core) AddPickup(at int64) error {
 	_, err := c.st.DB().Exec(`INSERT INTO pickups (at) VALUES (?)`, at/1000)
+	if err == nil {
+		c.syncSoon(afterChange)
+	}
 	return err
 }
 

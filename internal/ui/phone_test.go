@@ -17,7 +17,7 @@ import (
 	"nogame/internal/syncer"
 )
 
-// Settings › Tracking & data › Phone: no phone at first; Pair a phone
+// Settings › Devices: no phone at first; Pair a phone
 // shows the QR code, copies the code; a phone pairing with it (the user
 // saying yes) is listed with when it synced, and can be unpaired.
 func TestPairAPhone(t *testing.T) {
@@ -35,7 +35,10 @@ func TestPairAPhone(t *testing.T) {
 	asked := ""
 	p.phone.confirm = func(name string) bool { asked = name; return true }
 
-	p.tabs.SelectIndex(tabTracking)
+	if !strings.Contains(labelsText(p.phone.track), "No phone paired") {
+		t.Fatalf("tracking at first: %q", labelsText(p.phone.track))
+	}
+	p.tabs.SelectIndex(tabDevices)
 	test.Tap(findButton(t, p.root, "Pair a phone…"))
 	top := u.w.Canvas().Overlays().Top()
 	if top == nil || len(deepFind[*canvas.Image](top)) == 0 {
@@ -74,6 +77,23 @@ func TestPairAPhone(t *testing.T) {
 		t.Fatalf("listed: %q", got)
 	}
 	test.Tap(dialogButton(t, u, "Close")) // the pairing dialog
+
+	// The phone's screen time comes with its next sync: Phone app
+	// tracking sums it up, and Stats shows it.
+	today := time.Now().Format("2006-01-02")
+	pst.AddAppUsage(today, map[string]int{"com.google.android.youtube": 3600})
+	pst.SetAppLabels(map[string]string{"com.google.android.youtube": "YouTube"})
+	if _, err := cl.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	p.phone.refresh()
+	if got := labelsText(p.phone.track); !strings.Contains(got, "Today: 1h 00m on the phone") || !strings.Contains(got, "YouTube") {
+		t.Fatalf("phone tracking: %q", got)
+	}
+	u.stats.refresh()
+	if !u.stats.phone.Visible() || !strings.Contains(u.stats.phoneT.value.Text, "1h") {
+		t.Fatalf("stats: shown %v, %q", u.stats.phone.Visible(), u.stats.phoneT.value.Text)
+	}
 
 	test.Tap(findButton(t, p.phone.list, "Unpair"))
 	test.Tap(dialogButton(t, u, "Yes"))

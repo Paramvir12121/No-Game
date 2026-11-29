@@ -8,7 +8,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +66,7 @@ import kotlinx.coroutines.delay
 /**
  * While a session runs: the timer alone (docs/android/DESIGN.md, The
  * timer screen). The step, the time and its progress, the task, Pause,
- * Stop and Skip, and the session's pickups; the screen's edge in the
+ * Stop and Skip, and the session's pickups; the step named in the
  * session's colour. A tap brings up a sheet (the task, Notes, 5 minutes
  * more, Home) that goes again after a few seconds untouched.
  */
@@ -98,7 +97,6 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
 
     Box(
         Modifier.fillMaxSize()
-            .border(3.dp, edge.copy(alpha = 0.75f))
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = !sheet }
             .safeDrawingPadding(),
     ) {

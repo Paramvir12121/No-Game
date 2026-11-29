@@ -53,6 +53,7 @@ func undoSync(t *testing.T, db *sql.DB) {
 	exec(`DROP TABLE sync_clock`)
 	exec(`DROP TABLE app_labels`)
 	exec(`DROP TABLE pickups`)
+	exec(`DROP TABLE IF EXISTS sync_schema`)
 	exec(`DELETE FROM schema_version WHERE version >= 16`)
 }
 

@@ -144,3 +144,40 @@ func TestStartedBy(t *testing.T) {
 		t.Fatalf("a session started here is named %q", e.s.StartedBy())
 	}
 }
+
+// The other device's screen time: by day and by app, most used first,
+// with names; a Windows program without one named from its file; the
+// phones' pickups counted on the desktop.
+func TestOtherDeviceUsage(t *testing.T) {
+	e := newEnv(t)
+	db := e.st.DB()
+	today := e.now.Format("2006-01-02")
+	yesterday := e.now.AddDate(0, 0, -1).Format("2006-01-02")
+	for _, q := range []string{
+		`INSERT INTO devices (id, name, kind) VALUES ('p1', 'Pixel', 'android'), ('w1', 'PC', 'windows')`,
+		`INSERT INTO device_app_usage (device_id, day, app, label, seconds) VALUES
+			('p1', '` + today + `', 'com.youtube', 'YouTube', 600),
+			('p1', '` + yesterday + `', 'com.youtube', 'YouTube', 300),
+			('p1', '` + today + `', 'com.chat', '', 900),
+			('w1', '` + today + `', 'chrome.exe', '', 1200)`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Exec(`INSERT INTO pickups (at) VALUES (?), (?)`, e.now.Add(-time.Minute).Unix(), e.now.AddDate(0, 0, -3).Unix())
+
+	u, err := e.s.OtherDeviceUsage("android", e.now, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u.TotalSec != 1500 || len(u.Apps) != 2 || u.Apps[0].Label != "com.chat" || u.Apps[1].Label != "YouTube" || u.Pickups != 1 || u.LastDay != today {
+		t.Fatalf("today: %+v", u)
+	}
+	if u, _ = e.s.OtherDeviceUsage("android", e.now, 7); u.TotalSec != 1800 || len(u.Days) != 7 || u.Days[5].Sec != 300 || u.Pickups != 2 {
+		t.Fatalf("week: %+v", u)
+	}
+	if u, _ = e.s.OtherDeviceUsage("windows", e.now, 1); u.TotalSec != 1200 || u.Apps[0].Label != "Chrome" || u.Pickups != 0 {
+		t.Fatalf("the PC: %+v", u)
+	}
+}
