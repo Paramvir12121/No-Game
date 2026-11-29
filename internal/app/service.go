@@ -135,6 +135,7 @@ type Service struct {
 
 	// companion: the phone's core (see Options.Companion).
 	companion bool
+	sync      syncState
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -400,6 +401,8 @@ func (s *Service) Start() {
 		go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
 		go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	}
+	// The desktop serves its paired phone, if it has one.
+	s.logged("starting the sync server", s.startSyncServer(false))
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
 	go func() { defer s.wg.Done(); s.purgeOldNotes(); s.cleanLeftovers(ctx) }()
@@ -424,6 +427,7 @@ func (s *Service) Shutdown() {
 	// goroutine is stuck (e.g. in a call to a hung program); Update does
 	// nothing after Stop.
 	s.web.Stop()
+	s.stopSyncServer()
 	if s.cancel != nil {
 		done := make(chan struct{})
 		go func() { s.wg.Wait(); close(done) }()

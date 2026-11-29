@@ -1,0 +1,126 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"strconv"
+	"testing"
+	"time"
+
+	"nogame/internal/platform"
+	"nogame/internal/store"
+	"nogame/internal/syncer"
+)
+
+// The desktop and the phone, as services: the desktop pairs the phone
+// (its user saying yes), serves it, and each sync shows on the other: a
+// task, and the desktop's timer lengths, which the phone's timer takes.
+func TestDesktopAndPhoneSync(t *testing.T) {
+	old := SyncPort
+	SyncPort = 0 // any free port
+	t.Cleanup(func() { SyncPort = old })
+
+	desk := newEnv(t)
+	pst, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { pst.Close() })
+	phone, err := New(Options{Store: pst, Controller: platform.NewFake(), Companion: true, DeviceName: "Pixel 8"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events []EventKind
+	phone.Subscribe(func(e Event) { events = append(events, e.Kind) })
+
+	asked := ""
+	invite, err := desk.s.PairPhone(func(name, kind string) bool { asked = name + "/" + kind; return true })
+	if err != nil && desk.s.sync.ln == nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(desk.s.stopSyncServer)
+	// The test's own address: localhost, on the port the server got.
+	var inv syncer.Invite
+	if invite != "" {
+		json.Unmarshal([]byte(invite), &inv)
+	} else { // no local network here: make the invite by hand
+		srv := desk.s.sync.server
+		if inv, err = srv.StartPairing(nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	inv.Addrs = []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(desk.s.sync.port))}
+	b, _ := json.Marshal(inv)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	d, err := phone.PairWithDesktop(ctx, string(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked != "Pixel 8/android" || d.Kind == store.DeviceAndroid {
+		t.Fatalf("asked %q, paired with %+v", asked, d)
+	}
+	if peers, _ := desk.s.PairedDevices(); len(peers) != 1 || peers[0].Name != "Pixel 8" {
+		t.Fatalf("the desktop's paired devices: %+v", peers)
+	}
+
+	if _, err := desk.s.QuickAdd("Essay"); err != nil {
+		t.Fatal(err)
+	}
+	set := desk.s.Settings()
+	set.FocusMin = 50
+	desk.s.setMu.Lock()
+	err = desk.s.applySettings(set)
+	desk.s.setMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := phone.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	items, _ := phone.Checklist()
+	found := false
+	for _, it := range items {
+		found = found || it.Task.Title == "Essay"
+	}
+	if !found {
+		t.Fatalf("the desktop's task isn't on the phone: %+v", items)
+	}
+	if phone.Settings().FocusMin != 50 {
+		t.Fatalf("the phone's focus length: %d", phone.Settings().FocusMin)
+	}
+	phone.FocusStart(0)
+	if p := phone.Focus().Planned; p != 50*time.Minute {
+		t.Fatalf("the phone's timer took %v, not the desktop's 50 min", p)
+	}
+	saw := map[EventKind]bool{}
+	for _, k := range events {
+		saw[k] = true
+	}
+	if !saw[EvTasks] || !saw[EvSettings] {
+		t.Fatalf("the phone's screens weren't told: %v", events)
+	}
+
+	// The phone's session reaches the desktop as the phone's.
+	phone.FocusStop("", "")
+	if _, err := phone.SyncNow(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	self, _ := pst.Self()
+	desk.st.DB().QueryRow(`SELECT COUNT(*) FROM focus_sessions WHERE device_id = ?`, self.ID).Scan(&n)
+	if n != 1 {
+		t.Fatalf("the desktop has %d of the phone's sessions", n)
+	}
+
+	// Unpaired: the phone can't sync any more.
+	peers, _ := desk.s.PairedDevices()
+	if err := desk.s.Unpair(peers[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := phone.SyncNow(ctx); err == nil {
+		t.Fatal("an unpaired phone synced")
+	}
+}

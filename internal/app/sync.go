@@ -1,0 +1,211 @@
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"slices"
+	"strconv"
+	"sync"
+
+	"nogame/internal/focus"
+	"nogame/internal/store"
+	"nogame/internal/syncer"
+)
+
+// Sync with the other device (docs/android/DESIGN.md, section 6): the
+// desktop serves (syncer.Server), the phone connects (syncer.Client).
+// Either way, what a sync wrote is shown again (Synced).
+
+// syncState is the service's part in syncing.
+type syncState struct {
+	mu     sync.Mutex
+	server *syncer.Server
+	ln     net.Listener
+	port   int
+	client *syncer.Client
+}
+
+// SyncPort is the port the desktop serves its phone on.
+var SyncPort = syncer.DefaultPort
+
+// Synced shows what a sync wrote: the settings and lists read again
+// (and the timer's settings applied), the screens told.
+func (s *Service) Synced(tables []string) {
+	has := func(names ...string) bool {
+		for _, n := range names {
+			if slices.Contains(tables, n) {
+				return true
+			}
+		}
+		return false
+	}
+	if has("settings", "schedules", "schedule_exceptions") {
+		s.logged("reading what a sync changed", s.reload())
+	}
+	if has("settings") {
+		s.timer.SetConfig(focus.ConfigFrom(s.Settings()))
+		s.emit(Event{Kind: EvSettings})
+	}
+	if has("schedules", "schedule_exceptions") {
+		s.emit(Event{Kind: EvSchedules})
+	}
+	if has("tasks", "subtasks", "projects", "task_log") {
+		s.emit(Event{Kind: EvTasks})
+	}
+	if has("notes") {
+		s.emit(Event{Kind: EvNotes})
+	}
+	if has("focus_sessions", "time_entries", "break_returns", "device_app_usage") {
+		s.emit(Event{Kind: EvTime})
+	}
+}
+
+// --- The desktop: serving the phone.
+
+// startSyncServer serves the paired phones, if there are any (or always,
+// when pairing). It does nothing on the phone, or if already serving.
+func (s *Service) startSyncServer(always bool) error {
+	if s.companion {
+		return nil
+	}
+	s.sync.mu.Lock()
+	defer s.sync.mu.Unlock()
+	if s.sync.ln != nil {
+		return nil
+	}
+	if !always {
+		peers, err := s.st.PairedDevices()
+		if err != nil || len(peers) == 0 {
+			return err
+		}
+	}
+	if s.sync.server == nil {
+		srv, err := syncer.NewServer(s.st, s.log)
+		if err != nil {
+			return err
+		}
+		srv.OnApplied = s.Synced
+		s.sync.server = srv
+	}
+	ln, err := net.Listen("tcp", ":"+strconv.Itoa(SyncPort))
+	if err != nil {
+		return fmt.Errorf("listening for the phone on port %d: %w", SyncPort, err)
+	}
+	s.sync.ln, s.sync.port = ln, ln.Addr().(*net.TCPAddr).Port
+	srv := s.sync.server
+	go func() {
+		if err := srv.Serve(ln); err != nil {
+			s.log.Warn("sync server stopped", "err", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Service) stopSyncServer() {
+	s.sync.mu.Lock()
+	defer s.sync.mu.Unlock()
+	if s.sync.server != nil {
+		s.logged("stopping the sync server", s.sync.server.Close())
+	}
+	s.sync.ln = nil
+}
+
+// PairPhone starts pairing a phone: the server listening (the first time,
+// Windows asks whether No-Game may use the network) and a one-time code.
+// It returns the QR code's text. confirm asks the user, when the phone
+// answers, whether to pair with it; it may block until they answer.
+func (s *Service) PairPhone(confirm func(name, kind string) bool) (string, error) {
+	if err := s.startSyncServer(true); err != nil {
+		return "", err
+	}
+	s.sync.mu.Lock()
+	srv, port := s.sync.server, s.sync.port
+	s.sync.mu.Unlock()
+	srv.Confirm = func(name, kind string) bool {
+		ok := confirm(name, kind)
+		if ok {
+			s.emit(Event{Kind: EvSettings}) // the list of paired devices changed
+		}
+		return ok
+	}
+	inv, err := srv.StartPairing(syncer.LocalAddrs(port))
+	if err != nil {
+		return "", err
+	}
+	if len(inv.Addrs) == 0 {
+		return "", fmt.Errorf("this computer isn't on a local network the phone could reach")
+	}
+	b, _ := json.Marshal(inv)
+	return string(b), nil
+}
+
+// StopPairing withdraws the pairing code (the dialog closed). The server
+// stays up while a phone is paired.
+func (s *Service) StopPairing() {
+	s.sync.mu.Lock()
+	srv := s.sync.server
+	s.sync.mu.Unlock()
+	if srv != nil {
+		srv.StopPairing()
+	}
+	if peers, _ := s.st.PairedDevices(); len(peers) == 0 {
+		s.stopSyncServer()
+	}
+}
+
+// PairedDevices are the devices paired with this one.
+func (s *Service) PairedDevices() ([]store.Peer, error) { return s.st.PairedDevices() }
+
+// Unpair forgets a paired device; with none left, the desktop stops
+// serving.
+func (s *Service) Unpair(id string) error {
+	if err := s.st.Unpair(id); err != nil {
+		return err
+	}
+	if peers, _ := s.st.PairedDevices(); len(peers) == 0 {
+		s.stopSyncServer()
+	}
+	s.emit(Event{Kind: EvSettings})
+	return nil
+}
+
+// --- The phone: connecting to the desktop.
+
+func (s *Service) syncClient() (*syncer.Client, error) {
+	s.sync.mu.Lock()
+	defer s.sync.mu.Unlock()
+	if s.sync.client == nil {
+		c, err := syncer.NewClient(s.st, s.log)
+		if err != nil {
+			return nil, err
+		}
+		c.OnApplied = s.Synced
+		s.sync.client = c
+	}
+	return s.sync.client, nil
+}
+
+// PairWithDesktop pairs the phone with the desktop whose QR code says
+// invite; the desktop's user is asked first, so it waits for them.
+func (s *Service) PairWithDesktop(ctx context.Context, invite string) (store.Device, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return store.Device{}, err
+	}
+	d, err := c.Pair(ctx, invite)
+	if err == nil {
+		s.emit(Event{Kind: EvSettings})
+	}
+	return d, err
+}
+
+// SyncNow syncs with the paired desktop.
+func (s *Service) SyncNow(ctx context.Context) (syncer.Result, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return syncer.Result{}, err
+	}
+	return c.Sync(ctx)
+}

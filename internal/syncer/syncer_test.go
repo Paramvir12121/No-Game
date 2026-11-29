@@ -437,3 +437,42 @@ func TestRepairLeavesTheOtherDevicesSessions(t *testing.T) {
 		t.Fatal("the desktop lost sight of its own session")
 	}
 }
+
+// App use goes both ways, by device: each side keeps the other's, each
+// day replaced as it grows, and only from the last day sent on.
+func TestUsageBothWays(t *testing.T) {
+	r := paired(t)
+	r.phone.RecordAppUsage(map[string]map[string]int{"2026-11-28": {"com.video": 600}, "2026-11-29": {"com.video": 60}},
+		map[string]string{"com.video": "Video"}, nil)
+	r.desk.AddAppUsage("2026-11-29", map[string]int{"code.exe": 3600})
+	res := r.sync(t)
+	if res.UsagePushed != 2 || res.UsagePulled != 1 {
+		t.Fatalf("first sync %+v", res)
+	}
+	phoneSelf, _ := r.phone.Self()
+	deskSelf, _ := r.desk.Self()
+	secs := func(st *store.Store, dev, day, app string) (n int, label string) {
+		t.Helper()
+		st.DB().QueryRow(`SELECT seconds, label FROM device_app_usage WHERE device_id = ? AND day = ? AND app = ?`, dev, day, app).Scan(&n, &label)
+		return
+	}
+	if n, l := secs(r.desk, phoneSelf.ID, "2026-11-29", "com.video"); n != 60 || l != "Video" {
+		t.Fatalf("the desktop has the phone's day as %d %q", n, l)
+	}
+	if n, _ := secs(r.phone, deskSelf.ID, "2026-11-29", "code.exe"); n != 3600 {
+		t.Fatalf("the phone has the desktop's day as %d", n)
+	}
+
+	// Today grows on the phone: sent again, replacing; yesterday isn't.
+	r.phone.RecordAppUsage(map[string]map[string]int{"2026-11-29": {"com.video": 240}}, nil, nil)
+	res = r.sync(t)
+	if res.UsagePushed != 1 {
+		t.Fatalf("resent %d rows, want only today's", res.UsagePushed)
+	}
+	if n, _ := secs(r.desk, phoneSelf.ID, "2026-11-29", "com.video"); n != 300 {
+		t.Fatalf("today on the desktop: %d, want 300", n)
+	}
+	if n, _ := secs(r.desk, phoneSelf.ID, "2026-11-28", "com.video"); n != 600 {
+		t.Fatalf("yesterday on the desktop: %d", n)
+	}
+}

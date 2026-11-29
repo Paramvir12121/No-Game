@@ -137,6 +137,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/pair", s.pair)
 	mux.HandleFunc("GET /v1/changes", s.paired(s.pull))
 	mux.HandleFunc("POST /v1/changes", s.paired(s.push))
+	mux.HandleFunc("GET /v1/usage", s.paired(s.usageOut))
+	mux.HandleFunc("POST /v1/usage", s.paired(s.usageIn))
 	return mux
 }
 
@@ -219,9 +221,7 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request, peer store.Device)
 
 func (s *Server) push(w http.ResponseWriter, r *http.Request, peer store.Device) {
 	var page changesPage
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
-	dec.UseNumber()
-	if err := dec.Decode(&page); err != nil || len(page.Records) > pageSize {
+	if err := decode(w, r, &page); err != nil || len(page.Records) > pageSize {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
@@ -256,6 +256,13 @@ func (s *Server) touch(peer store.Device) {
 	if err != nil {
 		s.log.Warn("sync: noting the last sync", "err", err)
 	}
+}
+
+// decode reads a request's JSON (numbers kept exact), up to 64 MB.
+func decode(w http.ResponseWriter, r *http.Request, into any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
+	dec.UseNumber()
+	return dec.Decode(into)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {

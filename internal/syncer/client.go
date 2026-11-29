@@ -111,6 +111,8 @@ func (c *Client) Pair(ctx context.Context, invite string) (store.Device, error) 
 type Result struct {
 	Pulled, Pushed int      // records received, sent
 	Tables         []string // tables the received ones wrote
+	// UsagePushed, UsagePulled: app-use rows sent and received.
+	UsagePushed, UsagePulled int
 }
 
 type peer struct {
@@ -201,6 +203,13 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		if !more {
 			break
 		}
+	}
+	res.UsagePushed, res.UsagePulled, err = c.syncUsage(ctx, hc, base, p)
+	if err != nil {
+		return res, err
+	}
+	if res.UsagePulled > 0 {
+		res.Tables = append(res.Tables, "device_app_usage")
 	}
 	if len(res.Tables) > 0 && c.OnApplied != nil {
 		c.OnApplied(res.Tables)
