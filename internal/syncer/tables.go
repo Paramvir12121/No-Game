@@ -67,6 +67,7 @@ var tables = []table{
 		refs: map[string]ref{"task_id": {to: "tasks"},
 			"source_id": {to: "focus_sessions", when: [2]string{"source", "pomodoro"}}}, origin: true},
 	{name: "break_returns", cols: cols("break_kind mode ended_at closed_at outcome"), origin: true},
+	{name: "pickups", cols: cols("at"), origin: true},
 	{name: "settings", cols: cols("key value"), where: "key = 'settings'", key: "key", desktopOnly: true},
 }
 

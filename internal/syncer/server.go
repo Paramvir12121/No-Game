@@ -36,6 +36,10 @@ type Server struct {
 	// OnApplied is told which tables the phone's changes wrote, to show
 	// them again.
 	OnApplied func(tables []string)
+	// Timer is the desktop's timer, served to the phone (timer.go); nil:
+	// none served.
+	Timer TimerHost
+	feed  timerFeed
 
 	mu      sync.Mutex
 	code    string
@@ -139,6 +143,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/changes", s.paired(s.push))
 	mux.HandleFunc("GET /v1/usage", s.paired(s.usageOut))
 	mux.HandleFunc("POST /v1/usage", s.paired(s.usageIn))
+	mux.HandleFunc("GET /v1/timer", s.paired(s.timerNow))
+	mux.HandleFunc("GET /v1/timer/stream", s.paired(s.timerStream))
+	mux.HandleFunc("POST /v1/timer", s.paired(s.timerCmd))
 	return mux
 }
 

@@ -26,10 +26,24 @@ func (s *Service) Focus() focus.State { return s.timer.State() }
 func (s *Service) Beep() { s.ctl.Beep() }
 
 // FocusStart starts the next phase (or resumes). taskID < 0 keeps the current task.
-func (s *Service) FocusStart(taskID int64) { s.timer.Start(taskID) }
+func (s *Service) FocusStart(taskID int64) {
+	s.clearStartedBy()
+	s.timer.Start(taskID)
+}
 
 // FocusStartNow starts a focus phase immediately.
-func (s *Service) FocusStartNow(taskID int64) { s.timer.StartFocus(taskID) }
+func (s *Service) FocusStartNow(taskID int64) {
+	s.clearStartedBy()
+	s.timer.StartFocus(taskID)
+}
+
+// clearStartedBy: a session started here (TimerCommand names another
+// device's after).
+func (s *Service) clearStartedBy() {
+	s.started.mu.Lock()
+	s.started.name = ""
+	s.started.mu.Unlock()
+}
 
 // FocusPause pauses the timer's clock. A focus phase keeps blocking while
 // paused, so pausing needs no password.

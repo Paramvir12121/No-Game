@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/store"
 )
@@ -35,9 +36,9 @@ func (h *heard) saw(what string) bool {
 	return false
 }
 
-func timerOf(t *testing.T, c *Core) Timer {
+func timerOf(t *testing.T, c *Core) app.TimerView {
 	t.Helper()
-	var tm Timer
+	var tm app.TimerView
 	if err := json.Unmarshal([]byte(c.TimerJSON()), &tm); err != nil {
 		t.Fatal(err)
 	}

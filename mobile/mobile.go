@@ -16,7 +16,6 @@ package mobile
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"path/filepath"
@@ -24,8 +23,6 @@ import (
 	"time"
 
 	"nogame/internal/app"
-	"nogame/internal/focus"
-	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/stats"
 	"nogame/internal/store"
@@ -46,6 +43,8 @@ type Core struct {
 	mu       sync.Mutex
 	listener Listener
 	closed   bool
+
+	link link // to the desktop's timer (link.go)
 }
 
 // Open opens (or makes) the core's database in dataDir and starts it.
@@ -85,6 +84,7 @@ func (c *Core) Close() {
 	}
 	c.closed = true
 	c.mu.Unlock()
+	c.StopLink()
 	c.svc.Shutdown()
 	c.st.Close()
 }
@@ -112,6 +112,11 @@ func (c *Core) event(e app.Event) {
 	default:
 		return // blocking: not the phone's in version 1
 	}
+	c.notify(what)
+}
+
+// notify tells the listener what changed.
+func (c *Core) notify(what string) {
 	c.mu.Lock()
 	l := c.listener
 	c.mu.Unlock()
@@ -120,115 +125,46 @@ func (c *Core) event(e app.Event) {
 	}
 }
 
+func (c *Core) log(what string, err error) {
+	slog.Info("mobile: "+what, "err", err)
+}
+
 // DeviceID is this install's id, the same on every device it syncs with.
 func (c *Core) DeviceID() (string, error) {
 	d, err := c.st.Self()
 	return d.ID, err
 }
 
-// Timer is the timer's state, as TimerJSON gives it. Times are unix
-// milliseconds (0: none); durations are milliseconds.
-type Timer struct {
-	Phase       string `json:"phase"` // "idle", "focus", "short_break", "long_break"
-	Next        string `json:"next"`  // what Start begins when idle
-	Mode        string `json:"mode"`  // "pomodoro" or "flow"
-	Running     bool   `json:"running"`
-	Paused      bool   `json:"paused"`
-	Cycle       int    `json:"cycle"`        // focus phases done since the last long break
-	LongEvery   int    `json:"long_every"`   // focus phases before a long break
-	StartedAt   int64  `json:"started_at"`   // the phase's start
-	EndsAt      int64  `json:"ends_at"`      // the phase's end (Pomodoro, and breaks)
-	RemainingMs int64  `json:"remaining_ms"` // left of the phase, now
-	ElapsedMs   int64  `json:"elapsed_ms"`   // of the phase so far, pauses left out (Flow counts up)
-	TaskID      int64  `json:"task_id"`
-	TaskTitle   string `json:"task_title"`
-	// NextMs is the next phase's length, while idle (Flow's focus counts
-	// up from 0: 0).
-	NextMs int64 `json:"next_ms"`
-}
-
-// TimerJSON is the timer's state now, as a Timer in JSON.
+// TimerJSON is the timer's state now, as an app.TimerView in JSON (see
+// internal/app/timerview.go for its fields): the desktop's, while linked
+// to it (link.go), else this phone's own.
 func (c *Core) TimerJSON() string {
 	return mustJSON(c.timer(time.Now()))
 }
 
-func (c *Core) timer(now time.Time) Timer {
-	fs := c.svc.Focus()
-	st := c.svc.Settings()
-	mode := "pomodoro"
-	if fs.Mode == focus.ModeFlow {
-		mode = "flow"
-	}
-	t := Timer{Phase: string(fs.Phase), Next: string(fs.Next), Mode: mode, Running: fs.Running(), Paused: fs.Paused,
-		Cycle: fs.Cycle, LongEvery: st.LongBreakEvery, StartedAt: ms(fs.StartedAt), EndsAt: ms(fs.EndsAt), TaskID: fs.TaskID}
-	if t.Phase == "" {
-		t.Phase = string(model.PhaseIdle)
-	}
-	if fs.Active() {
-		t.RemainingMs = fs.Remaining(now).Milliseconds()
-		t.ElapsedMs = fs.Elapsed(now).Milliseconds()
-	}
-	if fs.TaskID != 0 {
-		t.TaskTitle = c.svc.TaskTitle(fs.TaskID)
-	}
-	if !fs.Active() {
-		mins := 0
-		switch {
-		case fs.Next == model.PhaseShortBreak:
-			mins = st.ShortBreakMin
-		case fs.Next == model.PhaseLongBreak:
-			mins = st.LongBreakMin
-		case mode == "pomodoro":
-			mins = st.FocusMin
-		}
-		t.NextMs = int64(mins) * 60_000
-	}
-	return t
-}
-
-// The timer's commands (Command).
+// The timer's commands (Command): the service's.
 const (
-	CmdStart     = "start"      // the next phase (arg: the task, 0 for none)
-	CmdPause     = "pause"      //
-	CmdResume    = "resume"     //
-	CmdStop      = "stop"       // may be refused by the desktop's protection
-	CmdSkip      = "skip"       // to the next phase; may be refused likewise
-	CmdTakeBreak = "take_break" // Flow: the short break earned (arg 1: the long one)
-	CmdEndBreak  = "end_break"  // Flow: back to focus, keeping the break left
-	CmdSetTask   = "set_task"   // the active task (arg: its id, 0 for none)
+	CmdStart     = app.CmdStart     // the next phase (arg: the task, 0 for none)
+	CmdPause     = app.CmdPause     //
+	CmdResume    = app.CmdResume    //
+	CmdStop      = app.CmdStop      // may be refused by the desktop's protection
+	CmdSkip      = app.CmdSkip      // to the next phase; may be refused likewise
+	CmdTakeBreak = app.CmdTakeBreak // Flow: the short break earned (arg 1: the long one)
+	CmdEndBreak  = app.CmdEndBreak  // Flow: back to focus, keeping the break left
+	CmdSetTask   = app.CmdSetTask   // the active task (arg: its id, 0 for none)
+	CmdAddMin    = app.CmdAddMin    // more time on the phase (arg: minutes)
 )
 
-// ErrUnknownCommand is Command's error for a name it doesn't know.
-var ErrUnknownCommand = errors.New("unknown timer command")
-
-// Command runs a timer command (CmdStart, ...) with its argument.
-// Stopping or skipping needs the desktop's unlock when its protection
-// asks for one; the phone has none in version 1, so then they're refused
-// with the reason.
+// Command runs a timer command (CmdStart, ...) with its argument: on the
+// desktop's timer while linked to it, else on this phone's. Stopping or
+// skipping needs the desktop's unlock when its protection asks for one;
+// the phone has none in version 1, so then they're refused with the
+// reason.
 func (c *Core) Command(name string, arg int64) error {
-	switch name {
-	case CmdStart:
-		c.svc.FocusStart(arg)
-	case CmdPause:
-		c.svc.FocusPause()
-	case CmdResume:
-		c.svc.FocusResume()
-	case CmdStop:
-		return c.svc.FocusStop("", "")
-	case CmdSkip:
-		return c.svc.FocusSkip("")
-	case CmdTakeBreak:
-		if !c.svc.FocusTakeBreak(arg == 1) {
-			return errors.New("no break can be taken yet")
-		}
-	case CmdEndBreak:
-		c.svc.FocusEndBreak()
-	case CmdSetTask:
-		c.svc.FocusSetTask(arg)
-	default:
-		return fmt.Errorf("%w %q", ErrUnknownCommand, name)
+	if c.linked(time.Now()) {
+		return c.remoteCommand(name, arg)
 	}
-	return nil
+	return c.svc.TimerCommand(name, arg, "")
 }
 
 // Today is today's numbers, as TodayJSON gives them.
@@ -245,6 +181,8 @@ type Today struct {
 	TopAppSec int    `json:"top_app_sec"`
 	// The paired desktop's screen time today (as last synced).
 	DesktopSec int `json:"desktop_sec"`
+	// Pickups: the times the phone was picked up during focus today.
+	Pickups int `json:"pickups"`
 }
 
 // TodayJSON is today's numbers, as a Today in JSON.
@@ -262,7 +200,7 @@ func (c *Core) TodayJSON() (string, error) {
 		return "", err
 	}
 	out := Today{FocusSec: t.FocusSec, GoalSec: t.GoalSec, Pomodoros: t.Pomodoros, Streak: t.Streak,
-		TasksDone: done, TasksTotal: total, PhoneSec: u.TotalSec}
+		TasksDone: done, TasksTotal: total, PhoneSec: u.TotalSec, Pickups: c.pickupsToday(time.Now())}
 	if len(u.Apps) > 0 {
 		out.TopApp, out.TopAppSec = u.Apps[0].Label, u.Apps[0].Sec
 	}

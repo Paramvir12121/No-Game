@@ -124,3 +124,23 @@ func TestDesktopAndPhoneSync(t *testing.T) {
 		t.Fatal("an unpaired phone synced")
 	}
 }
+
+// A session started by the phone's command says so; one started here
+// after it doesn't.
+func TestStartedBy(t *testing.T) {
+	e := newEnv(t)
+	if err := e.s.TimerCommand(CmdStart, 0, "Pixel 8"); err != nil {
+		t.Fatal(err)
+	}
+	if e.s.StartedBy() != "Pixel 8" || e.s.TimerView(e.now).StartedBy != "Pixel 8" {
+		t.Fatalf("started by %q", e.s.StartedBy())
+	}
+	e.s.FocusStop("", "")
+	if e.s.StartedBy() != "" {
+		t.Fatal("named with nothing running")
+	}
+	e.s.FocusStart(0)
+	if e.s.StartedBy() != "" {
+		t.Fatalf("a session started here is named %q", e.s.StartedBy())
+	}
+}

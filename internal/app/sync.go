@@ -92,6 +92,7 @@ func (s *Service) startSyncServer(always bool) error {
 			return err
 		}
 		srv.OnApplied = s.Synced
+		srv.Timer = timerHost{s}
 		s.sync.server = srv
 	}
 	ln, err := net.Listen("tcp", ":"+strconv.Itoa(SyncPort))
@@ -235,4 +236,58 @@ func (s *Service) FoundDesktop(deviceID, addr string) (bool, error) {
 		return false, err
 	}
 	return c.Found(deviceID, addr)
+}
+
+// timerHost serves the desktop's timer to the phone.
+type timerHost struct{ s *Service }
+
+func (h timerHost) TimerState() []byte {
+	b, _ := json.Marshal(h.s.TimerView(h.s.now()))
+	return b
+}
+
+func (h timerHost) TimerCommand(name string, arg int64, by string) error {
+	return h.s.TimerCommand(name, arg, by)
+}
+
+// timerChanged tells the phones watching the desktop's timer.
+func (s *Service) timerChanged() {
+	s.sync.mu.Lock()
+	srv := s.sync.server
+	s.sync.mu.Unlock()
+	if srv != nil {
+		srv.TimerChanged()
+	}
+}
+
+// WatchDesktopTimer follows the paired desktop's timer (the phone):
+// onState gets its TimerView now and at each change, until ctx ends or
+// the line drops.
+func (s *Service) WatchDesktopTimer(ctx context.Context, onState func(TimerView)) error {
+	c, err := s.syncClient()
+	if err != nil {
+		return err
+	}
+	return c.WatchTimer(ctx, func(b []byte) {
+		var v TimerView
+		if json.Unmarshal(b, &v) == nil {
+			onState(v)
+		}
+	})
+}
+
+// DesktopTimerCommand runs a timer command on the paired desktop (the
+// phone, while linked); it returns the desktop's timer after it.
+func (s *Service) DesktopTimerCommand(ctx context.Context, name string, arg int64) (TimerView, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return TimerView{}, err
+	}
+	b, err := c.TimerCommand(ctx, name, arg)
+	if err != nil {
+		return TimerView{}, err
+	}
+	var v TimerView
+	err = json.Unmarshal(b, &v)
+	return v, err
 }

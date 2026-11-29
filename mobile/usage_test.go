@@ -169,3 +169,27 @@ func TestTasks(t *testing.T) {
 		}
 	}
 }
+
+// Pickups are counted per phone, from a moment and for today.
+func TestPickups(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	now := time.Now()
+	for _, ago := range []time.Duration{2 * time.Minute, time.Minute, 50 * time.Hour} {
+		if err := c.AddPickup(now.Add(-ago).UnixMilli()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n, err := c.PickupsSince(now.Add(-90 * time.Second).UnixMilli()); err != nil || n != 1 {
+		t.Fatalf("since 90 s ago: %d %v", n, err)
+	}
+	var td Today
+	js, _ := c.TodayJSON()
+	json.Unmarshal([]byte(js), &td)
+	if now.Sub(time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.Local)) > 3*time.Minute && td.Pickups != 2 {
+		t.Fatalf("today %d, want 2", td.Pickups)
+	}
+}

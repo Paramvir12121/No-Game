@@ -1435,6 +1435,14 @@ func (p *dashPage) tick(now time.Time) {
 		case task != "":
 			line = "Working on: " + task
 		}
+		// A session the phone started runs here too: say so.
+		if by := p.u.svc.StartedBy(); by != "" {
+			if line == "" || fs.Phase.IsBreak() {
+				line = "Started on " + by
+			} else {
+				line += " · started on " + by
+			}
+		}
 		if w := p.runView.Size().Width; w > 0 {
 			line = fitText(line, p.workingOn.TextSize, true, w)
 		}

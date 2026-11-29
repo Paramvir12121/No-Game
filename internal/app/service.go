@@ -136,6 +136,7 @@ type Service struct {
 	// companion: the phone's core (see Options.Companion).
 	companion bool
 	sync      syncState
+	started   startedBy // the device that started the session, if another
 
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
@@ -470,6 +471,9 @@ func (s *Service) logged(what string, err error) {
 }
 
 func (s *Service) emit(e Event) {
+	if e.Kind == EvFocus || e.Kind == EvSettings { // the timer, or its lengths
+		s.timerChanged()
+	}
 	s.subMu.Lock()
 	subs := append([]func(Event){}, s.subs...)
 	s.subMu.Unlock()

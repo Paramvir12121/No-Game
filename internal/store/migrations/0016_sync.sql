@@ -56,6 +56,13 @@ CREATE TABLE sync_changes (
     UNIQUE (tbl, uid)
 );
 
+-- pickups: each time the phone was unlocked during a focus session (its
+-- vibration's moment), made on the phone, synced like a session.
+CREATE TABLE pickups (
+    id INTEGER PRIMARY KEY,
+    at INTEGER NOT NULL
+);
+
 CREATE TABLE app_labels (
     app   TEXT PRIMARY KEY,
     label TEXT NOT NULL
@@ -327,6 +334,39 @@ WHEN OLD.uid IS NOT NULL
 BEGIN
     DELETE FROM sync_changes WHERE tbl = 'break_returns' AND uid = OLD.uid;
     INSERT INTO sync_changes (tbl, uid, op, at) VALUES ('break_returns', OLD.uid, 'delete', max(CAST(unixepoch('subsec') * 1000 AS INTEGER), (SELECT floor FROM sync_clock) + 1));
+END;
+
+-- pickups
+ALTER TABLE pickups ADD COLUMN uid TEXT;
+ALTER TABLE pickups ADD COLUMN changed_at INTEGER;
+ALTER TABLE pickups ADD COLUMN changed_by TEXT;
+ALTER TABLE pickups ADD COLUMN device_id TEXT;
+UPDATE pickups SET uid = lower(hex(randomblob(16))), changed_at = max(CAST(unixepoch('subsec') * 1000 AS INTEGER), (SELECT floor FROM sync_clock) + 1), changed_by = (SELECT id FROM devices WHERE self = 1), device_id = (SELECT id FROM devices WHERE self = 1);
+CREATE UNIQUE INDEX pickups_uid ON pickups (uid);
+INSERT INTO sync_changes (tbl, uid, op, at) SELECT 'pickups', uid, 'upsert', changed_at FROM pickups;
+CREATE TRIGGER pickups_sync_insert AFTER INSERT ON pickups
+BEGIN
+    UPDATE pickups SET uid = coalesce(NEW.uid, lower(hex(randomblob(16)))), changed_at = coalesce(NEW.changed_at, max(CAST(unixepoch('subsec') * 1000 AS INTEGER), (SELECT floor FROM sync_clock) + 1)), changed_by = coalesce(NEW.changed_by, (SELECT id FROM devices WHERE self = 1)), device_id = coalesce(NEW.device_id, (SELECT id FROM devices WHERE self = 1)) WHERE rowid = NEW.rowid;
+    UPDATE sync_clock SET floor = max(floor, (SELECT changed_at FROM pickups WHERE rowid = NEW.rowid));
+    DELETE FROM sync_changes WHERE tbl = 'pickups' AND uid = (SELECT uid FROM pickups WHERE rowid = NEW.rowid);
+    INSERT INTO sync_changes (tbl, uid, op, at) SELECT 'pickups', uid, 'upsert', changed_at FROM pickups WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER pickups_sync_update AFTER UPDATE OF at ON pickups
+WHEN NEW.at IS NOT OLD.at
+BEGIN
+    UPDATE pickups SET
+        changed_at = CASE WHEN NEW.changed_at IS NOT OLD.changed_at THEN NEW.changed_at ELSE max(CAST(unixepoch('subsec') * 1000 AS INTEGER), (SELECT floor FROM sync_clock) + 1) END,
+        changed_by = CASE WHEN NEW.changed_by IS NOT OLD.changed_by THEN NEW.changed_by ELSE (SELECT id FROM devices WHERE self = 1) END
+    WHERE rowid = NEW.rowid;
+    UPDATE sync_clock SET floor = max(floor, (SELECT changed_at FROM pickups WHERE rowid = NEW.rowid));
+    DELETE FROM sync_changes WHERE tbl = 'pickups' AND uid = (SELECT uid FROM pickups WHERE rowid = NEW.rowid);
+    INSERT INTO sync_changes (tbl, uid, op, at) SELECT 'pickups', uid, 'upsert', changed_at FROM pickups WHERE rowid = NEW.rowid;
+END;
+CREATE TRIGGER pickups_sync_delete AFTER DELETE ON pickups
+WHEN OLD.uid IS NOT NULL
+BEGIN
+    DELETE FROM sync_changes WHERE tbl = 'pickups' AND uid = OLD.uid;
+    INSERT INTO sync_changes (tbl, uid, op, at) VALUES ('pickups', OLD.uid, 'delete', max(CAST(unixepoch('subsec') * 1000 AS INTEGER), (SELECT floor FROM sync_clock) + 1));
 END;
 
 -- schedules
