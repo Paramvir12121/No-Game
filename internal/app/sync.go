@@ -30,6 +30,10 @@ type syncState struct {
 // SyncPort is the port the desktop serves its phone on.
 var SyncPort = syncer.DefaultPort
 
+// SyncAddrs are the addresses the pairing code offers the phone, for a
+// port: the computer's on its local networks. Tests replace it.
+var SyncAddrs = syncer.LocalAddrs
+
 // Synced shows what a sync wrote: the settings and lists read again
 // (and the timer's settings applied), the screens told.
 func (s *Service) Synced(tables []string) {
@@ -130,7 +134,7 @@ func (s *Service) PairPhone(confirm func(name, kind string) bool) (string, error
 		}
 		return ok
 	}
-	inv, err := srv.StartPairing(syncer.LocalAddrs(port))
+	inv, err := srv.StartPairing(SyncAddrs(port))
 	if err != nil {
 		return "", err
 	}

@@ -28,8 +28,9 @@ import (
 )
 
 type settingsPage struct {
-	u    *UI
-	root fyne.CanvasObject
+	phone *phoneCard // Tracking & data: the paired phones (phone.go)
+	u     *UI
+	root  fyne.CanvasObject
 
 	focus, short, long, every    *keyEntry
 	flowMaxFocus, flowMaxBreak   *keyEntry
@@ -453,6 +454,7 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	appTrack := settingsCard("App tracking", p.buildAppTracking())
 	webTrack := settingsCard("Website tracking", p.buildWebTracking())
+	phone := settingsCard("Phone", p.buildPhone())
 
 	dir, _ := system.DataDir()
 	importBtn := newButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -490,7 +492,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
 		tab(tabTimers, formTitles[tabTimers], iconBreak, timers),
 		tab(tabBlocking, formTitles[tabBlocking], theme.VisibilityOffIcon(), blocking),
-		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, data)),
+		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phone, data)),
 		tab(tabInstructions, "Instructions", theme.HelpIcon(), u.buildInstructions()),
 		tab(tabAttributions, "Attributions", theme.InfoIcon(), buildAttributions()),
 	)
@@ -616,6 +618,9 @@ func (p *settingsPage) refreshAppearance() {
 // elsewhere must not throw them away. Appearance (saved as it changes)
 // and the recorded apps and websites are shown either way.
 func (p *settingsPage) refresh() {
+	if p.phone != nil {
+		p.phone.refresh()
+	}
 	if !p.unsaved() {
 		p.reload()
 		return
