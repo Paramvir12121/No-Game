@@ -18,6 +18,7 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
@@ -46,6 +47,10 @@ import app.nogame.ui.clock
  */
 class TimerService : Service() {
     private val main = Handler(Looper.getMainLooper())
+    // The service's own thread: the core (and its database) is asked from
+    // here, never on the main thread, which a sync could hold up.
+    private val thread = HandlerThread("timer-service").apply { start() }
+    private val work = Handler(thread.looper)
     private val app get() = application as NoGameApp
     private var mode = Mode.Off
     private var last: TimerState? = null
@@ -55,16 +60,18 @@ class TimerService : Service() {
 
     private enum class Mode { Off, Linked, Session }
 
+    // A look every few seconds, in case an event was missed; the step-end
+    // alarm and the timer's own events (update) bring one at once.
     private val tick = object : Runnable {
         override fun run() {
             check()
-            main.postDelayed(this, 1000)
+            work.postDelayed(this, TICK_MS)
         }
     }
 
     private val unlocked = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context, intent: Intent) {
-            if (intent.action == Intent.ACTION_USER_PRESENT) pickedUp()
+            if (intent.action == Intent.ACTION_USER_PRESENT) work.post { pickedUp() }
         }
     }
 
@@ -85,13 +92,14 @@ class TimerService : Service() {
             ACTION_PAUSE -> command(if (s.paused) "resume" else "pause")
             ACTION_STOP -> command("stop")
         }
-        main.removeCallbacks(tick)
-        main.post(tick)
+        work.removeCallbacks(tick)
+        work.post(tick)
         return START_STICKY
     }
 
     override fun onDestroy() {
-        main.removeCallbacks(tick)
+        work.removeCallbacksAndMessages(null)
+        thread.quitSafely()
         unregisterReceiver(unlocked)
         cancelAlarm()
         if (running === this) running = null
@@ -99,8 +107,13 @@ class TimerService : Service() {
         super.onDestroy()
     }
 
-    /** Each second, and when the step-end alarm goes off: which mode, and what to show. */
-    fun check() {
+    /** Asks for a look, on the service's thread. */
+    fun checkSoon() {
+        work.post { check() }
+    }
+
+    /** Every few seconds, at the step-end alarm and at each timer change: which mode, and what to show. On the service's thread. */
+    private fun check() {
         val repo = app.repo
         repo.refreshTimer()
         val s = repo.timer.value
@@ -143,7 +156,7 @@ class TimerService : Service() {
         if (s.phase != "focus" || s.paused) return
         if (SystemClock.elapsedRealtime() - stepEndedAt < 30_000) return // answering the timer
         // Wait to see where the unlock lands: in No-Game, it's checking the timer.
-        main.postDelayed({
+        work.postDelayed({
             if (app.inFront) return@postDelayed
             app.repo.addPickup(System.currentTimeMillis())
             if (app.prefs.settings.value.vibratePickup) buzz(this, PICKUP)
@@ -152,14 +165,11 @@ class TimerService : Service() {
     }
 
     private fun command(name: String) {
-        Thread {
-            try {
-                app.core.command(name, 0)
-            } catch (e: Exception) {
-                main.post { Toast.makeText(this, e.message ?: e.toString(), Toast.LENGTH_LONG).show() }
-            }
-            main.post { check() }
-        }.start()
+        app.repo.command(name) { err ->
+            // Refused (Stop needs the unlock on the computer, say): say why.
+            if (err != null) main.post { Toast.makeText(this, err, Toast.LENGTH_LONG).show() }
+            checkSoon()
+        }
     }
 
     private fun goForeground(n: Notification) {
@@ -263,6 +273,7 @@ class TimerService : Service() {
         const val ACTION_PAUSE = "app.nogame.PAUSE"
         const val ACTION_STOP = "app.nogame.STOP"
         private const val NOTE_ID = 1
+        private const val TICK_MS = 5_000L
         private const val CH_SESSION = "session"
         private const val CH_LINKED = "linked"
 
@@ -280,7 +291,7 @@ class TimerService : Service() {
             if (!app.ready) return
             val r = running
             if (r != null) {
-                r.main.post { r.check() }
+                r.checkSoon()
                 return
             }
             if (!app.repo.timer.value.active && !wantLinked(ctx)) {
@@ -348,6 +359,6 @@ class TimerService : Service() {
 /** The step-end alarm: the service looks at once (the buzz, the next step's notification). */
 class StepAlarm : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
-        TimerService.running?.check() ?: TimerService.update(ctx)
+        TimerService.running?.checkSoon() ?: TimerService.update(ctx)
     }
 }

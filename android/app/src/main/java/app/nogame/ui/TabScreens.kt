@@ -61,13 +61,7 @@ import java.util.Locale
 fun <T> rememberData(repo: Repo, extra: Any? = null, read: () -> T): T? {
     val synced by repo.synced.collectAsState()
     val tasks by repo.tasks.collectAsState()
-    return remember(synced, tasks, extra) {
-        try {
-            read()
-        } catch (e: Exception) {
-            null
-        }
-    }
+    return rememberLoaded<T?>(null, synced, tasks, extra) { read() }
 }
 
 @Composable
@@ -161,12 +155,13 @@ fun NotesScreen(repo: Repo) {
         NoteScreen(rememberData(repo, open) { repo.note(open) }) { open = 0L }
         return
     }
-    val notes = rememberData(repo) { repo.notes() } ?: emptyList()
+    val loaded = rememberData(repo) { repo.notes() }
+    val notes = loaded ?: emptyList()
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (notes.isEmpty()) {
+        if (loaded != null && notes.isEmpty()) {
             Panel(Modifier.fillMaxWidth()) { Empty("No notes. Write them in No-Game on your computer; they show here to read.") }
         }
         for (n in notes) NoteRow(n) { open = n.id }

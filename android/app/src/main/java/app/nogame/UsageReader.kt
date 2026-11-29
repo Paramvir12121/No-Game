@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Process
+import android.util.Log
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
@@ -30,8 +31,22 @@ object UsageReader {
             AppOpsManager.MODE_ALLOWED
     }
 
-    /** Reads the events since the last reading into the core. */
+    /**
+     * Reads the events since the last reading into the core. One reading
+     * at a time (the app, the hourly worker and the sync worker all read):
+     * two at once would read the same events. A reading that fails is
+     * logged; the next starts from where this one would have.
+     */
+    @Synchronized
     fun read(app: NoGameApp) {
+        try {
+            readNow(app)
+        } catch (e: Exception) {
+            Log.w("NoGame", "reading app usage", e)
+        }
+    }
+
+    private fun readNow(app: NoGameApp) {
         if (!allowed(app)) return
         val core = app.core
         val from = core.usageFrom()

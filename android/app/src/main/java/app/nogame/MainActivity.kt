@@ -16,6 +16,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import app.nogame.ui.clock
 import app.nogame.ui.SyncOnPull
+import app.nogame.ui.rememberNow
 import app.nogame.ui.syncedText
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -119,11 +120,12 @@ class MainActivity : ComponentActivity() {
         // Bring the phone's time up to date and sync with the desktop (off
         // the UI thread), then the timer.
         Discovery.look(app) // where the desktop is now, for this sync and the next
+        // Off the main thread: the core's database may be busy with a sync.
         Thread {
+            app.repo.refreshAll()
             UsageReader.read(app)
             app.repo.syncNow(quiet = true)
         }.start()
-        app.repo.refreshAll()
         app.inFront = true
         TimerService.update(app) // a session running, or the link wanted
     }
@@ -237,6 +239,7 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
         else -> "Session"
     }
     val flow = t.mode == "flow" && t.phase == "focus"
+    val now = rememberNow(t.running)
     val brk = t.phase == "short_break" || t.phase == "long_break"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
@@ -248,7 +251,7 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "$step · ${clock(if (flow) t.elapsedMs else t.remainingMs)}${if (t.paused) " · paused" else ""}",
+            "$step · ${clock(if (flow) t.elapsedAt(now) else t.remainingAt(now))}${if (t.paused) " · paused" else ""}",
             style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
         )

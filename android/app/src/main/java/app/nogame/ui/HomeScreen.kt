@@ -35,7 +35,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -59,7 +58,6 @@ import app.nogame.Repo
 import app.nogame.TaskItem
 import app.nogame.TimerState
 import app.nogame.TodayState
-import kotlinx.coroutines.delay
 
 /** Home: today's numbers, then the timer, then today's tasks. */
 @Composable
@@ -159,13 +157,8 @@ private fun Stat(text: String, color: Color) {
 
 @Composable
 private fun TimerPanel(t: TimerState, repo: Repo) {
-    // While a phase runs, the time is read again every second.
-    LaunchedEffect(t.running) {
-        while (t.running) {
-            delay(1000)
-            repo.refreshTimer()
-        }
-    }
+    // While a phase runs, its time moves on by the phone's clock.
+    val now = rememberNow(t.running)
     val breakPhase = t.phase == "short_break" || t.phase == "long_break"
     val edge = when {
         !t.active -> NG.stroke
@@ -202,8 +195,8 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
             }
             val time = when {
                 !t.active -> clock(t.nextMs)
-                t.mode == "flow" && t.phase == "focus" -> clock(t.elapsedMs)
-                else -> clock(t.remainingMs)
+                t.mode == "flow" && t.phase == "focus" -> clock(t.elapsedAt(now))
+                else -> clock(t.remainingAt(now))
             }
             Text(time, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 64.sp))
             if (t.taskTitle.isNotEmpty()) Text(t.taskTitle, style = NG.small)

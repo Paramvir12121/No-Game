@@ -2,7 +2,10 @@ package app.nogame
 
 import app.nogame.mobile.Core
 import app.nogame.mobile.Listener
+import android.os.SystemClock
+import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
@@ -28,8 +31,16 @@ data class TimerState(
     val startedBy: String = "",
     /** The timer is the desktop's (linked). */
     val remote: Boolean = false,
+    /** When it was read (SystemClock.elapsedRealtime): the time left moves on from there. */
+    val readAt: Long = SystemClock.elapsedRealtime(),
 ) {
     val active get() = phase != "idle"
+
+    /** Time left of the phase at now (elapsedRealtime), counted on from when it was read. */
+    fun remainingAt(now: Long): Long = if (running) (remainingMs - (now - readAt)).coerceAtLeast(0) else remainingMs
+
+    /** Time spent in the phase at now (Flow counts up). */
+    fun elapsedAt(now: Long): Long = if (running) elapsedMs + (now - readAt).coerceAtLeast(0) else elapsedMs
 }
 
 /** Today's numbers (the core's Today). */
@@ -138,17 +149,20 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
             override fun changed(what: String) {
                 when (what) {
                     "timer" -> { refreshTimer(); refreshToday(); onTimer() }
-                    "tasks" -> { refreshTasks(); refreshToday(); _synced.value++ }
-                    "notes" -> _synced.value++
+                    "tasks" -> { refreshTasks(); refreshToday(); bump() }
+                    "notes" -> bump()
                     "settings" -> { refreshDesktop(); refreshTimer() }
                     // A sync by itself brought or sent something.
-                    "synced" -> { _syncProblem.value = null; refreshAll(); _synced.value++ }
+                    "synced" -> { _syncProblem.value = null; refreshAll(); bump() }
                     else -> refreshToday()
                 }
             }
         })
         refreshAll()
     }
+
+    /** The tabs read their data again. */
+    private fun bump() = _synced.update { it + 1 }
 
     fun refreshAll() {
         refreshTimer()
@@ -173,7 +187,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         } finally {
             _pairing.value = false
             refreshAll()
-            _synced.value++
+            bump()
         }
     }
 
@@ -183,8 +197,8 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
      * shown.
      */
     fun syncNow(quiet: Boolean = false) {
-        if (!_desktop.value.paired || _syncing.value) return
-        _syncing.value = true
+        // One sync at a time, whoever asks (the app, the workers, the Wi-Fi watch).
+        if (!_desktop.value.paired || !_syncing.compareAndSet(false, true)) return
         try {
             core.syncNow()
             _syncProblem.value = null
@@ -196,7 +210,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         } finally {
             _syncing.value = false
             refreshDesktop()
-            _synced.value++
+            bump()
         }
     }
 
@@ -391,9 +405,21 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
      * "set_task", "add_min", ...). Off the UI thread: linked, it goes to
      * the desktop.
      */
-    fun command(name: String, arg: Long = 0) {
-        Thread { attempt { core.command(name, arg) } }.start()
+    fun command(name: String, arg: Long = 0, done: (String?) -> Unit = {}) {
+        commands.execute {
+            val err = try {
+                core.command(name, arg)
+                null
+            } catch (e: Exception) {
+                e.message ?: e.toString()
+            }
+            if (err != null) _error.value = err
+            done(err)
+        }
     }
+
+    /** Timer commands, one at a time and in order (a quick Pause, Resume can't swap). */
+    private val commands = Executors.newSingleThreadExecutor { r -> Thread(r, "timer-commands") }
 
     fun addTask(text: String) = attempt { core.addTask(text) }
 
@@ -401,8 +427,9 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
 
     /** Ticks a task off (with Undo) or back on. */
     fun setTaskDone(id: Long, done: Boolean, title: String = "") {
-        attempt { core.setTaskDone(id, done) }
-        if (done && title.isNotEmpty()) notify("Done: $title", "Undo") { attempt { core.setTaskDone(id, false) } }
+        if (attemptOk { core.setTaskDone(id, done) } && done && title.isNotEmpty()) {
+            notify("Done: $title", "Undo") { attempt { core.setTaskDone(id, false) } }
+        }
     }
 
     fun clearError() {

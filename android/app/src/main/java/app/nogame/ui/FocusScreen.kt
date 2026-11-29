@@ -74,12 +74,7 @@ import kotlinx.coroutines.delay
 fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome: () -> Unit) {
     val t by repo.timer.collectAsState()
     val pickups by repo.sessionPickups.collectAsState()
-    LaunchedEffect(t.running) {
-        while (t.running) {
-            delay(1000)
-            repo.refreshTimer()
-        }
-    }
+    val now = rememberNow(t.running)
     val view = LocalView.current
     DisposableEffect(settings.keepScreenOn) {
         view.keepScreenOn = settings.keepScreenOn
@@ -105,7 +100,7 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            TimerFace(t, edge)
+            TimerFace(t, edge, now)
             Spacer(Modifier.height(32.dp))
             Controls(t, repo)
             Spacer(Modifier.height(20.dp))
@@ -131,7 +126,7 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
 }
 
 @Composable
-private fun TimerFace(t: TimerState, edge: Color) {
+private fun TimerFace(t: TimerState, edge: Color, now: Long) {
     val flow = t.mode == "flow" && t.phase == "focus"
     val step = when (t.phase) {
         "focus" -> if (t.mode == "flow") "FLOW" else "FOCUS · ${minOf(t.cycle + 1, t.longEvery)} OF ${t.longEvery}"
@@ -143,7 +138,9 @@ private fun TimerFace(t: TimerState, edge: Color) {
         if (t.paused) "$step · PAUSED" else step,
         style = NG.heading.copy(fontSize = 14.sp, letterSpacing = 2.4.sp, color = edge),
     )
-    val ms = if (flow) t.elapsedMs else t.remainingMs
+    val elapsed = t.elapsedAt(now)
+    val left = t.remainingAt(now)
+    val ms = if (flow) elapsed else left
     Text(
         clock(ms),
         style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 84.sp),
@@ -153,8 +150,8 @@ private fun TimerFace(t: TimerState, edge: Color) {
         },
     )
     if (!flow) {
-        val total = t.elapsedMs + t.remainingMs
-        val frac = if (total > 0) (t.elapsedMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+        val total = elapsed + left
+        val frac = if (total > 0) (elapsed.toFloat() / total).coerceIn(0f, 1f) else 0f
         Box(Modifier.fillMaxWidth(0.8f).padding(top = 8.dp).height(6.dp).background(NG.tile, RoundedCornerShape(3.dp))) {
             Box(Modifier.fillMaxWidth(frac).height(6.dp).background(edge, RoundedCornerShape(3.dp)))
         }

@@ -72,7 +72,8 @@ import app.nogame.Repo
  */
 @Composable
 fun TasksScreen(repo: Repo) {
-    val tasks = rememberData(repo) { repo.allTasks() } ?: emptyList()
+    val loaded = rememberData(repo) { repo.allTasks() }
+    val tasks = loaded ?: emptyList()
     var adding by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
 
@@ -95,13 +96,13 @@ fun TasksScreen(repo: Repo) {
                         Progress(dailyDone.toFloat() / daily.size)
                         // Still to do first, then those ticked off today.
                         for (t in daily.sortedBy { it.item.done }) TaskRow(t, repo)
-                    } else {
+                    } else if (loaded != null) {
                         EmptyHint("No daily tasks yet", "Habits you want to do each day, like \"Read 20 pages\". Add one with Add task.")
                     }
                 }
                 Panel(Modifier.fillMaxWidth()) {
                     SectionTitle("To-dos", if (todos.isEmpty()) "" else "${todos.size} open")
-                    if (todos.isEmpty()) {
+                    if (todos.isEmpty() && loaded != null) {
                         EmptyHint(
                             if (doneToday.isEmpty()) "Nothing to do" else "All done",
                             "Things to do once, by a date if you like (\"Essay friday\").",

@@ -62,29 +62,11 @@ fun StatsScreen(repo: Repo) {
     val today by repo.today.collectAsState()
     val synced by repo.synced.collectAsState()
     val desktop by repo.desktop.collectAsState()
-    val view = remember(today, synced) {
-        try {
-            repo.stats()
-        } catch (e: Exception) {
-            StatsView()
-        }
-    }
+    val view = rememberLoaded(StatsView(), today, synced) { repo.stats() }
     var period by rememberSaveable { mutableIntStateOf(0) }
     val days = listOf(1, 7, 30)[period]
-    val usage = remember(days, today) {
-        try {
-            repo.usage(days)
-        } catch (e: Exception) {
-            UsageState()
-        }
-    }
-    val computer = remember(days, today, desktop, synced) {
-        try {
-            if (desktop.paired) repo.desktopUsage(days) else null
-        } catch (e: Exception) {
-            null
-        }
-    }
+    val usage = rememberLoaded(UsageState(), days, today) { repo.usage(days) }
+    val computer = rememberLoaded<UsageState?>(null, days, today, desktop, synced) { if (desktop.paired) repo.desktopUsage(days) else null }
     SyncOnPull(repo) {
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
