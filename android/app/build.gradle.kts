@@ -12,8 +12,12 @@ android {
         applicationId = "app.nogame"
         minSdk = 29 // Android 10
         targetSdk = 35 // Android 15 (17's local network permission: later)
-        versionCode = 1
-        versionName = "0.1.0"
+        // A test build from CI is numbered by its run (NOGAME_BUILD), so each
+        // is newer than the last to Android and to an updater (Obtainium):
+        // 0.1.0-test.57, code 57. A build made here is 0.1.0, code 1.
+        val build = System.getenv("NOGAME_BUILD")?.toIntOrNull()
+        versionCode = build ?: 1
+        versionName = if (build != null) "0.1.0-test.$build" else "0.1.0"
     }
 
     signingConfigs {

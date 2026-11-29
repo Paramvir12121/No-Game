@@ -40,3 +40,26 @@ Either:
   No-Game accept connections: allow it on private networks.
 - Pickups (unlocks during focus): lock the emulator with the power
   button, then unlock it.
+
+## 4. Test builds on your phone, updated by themselves
+
+Each pull request build is published as a pre-release,
+`android-test-<build>` (version `0.1.0-test.<build>`), and the older
+ones are deleted. [Obtainium](https://f-droid.org/en/packages/dev.imranr.obtainium.fdroid/)
+(on F-Droid or its GitHub page; not on the Play Store) installs each new
+one:
+
+1. In Obtainium, **Add app**: source GitHub,
+   `https://github.com/Paramvir12121/No-Game`.
+2. Turn on **Include prereleases**.
+3. The repository is private: in Obtainium's settings, add a GitHub
+   personal access token (fine-grained, read-only, this repository:
+   Contents read).
+4. Obtainium checks on its schedule and offers each new build; it installs
+   over the last (all test builds are signed with the same key), keeping
+   the app's data.
+
+A build made in Android Studio is version 0.1.0 (code 1), older to
+Android than any CI build: to run one on a phone that has a CI build,
+uninstall that first (Android Studio offers to), which clears the app's
+data on the phone.

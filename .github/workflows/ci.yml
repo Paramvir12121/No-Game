@@ -89,6 +89,8 @@ jobs:
       # The project's Gradle wrapper (android/gradlew) brings Gradle itself.
       - uses: gradle/actions/setup-gradle@v4
       - name: Build the app
+        env:
+          NOGAME_BUILD: ${{ github.run_number }} # the test build's number (versionCode)
         run: ./android/gradlew -p android --no-daemon assembleDebug
       # The APK, to install. Storage running out (the account's artifact
       # quota) doesn't fail the build: the app built.
@@ -102,18 +104,27 @@ jobs:
       # files don't count against the artifact quota, and the link stays
       # the same. Each build replaces the last. Only for pull requests
       # from this repository (a fork's has no right to publish).
+      # Each build its own pre-release, android-test-<run>, so an updater
+      # (Obtainium, following this repository's pre-releases) sees a new
+      # one; the older test builds are then deleted, the newest kept.
       - name: Publish the test APK
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         env:
           GH_TOKEN: ${{ github.token }}
           SHA: ${{ github.event.pull_request.head.sha }}
+          BUILD: ${{ github.run_number }}
         run: |
           cp android/app/build/outputs/apk/debug/app-debug.apk NoGame-android-test.apk
           cp android/app/libs/nogame-core.aar nogame-core.aar
-          gh release delete android-test --cleanup-tag --yes || true
-          gh release create android-test NoGame-android-test.apk nogame-core.aar --prerelease --target "$SHA" \
-            --title "Android test build" \
-            --notes "A test build of the Android app, from commit ${SHA:0:7}. Not a release: it's replaced by each new build. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked). nogame-core.aar is the app's Go core from the same commit: to build the app in Android Studio, put it in android/app/libs."
+          TAG="android-test-$BUILD"
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true # a re-run of this build
+          gh release create "$TAG" NoGame-android-test.apk nogame-core.aar --prerelease --target "$SHA" \
+            --title "Android test build $BUILD" \
+            --notes "Test build $BUILD of the Android app (version 0.1.0-test.$BUILD), from commit ${SHA:0:7}. Not a release: each new build replaces it. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked), or follow this repository's pre-releases with Obtainium (android/README.md). nogame-core.aar is the app's Go core from the same commit: to build the app in Android Studio, put it in android/app/libs."
+          # The older test builds go (the first, unnumbered one too).
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.prerelease) | .tag_name' |
+            { grep -E '^android-test(-[0-9]+)?$' || true; } | { grep -vx "$TAG" || true; } |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes || true; done
 
   windows:
     name: Test and build (Windows)
