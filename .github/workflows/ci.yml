@@ -76,6 +76,7 @@ jobs:
           go install golang.org/x/mobile/cmd/gomobile@$GOMOBILE golang.org/x/mobile/cmd/gobind@$GOMOBILE
           go get golang.org/x/mobile/bind@$GOMOBILE
           gomobile init
+          mkdir -p android/app/libs
           gomobile bind -target=android/arm64,android/amd64 -androidapi 29 -javapkg app.nogame -o android/app/libs/nogame-core.aar ./mobile
           ls -l android/app/libs/nogame-core.aar
       # The app (android/): Kotlin and Compose over the core, built with
