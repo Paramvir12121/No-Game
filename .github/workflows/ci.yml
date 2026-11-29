@@ -56,6 +56,9 @@ jobs:
   android:
     name: Android app
     runs-on: ubuntu-latest
+    # To publish the test APK as a pre-release (below).
+    permissions:
+      contents: write
     env:
       GOMOBILE: v0.0.0-20261117202452-47699113848a
     steps:
@@ -96,6 +99,21 @@ jobs:
           name: NoGame-android
           path: android/app/build/outputs/apk/debug/app-debug.apk
           retention-days: 7
+      # The test APK as a pre-release too ("android-test"): release
+      # files don't count against the artifact quota, and the link stays
+      # the same. Each build replaces the last. Only for pull requests
+      # from this repository (a fork's has no right to publish).
+      - name: Publish the test APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          cp android/app/build/outputs/apk/debug/app-debug.apk NoGame-android-test.apk
+          gh release delete android-test --cleanup-tag --yes || true
+          gh release create android-test NoGame-android-test.apk --prerelease --target "$SHA" \
+            --title "Android test build" \
+            --notes "A test build of the Android app, from commit ${SHA:0:7}. Not a release: it's replaced by each new build. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked)."
 
   windows:
     name: Test and build (Windows)
