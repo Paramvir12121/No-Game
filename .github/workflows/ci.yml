@@ -88,7 +88,10 @@ jobs:
           gradle-version: "8.11.1"
       - name: Build the app
         run: gradle -p android --no-daemon assembleDebug
+      # The APK, to install. Storage running out (the account's artifact
+      # quota) doesn't fail the build: the app built.
       - uses: actions/upload-artifact@v4
+        continue-on-error: true
         with:
           name: NoGame-android
           path: android/app/build/outputs/apk/debug/app-debug.apk

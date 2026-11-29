@@ -92,8 +92,9 @@ private fun TodayPanel(t: TodayState) {
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(painterResource(R.drawable.ic_phone), null, tint = NG.muted, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(8.dp))
+            val desk = if (t.desktopSec > 0) " · Desktop ${hm(t.desktopSec)}" else ""
             val top = if (t.topApp.isNotEmpty()) " · most: ${t.topApp} ${hm(t.topAppSec)}" else ""
-            Text("Phone ${hm(t.phoneSec)} today$top", style = NG.small)
+            Text("Phone ${hm(t.phoneSec)}$desk$top", style = NG.small)
         }
     }
 }

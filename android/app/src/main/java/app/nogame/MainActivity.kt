@@ -39,7 +39,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import app.nogame.ui.ComingScreen
+import app.nogame.ui.CalendarScreen
+import app.nogame.ui.NotesScreen
+import app.nogame.ui.TasksScreen
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import app.nogame.ui.Ground
 import app.nogame.ui.HomeScreen
 import app.nogame.ui.NG
@@ -57,6 +61,23 @@ class MainActivity : ComponentActivity() {
 
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumes++ }
 
+    /** Scans the desktop's pairing QR code, then pairs (off the UI thread). */
+    private val scanCode = registerForActivityResult(ScanContract()) { result ->
+        val invite = result.contents ?: return@registerForActivityResult
+        val app = application as NoGameApp
+        Thread { app.repo.pair(invite) }.start()
+    }
+
+    private fun scan() {
+        scanCode.launch(
+            ScanOptions()
+                .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt("Scan the code in No-Game on your computer: Settings › Tracking & data › Phone")
+                .setBeepEnabled(false)
+                .setOrientationLocked(false),
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -64,7 +85,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             NoGameTheme {
                 Ground {
-                    Root(app, resumes) {
+                    Root(app, resumes, ::scan) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
@@ -78,8 +99,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes++
         val app = application as NoGameApp
-        // Bring the phone's time up to date (off the UI thread), then the timer.
-        Thread { UsageReader.read(app) }.start()
+        // Bring the phone's time up to date and sync with the desktop (off
+        // the UI thread), then the timer.
+        Thread {
+            UsageReader.read(app)
+            app.repo.syncNow(quiet = true)
+        }.start()
         app.repo.refreshAll()
     }
 }
@@ -93,7 +118,7 @@ private enum class Tab(val label: String, val icon: Int) {
 }
 
 @Composable
-private fun Root(app: NoGameApp, resumes: Int, requestNotifications: () -> Unit) {
+private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifications: () -> Unit) {
     val ctx = LocalContext.current
     val setupDone = remember(resumes) { Setup.done(ctx) }
     var settings by rememberSaveable { mutableStateOf(false) }
@@ -103,16 +128,16 @@ private fun Root(app: NoGameApp, resumes: Int, requestNotifications: () -> Unit)
         Box(Modifier.weight(1f)) {
             when {
                 !setupDone -> SetupScreen(requestNotifications, resumes)
-                settings -> SettingsScreen(requestNotifications, resumes) { settings = false }
+                settings -> SettingsScreen(app.repo, scan, requestNotifications, resumes) { settings = false }
                 else -> Column {
                     TopBar(tab) { settings = true }
                     Box(Modifier.weight(1f)) {
                         when (tab) {
                             Tab.Home -> HomeScreen(app.repo)
                             Tab.Stats -> StatsScreen(app.repo)
-                            Tab.Tasks -> ComingScreen("Tasks", "All your tasks, with their subtasks and due dates, come with syncing to your desktop. Today's are on Home.")
-                            Tab.Calendar -> ComingScreen("Calendar", "Your sessions and the desktop's blocks, day by day, come with syncing to your desktop.")
-                            Tab.Notes -> ComingScreen("Notes", "Your desktop's notes, to read here, come with syncing to your desktop.")
+                            Tab.Tasks -> TasksScreen(app.repo)
+                            Tab.Calendar -> CalendarScreen(app.repo)
+                            Tab.Notes -> NotesScreen(app.repo)
                         }
                     }
                 }

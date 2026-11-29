@@ -57,4 +57,6 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
+    // Scanning the desktop's pairing QR code (Apache 2.0).
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
 }

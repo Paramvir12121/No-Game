@@ -21,6 +21,7 @@ class NoGameApp : Application() {
         core = Mobile.open(filesDir.path, deviceName())
         repo = Repo(core)
         UsageWorker.schedule(this)
+        SyncWorker.schedule(this)
     }
 
     /** The phone's name as the user set it ("Pixel 8"), else its model. */

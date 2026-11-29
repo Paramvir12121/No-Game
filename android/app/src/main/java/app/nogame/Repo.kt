@@ -37,6 +37,7 @@ data class TodayState(
     val phoneSec: Int = 0,
     val topApp: String = "",
     val topAppSec: Int = 0,
+    val desktopSec: Int = 0,
 )
 
 /** A task on Home's list (the core's TaskItem). */
@@ -44,6 +45,17 @@ data class TaskItem(val id: Long, val title: String, val done: Boolean, val due:
 
 data class AppTime(val label: String, val sec: Int)
 data class DayTime(val day: String, val sec: Int)
+
+/** The paired desktop (the core's Desktop). */
+data class DesktopState(val paired: Boolean = false, val name: String = "", val lastSyncAt: Long = 0)
+
+data class Subtask(val id: Long, val title: String, val done: Boolean)
+data class FullTask(val item: TaskItem, val priority: Int, val subtasks: List<Subtask>)
+data class NoteItem(val id: Long, val title: String, val preview: String, val pinned: Boolean, val updated: Long)
+data class Note(val id: Long, val title: String, val body: String, val updated: Long)
+data class CalSession(val start: Long, val end: Long, val kind: String, val task: String, val device: String)
+data class CalBlock(val title: String, val startMin: Int, val endMin: Int)
+data class CalDay(val day: String, val sessions: List<CalSession>, val blocks: List<CalBlock>)
 
 /** The phone's use over some days (the core's Usage). */
 data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList(), val apps: List<AppTime> = emptyList())
@@ -57,6 +69,16 @@ class Repo(private val core: Core) {
     private val _today = MutableStateFlow(TodayState())
     private val _tasks = MutableStateFlow<List<TaskItem>>(emptyList())
     private val _error = MutableStateFlow<String?>(null)
+    private val _desktop = MutableStateFlow(DesktopState())
+    private val _syncing = MutableStateFlow(false)
+    private val _pairing = MutableStateFlow(false)
+    /** Pairing: waiting for the desktop's user to say yes. */
+    val pairing: StateFlow<Boolean> = _pairing
+    /** Counts syncs that brought something: the tabs read their data again. */
+    private val _synced = MutableStateFlow(0)
+    val desktop: StateFlow<DesktopState> = _desktop
+    val syncing: StateFlow<Boolean> = _syncing
+    val synced: StateFlow<Int> = _synced
     val timer: StateFlow<TimerState> = _timer
     val today: StateFlow<TodayState> = _today
     val tasks: StateFlow<List<TaskItem>> = _tasks
@@ -68,7 +90,9 @@ class Repo(private val core: Core) {
             override fun changed(what: String) {
                 when (what) {
                     "timer" -> { refreshTimer(); refreshToday() }
-                    "tasks" -> { refreshTasks(); refreshToday() }
+                    "tasks" -> { refreshTasks(); refreshToday(); _synced.value++ }
+                    "notes" -> _synced.value++
+                    "settings" -> { refreshDesktop(); refreshTimer() }
                     else -> refreshToday()
                 }
             }
@@ -80,6 +104,102 @@ class Repo(private val core: Core) {
         refreshTimer()
         refreshToday()
         refreshTasks()
+        refreshDesktop()
+    }
+
+    fun refreshDesktop() = attempt {
+        val o = JSONObject(core.desktopJSON())
+        _desktop.value = DesktopState(o.optBoolean("paired"), o.optString("name"), o.optLong("last_sync_at"))
+    }
+
+    /**
+     * Pairs with the desktop whose code this is (scanned or pasted). It
+     * waits for the desktop's user to say yes: call it off the UI thread.
+     */
+    fun pair(invite: String): Boolean {
+        _pairing.value = true
+        try {
+            return attemptOk { core.pair(invite.trim()) }
+        } finally {
+            _pairing.value = false
+            refreshAll()
+            _synced.value++
+        }
+    }
+
+    /**
+     * Syncs with the paired desktop, off the UI thread. quiet: an
+     * automatic sync, whose failure (the desktop off, another Wi-Fi) isn't
+     * shown.
+     */
+    fun syncNow(quiet: Boolean = false) {
+        if (!_desktop.value.paired || _syncing.value) return
+        _syncing.value = true
+        try {
+            if (quiet) {
+                try { core.syncNow() } catch (e: Exception) { }
+            } else {
+                attempt { core.syncNow() }
+            }
+        } finally {
+            _syncing.value = false
+            refreshDesktop()
+            _synced.value++
+        }
+    }
+
+    fun unpair() = attempt {
+        core.unpair()
+        refreshDesktop()
+    }
+
+    fun allTasks(): List<FullTask> {
+        val a = JSONArray(core.allTasksJSON())
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val subs = o.getJSONArray("subtasks")
+            FullTask(
+                TaskItem(o.getLong("id"), o.getString("title"), o.optBoolean("done"), o.optString("due"), o.optBoolean("late")),
+                o.optInt("priority"),
+                (0 until subs.length()).map { j ->
+                    val s = subs.getJSONObject(j)
+                    Subtask(s.getLong("id"), s.getString("title"), s.optBoolean("done"))
+                },
+            )
+        }
+    }
+
+    fun setSubtaskDone(id: Long, done: Boolean) = attempt { core.setSubtaskDone(id, done) }
+
+    fun notes(): List<NoteItem> {
+        val a = JSONArray(core.notesJSON())
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            NoteItem(o.getLong("id"), o.optString("title"), o.optString("preview"), o.optBoolean("pinned"), o.optLong("updated"))
+        }
+    }
+
+    fun note(id: Long): Note {
+        val o = JSONObject(core.noteJSON(id))
+        return Note(o.getLong("id"), o.optString("title"), o.optString("body"), o.optLong("updated"))
+    }
+
+    /** One day (YYYY-MM-DD) on the calendar. */
+    fun calendar(day: String): CalDay {
+        val o = JSONObject(core.calendarJSON(day))
+        val ss = o.getJSONArray("sessions")
+        val bs = o.getJSONArray("blocks")
+        return CalDay(
+            day,
+            (0 until ss.length()).map {
+                val s = ss.getJSONObject(it)
+                CalSession(s.getLong("start"), s.getLong("end"), s.getString("kind"), s.optString("task"), s.optString("device"))
+            },
+            (0 until bs.length()).map {
+                val b = bs.getJSONObject(it)
+                CalBlock(b.getString("title"), b.getInt("start_min"), b.getInt("end_min"))
+            },
+        )
     }
 
     fun refreshTimer() {
@@ -113,6 +233,7 @@ class Repo(private val core: Core) {
             phoneSec = o.optInt("phone_sec"),
             topApp = o.optString("top_app"),
             topAppSec = o.optInt("top_app_sec"),
+            desktopSec = o.optInt("desktop_sec"),
         )
     }
 
@@ -145,6 +266,14 @@ class Repo(private val core: Core) {
 
     fun clearError() {
         _error.value = null
+    }
+
+    private fun attemptOk(f: () -> Unit): Boolean = try {
+        f()
+        true
+    } catch (e: Exception) {
+        _error.value = e.message ?: e.toString()
+        false
     }
 
     private fun attempt(f: () -> Unit) {
