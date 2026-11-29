@@ -1,6 +1,6 @@
 # No-Game for Android: design
 
-Status: draft, not started. Scope: version 1 (track only, Wi-Fi sync only).
+Status: step 1 of the plan done (section 12); the rest not started. Scope: version 1 (track only, Wi-Fi sync only).
 Mockup: the five main screens (Home, the timer screen, the timer screen after a tap, Stats, Phone settings), in the desktop's look, are on a separate design canvas.
 
 ## 1. Goal
@@ -55,12 +55,16 @@ Today the packages mix logic with desktop-only parts. Version 1 starts by drawin
 |---|---|---|
 | `model`, `focus`, `stats`, `schedule`, `policy`, `tasks` | core | Pure logic already, or nearly. |
 | `store` | core | Plus the sync columns (section 5). |
-| `app` (Service) | split | The core service (timer, settings, stats, sync) moves to the core. Blocking, Windows tracking and backgrounds stay desktop-only, behind interfaces the desktop provides. |
-| `sync` (new) | core | Section 6. |
-| `mobile` (new) | core | A small `gomobile`-friendly API for Kotlin: plain types only, no channels or maps (section 7). |
+| `app` (Service) | core | Runs on the phone in **companion mode** (`Options.Companion`): Start runs neither the process blocker, the window tracker nor the website proxy; the loop leaves out the away check, blocking schedules' time and website rules; days are closed only on the desktop (task history and daily tasks come by sync, so nothing is counted twice); no block list or background photos are seeded. |
+| `sync` (new, step 2) | core | Section 6. |
+| `mobile` (new) | core | The `gomobile` API for Kotlin (section 7). At the top level, not under `internal/`: gomobile's generated code imports it from a package of its own. |
 | `ui`, `platform`, `enforcer`, `tracker`, `webblock`, `system`, `video`, `music`, `sound` | desktop | Unchanged. |
 
-Done when: the desktop builds and passes every test, and `gomobile bind ./internal/mobile` builds an `.aar`.
+**How the split was done (step 1).** Moving the service's methods apart would have touched most of its 13,000 lines. Instead the two things that kept `app` off Android left it: the audio output (`sound` builds its oto device everywhere but Android, where oto needs cgo; the phone gets the silent one) and Fyne (the built-in photos moved from `assets` to `assets/backgrounds`). A test (`mobile`, TestCoreLeavesTheDesktopOut) fails if the phone's core ever pulls in Fyne, oto or the desktop UI.
+
+Still compiled into the core though the phone never calls them: the music library's decoders and the background code (image and GIF decoding). Plain Go, a few hundred KB; moving them out is a later trim.
+
+Done (step 1): the desktop builds and passes every test; `GOOS=android go build ./mobile` builds; `gobind` generates the Java API without loss; CI's "Android core (gomobile)" job builds the `.aar` with the runner's NDK.
 
 ## 4. The Android app
 
@@ -139,12 +143,14 @@ One foreground service does both jobs, in two modes:
 Records made on two devices must merge without clashing or double counting:
 
 - **Devices:** a new `devices` table: `id` (random 128-bit), `name` ("Home PC"), `kind` (`windows`, `android`), `paired_at`, `last_sync_at`. Each install creates its own ID on first run.
-- **Global IDs:** every synced record gets a `uid` (a ULID: sortable, unique across devices) beside its local integer `id`. Sync speaks only `uid`s.
-- **Change stamps:** every synced record gets `changed_at`, a hybrid logical clock (HLC) value, and `changed_by` (device ID). An HLC orders changes correctly even when the two devices' clocks disagree by a few minutes. Deleting sets `deleted_at` (a tombstone) instead of removing the row, so the delete syncs too.
-- **Device of origin:** `focus_sessions`, `time_entries` and app usage get `device_id`.
-- **Phone app usage:** a new `device_app_usage` table (`device_id`, `day`, `app` (exe name or Android package), `label`, `seconds`). On the desktop, the existing `app_usage` becomes the desktop's rows of this table.
+- **Global IDs:** every synced record gets a `uid` (random 128-bit, in hex; ordering comes from the change log, so it needn't sort) beside its local integer `id`. Sync speaks only `uid`s.
+- **Change stamps:** every synced record gets `changed_at` (unix milliseconds) and `changed_by` (device ID). Local writes are stamped with the wall clock; step 2's sync orders merges with a hybrid logical clock so devices whose clocks disagree by a few minutes still merge right.
+- **The change log** (`sync_changes`): one row per synced row, its latest change, in one increasing sequence (`seq`), the cursor sync reads from. A delete is kept there as op `delete` (the tombstone), so the store still deletes rows as before.
+- **Kept by triggers.** SQLite triggers stamp and log every insert, every update of a synced column, and every delete, so the store's existing writes didn't change. An update that changes no synced column (a heartbeat) isn't logged; a write that brings its own stamps (sync, from the other device) keeps them; of the settings table only the settings themselves are logged.
+- **Device of origin:** `focus_sessions`, `time_entries` and `break_returns` get `device_id`.
+- **Phone app usage:** a new `device_app_usage` table (`device_id`, `day`, `app` (exe name or Android package), `label`, `seconds`) holds the other device's app use; each device's own stays in `app_usage`.
 
-Migrations fill in `uid`, `changed_at` and `device_id` for existing rows, with the desktop as their device.
+The migration (`0016_sync.sql`) gives this install its device ID, fills in `uid`, stamps and `device_id` for existing rows, with this install as their device, and logs them all, so a first sync sends everything.
 
 ### What syncs (version 1)
 
@@ -210,14 +216,19 @@ package mobile // gomobile bind: plain types only
 
 type Core struct{ /* the service, store, sync */ }
 
+// Built in step 1:
 func Open(dataDir, deviceName string) (*Core, error)
-func (c *Core) TimerJSON() string                 // the current timer state, as JSON
-func (c *Core) Command(name string) error         // start, pause, resume, stop, skip, take_break
-func (c *Core) AddUsage(spansJSON string) error   // app spans read by Kotlin
-func (c *Core) TodayJSON() string                 // focus and screen time today, per device
-func (c *Core) Pair(qr string) error
-func (c *Core) SyncNow() error
-func (c *Core) SetListener(l Listener)            // called on timer and data changes
+func (c *Core) Close()
+func (c *Core) DeviceID() (string, error)
+func (c *Core) TimerJSON() string                     // the timer's state, as JSON
+func (c *Core) Command(name string, arg int64) error  // start, pause, resume, stop, skip, take_break, end_break, set_task
+func (c *Core) TodayJSON() (string, error)            // today's numbers
+func (c *Core) SetListener(l Listener)                // called on timer and data changes
+
+// Later steps:
+func (c *Core) AddUsage(spansJSON string) error       // app spans read by Kotlin (step 3)
+func (c *Core) Pair(qr string) error                  // step 4
+func (c *Core) SyncNow() error                        // step 4
 
 type Listener interface{ Changed(what string) }
 ```
@@ -271,7 +282,7 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 
 ## 12. Plan
 
-1. **Core split** (section 3) and sync columns (section 5) in the desktop. The desktop looks and works the same; all tests pass.
+1. **Core split** (section 3) and sync columns (section 5) in the desktop. The desktop looks and works the same; all tests pass. **Done.**
 2. **Sync** in the core: pairing, discovery, `/v1/changes`, with two desktop cores syncing against each other in tests. This tests the protocol before any Android code.
 3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own.
 4. **Pairing and record sync** with the desktop: tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs.

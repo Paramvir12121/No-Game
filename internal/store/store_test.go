@@ -246,6 +246,7 @@ func TestWebsiteRulesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turn the database back into the old shape.
+	undoSync(t, s.DB())
 	for _, q := range []string{
 		`DELETE FROM schema_version WHERE version >= 3`,
 		`DROP TABLE task_log`, // made again by the next migrations

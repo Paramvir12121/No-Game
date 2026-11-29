@@ -19,6 +19,7 @@ func TestOldNoteMoves(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		undoSync(t, s.DB())
 		for _, q := range []string{`DELETE FROM schema_version WHERE version >= 13`, `DROP TABLE notes`,
 			`DROP TABLE music_playlist_tracks`, `DROP TABLE music_playlists`, `DROP TABLE break_returns`} {
 			if _, err := s.DB().Exec(q); err != nil {
