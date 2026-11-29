@@ -1,0 +1,283 @@
+package app.nogame.ui
+
+import android.view.accessibility.AccessibilityManager
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nogame.PhoneSettings
+import app.nogame.R
+import app.nogame.Repo
+import app.nogame.TimerState
+import kotlinx.coroutines.delay
+
+/**
+ * While a session runs: the timer alone (docs/android/DESIGN.md, The
+ * timer screen). The step, the time and its progress, the task, Pause,
+ * Stop and Skip, and the session's pickups; the screen's edge in the
+ * session's colour. A tap brings up a sheet (the task, Notes, 5 minutes
+ * more, Home) that goes again after a few seconds untouched.
+ */
+@Composable
+fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome: () -> Unit) {
+    val t by repo.timer.collectAsState()
+    val pickups by repo.sessionPickups.collectAsState()
+    LaunchedEffect(t.running) {
+        while (t.running) {
+            delay(1000)
+            repo.refreshTimer()
+        }
+    }
+    val view = LocalView.current
+    DisposableEffect(settings.keepScreenOn) {
+        view.keepScreenOn = settings.keepScreenOn
+        onDispose { view.keepScreenOn = false }
+    }
+
+    val breakPhase = t.phase == "short_break" || t.phase == "long_break"
+    val edge = when {
+        t.paused -> NG.muted
+        breakPhase -> NG.breakInk
+        else -> NG.focusInk
+    }
+    var sheet by remember { mutableStateOf(false) }
+    BackHandler(sheet) { sheet = false }
+
+    Box(
+        Modifier.fillMaxSize()
+            .border(3.dp, edge.copy(alpha = 0.75f))
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = !sheet }
+            .safeDrawingPadding(),
+    ) {
+        Column(
+            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            TimerFace(t, edge)
+            Spacer(Modifier.height(32.dp))
+            Controls(t, repo)
+            Spacer(Modifier.height(20.dp))
+            Text(
+                when (pickups) {
+                    0 -> "Not picked up this session"
+                    1 -> "Picked up once this session"
+                    else -> "Picked up $pickups times this session"
+                },
+                style = NG.small.copy(color = if (pickups > 0) NG.emberInk else NG.muted),
+            )
+            Text("Tap anywhere for more", style = NG.caption, modifier = Modifier.padding(top = 4.dp))
+        }
+        AnimatedVisibility(
+            visible = sheet,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = slideInVertically { it / 2 } + fadeIn(),
+            exit = slideOutVertically { it / 2 } + fadeOut(),
+        ) {
+            Sheet(repo, t, settings.returnAfter, { sheet = false }, onNotes, onHome)
+        }
+    }
+}
+
+@Composable
+private fun TimerFace(t: TimerState, edge: Color) {
+    val flow = t.mode == "flow" && t.phase == "focus"
+    val step = when (t.phase) {
+        "focus" -> if (t.mode == "flow") "FLOW" else "FOCUS · ${minOf(t.cycle + 1, t.longEvery)} OF ${t.longEvery}"
+        "short_break" -> "SHORT BREAK"
+        "long_break" -> "LONG BREAK"
+        else -> ""
+    }
+    Text(
+        if (t.paused) "$step · PAUSED" else step,
+        style = NG.heading.copy(fontSize = 14.sp, letterSpacing = 2.4.sp, color = edge),
+    )
+    val ms = if (flow) t.elapsedMs else t.remainingMs
+    Text(
+        clock(ms),
+        style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 84.sp),
+        modifier = Modifier.semantics {
+            contentDescription = (if (flow) "${ms / 60000} minutes so far" else "${(ms + 59999) / 60000} minutes left")
+            liveRegion = LiveRegionMode.Polite
+        },
+    )
+    if (!flow) {
+        val total = t.elapsedMs + t.remainingMs
+        val frac = if (total > 0) (t.elapsedMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+        Box(Modifier.fillMaxWidth(0.8f).padding(top = 8.dp).height(6.dp).background(NG.tile, RoundedCornerShape(3.dp))) {
+            Box(Modifier.fillMaxWidth(frac).height(6.dp).background(edge, RoundedCornerShape(3.dp)))
+        }
+    }
+    val sub = buildList {
+        if (t.taskTitle.isNotEmpty()) add(t.taskTitle)
+        when {
+            t.startedBy.isNotEmpty() -> add("started on ${t.startedBy}")
+            t.remote -> add("on your computer")
+        }
+    }.joinToString(" · ")
+    if (sub.isNotEmpty()) {
+        Text(
+            sub,
+            style = NG.body.copy(color = Color(0xFFD9D5CF)),
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+    }
+}
+
+@Composable
+private fun Controls(t: TimerState, repo: Repo) {
+    val flowFocus = t.mode == "flow" && t.phase == "focus"
+    val flowBreak = t.mode == "flow" && t.phase != "focus"
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button(
+            onClick = { repo.command(if (t.paused) "resume" else "pause") },
+            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            shape = RoundedCornerShape(9.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
+        ) {
+            Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (t.paused) "Resume" else "Pause", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+        }
+        Outlined("Stop", R.drawable.ic_stop) { repo.command("stop") }
+        when {
+            flowFocus -> Outlined("Break", R.drawable.ic_skip) { repo.command("take_break") }
+            flowBreak -> Outlined("Focus", R.drawable.ic_skip) { repo.command("end_break") }
+            else -> Outlined("Skip", R.drawable.ic_skip) { repo.command("skip") }
+        }
+    }
+}
+
+@Composable
+private fun RowScope.Outlined(label: String, icon: Int, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(9.dp)) {
+        Icon(painterResource(icon), null, tint = NG.ink, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
+/**
+ * The sheet: the active task, Notes, 5 minutes more, Home. It hides
+ * after returnAfter seconds untouched, but not while TalkBack or a
+ * keyboard is in it.
+ */
+@Composable
+private fun Sheet(repo: Repo, t: TimerState, returnAfter: Int, hide: () -> Unit, onNotes: () -> Unit, onHome: () -> Unit) {
+    val tasks by repo.tasks.collectAsState()
+    var touched by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var focused by remember { mutableStateOf(false) }
+    val ctx = LocalContext.current
+    LaunchedEffect(touched, focused) {
+        delay(returnAfter * 1000L)
+        val am = ctx.getSystemService(AccessibilityManager::class.java)
+        if (!focused && am?.isTouchExplorationEnabled != true) hide()
+    }
+    Panel(
+        Modifier.fillMaxWidth().padding(12.dp)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        touched = System.currentTimeMillis()
+                    }
+                }
+            }
+            .onFocusChanged { focused = it.hasFocus }
+            // Taps inside don't fall through to the screen behind.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+    ) {
+        Heading("Working on")
+        val open = tasks.filter { !it.done }.take(5)
+        Column(Modifier.padding(top = 6.dp)) {
+            TaskChoice("No task", t.taskId == 0L) { repo.command("set_task", 0) }
+            for (task in open) TaskChoice(task.title, task.id == t.taskId) { repo.command("set_task", task.id) }
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val canAdd = t.mode != "flow" || t.phase != "focus"
+            if (canAdd) SheetButton("+5 min") { repo.command("add_min", 5) }
+            SheetButton("Notes", onNotes)
+            SheetButton("Home", onHome)
+        }
+    }
+}
+
+@Composable
+private fun TaskChoice(title: String, selected: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+            .background(if (selected) NG.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (selected) {
+            Icon(painterResource(R.drawable.ic_check), null, tint = NG.ink, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(title, style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun RowScope.SheetButton(label: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(9.dp)) {
+        Text(label, style = NG.body)
+    }
+}

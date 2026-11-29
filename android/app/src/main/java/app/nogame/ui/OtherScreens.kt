@@ -39,7 +39,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.nogame.Prefs
 import app.nogame.R
+import app.nogame.TimerService
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.semantics.Role
 import app.nogame.Repo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -126,7 +135,7 @@ fun SetupScreen(requestNotifications: () -> Unit, refresh: Int) {
 
 /** The phone's own settings: the paired desktop, and the permissions. */
 @Composable
-fun SettingsScreen(repo: Repo, scan: () -> Unit, requestNotifications: () -> Unit, refresh: Int, onBack: () -> Unit) {
+fun SettingsScreen(repo: Repo, prefs: Prefs, scan: () -> Unit, requestNotifications: () -> Unit, refresh: Int, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
@@ -135,7 +144,62 @@ fun SettingsScreen(repo: Repo, scan: () -> Unit, requestNotifications: () -> Uni
             Text("Settings", style = NG.heading.copy(fontSize = 24.sp))
         }
         DesktopPanel(repo, scan)
+        PhonePanel(prefs)
         SetupSteps(requestNotifications, refresh)
+    }
+}
+
+/** The phone's own settings: during focus, and staying linked. */
+@Composable
+private fun PhonePanel(prefs: Prefs) {
+    val s by prefs.settings.collectAsState()
+    val ctx = LocalContext.current
+    Panel(Modifier.fillMaxWidth()) {
+        Heading("During focus")
+        Toggle("Vibrate when you pick up the phone", "A short double buzz, each unlock during focus", s.vibratePickup) { v ->
+            prefs.update { it.copy(vibratePickup = v) }
+        }
+        Toggle("Vibrate when a step ends", null, s.vibrateStep) { v -> prefs.update { it.copy(vibrateStep = v) } }
+        Toggle("Keep the screen on", "While the timer is shown", s.keepScreenOn) { v -> prefs.update { it.copy(keepScreenOn = v) } }
+        Text("Back to the timer alone after", style = NG.body, modifier = Modifier.padding(top = 10.dp))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+            val choices = listOf(5, 8, 15)
+            choices.forEachIndexed { i, sec ->
+                SegmentedButton(
+                    selected = s.returnAfter == sec,
+                    onClick = { prefs.update { it.copy(returnAfter = sec) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, choices.size),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
+                ) { Text("$sec s", style = NG.small.copy(color = NG.ink)) }
+            }
+        }
+        Heading("Stay linked", Modifier.padding(top = 16.dp))
+        Toggle(
+            "Keep in step with your computer on Wi-Fi",
+            "A session started there starts here at once. Shows a quiet notification.",
+            s.stayLinked,
+        ) { v ->
+            prefs.update { it.copy(stayLinked = v) }
+            TimerService.update(ctx)
+        }
+    }
+}
+
+@Composable
+private fun Toggle(title: String, why: String?, on: Boolean, set: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, onValueChange = set).padding(top = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(title, style = NG.body)
+            if (why != null) Text(why, style = NG.caption)
+        }
+        Switch(
+            checked = on,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(checkedTrackColor = NG.accent, checkedThumbColor = NG.ink),
+        )
     }
 }
 

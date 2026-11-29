@@ -22,6 +22,12 @@ data class TimerState(
     val taskId: Long = 0,
     val taskTitle: String = "",
     val nextMs: Long = 0,
+    /** The phase's start. */
+    val startedAt: Long = 0,
+    /** The device that started the session, if not this one. */
+    val startedBy: String = "",
+    /** The timer is the desktop's (linked). */
+    val remote: Boolean = false,
 ) {
     val active get() = phase != "idle"
 }
@@ -38,6 +44,7 @@ data class TodayState(
     val topApp: String = "",
     val topAppSec: Int = 0,
     val desktopSec: Int = 0,
+    val pickups: Int = 0,
 )
 
 /** A task on Home's list (the core's TaskItem). */
@@ -64,7 +71,7 @@ data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList
  * What the screens show, read from the core as JSON and kept as state;
  * read again when the core says something changed.
  */
-class Repo(private val core: Core) {
+class Repo(private val core: Core, private val prefs: Prefs, private val onTimer: () -> Unit) {
     private val _timer = MutableStateFlow(TimerState())
     private val _today = MutableStateFlow(TodayState())
     private val _tasks = MutableStateFlow<List<TaskItem>>(emptyList())
@@ -84,12 +91,15 @@ class Repo(private val core: Core) {
     val tasks: StateFlow<List<TaskItem>> = _tasks
     /** The last thing the core refused or failed at, to show once. */
     val error: StateFlow<String?> = _error
+    private val _sessionPickups = MutableStateFlow(0)
+    /** Pickups during the running session. */
+    val sessionPickups: StateFlow<Int> = _sessionPickups
 
     init {
         core.setListener(object : Listener {
             override fun changed(what: String) {
                 when (what) {
-                    "timer" -> { refreshTimer(); refreshToday() }
+                    "timer" -> { refreshTimer(); refreshToday(); onTimer() }
                     "tasks" -> { refreshTasks(); refreshToday(); _synced.value++ }
                     "notes" -> _synced.value++
                     "settings" -> { refreshDesktop(); refreshTimer() }
@@ -218,7 +228,30 @@ class Repo(private val core: Core) {
             taskId = o.optLong("task_id"),
             taskTitle = o.optString("task_title"),
             nextMs = o.optLong("next_ms"),
+            startedAt = o.optLong("started_at"),
+            startedBy = o.optString("started_by"),
+            remote = o.optBoolean("remote"),
         )
+    }
+
+    /**
+     * Keeps when the running session began (its first phase), for its
+     * pickups; forgets it once the timer is idle.
+     */
+    fun trackSession(s: TimerState) {
+        if (!s.active) {
+            if (prefs.sessionStart != 0L) prefs.sessionStart = 0
+            _sessionPickups.value = 0
+            return
+        }
+        if (prefs.sessionStart == 0L) prefs.sessionStart = if (s.startedAt > 0) s.startedAt else System.currentTimeMillis()
+        _sessionPickups.value = try { core.pickupsSince(prefs.sessionStart).toInt() } catch (e: Exception) { 0 }
+    }
+
+    fun addPickup(at: Long) = attempt {
+        core.addPickup(at)
+        trackSession(_timer.value)
+        refreshToday()
     }
 
     fun refreshToday() = attempt {
@@ -234,6 +267,7 @@ class Repo(private val core: Core) {
             topApp = o.optString("top_app"),
             topAppSec = o.optInt("top_app_sec"),
             desktopSec = o.optInt("desktop_sec"),
+            pickups = o.optInt("pickups"),
         )
     }
 
@@ -257,8 +291,14 @@ class Repo(private val core: Core) {
         )
     }
 
-    /** A timer command ("start", "pause", "resume", "stop", "skip"). */
-    fun command(name: String, arg: Long = 0) = attempt { core.command(name, arg) }
+    /**
+     * A timer command ("start", "pause", "resume", "stop", "skip",
+     * "set_task", "add_min", ...). Off the UI thread: linked, it goes to
+     * the desktop.
+     */
+    fun command(name: String, arg: Long = 0) {
+        Thread { attempt { core.command(name, arg) } }.start()
+    }
 
     fun addTask(text: String) = attempt { core.addTask(text) }
 

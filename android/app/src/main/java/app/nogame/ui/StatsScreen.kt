@@ -75,6 +75,17 @@ fun StatsScreen(repo: Repo) {
         }
         Panel(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Heading("Pickups during focus", Modifier.weight(1f))
+                Text("${today.pickups}", style = NG.heading.copy(fontSize = 22.sp, color = if (today.pickups > 0) NG.emberInk else NG.ink))
+            }
+            Text(
+                if (today.pickups == 0) "Today, the phone stayed down during focus." else "Times the phone was unlocked during focus today.",
+                style = NG.caption,
+                modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        Panel(Modifier.fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Heading("Screen time", Modifier.weight(1f))
                 Text(hm(usage.totalSec), style = NG.heading.copy(fontSize = 22.sp))
             }

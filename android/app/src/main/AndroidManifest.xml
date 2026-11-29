@@ -11,6 +11,16 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The timer service: the session's notification and the link to the desktop. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- The buzz at a step's end and at a pickup. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- A step's end on time in Doze: timer apps may (Android 13 and later). -->
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission
+        android:name="android.permission.SCHEDULE_EXACT_ALARM"
+        android:maxSdkVersion="32" />
 
     <!-- The apps the usage reader names (Android 11 and later hide others'). -->
     <queries>
@@ -40,6 +50,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".TimerService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="A focus timer: the running session's countdown, and staying in step with the user's own computer on their Wi-Fi" />
+        </service>
+        <receiver
+            android:name=".StepAlarm"
+            android:exported="false" />
         <!-- The QR scanner (zxing-android-embedded): turn with the phone. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

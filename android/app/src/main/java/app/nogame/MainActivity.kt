@@ -8,6 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.text.font.FontWeight
+import app.nogame.ui.clock
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.ui.CalendarScreen
+import app.nogame.ui.FocusScreen
 import app.nogame.ui.NotesScreen
 import app.nogame.ui.TasksScreen
 import com.journeyapps.barcodescanner.ScanContract
@@ -107,6 +114,13 @@ class MainActivity : ComponentActivity() {
             app.repo.syncNow(quiet = true)
         }.start()
         app.repo.refreshAll()
+        app.inFront = true
+        TimerService.update(app) // a session running, or the link wanted
+    }
+
+    override fun onPause() {
+        (application as NoGameApp).inFront = false
+        super.onPause()
     }
 }
 
@@ -124,12 +138,27 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
     val setupDone = remember(resumes) { Setup.done(ctx) }
     var settings by rememberSaveable { mutableStateOf(false) }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val timer by app.repo.timer.collectAsState()
+    val phone by app.prefs.settings.collectAsState()
+    // While a session runs the timer is shown alone, unless its sheet's
+    // Home or Notes was chosen; the next session shows it alone again.
+    var browsing by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(timer.active) { if (!timer.active) browsing = false }
+    val focusOnly = setupDone && !settings && timer.active && !browsing
+    if (focusOnly) {
+        Box(Modifier.fillMaxSize()) {
+            FocusScreen(app.repo, phone, onNotes = { tab = Tab.Notes; browsing = true }, onHome = { tab = Tab.Home; browsing = true })
+            Box(Modifier.safeDrawingPadding()) { ErrorBanner(app.repo) }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().safeDrawingPadding()) {
         ErrorBanner(app.repo)
+        if (setupDone && !settings && timer.active) BackToTimer(timer) { browsing = false }
         Box(Modifier.weight(1f)) {
             when {
                 !setupDone -> SetupScreen(requestNotifications, resumes)
-                settings -> SettingsScreen(app.repo, scan, requestNotifications, resumes) { settings = false }
+                settings -> SettingsScreen(app.repo, app.prefs, scan, requestNotifications, resumes) { settings = false }
                 else -> Column {
                     TopBar(tab) { settings = true }
                     Box(Modifier.weight(1f)) {
@@ -178,6 +207,35 @@ private fun TopBar(tab: Tab, openSettings: () -> Unit) {
         IconButton(onClick = openSettings) {
             Icon(painterResource(R.drawable.ic_settings), "Settings", tint = NG.ink)
         }
+    }
+}
+
+/** While a session runs and the tabs are shown: the time, and the way back to the timer alone. */
+@Composable
+private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
+    val step = when (t.phase) {
+        "focus" -> "Focus"
+        "short_break" -> "Short break"
+        "long_break" -> "Long break"
+        else -> "Session"
+    }
+    val flow = t.mode == "flow" && t.phase == "focus"
+    val brk = t.phase == "short_break" || t.phase == "long_break"
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .background(NG.panel, RoundedCornerShape(10.dp))
+            .border(1.dp, if (brk) NG.breakInk else NG.focusInk, RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            "$step · ${clock(if (flow) t.elapsedMs else t.remainingMs)}${if (t.paused) " · paused" else ""}",
+            style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold),
+            modifier = Modifier.weight(1f),
+        )
+        Text("Back to timer", style = NG.small.copy(color = NG.ink))
     }
 }
 

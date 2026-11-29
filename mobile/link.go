@@ -128,6 +128,9 @@ func (c *Core) timer(now time.Time) app.TimerView {
 		v.ElapsedMs += d
 	}
 	v.Remote = true
+	if v.StartedBy == c.name {
+		v.StartedBy = "" // this phone started it: it's not another's
+	}
 	v.Now = now.UnixMilli()
 	return v
 }

@@ -122,7 +122,8 @@ func TestStartedFromThePhone(t *testing.T) {
 	if v := desk.TimerView(time.Now()); v.Phase != "focus" || v.StartedBy != "Pixel 8" {
 		t.Fatalf("on the desktop: %+v", v)
 	}
-	if tm := timerOf(t, c); tm.Phase != "focus" || tm.StartedBy != "Pixel 8" || !tm.Remote {
+	// The phone shows it as its own doing: no "started on" itself.
+	if tm := timerOf(t, c); tm.Phase != "focus" || tm.StartedBy != "" || !tm.Remote {
 		t.Fatalf("on the phone: %+v", tm)
 	}
 	if c.svc.Focus().Active() {

@@ -15,11 +15,19 @@ class NoGameApp : Application() {
         private set
     lateinit var repo: Repo
         private set
+    lateinit var prefs: Prefs
+        private set
+    /** No-Game is on screen (a pickup landing here isn't counted). */
+    @Volatile
+    var inFront = false
+    /** The core and the screens' state are open (a core event can come before). */
+    val ready get() = ::repo.isInitialized
 
     override fun onCreate() {
         super.onCreate()
         core = Mobile.open(filesDir.path, deviceName())
-        repo = Repo(core)
+        prefs = Prefs(this)
+        repo = Repo(core, prefs) { TimerService.update(this) }
         UsageWorker.schedule(this)
         SyncWorker.schedule(this)
     }

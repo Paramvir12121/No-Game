@@ -303,7 +303,7 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 2. **Sync** in the core: pairing, `/v1/changes`, with two cores syncing against each other in tests. This tests the protocol before any Android code. **Done** (discovery moved to step 4).
 3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own. **Built.**
 4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs. **Built.**
-5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration.
+5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration. **Built.** Not yet: Do Not Disturb during focus, counting pickups from Android's unlock events when the service was killed, and starting the link by itself when the phone joins the Wi-Fi (for now it starts when the app is opened, and stays on).
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 
 ### Testing

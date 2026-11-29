@@ -44,7 +44,8 @@ type Core struct {
 	listener Listener
 	closed   bool
 
-	link link // to the desktop's timer (link.go)
+	link link   // to the desktop's timer (link.go)
+	name string // this phone's, as the desktop knows it
 }
 
 // Open opens (or makes) the core's database in dataDir and starts it.
@@ -68,7 +69,7 @@ func Open(dataDir, deviceName string) (*Core, error) {
 		st.Close()
 		return nil, err
 	}
-	c := &Core{st: st, svc: svc}
+	c := &Core{st: st, svc: svc, name: deviceName}
 	svc.Subscribe(c.event)
 	svc.Start()
 	return c, nil
