@@ -3,6 +3,8 @@ package app.nogame.ui
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -107,6 +109,7 @@ fun SetupSteps(requestNotifications: () -> Unit, refresh: Int) {
             usage,
             "Open Usage access",
         ) { open(ctx, Setup.usageAccessIntent(ctx), Settings.ACTION_USAGE_ACCESS_SETTINGS) }
+        if (!usage && Build.VERSION.SDK_INT >= 33) RestrictedHelp(ctx)
         Step(
             "Notifications",
             "Shows the timer while a session runs, and tells you when a step ends.",
@@ -120,6 +123,37 @@ fun SetupSteps(requestNotifications: () -> Unit, refresh: Int) {
             battery,
             "Allow background use",
         ) { open(ctx, Setup.batteryIntent(ctx), Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
+    }
+}
+
+/**
+ * Android 13 and later grey out usage access for an app installed from a
+ * file, not a store ("Controlled by restricted settings"), until it's
+ * allowed on the app's info page.
+ */
+@Composable
+private fun RestrictedHelp(ctx: Context) {
+    Panel(Modifier.fillMaxWidth()) {
+        Text("Is the switch greyed out?", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+        Text(
+            "Android holds back usage access from apps installed from a file. To allow it:\n" +
+                "1. Try the switch in Usage access once (it says it's restricted).\n" +
+                "2. Open App info below, tap ⋮ at the top right, then Allow restricted settings, and confirm.\n" +
+                "3. Come back and open Usage access again: the switch now works.",
+            style = NG.small,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+        OutlinedButton(
+            onClick = {
+                open(
+                    ctx,
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", ctx.packageName, null)),
+                    Settings.ACTION_APPLICATION_SETTINGS,
+                )
+            },
+            modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
+            shape = RoundedCornerShape(9.dp),
+        ) { Text("Open App info", style = NG.body) }
     }
 }
 
