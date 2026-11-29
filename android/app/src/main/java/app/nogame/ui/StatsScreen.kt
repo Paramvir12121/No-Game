@@ -74,20 +74,20 @@ fun StatsScreen(repo: Repo) {
         ) {
             Overview(view, today.pickups)
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("Focus", "last ${view.days.size / 7 + if (view.days.size % 7 > 0) 1 else 0} weeks")
+                SectionTitle("Focus", summary = "last ${view.days.size / 7 + if (view.days.size % 7 > 0) 1 else 0} weeks")
                 DayGrid(view.days, NG.focus, "focus", describe = { d ->
                     if (d.focusSec == 0) "no focus" else "${hm(d.focusSec)} focus, ${d.pomodoros} pomodoro${if (d.pomodoros == 1) "" else "s"}"
                 }) { it.focusSec }
             }
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("Phone activity", "screen time a day")
+                SectionTitle("Phone activity", summary = "screen time a day")
                 DayGrid(view.days, NG.phone, "phone use", describe = { d ->
                     val pick = if (d.pickups > 0) ", picked up ${d.pickups} time${if (d.pickups == 1) "" else "s"} during focus" else ""
                     "${hm(d.phoneSec)} on the phone$pick"
                 }) { it.phoneSec }
             }
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("When you focus", "by weekday and hour")
+                SectionTitle("When you focus", summary = "by weekday and hour")
                 HourGrid(view.hours)
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -119,11 +119,9 @@ fun StatsScreen(repo: Repo) {
 }
 
 private val dayIn = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-private val dayOut = SimpleDateFormat("EEE d MMM", Locale.getDefault())
-
-/** "Tue 12 Nov" for "2026-11-12". */
+/** "Tue 12 Nov" for "2026-11-12", in the phone's language as it is now. */
 private fun dayName(day: String): String = try {
-    dayOut.format(dayIn.parse(day)!!)
+    SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(dayIn.parse(day)!!)
 } catch (e: Exception) {
     day
 }

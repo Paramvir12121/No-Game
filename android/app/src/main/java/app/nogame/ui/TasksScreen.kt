@@ -91,7 +91,7 @@ fun TasksScreen(repo: Repo) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle("Daily", if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
+                    SectionTitle("Daily", summary = if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
                     if (daily.isNotEmpty()) {
                         Progress(dailyDone.toFloat() / daily.size)
                         // Still to do first, then those ticked off today.
@@ -101,7 +101,7 @@ fun TasksScreen(repo: Repo) {
                     }
                 }
                 Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle("To-dos", if (todos.isEmpty()) "" else "${todos.size} open")
+                    SectionTitle("To-dos", summary = if (todos.isEmpty()) "" else "${todos.size} open")
                     if (todos.isEmpty() && loaded != null) {
                         EmptyHint(
                             if (doneToday.isEmpty()) "Nothing to do" else "All done",

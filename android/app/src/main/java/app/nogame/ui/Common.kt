@@ -12,7 +12,11 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -44,7 +48,7 @@ fun SyncOnPull(repo: Repo, content: @Composable () -> Unit) {
 
 /** A section's title, with what sums it up on the right ("2 of 5 done"). */
 @Composable
-fun SectionTitle(title: String, summary: String = "", modifier: Modifier = Modifier) {
+fun SectionTitle(title: String, modifier: Modifier = Modifier, summary: String = "") {
     Row(modifier.fillMaxWidth().padding(top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Bottom) {
         Text(title, style = NG.heading.copy(fontSize = 16.sp), modifier = Modifier.weight(1f).semantics { heading() })
         if (summary.isNotEmpty()) Text(summary, style = NG.small)
@@ -71,11 +75,12 @@ fun FabRoom() = Box(Modifier.padding(bottom = 88.dp))
  */
 @Composable
 fun rememberNow(running: Boolean): Long {
-    val now by produceState(SystemClock.elapsedRealtime(), running) {
-        value = SystemClock.elapsedRealtime()
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(running) {
+        now = SystemClock.elapsedRealtime()
         while (running) {
             delay(500)
-            value = SystemClock.elapsedRealtime()
+            now = SystemClock.elapsedRealtime()
         }
     }
     return now
@@ -88,8 +93,9 @@ fun rememberNow(running: Boolean): Long {
  */
 @Composable
 fun <T> rememberLoaded(initial: T, vararg keys: Any?, load: () -> T): T {
-    val v by produceState(initial, *keys) {
-        value = withContext(Dispatchers.IO) {
+    var v by remember { mutableStateOf(initial) }
+    LaunchedEffect(*keys) {
+        v = withContext(Dispatchers.IO) {
             try {
                 load()
             } catch (e: Exception) {
