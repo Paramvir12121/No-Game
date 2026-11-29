@@ -1,0 +1,266 @@
+package syncer
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"crypto/tls"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"strconv"
+	"sync"
+	"time"
+
+	"nogame/internal/store"
+)
+
+// DefaultPort is the port the desktop listens on for its phone.
+const DefaultPort = 47613
+
+// Server is the desktop's side: it pairs a phone (a one-time code, and
+// the user's yes), then serves its change log to the paired phone and
+// applies the phone's changes. Only a paired device's certificate is let
+// past pairing.
+type Server struct {
+	st  *store.Store
+	id  Identity
+	log *slog.Logger
+	now func() time.Time
+
+	// Confirm asks the user whether to pair with the device named (the
+	// desktop's "Pair with Pixel 8?"). It may block until answered.
+	Confirm func(name, kind string) bool
+	// OnApplied is told which tables the phone's changes wrote, to show
+	// them again.
+	OnApplied func(tables []string)
+
+	mu      sync.Mutex
+	code    string
+	expires time.Time
+	http    *http.Server
+}
+
+// NewServer makes the desktop's sync server for the store.
+func NewServer(st *store.Store, log *slog.Logger) (*Server, error) {
+	id, err := LoadIdentity(st)
+	if err != nil {
+		return nil, err
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	return &Server{st: st, id: id, log: log, now: time.Now}, nil
+}
+
+// Fingerprint is the server's certificate's SHA-256.
+func (s *Server) Fingerprint() string { return s.id.Fingerprint }
+
+// TLSConfig asks every client for its certificate (pairing pins it,
+// sync checks it), any certificate: they're self-signed.
+func (s *Server) TLSConfig() *tls.Config {
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{s.id.Cert},
+		ClientAuth:   tls.RequireAnyClientCert,
+	}
+}
+
+// Serve serves on l (a plain TCP listener; TLS is added here) until
+// Close.
+func (s *Server) Serve(l net.Listener) error {
+	hs := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second, IdleTimeout: 2 * time.Minute}
+	s.mu.Lock()
+	s.http = hs
+	s.mu.Unlock()
+	err := hs.Serve(tls.NewListener(l, s.TLSConfig()))
+	if errors.Is(err, http.ErrServerClosed) {
+		return nil
+	}
+	return err
+}
+
+// Close stops serving.
+func (s *Server) Close() error {
+	s.mu.Lock()
+	hs := s.http
+	s.mu.Unlock()
+	if hs == nil {
+		return nil
+	}
+	return hs.Close()
+}
+
+// StartPairing makes a one-time code, valid for PairingFor, and the
+// invite for the QR code, offering addrs. A new code replaces the last.
+func (s *Server) StartPairing(addrs []string) (Invite, error) {
+	self, err := s.st.Self()
+	if err != nil {
+		return Invite{}, err
+	}
+	code, err := newCode()
+	if err != nil {
+		return Invite{}, err
+	}
+	s.mu.Lock()
+	s.code, s.expires = code, s.now().Add(PairingFor)
+	s.mu.Unlock()
+	return Invite{V: 1, ID: self.ID, Name: self.Name, Addrs: addrs, FP: s.id.Fingerprint, Code: code}, nil
+}
+
+// StopPairing withdraws the code (the pairing dialog closed).
+func (s *Server) StopPairing() {
+	s.mu.Lock()
+	s.code = ""
+	s.mu.Unlock()
+}
+
+// newCode is 10 characters of an alphabet without look-alikes: about 50
+// bits, far past guessing in 5 minutes.
+func newCode() (string, error) {
+	const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+	b := make([]byte, 10)
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
+	for i := range b {
+		b[i] = alphabet[int(b[i])%len(alphabet)]
+	}
+	return string(b), nil
+}
+
+// Handler is the server's routes (tests serve it on their own listener).
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/pair", s.pair)
+	mux.HandleFunc("GET /v1/changes", s.paired(s.pull))
+	mux.HandleFunc("POST /v1/changes", s.paired(s.push))
+	return mux
+}
+
+func clientFP(r *http.Request) string {
+	if r.TLS == nil || len(r.TLS.PeerCertificates) == 0 {
+		return ""
+	}
+	return Fingerprint(r.TLS.PeerCertificates[0].Raw)
+}
+
+func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
+	fp := clientFP(r)
+	var req pairRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&req); err != nil || fp == "" || req.ID == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.mu.Lock()
+	ok := s.code != "" && s.now().Before(s.expires) && subtle.ConstantTimeCompare([]byte(req.Code), []byte(s.code)) == 1
+	s.code = "" // one try: a wrong guess uses it up too, so it can't be guessed at
+	s.mu.Unlock()
+	if !ok {
+		s.log.Warn("sync: a pairing with a wrong or expired code", "from", r.RemoteAddr)
+		http.Error(w, "this pairing code is wrong or has expired", http.StatusForbidden)
+		return
+	}
+	if s.Confirm == nil || !s.Confirm(req.Name, req.Kind) {
+		http.Error(w, "pairing declined on the desktop", http.StatusForbidden)
+		return
+	}
+	now := s.now().Unix()
+	_, err := s.st.DB().Exec(`INSERT INTO devices (id, name, kind, cert_sha256, paired_at) VALUES (?, ?, ?, ?, ?)
+		ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, cert_sha256 = excluded.cert_sha256,
+			paired_at = excluded.paired_at, pulled_seq = 0, pushed_seq = 0`,
+		req.ID, req.Name, req.Kind, fp, now)
+	if err != nil {
+		s.log.Error("sync: saving a paired device", "err", err)
+		http.Error(w, "couldn't save the pairing", http.StatusInternalServerError)
+		return
+	}
+	self, _ := s.st.Self()
+	s.log.Info("sync: paired", "device", req.Name, "kind", req.Kind)
+	writeJSON(w, pairReply{ID: self.ID, Name: self.Name, Kind: self.Kind})
+}
+
+type peerHandler func(w http.ResponseWriter, r *http.Request, peer store.Device)
+
+// paired lets through only a paired device's certificate.
+func (s *Server) paired(h peerHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		peer, ok, err := peerOf(s.st.DB(), clientFP(r))
+		if err != nil {
+			http.Error(w, "server error", http.StatusInternalServerError)
+			return
+		}
+		if !ok {
+			http.Error(w, "not paired with this desktop", http.StatusUnauthorized)
+			return
+		}
+		h(w, r, peer)
+	}
+}
+
+// pull sends the change log after since; the peer's own changes, which
+// it has, aren't sent back.
+func (s *Server) pull(w http.ResponseWriter, r *http.Request, peer store.Device) {
+	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	recs, next, more, err := recordsSince(s.st.DB(), since, pageSize, nil, peer.ID)
+	if err != nil {
+		s.log.Error("sync: reading changes", "err", err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	if recs == nil {
+		recs = []Record{}
+	}
+	s.touch(peer)
+	writeJSON(w, changesPage{Records: recs, Next: next, More: more})
+}
+
+func (s *Server) push(w http.ResponseWriter, r *http.Request, peer store.Device) {
+	var page changesPage
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<20))
+	dec.UseNumber()
+	if err := dec.Decode(&page); err != nil || len(page.Records) > pageSize {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	for i := range page.Records {
+		page.Records[i].By = peerStamp(page.Records[i].By, peer.ID)
+	}
+	touched, err := applyAll(s.st.DB(), page.Records, peer.Kind != store.DeviceAndroid)
+	if err != nil {
+		s.log.Error("sync: applying the phone's changes", "err", err)
+		http.Error(w, "server error", http.StatusInternalServerError)
+		return
+	}
+	s.touch(peer)
+	if len(touched) > 0 && s.OnApplied != nil {
+		s.OnApplied(touched)
+	}
+	writeJSON(w, pushReply{Applied: len(page.Records)})
+}
+
+// peerStamp is the device a pushed change is stamped with: the pusher's
+// own changes as its, others' as sent (a change it received and passes
+// on keeps its maker).
+func peerStamp(by, peer string) string {
+	if by == "" {
+		return peer
+	}
+	return by
+}
+
+func (s *Server) touch(peer store.Device) {
+	_, err := s.st.DB().Exec(`UPDATE devices SET last_sync_at = ? WHERE id = ?`, s.now().Unix(), peer.ID)
+	if err != nil {
+		s.log.Warn("sync: noting the last sync", "err", err)
+	}
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		slog.Warn("sync: writing a reply", "err", fmt.Sprint(err))
+	}
+}

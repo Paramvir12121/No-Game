@@ -1,6 +1,6 @@
 # No-Game for Android: design
 
-Status: step 1 of the plan done (section 12); the rest not started. Scope: version 1 (track only, Wi-Fi sync only).
+Status: steps 1 and 2 of the plan done (section 12); the rest not started. Scope: version 1 (track only, Wi-Fi sync only).
 Mockup: the five main screens (Home, the timer screen, the timer screen after a tap, Stats, Phone settings), in the desktop's look, are on a separate design canvas.
 
 ## 1. Goal
@@ -144,7 +144,7 @@ Records made on two devices must merge without clashing or double counting:
 
 - **Devices:** a new `devices` table: `id` (random 128-bit), `name` ("Home PC"), `kind` (`windows`, `android`), `paired_at`, `last_sync_at`. Each install creates its own ID on first run.
 - **Global IDs:** every synced record gets a `uid` (random 128-bit, in hex; ordering comes from the change log, so it needn't sort) beside its local integer `id`. Sync speaks only `uid`s.
-- **Change stamps:** every synced record gets `changed_at` (unix milliseconds) and `changed_by` (device ID). Local writes are stamped with the wall clock; step 2's sync orders merges with a hybrid logical clock so devices whose clocks disagree by a few minutes still merge right.
+- **Change stamps:** every synced record gets `changed_at` (unix milliseconds) and `changed_by` (device ID). The stamp is a **hybrid clock**: the wall clock, but always past every stamp seen on this device, made or received (`sync_clock.floor`). So a change made after receiving one from a device whose clock runs ahead still counts as later.
 - **The change log** (`sync_changes`): one row per synced row, its latest change, in one increasing sequence (`seq`), the cursor sync reads from. A delete is kept there as op `delete` (the tombstone), so the store still deletes rows as before.
 - **Kept by triggers.** SQLite triggers stamp and log every insert, every update of a synced column, and every delete, so the store's existing writes didn't change. An update that changes no synced column (a heartbeat) isn't logged; a write that brings its own stamps (sync, from the other device) keeps them; of the settings table only the settings themselves are logged.
 - **Device of origin:** `focus_sessions`, `time_entries` and `break_returns` get `device_id`.
@@ -177,10 +177,16 @@ The migration (`0016_sync.sql`) gives this install its device ID, fills in `uid`
 
 After this, each side accepts only the other's pinned certificate (mutual TLS), so nobody else on the network can read or change anything. There are no passwords.
 
+**Built (step 2, `internal/syncer`):**
+
+- Each install's identity is a self-signed ECDSA certificate, made once and kept in the database; the QR code (`Invite`, JSON) carries the desktop's id, name, addresses, certificate fingerprint and code.
+- The code is 10 characters (about 50 bits), valid 5 minutes, and **good for one try**: a wrong guess uses it up, so it can't be guessed at.
+- The phone checks the desktop's certificate against the invite's fingerprint; the desktop records the phone's. After that both sides accept only the pinned certificate, over TLS 1.3. A device that isn't paired gets nothing past `/v1/pair`.
+
 ### 6.2 Finding each other
 
-- The desktop announces itself over mDNS as `_nogame._tcp` with its device ID. The phone looks for it with Android's `NsdManager`.
-- Fallback: the last address that worked, then the addresses from the QR code, so networks that block mDNS still work while the address stays the same.
+- The desktop announces itself over mDNS as `_nogame._tcp` with its device ID. The phone looks for it with Android's `NsdManager`. **Moved to step 4**, with the phone app: it can only be tested end to end against Android's side, and the addresses below already cover a home network.
+- Built in step 2: the addresses from the QR code (the computer's private-network addresses), tried in turn; the one that answers is kept first for next time.
 - The desktop is the server (one fixed port, for example 47613, configurable). The phone connects. Windows asks once, the first time, to let No-Game through the firewall on private networks; public networks stay closed.
 
 ### 6.3 The protocol
@@ -191,6 +197,16 @@ HTTPS with JSON, version-prefixed:
 - `POST /v1/changes` sends the phone's changes since its own last sent sequence. The reply acknowledges them and holds the desktop's new sequence.
 - `GET /v1/timer/stream` is a long-lived Server-Sent Events stream of the timer state while the phone's app is open or its session service runs, so both screens update within a second.
 - `POST /v1/timer` sends a timer command: `start`, `pause`, `resume`, `stop`, `skip`, `take_break`, each with the HLC and the timer version it was based on.
+
+**How a change is applied (built in step 2):**
+
+- A change travels as a record: its table, uid, op, stamp, the device that made the change, the device the row was made on (sessions, time, break returns), and the row's synced columns, with **references as uids** (a subtask's task, a session's task, a Pomodoro time entry's session). Each side turns them back into its own local ids.
+- The later change wins, by stamp, then by device id when stamps are equal (the same answer on both sides).
+- **A delete beats an edit**, whichever came later: a change to a row deleted here (its tombstone in the log) isn't taken, and the delete goes back.
+- The desktop's tables (notes, schedules, settings) are taken by the phone as they are, whatever its own stamps; the phone's changes to them aren't sent, and the desktop ignores them if they are. The settings row is matched by its key, as each device made its own.
+- A pull collects every page first, then applies them in one transaction, in dependency order (projects, tasks, subtasks, …), so a row always arrives before the rows that refer to it; a row whose required parent isn't there (a subtask whose task was deleted) is skipped.
+- Nothing echoes: the desktop doesn't send the phone its own changes back, nor the phone the desktop's.
+- **Crash repair is per device.** At startup each app closes the sessions and time entries it left open, only its own: the other device's, synced while they run, are left to it.
 
 ### 6.4 The timer across devices
 
@@ -283,9 +299,9 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 ## 12. Plan
 
 1. **Core split** (section 3) and sync columns (section 5) in the desktop. The desktop looks and works the same; all tests pass. **Done.**
-2. **Sync** in the core: pairing, discovery, `/v1/changes`, with two desktop cores syncing against each other in tests. This tests the protocol before any Android code.
+2. **Sync** in the core: pairing, `/v1/changes`, with two cores syncing against each other in tests. This tests the protocol before any Android code. **Done** (discovery moved to step 4).
 3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own.
-4. **Pairing and record sync** with the desktop: tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs.
+4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs.
 5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration.
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 
