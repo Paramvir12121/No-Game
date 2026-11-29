@@ -99,7 +99,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 
 - **What counts:** each time the phone is **unlocked** while a session's focus step runs (`ACTION_USER_PRESENT`, heard by the session service). Turning the screen on to glance at the time or a notification isn't a pickup; unlocking is.
 - **Not counted:** an unlock within 30 seconds after a step ends (you're answering the timer), and an unlock that lands in No-Game itself (you're checking the timer, or tapped its notification).
-- **The vibration:** a short double buzz 1.5 seconds after unlocking, a nudge rather than a punishment. The wait lets the service see where the unlock landed: if No-Game is in front by then, there's no buzz and no count. It's played as an alarm-type vibration so Do Not Disturb, which the app may have turned on itself, doesn't silence it. Phone settings can turn it off.
+- **The vibration:** a short double buzz 1.5 seconds after unlocking, a nudge rather than a punishment. The wait lets the service see where the unlock landed: if No-Game is in front by then, there's no buzz and no count. It's played as an alarm-type vibration so Do Not Disturb (which the app turns on during focus, if that option is on) doesn't silence it. Phone settings can turn it off.
 - **Recorded:** each pickup's time and, from the usage data read later, how long the phone stayed in use and which apps were opened. Stats shows the count and the time ("3 pickups, 4 min").
 - If the service isn't running (killed by a battery saver), pickups are still counted afterwards from Android's own unlock events (`KEYGUARD_HIDDEN` in the usage data), without the vibration.
 
@@ -108,7 +108,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 The phone keeps its own settings, never synced, and shows none of the desktop's:
 
 - **Desktop:** the paired desktop, its connection and last sync, Unpair.
-- **During focus:** Do Not Disturb while focus runs; keep the screen on; return to the timer after 5, 8 or 15 seconds; vibrate when you pick up the phone; vibrate when a step ends.
+- **During focus:** Do Not Disturb while focus runs (an option, off by default; not built yet); keep the screen on; return to the timer after 5, 8 or 15 seconds; vibrate when you pick up the phone; vibrate when a step ends.
 - **Stay linked:** keep the connection to the desktop open on its Wi-Fi (section 6.5).
 - **Tracking:** usage access, battery use (with the phone maker's steps), and app categories (productive, distracting, neutral) for Stats.
 
@@ -303,7 +303,7 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 2. **Sync** in the core: pairing, `/v1/changes`, with two cores syncing against each other in tests. This tests the protocol before any Android code. **Done** (discovery moved to step 4).
 3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own. **Built.**
 4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs. **Built.**
-5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration. **Built.** Not yet: Do Not Disturb during focus, counting pickups from Android's unlock events when the service was killed, and starting the link by itself when the phone joins the Wi-Fi (for now it starts when the app is opened, and stays on).
+5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration. **Built.** Not yet: the Do Not Disturb option (off by default), counting pickups from Android's unlock events when the service was killed, and starting the link by itself when the phone joins the Wi-Fi (for now it starts when the app is opened, and stays on).
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 
 ### Testing
