@@ -1,20 +1,23 @@
 # No-Game for Android: design
 
 Status: draft, not started. Scope: version 1 (track only, Wi-Fi sync only).
+Mockup: the five main screens (Home, the timer screen, the timer screen after a tap, Stats, Phone settings), in the desktop's look, are on a separate design canvas.
 
 ## 1. Goal
 
 A No-Game app for Android phones that works in tandem with the desktop app:
 
 - **The phone tracks how you use it:** which apps, for how long, each day.
-- **One timer across both devices:** a focus session or break started on either device shows on both, and either can pause or stop it.
+- **One timer across both devices:** a session started on either device starts on the other at once, and either can pause or stop it.
 - **One set of stats:** the desktop's Stats page and the phone show desktop and phone time, separately and together.
 
 ### In version 1
 
 - Android 10 (API 29) and later, installed outside the Play Store (section 9).
 - App usage tracking on the phone.
-- The shared Pomodoro and Flow timer, controlled from either device.
+- The shared Pomodoro and Flow timer, controlled from either device, starting on both together.
+- Home (today's numbers, the timer, tasks) and tabs for Tasks, Calendar, Notes and Stats.
+- The phone's own settings, separate from the desktop's.
 - Sync over the same Wi-Fi network, with no server and no account.
 
 ### Not in version 1
@@ -22,7 +25,7 @@ A No-Game app for Android phones that works in tandem with the desktop app:
 - Blocking apps or websites on the phone. The design leaves room for it (section 10).
 - Sync away from home (a cloud relay).
 - iPhone.
-- Tasks and Notes on the phone. They're synced as data so a later version can show them, but the phone has no screens for them yet.
+- On the phone, ever: block lists and blocking settings, the desktop's settings, music, and background images or videos. These stay on the desktop. The phone has its own short settings page instead (section 4).
 
 ## 2. Architecture
 
@@ -62,12 +65,42 @@ Done when: the desktop builds and passes every test, and `gomobile bind ./intern
 
 ### Screens (version 1)
 
-1. **Timer:** the same timer as the desktop's Home (Pomodoro or Flow, start, pause, stop, Flow's break), in the session's colour (amber focus, sage break). Shows which device is running the session.
-2. **Today:** focus today, and screen time by app on the phone, with the desktop's time beside it.
-3. **Devices:** pairing (scan the desktop's QR code), the paired desktop, its last sync, and Sync now.
-4. **Setup:** the first-run steps that grant usage access and notifications, each with a sentence saying why.
+**Home**, top to bottom:
 
-The look follows the desktop's: dark frosted panels, IBM Plex Sans and Plex Mono, the user's accent colour (synced).
+1. **Today:** the desktop's four numbers (focus against the goal, as a filling tile; Pomodoros; streak; tasks done), and a line with the phone's and the desktop's screen time and the phone's most-used app.
+2. **Timer:** Pomodoro or Flow, the time, the cycle, what comes next, and START. The lengths are the desktop's, shown read-only ("25 · 5 · 15 min, set on Home PC").
+3. **Tasks:** today's tasks, with the active one (the one focus is for) marked, and a field to add one.
+
+**Tabs** along the bottom: Home, Tasks, Calendar, Notes, Stats.
+
+- **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop.
+- **Calendar:** focus sessions and breaks from both devices, task due dates, and the desktop's blocking schedules, read-only.
+- **Notes:** the desktop's notes, to read and edit.
+- **Stats:** focus by device, screen time by device, the phone's apps by category, and how often the phone was picked up during focus.
+
+**Settings** (the gear on Home): the paired desktop, the phone's own options (section 4, Phone settings) and Setup.
+
+**Setup** (first run): pairing, then usage access, notifications and the local network permission, each with a sentence saying why.
+
+### While a session runs: the timer screen
+
+- When a session starts, on this phone or on the desktop, the app shows **only the timer**: the step ("FOCUS · 3 OF 4"), the time, its progress, the active task, and Pause, Stop and Skip. The window's edge takes the session's colour, as the desktop's timer panel does.
+- **A tap** anywhere else brings up a sheet: change the active task, a quick note, add 5 minutes, and Home. It returns to the timer alone after a few seconds without a touch (5 by default, set in Phone settings), and at once with Back.
+- The sheet doesn't hide while TalkBack or a keyboard is moving through it; it waits until focus leaves it.
+- During a break the same screen is sage, with "Back to focus" for Flow.
+
+### Phone settings
+
+The phone keeps its own settings, never synced, and shows none of the desktop's:
+
+- **Desktop:** the paired desktop, its connection and last sync, Unpair.
+- **During focus:** Do Not Disturb while focus runs; keep the screen on; return to the timer after 5, 8 or 15 seconds; vibrate when a step ends.
+- **Tracking:** usage access, battery use (with the phone maker's steps), and app categories (productive, distracting, neutral) for Stats.
+- **Accent colour:** the desktop's by default, or one of the phone's own.
+
+### The look
+
+The desktop's design, made for a phone: dark frosted panels on the built-in violet gradient (no background images or videos), IBM Plex Sans for text and IBM Plex Mono for headings and numbers, the accent for actions, and the session colours (amber focus, sage break, ember for late and distracting). Touch targets are at least 44 dp; text follows the phone's font size.
 
 ### Tracking app usage
 
@@ -77,7 +110,7 @@ The look follows the desktop's: dark frosted panels, IBM Plex Sans and Plex Mono
 - Spans are stored per app package and day, and keep the app's label (Android's name for it) for display.
 - The phone's own No-Game app is left out. The home screen (launcher) is counted as "Home screen", not as an app.
 
-### While a session runs
+### The session service
 
 - A **foreground service** shows an ongoing notification ("Focus · 18:42 left") with Pause and Stop. This keeps the timer accurate with the screen off and lets the phone ring at the end of a step.
 - The service runs only while a session runs, so the phone pays no battery cost otherwise.
@@ -101,11 +134,12 @@ Migrations fill in `uid`, `changed_at` and `device_id` for existing rows, with t
 | Timer state (the running session) | both | Commands (section 6.3) |
 | Focus sessions, breaks, Flow's earned break time | both | Each record belongs to the device that made it; never edited by the other |
 | Time entries, app usage | both | Same: per device, add-only |
-| Settings: timer lengths, Flow rates, goals, accent colour | both | Per setting, the later HLC wins |
+| Timer lengths, Flow rates, goals, accent colour | desktop → phone | The desktop's, read-only on the phone |
 | Tasks and subtasks | both | Per field, the later HLC wins; a delete beats an edit |
-| Block lists, schedules, protection, notes, backgrounds, music | not synced | Desktop-only in version 1 |
-
-Settings each device keeps for itself (window size, Scale, fonts, the mini timer's place) never sync.
+| Notes | both | Per note, the later HLC wins; if both edited the same note since the last sync, the phone keeps both versions ("…, edited on Pixel 8") and says so |
+| Blocking schedules | desktop → phone | Read-only, shown on the phone's calendar |
+| Block lists, protection, other settings, backgrounds, music | not synced | Desktop-only |
+| The phone's own settings | not synced | Phone-only |
 
 ## 6. Sync
 
@@ -134,16 +168,19 @@ HTTPS with JSON, version-prefixed:
 
 ### 6.4 The timer across devices
 
+- **Starting on one starts on both.** A session started on either device starts on the other at once, with the same start time, so both show the same time left. If the desktop starts it while the phone's app is closed, the phone's linked service (6.5) opens the timer screen and its notification. The desktop's blocking follows the shared timer, so a session started on the phone blocks on the desktop too.
 - **One session at a time.** When both devices are connected, the desktop holds the timer and applies commands in HLC order. A command based on an older timer version than the current one is refused, and the phone shows the current state. This covers "both pressed Stop at once" and "paused on one, stopped on the other".
 - **Offline:** if the phone can't reach the desktop, it runs sessions itself, with its own core. When they meet again, the finished sessions sync as records. If both ran a session over the same span, both are kept: each is a real session on its own device, and Stats shows each with its device.
 - **A running session handed over:** if the phone, while offline, is running a session when the desktop comes back, the phone keeps it. The desktop shows "Running on Pixel 8" and mirrors it.
 - **Stopping and protection:** stopping may need the desktop's unlock (its protection levels). In version 1 the phone can stop only a session it started. Stopping the desktop's session from the phone is refused, with "Stop it on the desktop". Version 2 brings the unlock flow to the phone along with blocking.
 
-### 6.5 When syncing happens
+### 6.5 When syncing happens, and staying linked
 
 - At once when either device changes something, while connected.
 - When the phone app opens, when its usage reader runs (hourly), and on Sync now.
 - When the phone joins Wi-Fi (a WorkManager constraint), at most every 15 minutes.
+
+**Staying linked (for "starts on both").** Without a server there is no push: Firebase Cloud Messaging would need Google's servers and the internet. For the phone to hear at once that the desktop started a session, it must hold a connection open. So while the phone is on the desktop's Wi-Fi, a small foreground service keeps one quiet connection (the timer stream, 6.3) with a low-priority notification ("Linked with Home PC"). It ends when the phone leaves that Wi-Fi or the user turns "Stay linked" off. Without it, the phone catches up the moment the app is opened: the session shows as already running, with the right time left, because the start time is shared. The service needs battery optimisation turned off for No-Game; Setup asks for it.
 
 ## 7. The core's mobile API (sketch)
 
@@ -171,7 +208,7 @@ JSON keeps the bound API small and stable. Kotlin turns it into its own data cla
 - Settings → **Devices**: Pair a phone (the QR code), paired devices with last sync, and Remove.
 - The sync server in the core, started only once a phone is paired.
 - **Stats:** a device filter (All, This PC, Phone) and the phone's apps in the app breakdown.
-- **Home:** "Running on Pixel 8" in the timer panel when the phone runs the session.
+- **Home:** "Running on Pixel 8" in the timer panel when the phone started the session; the desktop's timer starts with it.
 - Backups include the device table and sync state. Restoring a backup on a new PC keeps the pairing only after the phone confirms it again.
 
 ## 9. Installing on Android
@@ -206,14 +243,16 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 | Android changes usage-event details between versions | Off-by-some screen time | Tests against recorded event logs from several Android versions. |
 | Sideloading rules tighten further | Harder to install | Register the free developer account; Play Store later if needed. |
 | Battery savers kill sync | Late updates on the desktop | Sync on Wi-Fi join and app open; the battery-setting step in Setup. |
+| The linked service is killed or turned off | A desktop session doesn't start on the phone until the app is opened | Catch-up on open (the shared start time keeps the time left right); Setup's battery step |
+| Both devices edit the same note offline | One edit could be lost | Keep both versions and say so (section 5) |
 
 ## 12. Plan
 
 1. **Core split** (section 3) and sync columns (section 5) in the desktop. The desktop looks and works the same; all tests pass.
 2. **Sync** in the core: pairing, discovery, `/v1/changes`, with two desktop cores syncing against each other in tests. This tests the protocol before any Android code.
-3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Today screen. The phone tracks on its own.
-4. **Pairing and record sync** with the desktop. Stats show both devices.
-5. **Shared timer:** the timer stream, commands, the session notification.
+3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own.
+4. **Pairing and record sync** with the desktop: tasks, notes, sessions, usage. The Tasks, Calendar and Notes tabs.
+5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the linked service, the session notification.
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 
 ### Testing
@@ -227,9 +266,21 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 - Wi-Fi only, no server, for now.
 - Version 1 tracks and shares the timer; blocking comes in version 2.
 - Android only; Kotlin shell with the shared Go core.
+- A session started on one device starts on both, and the desktop blocks for it.
+- No blocking, desktop settings, music or backgrounds on the phone; the phone has its own settings.
+- Home: Today, then the timer, then tasks; tabs for Tasks, Calendar, Notes and Stats.
+- While a session runs, the phone shows only the timer; a tap shows more for a few seconds.
 
 ## 14. Open questions
 
-1. Should the phone show the desktop's apps by name in Today, or only the desktop's total?
-2. Should a session started on the phone also make the desktop block, while both are connected? (It would, if the desktop's blocking follows the shared timer. That's the natural behaviour, but it changes what a phone tap can do to the desktop.)
-3. Which phone (maker and Android version) is the first target, for battery-saver steps and testing?
+1. Should the phone show the desktop's apps by name in Stats, or only the desktop's total?
+2. Which phone (maker and Android version) is the first target, for battery-saver steps and testing?
+3. Stopping the desktop's session from the phone needs the desktop's unlock when protection is on. Until version 2 brings the unlock to the phone, should Stop on the phone be refused for such sessions (as section 6.4 says), or pause the session and ask on the desktop?
+
+## 15. Worth adding (suggestions)
+
+- **Pickups during focus:** count how often, and for how long, the phone was used during focus, and show it in Stats. It needs only the usage data version 1 already reads.
+- **Do Not Disturb during focus**, in Phone settings (needs notification policy access).
+- **A Quick Settings tile and a home-screen widget:** start or pause focus, and see the time left, without opening the app.
+- **App categories** (productive, distracting, neutral) on the phone, as the desktop has for sites, so Stats can say how much phone time was distracting.
+- **Lock-screen notification controls:** Pause and Stop on the session notification.
