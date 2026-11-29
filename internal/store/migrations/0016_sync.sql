@@ -21,6 +21,8 @@
 -- deleted as before.
 -- device_app_usage: other devices' app use (the phone's); this device's
 -- own stays in app_usage.
+-- app_labels: an app's name to show ("YouTube" for com.google.android.
+-- youtube): Android apps are known by package, not by a file name.
 --
 -- Triggers keep it all up to date, so the store's writes stay as they
 -- are. A write that sets changed_at or changed_by itself (sync applying a
@@ -52,6 +54,11 @@ CREATE TABLE sync_changes (
     op  TEXT NOT NULL CHECK (op IN ('upsert', 'delete')),
     at  INTEGER NOT NULL,
     UNIQUE (tbl, uid)
+);
+
+CREATE TABLE app_labels (
+    app   TEXT PRIMARY KEY,
+    label TEXT NOT NULL
 );
 
 CREATE TABLE device_app_usage (

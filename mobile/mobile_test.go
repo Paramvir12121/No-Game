@@ -64,7 +64,7 @@ func TestCore(t *testing.T) {
 		t.Fatalf("this device %+v", self)
 	}
 
-	if tm := timerOf(t, c); tm.Phase != "idle" || tm.Next != "focus" || tm.Running || tm.Mode != "pomodoro" {
+	if tm := timerOf(t, c); tm.Phase != "idle" || tm.Next != "focus" || tm.Running || tm.Mode != "pomodoro" || tm.NextMs != 25*60_000 {
 		t.Fatalf("idle: %+v", tm)
 	}
 	if err := c.Command(CmdStart, 0); err != nil {

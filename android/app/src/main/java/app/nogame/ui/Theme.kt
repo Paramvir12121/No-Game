@@ -1,0 +1,120 @@
+package app.nogame.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.nogame.R
+
+/**
+ * The desktop's design, made for a phone (docs/android/DESIGN.md, The
+ * look): dark frosted panels on a gradient, IBM Plex Sans for text and
+ * IBM Plex Mono for headings and numbers, teal for actions, and the
+ * session colours: amber focus, sage break, ember for late.
+ */
+object NG {
+    val ground = Color(0xFF0A1416)
+    val panel = Color(0xD10E1C1E) // the glass: 82 % over the gradient
+    val stroke = Color(0x1FFFFFFF)
+    val tile = Color(0x0EFFFFFF)
+    val ink = Color(0xFFF3F3F3)
+    val muted = Color(0xFFA5A29C) // 4.5:1 or more on the glass
+    val accent = Color(0xFF0E7C7B) // teal: actions and selection only
+    val focus = Color(0xFFBF881E) // amber: fills, bars
+    val focusInk = Color(0xFFE5B568) // amber text
+    val breakFill = Color(0xFF45A075)
+    val breakInk = Color(0xFF89D0AA) // sage text: a break is always named too
+    val emberInk = Color(0xFFF08A80) // late, distracting
+
+    val sans = FontFamily(
+        Font(R.font.plex_sans_regular, FontWeight.Normal),
+        Font(R.font.plex_sans_semibold, FontWeight.SemiBold),
+    )
+    val mono = FontFamily(
+        Font(R.font.plex_mono_semibold, FontWeight.SemiBold),
+        Font(R.font.plex_mono_bold, FontWeight.Bold),
+    )
+
+    val heading = TextStyle(fontFamily = mono, fontWeight = FontWeight.Bold, fontSize = 15.sp, letterSpacing = 0.6.sp, color = ink)
+    val body = TextStyle(fontFamily = sans, fontSize = 14.sp, color = ink)
+    val small = TextStyle(fontFamily = sans, fontSize = 12.sp, color = muted)
+    val caption = TextStyle(fontFamily = sans, fontSize = 11.sp, color = muted)
+}
+
+@Composable
+fun NoGameTheme(content: @Composable () -> Unit) {
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = NG.accent,
+            onPrimary = Color.White,
+            background = NG.ground,
+            surface = NG.panel,
+            onSurface = NG.ink,
+            onBackground = NG.ink,
+        ),
+        content = content,
+    )
+}
+
+/** The ground: a dark gradient with a little of the accent's hue. */
+@Composable
+fun Ground(content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(Color(0xFF0F3A3B), NG.ground, Color(0xFF0B2428)))),
+    ) { content() }
+}
+
+/** A frosted panel. */
+@Composable
+fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        modifier
+            .background(NG.panel, shape)
+            .border(1.dp, NG.stroke, shape)
+            .padding(12.dp),
+        content = content,
+    )
+}
+
+/** A lighter area inside a panel. */
+@Composable
+fun Tile(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+    Column(modifier.background(NG.tile, RoundedCornerShape(8.dp)).padding(8.dp), content = content)
+}
+
+@Composable
+fun Heading(text: String, modifier: Modifier = Modifier) {
+    Text(text.uppercase(), style = NG.heading, modifier = modifier)
+}
+
+/** "1h 24m", "12m", "0m". */
+fun hm(sec: Int): String {
+    val m = sec / 60
+    return if (m >= 60) "${m / 60}h ${"%02d".format(m % 60)}m" else "${m}m"
+}
+
+/** "25:00", "1:02:03". */
+fun clock(ms: Long): String {
+    val s = (ms.coerceAtLeast(0) + 999) / 1000
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%02d:%02d".format(s / 60, s % 60)
+}

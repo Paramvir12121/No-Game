@@ -141,6 +141,9 @@ type Timer struct {
 	ElapsedMs   int64  `json:"elapsed_ms"`   // of the phase so far, pauses left out (Flow counts up)
 	TaskID      int64  `json:"task_id"`
 	TaskTitle   string `json:"task_title"`
+	// NextMs is the next phase's length, while idle (Flow's focus counts
+	// up from 0: 0).
+	NextMs int64 `json:"next_ms"`
 }
 
 // TimerJSON is the timer's state now, as a Timer in JSON.
@@ -166,6 +169,18 @@ func (c *Core) timer(now time.Time) Timer {
 	}
 	if fs.TaskID != 0 {
 		t.TaskTitle = c.svc.TaskTitle(fs.TaskID)
+	}
+	if !fs.Active() {
+		mins := 0
+		switch {
+		case fs.Next == model.PhaseShortBreak:
+			mins = st.ShortBreakMin
+		case fs.Next == model.PhaseLongBreak:
+			mins = st.LongBreakMin
+		case mode == "pomodoro":
+			mins = st.FocusMin
+		}
+		t.NextMs = int64(mins) * 60_000
 	}
 	return t
 }
@@ -223,6 +238,10 @@ type Today struct {
 	Streak     int `json:"streak"`
 	TasksDone  int `json:"tasks_done"`
 	TasksTotal int `json:"tasks_total"`
+	// The phone's screen time today, and its most used app.
+	PhoneSec  int    `json:"phone_sec"`
+	TopApp    string `json:"top_app"` // its name ("" if none yet)
+	TopAppSec int    `json:"top_app_sec"`
 }
 
 // TodayJSON is today's numbers, as a Today in JSON.
@@ -235,8 +254,16 @@ func (c *Core) TodayJSON() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return mustJSON(Today{FocusSec: t.FocusSec, GoalSec: t.GoalSec, Pomodoros: t.Pomodoros, Streak: t.Streak,
-		TasksDone: done, TasksTotal: total}), nil
+	u, err := c.usage(time.Now(), 1)
+	if err != nil {
+		return "", err
+	}
+	out := Today{FocusSec: t.FocusSec, GoalSec: t.GoalSec, Pomodoros: t.Pomodoros, Streak: t.Streak,
+		TasksDone: done, TasksTotal: total, PhoneSec: u.TotalSec}
+	if len(u.Apps) > 0 {
+		out.TopApp, out.TopAppSec = u.Apps[0].Label, u.Apps[0].Sec
+	}
+	return mustJSON(out), nil
 }
 
 func ms(t time.Time) int64 {
