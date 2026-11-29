@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -137,7 +139,7 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("${v.streak}", style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 22.sp))
-                Text(if (v.streak == 1) "day streak" else "days streak", style = NG.caption)
+                Text("day streak", style = NG.caption)
             }
         }
         if (v.goalSec > 0) {
@@ -152,7 +154,8 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Labels may take two lines (a big font size, a narrow phone): tiles keep one height.
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Figure(Modifier.weight(1f), hm(v.weekFocusSec), "last 7 days")
             Figure(Modifier.weight(1f), hm(v.totalFocusSec), "all time")
             Figure(Modifier.weight(1f), "${v.totalPomodoros}", "pomodoros")
@@ -166,9 +169,9 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
 
 @Composable
 private fun Figure(modifier: Modifier, value: String, label: String, color: Color = NG.ink) {
-    Tile(modifier.semantics(mergeDescendants = true) {}) {
+    Tile(modifier.fillMaxHeight().semantics(mergeDescendants = true) {}) {
         Text(value, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 16.sp, color = color), maxLines = 1)
-        Text(label, style = NG.caption, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = NG.caption, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

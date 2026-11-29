@@ -50,7 +50,7 @@ func Inspect(path string) (int, error) {
 	if _, err := os.Stat(path); err != nil {
 		return 0, err
 	}
-	db, err := sql.Open("sqlite", "file:"+uriPath(path)+"?mode=ro")
+	db, err := sql.Open(driverName, "file:"+uriPath(path)+"?mode=ro")
 	if err != nil {
 		return 0, err
 	}

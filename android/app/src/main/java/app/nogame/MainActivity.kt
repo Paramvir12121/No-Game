@@ -189,7 +189,9 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
                     }
                 }
             }
-            Notices(app.repo, Modifier.align(Alignment.BottomCenter))
+            // Above the Tasks tab's Add task button, as Material puts them.
+            val overFab = setupDone && !settings && tab == Tab.Tasks
+            Notices(app.repo, Modifier.align(Alignment.BottomCenter).padding(bottom = if (overFab) 80.dp else 0.dp))
         }
         if (setupDone && !settings) {
             NavigationBar(containerColor = Color(0xEB0A1416)) {

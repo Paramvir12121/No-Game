@@ -8,6 +8,11 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -88,6 +93,7 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
         else -> NG.focusInk
     }
     var sheet by remember { mutableStateOf(false) }
+    var sheetHeight by remember { mutableIntStateOf(0) }
     BackHandler(sheet) { sheet = false }
 
     Box(
@@ -95,8 +101,10 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = !sheet }
             .safeDrawingPadding(),
     ) {
+        // With the sheet up, the timer and its buttons move up above it.
+        val lift by animateDpAsState(if (sheet) with(LocalDensity.current) { sheetHeight.toDp() } else 0.dp, label = "lift")
         Column(
-            Modifier.fillMaxSize().padding(horizontal = 24.dp),
+            Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, bottom = lift),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -120,7 +128,9 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
             enter = slideInVertically { it / 2 } + fadeIn(),
             exit = slideOutVertically { it / 2 } + fadeOut(),
         ) {
-            Sheet(repo, t, settings.returnAfter, { sheet = false }, onNotes, onHome)
+            Box(Modifier.onSizeChanged { sheetHeight = it.height }) {
+                Sheet(repo, t, settings.returnAfter, { sheet = false }, onNotes, onHome)
+            }
         }
     }
 }
@@ -225,7 +235,10 @@ private fun Sheet(repo: Repo, t: TimerState, returnAfter: Int, hide: () -> Unit,
         if (!focused && am?.isTouchExplorationEnabled != true) hide()
     }
     Panel(
+        // Solid under the glass, with a shadow: the timer's words don't show through.
         Modifier.fillMaxWidth().padding(12.dp)
+            .shadow(12.dp, RoundedCornerShape(12.dp))
+            .background(NG.ground, RoundedCornerShape(12.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {

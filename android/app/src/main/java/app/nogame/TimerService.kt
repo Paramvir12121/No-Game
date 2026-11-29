@@ -299,7 +299,15 @@ class TimerService : Service() {
                 return
             }
             try {
-                ContextCompat.startForegroundService(ctx, Intent(ctx, TimerService::class.java))
+                val intent = Intent(ctx, TimerService::class.java)
+                if (app.inFront) {
+                    // On screen, a plain start is allowed, and has no deadline
+                    // for the notification (a foreground start must show it
+                    // within seconds, which a slow phone starting up can miss).
+                    ctx.startService(intent)
+                } else {
+                    ContextCompat.startForegroundService(ctx, intent)
+                }
             } catch (e: Exception) {
                 // In the background, Android 12 and later refuse unless the
                 // app may ignore battery optimisation (Setup asks): the app
