@@ -83,11 +83,106 @@ func (s *Server) Serve(l net.Listener) error {
 	s.mu.Lock()
 	s.http = hs
 	s.mu.Unlock()
-	err := hs.Serve(tls.NewListener(l, s.TLSConfig()))
+	err := hs.Serve(tls.NewListener(guard(l, maxConns), s.TLSConfig()))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
 	return err
+}
+
+// maxConns is how many connections the server keeps open at once: a
+// phone needs two or three (a sync, the timer stream); more waits.
+const maxConns = 16
+
+// guard keeps the server to the local network: it drops, before TLS, a
+// connection from an address that isn't loopback, private or link-local
+// (the computer on a network with a public address, or a port opened in
+// the router), and it holds at most limit connections open at once, so
+// another device on the Wi-Fi can't tie the server up.
+func guard(l net.Listener, limit int) net.Listener {
+	return &guardedListener{Listener: l, slots: make(chan struct{}, limit)}
+}
+
+type guardedListener struct {
+	net.Listener
+	slots chan struct{}
+}
+
+func (g *guardedListener) Accept() (net.Conn, error) {
+	for {
+		g.slots <- struct{}{}
+		c, err := g.Listener.Accept()
+		if err != nil {
+			<-g.slots
+			return nil, err
+		}
+		if !localPeer(c.RemoteAddr()) {
+			c.Close()
+			<-g.slots
+			continue
+		}
+		return &slotConn{Conn: c, free: func() { <-g.slots }}, nil
+	}
+}
+
+// slotConn gives its slot back when closed (once).
+type slotConn struct {
+	net.Conn
+	once sync.Once
+	free func()
+}
+
+func (c *slotConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.free)
+	return err
+}
+
+// localPeer: the address is on this computer or its local network: a
+// loopback, private or link-local address, or one on a subnet of this
+// computer's own (a phone with a global IPv6 address on the same Wi-Fi).
+func localPeer(a net.Addr) bool {
+	ta, ok := a.(*net.TCPAddr)
+	if !ok {
+		return false
+	}
+	return localIP(ta.IP, onLinkNets())
+}
+
+func localIP(ip net.IP, nets []*net.IPNet) bool {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
+	}
+	if ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() {
+		return true
+	}
+	for _, n := range nets {
+		if n.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// onLinkNets are the subnets of this computer's interfaces that are up.
+func onLinkNets() []*net.IPNet {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return nil
+	}
+	var out []*net.IPNet
+	for _, i := range ifs {
+		if i.Flags&net.FlagUp == 0 {
+			continue
+		}
+		as, _ := i.Addrs()
+		for _, a := range as {
+			if n, ok := a.(*net.IPNet); ok {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // Close stops serving.

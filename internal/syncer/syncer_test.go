@@ -597,3 +597,66 @@ func mustTable(t *testing.T, name string) table {
 	}
 	return tb
 }
+
+func TestLocalPeersOnly(t *testing.T) {
+	_, lan6, _ := net.ParseCIDR("2a01:e0a:1:2::/64")
+	nets := []*net.IPNet{lan6}
+	for ip, want := range map[string]bool{
+		"127.0.0.1":          true,
+		"192.168.1.20":       true,
+		"10.0.0.5":           true,
+		"172.20.1.1":         true,
+		"169.254.10.1":       true,
+		"::1":                true,
+		"fe80::1":            true,
+		"fd12::5":            true,
+		"::ffff:192.168.1.9": true,
+		"2a01:e0a:1:2::99":   true,  // global, but on this computer's subnet
+		"8.8.8.8":            false, // the internet
+		"100.64.1.1":         false,
+		"2001:db8::1":        false,
+	} {
+		if got := localIP(net.ParseIP(ip), nets); got != want {
+			t.Errorf("localIP(%s) = %v, want %v", ip, got, want)
+		}
+	}
+}
+
+func TestGuardLimitsConnections(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := guard(l, 1)
+	defer g.Close()
+	accepted := make(chan net.Conn, 2)
+	go func() {
+		for {
+			c, err := g.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	for range 2 {
+		c, err := net.Dial("tcp", l.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+	}
+	first := <-accepted
+	select {
+	case <-accepted:
+		t.Fatal("a second connection was taken while the only slot was held")
+	case <-time.After(200 * time.Millisecond):
+	}
+	first.Close()
+	select {
+	case c := <-accepted:
+		c.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("the slot wasn't given back")
+	}
+}

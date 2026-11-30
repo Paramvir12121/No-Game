@@ -52,6 +52,7 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck ./...
+          GOOS=windows govulncheck ./...
 
   android:
     name: Android app
