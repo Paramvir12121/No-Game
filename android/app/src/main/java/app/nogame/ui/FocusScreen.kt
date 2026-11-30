@@ -18,6 +18,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -195,10 +196,11 @@ private fun Controls(t: TimerState, repo: Repo) {
             modifier = Modifier.weight(1f).heightIn(min = 52.dp),
             shape = RoundedCornerShape(NG.rControl),
             colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
+            contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
             Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (t.paused) "Resume" else "Pause", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+            Text(if (t.paused) "Resume" else "Pause", style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
         Outlined("Stop", R.drawable.ic_stop) { repo.command("stop") }
         when {
@@ -211,10 +213,15 @@ private fun Controls(t: TimerState, repo: Repo) {
 
 @Composable
 private fun RowScope.Outlined(label: String, icon: Int, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(NG.rControl)) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+        shape = RoundedCornerShape(NG.rControl),
+        contentPadding = PaddingValues(horizontal = 8.dp),
+    ) {
         Icon(painterResource(icon), null, tint = NG.ink, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+        Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
     }
 }
 

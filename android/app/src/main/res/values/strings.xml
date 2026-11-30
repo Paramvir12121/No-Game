@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">No-Game</string>
+    <string name="widget_description">The timer: time left, and start or pause</string>
+    <string name="tile_label">Focus</string>
 </resources>
