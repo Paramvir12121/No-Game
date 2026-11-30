@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"nogame/internal/model"
 	"nogame/internal/stats"
 )
 
@@ -123,7 +124,7 @@ type CalSession struct {
 	End    int64  `json:"end"`   // unix ms (now, if it runs)
 	Kind   string `json:"kind"`  // "focus", "short_break", "long_break"
 	Task   string `json:"task"`
-	Device string `json:"device"` // "This phone", or the desktop's name
+	Device string `json:"device"` // the desktop's name; "" for this phone
 }
 
 // CalBlock is one of the desktop's blocking schedules on that day.
@@ -133,11 +134,19 @@ type CalBlock struct {
 	EndMin   int    `json:"end_min"`   // past 1440: it ends the next day
 }
 
+// CalDue is a to-do due that day.
+type CalDue struct {
+	ID    int64  `json:"id"`
+	Title string `json:"title"`
+	At    int64  `json:"at"` // unix ms
+}
+
 // CalDay is one day on the Calendar tab, as CalendarJSON gives it.
 type CalDay struct {
 	Day      string       `json:"day"`
 	Sessions []CalSession `json:"sessions"`
 	Blocks   []CalBlock   `json:"blocks"`
+	Due      []CalDue     `json:"due"`
 }
 
 // CalendarJSON is one day (YYYY-MM-DD) as a CalDay in JSON: the sessions
@@ -157,7 +166,7 @@ func (c *Core) CalendarJSON(day string) (string, error) {
 func (c *Core) calendar(day, now time.Time) (CalDay, error) {
 	from := stats.StartOfDay(day)
 	to := stats.AddDays(from, 1)
-	out := CalDay{Day: from.Format(stats.DayLayout), Sessions: []CalSession{}, Blocks: []CalBlock{}}
+	out := CalDay{Day: from.Format(stats.DayLayout), Sessions: []CalSession{}, Blocks: []CalBlock{}, Due: []CalDue{}}
 	self, err := c.st.Self()
 	if err != nil {
 		return out, err
@@ -181,7 +190,7 @@ func (c *Core) calendar(day, now time.Time) (CalDay, error) {
 		}
 		who := devName
 		if dev == "" || dev == self.ID {
-			who = "This phone"
+			who = "" // this phone (named in the phone's language)
 		}
 		out.Sessions = append(out.Sessions, CalSession{Start: start * 1000, End: end * 1000, Kind: kind, Task: task, Device: who})
 	}
@@ -204,5 +213,15 @@ func (c *Core) calendar(day, now time.Time) (CalDay, error) {
 		out.Blocks = append(out.Blocks, CalBlock{Title: s.Title, StartMin: s.StartMin, EndMin: end})
 	}
 	slices.SortFunc(out.Blocks, func(a, b CalBlock) int { return a.StartMin - b.StartMin })
+	all, err := c.svc.Tasks()
+	if err != nil {
+		return out, err
+	}
+	for _, t := range all {
+		if t.Status != model.TaskDone && !t.DueAt.IsZero() && !t.DueAt.Before(from) && t.DueAt.Before(to) {
+			out.Due = append(out.Due, CalDue{ID: t.ID, Title: t.Title, At: t.DueAt.UnixMilli()})
+		}
+	}
+	slices.SortFunc(out.Due, func(a, b CalDue) int { return int(a.At - b.At) })
 	return out, nil
 }

@@ -107,7 +107,7 @@ func TestPhoneWithDesktop(t *testing.T) {
 	for _, s := range day.Sessions {
 		devices[s.Device] = true
 	}
-	if !devices["Home PC"] || !devices["This phone"] || len(day.Blocks) != 1 || day.Blocks[0].Title != "Evening" {
+	if !devices["Home PC"] || !devices[""] || len(day.Blocks) != 1 || day.Blocks[0].Title != "Evening" {
 		t.Fatalf("the day: %s", js)
 	}
 

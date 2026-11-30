@@ -95,7 +95,8 @@ data class NoteItem(val id: Long, val title: String, val preview: String, val pi
 data class Note(val id: Long, val title: String, val body: String, val updated: Long)
 data class CalSession(val start: Long, val end: Long, val kind: String, val task: String, val device: String)
 data class CalBlock(val title: String, val startMin: Int, val endMin: Int)
-data class CalDay(val day: String, val sessions: List<CalSession>, val blocks: List<CalBlock>)
+data class CalDue(val id: Long, val title: String, val at: Long)
+data class CalDay(val day: String, val sessions: List<CalSession>, val blocks: List<CalBlock>, val due: List<CalDue> = emptyList())
 
 /** One day on the Stats grids. */
 data class StatsDay(val day: String, val focusSec: Int, val pomodoros: Int, val tasksDone: Int, val phoneSec: Int, val pickups: Int)
@@ -288,6 +289,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         val o = JSONObject(core.calendarJSON(day))
         val ss = o.getJSONArray("sessions")
         val bs = o.getJSONArray("blocks")
+        val ds = o.optJSONArray("due") ?: JSONArray()
         return CalDay(
             day,
             (0 until ss.length()).map {
@@ -297,6 +299,10 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
             (0 until bs.length()).map {
                 val b = bs.getJSONObject(it)
                 CalBlock(b.getString("title"), b.getInt("start_min"), b.getInt("end_min"))
+            },
+            (0 until ds.length()).map {
+                val d = ds.getJSONObject(it)
+                CalDue(d.getLong("id"), d.optString("title"), d.getLong("at"))
             },
         )
     }

@@ -368,3 +368,31 @@ func TestEditTask(t *testing.T) {
 		t.Fatalf("put back: %+v", all)
 	}
 }
+
+// The calendar lists the to-dos due that day, in time order, and not the
+// ones done.
+func TestCalendarDue(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.AddTask("Late one 23:00 2027-03-05")
+	c.AddTask("Early one 9am 2027-03-05")
+	c.AddTask("Done one 2027-03-05")
+	c.AddTask("Another day 2027-03-06")
+	var items []TaskItem
+	js, _ := c.TasksJSON()
+	json.Unmarshal([]byte(js), &items)
+	for _, it := range items {
+		if it.Title == "Done one" {
+			c.SetTaskDone(it.ID, true)
+		}
+	}
+	var day CalDay
+	js, _ = c.CalendarJSON("2027-03-05")
+	json.Unmarshal([]byte(js), &day)
+	if len(day.Due) != 2 || day.Due[0].Title != "Early one" || day.Due[1].Title != "Late one" {
+		t.Fatalf("due: %s", js)
+	}
+}
