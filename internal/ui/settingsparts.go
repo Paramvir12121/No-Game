@@ -29,6 +29,7 @@ const (
 	tabTimers
 	tabBlocking
 	tabTracking
+	tabDevices
 	tabInstructions
 	tabAttributions
 )
@@ -37,7 +38,7 @@ const (
 // a tab added later doesn't move it). The preference used to be the tab's
 // place, before Timers and Blocking were apart: oldTabs reads it.
 var (
-	tabNames = []string{"appearance", "timers", "blocking", "tracking", "instructions", "attributions"}
+	tabNames = []string{"appearance", "timers", "blocking", "tracking", "devices", "instructions", "attributions"}
 	oldTabs  = []int{tabAppearance, tabTimers, tabTracking, tabAttributions}
 )
 

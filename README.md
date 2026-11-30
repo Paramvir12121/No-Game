@@ -81,7 +81,7 @@ internal/sound/      ambient sound mixer (looping Ogg Vorbis, per-sound volume),
 internal/music/      the music player's queue: the order of the list it plays from (All songs, Favourites or a playlist), shuffle, repeat
 internal/system/     start at login, single instance, watchdog
 internal/importer/   No-Game-Python config import, preset lists
-assets/             app and tray icons, fonts (Inter, JetBrains Mono, Atkinson Hyperlegible and PT Serif, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)
+assets/             app and tray icons, fonts (IBM Plex Sans, IBM Plex Mono, Atkinson Hyperlegible and PT Serif, SIL Open Font License) and ambient sounds (sounds/, with the script that makes them)
 build/icon/          the script that draws the icons (Pillow; run `make resources` after it to update the .exe)
 build/windows/       NSIS installer
 build/make_notices.sh writes THIRD_PARTY_NOTICES.txt (the licences of the libraries compiled in; shipped with the installer)

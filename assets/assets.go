@@ -19,33 +19,35 @@ var trayPNG []byte
 // TrayIcon is a simpler drawing of the icon that still reads at tray size.
 var TrayIcon = fyne.NewStaticResource("icon-tray.png", trayPNG)
 
-// Fonts (SIL Open Font License; see fonts/*-OFL.txt): Inter for body text,
-// JetBrains Mono for headings and large numbers.
+// Fonts (SIL Open Font License; see fonts/IBMPlex-OFL.txt): IBM Plex Sans
+// for body text, IBM Plex Mono for headings and large numbers. They are
+// IBM's own static files, unchanged: "Plex" is a Reserved Font Name, so a
+// changed copy (a cut of the variable font, say) couldn't keep it.
 var (
-	//go:embed fonts/Inter-Regular.ttf
-	interRegular []byte
-	//go:embed fonts/Inter-SemiBold.ttf
-	interSemiBold []byte
-	//go:embed fonts/Inter-Italic.ttf
-	interItalic []byte
-	//go:embed fonts/Inter-SemiBoldItalic.ttf
-	interSemiBoldItalic []byte
-	//go:embed fonts/JetBrainsMono-Bold.ttf
+	//go:embed fonts/IBMPlexSans-Regular.ttf
+	sansRegular []byte
+	//go:embed fonts/IBMPlexSans-SemiBold.ttf
+	sansSemiBold []byte
+	//go:embed fonts/IBMPlexSans-Italic.ttf
+	sansItalic []byte
+	//go:embed fonts/IBMPlexSans-SemiBoldItalic.ttf
+	sansSemiBoldItalic []byte
+	//go:embed fonts/IBMPlexMono-Bold.ttf
 	monoBold []byte
-	//go:embed fonts/JetBrainsMono-SemiBold.ttf
+	//go:embed fonts/IBMPlexMono-SemiBold.ttf
 	monoSemiBold []byte
 
-	InterRegular        = fyne.NewStaticResource("Inter-Regular.ttf", interRegular)
-	InterSemiBold       = fyne.NewStaticResource("Inter-SemiBold.ttf", interSemiBold)
-	InterItalic         = fyne.NewStaticResource("Inter-Italic.ttf", interItalic)
-	InterSemiBoldItalic = fyne.NewStaticResource("Inter-SemiBoldItalic.ttf", interSemiBoldItalic)
-	MonoBold            = fyne.NewStaticResource("JetBrainsMono-Bold.ttf", monoBold)
-	MonoSemiBold        = fyne.NewStaticResource("JetBrainsMono-SemiBold.ttf", monoSemiBold)
+	SansRegular        = fyne.NewStaticResource("IBMPlexSans-Regular.ttf", sansRegular)
+	SansSemiBold       = fyne.NewStaticResource("IBMPlexSans-SemiBold.ttf", sansSemiBold)
+	SansItalic         = fyne.NewStaticResource("IBMPlexSans-Italic.ttf", sansItalic)
+	SansSemiBoldItalic = fyne.NewStaticResource("IBMPlexSans-SemiBoldItalic.ttf", sansSemiBoldItalic)
+	MonoBold           = fyne.NewStaticResource("IBMPlexMono-Bold.ttf", monoBold)
+	MonoSemiBold       = fyne.NewStaticResource("IBMPlexMono-SemiBold.ttf", monoSemiBold)
 )
 
 // Fonts to choose (SIL Open Font License; see fonts/*-OFL.txt): Atkinson
 // Hyperlegible for the app or Notes, PT Serif for Notes. The Atkinson
-// files have Inter's arrows added (build/fonts/add_arrows.py): Atkinson
+// files have arrows added (build/fonts/add_arrows.py): Atkinson
 // has none, and Fyne's fallback for them broke the text after them.
 var (
 	//go:embed fonts/AtkinsonHyperlegible-Regular.ttf
@@ -74,11 +76,3 @@ var (
 //
 //go:embed sounds/*.ogg
 var Sounds embed.FS
-
-// Backgrounds holds the photos No-Game comes with (backgrounds/NAME.jpg),
-// credited in Settings > Attributions; see backgrounds/CREDITS.md. Each
-// has a small copy (backgrounds/thumbs/NAME.jpg, 192 px wide) for Settings'
-// recent images, so the photo itself needn't be read to show it there.
-//
-//go:embed backgrounds/*.jpg backgrounds/thumbs/*.jpg
-var Backgrounds embed.FS

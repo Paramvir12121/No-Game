@@ -59,10 +59,12 @@ func (s *Store) FocusSessionsBetween(from, to time.Time) ([]model.FocusSession, 
 	return out, rows.Err()
 }
 
-// OpenFocusSessions returns phases that were never finished (crash, power loss).
+// OpenFocusSessions returns this device's phases that were never finished
+// (crash, power loss). The other device's, synced while they run, are
+// that device's to finish.
 func (s *Store) OpenFocusSessions() ([]model.FocusSession, error) {
 	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), kind, mode, planned_sec, started_at, heartbeat_at
-		FROM focus_sessions WHERE ended_at IS NULL`)
+		FROM focus_sessions WHERE ended_at IS NULL AND ` + ownRow)
 	if err != nil {
 		return nil, err
 	}
@@ -153,11 +155,12 @@ func (s *Store) StopTimeEntry(id int64, end time.Time) error {
 	return err
 }
 
-// CloseDanglingTimeEntries ends every running entry at its last heartbeat.
-// It runs at startup so a crash never leaves an entry open forever.
+// CloseDanglingTimeEntries ends every running entry of this device's at
+// its last heartbeat. It runs at startup so a crash never leaves an entry
+// open forever. The other device's, synced while they run, are left to it.
 func (s *Store) CloseDanglingTimeEntries() (int64, error) {
 	res, err := s.db.Exec(`UPDATE time_entries SET end_at = COALESCE(heartbeat_at, start_at),
-		seconds = MAX(0, COALESCE(heartbeat_at, start_at) - start_at) WHERE end_at IS NULL`)
+		seconds = MAX(0, COALESCE(heartbeat_at, start_at) - start_at) WHERE end_at IS NULL AND ` + ownRow)
 	if err != nil {
 		return 0, err
 	}
@@ -219,3 +222,7 @@ func (s *Store) FocusTimeOverlapping(from, to time.Time) ([]model.TimeEntry, err
 	}
 	return out, rows.Err()
 }
+
+// ownRow limits a query on a table with an origin to this device's rows
+// (or ones from before sync, which have none).
+const ownRow = `(device_id IS NULL OR device_id = (SELECT id FROM devices WHERE self = 1))`

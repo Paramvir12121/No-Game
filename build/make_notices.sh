@@ -14,8 +14,8 @@ licence() { # the licence file in a module's folder
 	echo
 	echo "- The Go standard library (BSD-3-Clause, the Go Authors)"
 	echo "- Material Design icons, as drawn by Fyne and for the music player (Apache-2.0, Google)"
-	echo "- The Inter, JetBrains Mono, Atkinson Hyperlegible and PT Serif fonts (SIL Open Font License 1.1);"
-	echo "  Atkinson Hyperlegible with arrows (← ↑ → ↓) added from Inter (build/fonts/add_arrows.py)"
+	echo "- The IBM Plex Sans, IBM Plex Mono, Atkinson Hyperlegible and PT Serif fonts (SIL Open Font License 1.1);"
+	echo "  Atkinson Hyperlegible with arrows (← ↑ → ↓) added (build/fonts/add_arrows.py)"
 	while IFS=$'\t' read -r mod dir; do echo "- $mod"; done <<<"$mods"
 	echo
 	sep() { printf '\n%s\n%s\n\n' "================================================================================" "$1"; }

@@ -53,6 +53,84 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck ./...
 
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    # To publish the test APK as a pre-release (below).
+    permissions:
+      contents: write
+    env:
+      GOMOBILE: v0.0.0-20261117202452-47699113848a
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # gomobile compiles the generated Java with javac.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      # The phone's core (package mobile) as the Android app will use it:
+      # an .aar for Kotlin, built with the runner's Android SDK and NDK.
+      - name: Bind the core
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          go install golang.org/x/mobile/cmd/gomobile@$GOMOBILE golang.org/x/mobile/cmd/gobind@$GOMOBILE
+          go get golang.org/x/mobile/bind@$GOMOBILE
+          gomobile init
+          mkdir -p android/app/libs
+          gomobile bind -ldflags="-s -w" -target=android/arm64,android/amd64 -androidapi 29 -javapkg app.nogame -o android/app/libs/nogame-core.aar ./mobile
+          ls -l android/app/libs/nogame-core.aar
+      # The app (android/): Kotlin and Compose over the core, built with
+      # the runner's Android SDK. Test builds are signed with the
+      # committed test key (android/app/debug.keystore), so each one
+      # installs over the last.
+      # The project's Gradle wrapper (android/gradlew) brings Gradle itself.
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the app
+        env:
+          NOGAME_BUILD: ${{ github.run_number }} # the test build's number (versionCode)
+        # The release build: shrunk by R8, one APK per processor (arm64 for
+        # phones, x86_64 for the emulator), signed with the same test key.
+        run: ./android/gradlew -p android --no-daemon assembleRelease
+      # The APK, to install. Storage running out (the account's artifact
+      # quota) doesn't fail the build: the app built.
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: NoGame-android
+          path: android/app/build/outputs/apk/release/*.apk
+          retention-days: 7
+      # The test APK as a pre-release too ("android-test"): release
+      # files don't count against the artifact quota, and the link stays
+      # the same. Each build replaces the last. Only for pull requests
+      # from this repository (a fork's has no right to publish).
+      # Each build its own pre-release, android-test-<run>, so an updater
+      # (Obtainium, following this repository's pre-releases) sees a new
+      # one; the older test builds are then deleted, the newest kept.
+      - name: Publish the test APK
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          BUILD: ${{ github.run_number }}
+        run: |
+          # The phone's (arm64) APK, under the name it has always had, so
+          # an updater following it needs no change. The emulator's is in
+          # the workflow's artifact.
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk NoGame-android-test.apk
+          cp android/app/libs/nogame-core.aar nogame-core.aar
+          TAG="android-test-$BUILD"
+          gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true # a re-run of this build
+          gh release create "$TAG" NoGame-android-test.apk nogame-core.aar --prerelease --target "$SHA" \
+            --title "Android test build $BUILD" \
+            --notes "Test build $BUILD of the Android app (version 0.1.0-test.$BUILD), from commit ${SHA:0:7}. Not a release: each new build replaces it. Signed with the test key, so each installs over the last. Download NoGame-android-test.apk on the phone and open it (allow installing unknown apps when asked), or follow this repository's pre-releases with Obtainium (android/README.md). nogame-core.aar is the app's Go core from the same commit: to build the app in Android Studio, put it in android/app/libs."
+          # The older test builds go (the first, unnumbered one too).
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.prerelease) | .tag_name' |
+            { grep -E '^android-test(-[0-9]+)?$' || true; } | { grep -vx "$TAG" || true; } |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes || true; done
+
   windows:
     name: Test and build (Windows)
     runs-on: windows-latest
@@ -71,6 +149,15 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go test ./...
+      # Known vulnerabilities in the Windows build's code (its platform
+      # code, which the Linux check never compiles). Here, where cgo
+      # builds Fyne.
+      - name: govulncheck
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          govulncheck ./...
       - name: Install NSIS
         run: choco install nsis -y --no-progress
       - name: Build app and installer

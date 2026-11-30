@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -229,5 +230,74 @@ func TestMiniPlaysMusic(t *testing.T) {
 	test.Tap(m.music)
 	if u.music.playing || m.music.name != "Play music (rain)" {
 		t.Fatalf("paused: playing %v, %q", u.music.playing, m.music.name)
+	}
+}
+
+// During Flow's focus the mini timer offers a break: off, saying how much
+// more focus it needs, until one is earned; then it takes it. Pomodoro
+// and Flow's break show no such button.
+func TestMiniTakesFlowBreak(t *testing.T) {
+	u, c := newFlowUI(t)
+	u.openMini()
+	m := u.mini
+	if m.brk.Visible() {
+		t.Fatal("a break button with no timer running")
+	}
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(0)
+	c.run(u, 4*time.Minute)
+	m.update()
+	if !m.brk.Visible() || !m.brk.Disabled() || !strings.Contains(m.brk.name, "more focus") {
+		t.Fatalf("too soon: shown %v, off %v, %q", m.brk.Visible(), m.brk.Disabled(), m.brk.name)
+	}
+	test.Tap(m.brk)
+	if u.svc.Focus().Phase != model.PhaseFocus {
+		t.Fatal("an unearned break was taken")
+	}
+	c.run(u, 6*time.Minute) // 10 minutes: 2 of break
+	m.update()
+	if m.brk.Disabled() || m.brk.name != "Take a break (2 min)" {
+		t.Fatalf("earned: off %v, %q", m.brk.Disabled(), m.brk.name)
+	}
+	// Past an hour the time shrinks to fit beside the four buttons (with
+	// the music's).
+	addSongs(t, u)
+	c.run(u, 62*time.Minute)
+	m.update()
+	if room := float32(miniW - 16 - 8); m.time.MinSize().Width+m.buttons.MinSize().Width > room || m.time.TextSize >= miniTimeSize {
+		t.Fatalf("%q at %v: %v + %v wider than %v", m.time.Text, m.time.TextSize, m.time.MinSize().Width, m.buttons.MinSize().Width, room)
+	}
+	test.Tap(m.brk)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseShortBreak {
+		t.Fatalf("break %+v", fs)
+	}
+	if m.brk.Visible() {
+		t.Fatal("the break button stays during the break")
+	}
+}
+
+// Its Minimize puts the mini timer away (hidden here; on Windows, to the
+// taskbar) without going back to the full window; the tray's Mini timer
+// brings it back.
+func TestMiniMinimize(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.openMini()
+	m := u.mini
+	m.minimize()
+	if !m.minimized {
+		t.Fatal("not minimized")
+	}
+	if u.visible || !m.shown {
+		t.Fatal("minimizing went back to the full window")
+	}
+	u.openMini() // the tray's Mini timer
+	if m.minimized || !m.shown || u.visible {
+		t.Fatalf("brought back: minimized %v, shown %v, full window %v", m.minimized, m.shown, u.visible)
+	}
+	m.minimize()
+	u.fromMini()
+	if m.minimized {
+		t.Fatal("still minimized after closing")
 	}
 }

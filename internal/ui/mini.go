@@ -47,20 +47,25 @@ const (
 // pointer comes and goes, so it asks where the pointer is).
 const miniHoverEvery = 100 * time.Millisecond
 
+// miniCornerD is the size of the buttons at its top right.
+const miniCornerD = 22
+
 // miniW, miniH are the mini timer's size.
 const miniW, miniH = 310, 96
 
 type miniTimer struct {
-	u      *UI
-	w      fyne.Window
-	shown  bool
-	frame  *canvas.Rectangle // its edge, in the session's colour
-	phase  *canvas.Text
-	time   *canvas.Text
-	toggle *miniButton // Start, Pause or Resume
-	music  *miniButton // plays and pauses the music; hidden with none
-	stop   *miniButton
-	row    *fyne.Container // the body; laid out again as a button shows or hides
+	u       *UI
+	w       fyne.Window
+	shown   bool
+	frame   *canvas.Rectangle // its edge, in the session's colour
+	phase   *canvas.Text
+	time    *canvas.Text
+	toggle  *miniButton // Start, Pause or Resume
+	music   *miniButton // plays and pauses the music; hidden with none
+	stop    *miniButton
+	brk     *miniButton     // Flow: take a break; shown during Flow's focus
+	row     *fyne.Container // the body; laid out again as a button shows or hides
+	buttons *fyne.Container // the button row
 
 	// Solid while the mouse is over it. Fyne says when the pointer comes
 	// and goes, over the body (miniDrag) and over each button, which count
@@ -74,18 +79,24 @@ type miniTimer struct {
 	inside    int                         // the parts the pointer is over (0 or 1, but counted)
 	after     func(time.Duration, func()) // runs f on the UI thread after d; tests replace it
 	stopHover chan struct{}
+	minimized bool                                  // put away with its Minimize (until brought back or closed)
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	warned    bool                                  // a failed opacity change is logged once
 	logged    int                                   // opacity changes logged since it opened (the first few)
 }
 
-// openMini shows the mini timer in place of the main window.
+// openMini shows the mini timer in place of the main window, or brings
+// it back if it was minimized.
 func (u *UI) openMini() {
 	if u.mini == nil {
 		u.mini = newMiniTimer(u)
 	}
 	m := u.mini
+	if m.shown {
+		m.restore()
+		return
+	}
 	if u.visible {
 		u.hide()
 	}
@@ -101,6 +112,38 @@ func (u *UI) openMini() {
 	})
 }
 
+// minimize puts the mini timer away: on Windows to the taskbar, elsewhere
+// (no minimize there) hidden. The tray's Mini timer brings it back.
+func (m *miniTimer) minimize() {
+	done := false
+	m.native(func(hwnd uintptr) {
+		done = true
+		platform.MinimizeWindow(hwnd)
+	})
+	if !done {
+		m.w.Hide()
+	}
+	m.minimized = true
+}
+
+// restore brings the mini timer back from minimized.
+func (m *miniTimer) restore() {
+	if !m.minimized {
+		m.w.RequestFocus()
+		return
+	}
+	m.minimized = false
+	done := false
+	m.native(func(hwnd uintptr) {
+		done = true
+		platform.RestoreWindow(hwnd)
+	})
+	if !done {
+		m.w.Show()
+	}
+	m.update()
+}
+
 // closeMini hides the mini timer, remembering where it was.
 func (u *UI) closeMini() {
 	m := u.mini
@@ -112,7 +155,7 @@ func (u *UI) closeMini() {
 			u.svc.SavePref(miniPosPref, [2]int{x, y})
 		}
 	})
-	m.shown = false
+	m.shown, m.minimized = false, false
 	if m.stopHover != nil {
 		close(m.stopHover)
 		m.stopHover = nil
@@ -277,7 +320,9 @@ func (b *miniButton) setGlow(alpha uint8) {
 
 func (b *miniButton) MouseIn(e *desktop.MouseEvent) {
 	b.namedButton.MouseIn(e)
-	b.setGlow(miniGlowOver)
+	if !b.Disabled() {
+		b.setGlow(miniGlowOver)
+	}
 	b.m.pointerIn("the pointer over a button")
 }
 
@@ -287,7 +332,11 @@ func (b *miniButton) MouseOut() {
 	b.m.pointerOut()
 }
 
-func (b *miniButton) MouseDown(*desktop.MouseEvent) { b.setGlow(miniGlowPressed) }
+func (b *miniButton) MouseDown(*desktop.MouseEvent) {
+	if !b.Disabled() {
+		b.setGlow(miniGlowPressed)
+	}
+}
 func (b *miniButton) MouseUp(*desktop.MouseEvent) {
 	if b.hovered() {
 		b.setGlow(miniGlowOver)
@@ -332,7 +381,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.phase = canvas.NewText("", cMuted())
 	m.phase.TextSize, m.phase.TextStyle = theme.CaptionTextSize()+1, headingStyle
 	m.time = canvas.NewText("25:00", theme.Color(theme.ColorNameForeground))
-	m.time.TextSize, m.time.TextStyle = 38, headingStyle
+	m.time.TextSize, m.time.TextStyle = miniTimeSize, headingStyle
 
 	btn := func(name string, icon fyne.Resource, tap func()) *miniButton {
 		return newMiniButton(m, name, icon, tap)
@@ -349,12 +398,25 @@ func newMiniTimer(u *UI) *miniTimer {
 	// The music's own button, apart from the timer's play and pause: a note
 	// while it plays, a crossed-out note while it doesn't, as the speaker
 	// shows the sound.
+	m.brk = btn("Take a break", iconBreak, func() {
+		u.svc.FocusTakeBreak(false)
+		m.update()
+	})
 	m.music = btn("Play music", iconMusicOff, func() {
 		u.music.toggle()
 		m.update()
 	})
 	u.music.onChange(m.update)
+	// Top right, small, as a window's own buttons: minimize, and back to
+	// the full No-Game window.
+	minimize := btn("Minimize", theme.WindowMinimizeIcon(), m.minimize)
 	back := btn("Open No-Game", theme.ViewFullScreenIcon(), u.fromMini)
+	small := func(b *miniButton) fyne.CanvasObject {
+		rounded(b.glow, miniCornerD/2)
+		return container.NewGridWrap(fyne.NewSize(miniCornerD, miniCornerD), b.box)
+	}
+	corner := container.New(layout.NewCustomPaddedLayout(4, 0, 0, 4),
+		container.NewBorder(container.NewHBox(layout.NewSpacer(), small(minimize), small(back)), nil, nil, nil))
 	// Keys, for when the mini timer has the keyboard: Space starts or
 	// pauses, M plays or pauses the music, Esc brings No-Game back.
 	m.w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
@@ -369,16 +431,16 @@ func newMiniTimer(u *UI) *miniTimer {
 			u.fromMini()
 		}
 	})
-	buttons := container.NewHBox(m.toggle.box, m.stop.box, m.music.box, back.box)
+	m.buttons = container.NewHBox(m.toggle.box, m.brk.box, m.stop.box, m.music.box)
 
 	// The step and time on the left, the buttons on the right, both
 	// halfway down.
 	text := container.NewVBox(layout.NewSpacer(), m.phase, m.time, layout.NewSpacer())
 	body := container.New(layout.NewCustomPaddedLayout(6, 6, 16, 8),
-		container.NewBorder(nil, nil, nil, container.NewCenter(buttons), text))
+		container.NewBorder(nil, nil, nil, container.NewCenter(m.buttons), text))
 	m.row = body
 	drag := newMiniDrag(m)
-	m.w.SetContent(container.NewStack(bg, drag, body, m.frame))
+	m.w.SetContent(container.NewStack(bg, drag, body, corner, m.frame))
 	m.w.SetFixedSize(true)
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m
@@ -449,7 +511,53 @@ func (m *miniTimer) update() {
 	} else {
 		m.stop.Hide()
 	}
+	m.updateBreak(fs)
 	m.updateMusic()
+	m.fitTime()
+}
+
+// miniTimeSize is the time's size, as long as it fits beside the buttons.
+const miniTimeSize = 38
+
+// fitTime makes the time smaller when it wouldn't fit beside the buttons
+// shown: past an hour ("1:12:00") with Flow's five buttons, say.
+func (m *miniTimer) fitTime() {
+	room := miniW - 16 - 8 - theme.Padding() - m.buttons.MinSize().Width - 4
+	size := float32(miniTimeSize)
+	if w := fyne.MeasureText(m.time.Text, size, m.time.TextStyle).Width; w > room {
+		size = max(float32(int(size*room/w)), 18)
+	}
+	if m.time.TextSize != size {
+		m.time.TextSize = size
+		m.time.Refresh()
+		m.relayout()
+	}
+}
+
+// updateBreak shows Flow's break button during its focus: on once a
+// break can be taken, and named with its length or the focus still
+// needed, as the tray says it.
+func (m *miniTimer) updateBreak(fs focus.State) {
+	if fs.Mode != focus.ModeFlow || fs.Phase != model.PhaseFocus || !fs.Active() {
+		m.brk.Hide()
+		return
+	}
+	m.brk.Show()
+	v := m.u.svc.FocusFlow()
+	name := "Take a break (" + mins(v.Break) + ")"
+	switch {
+	case v.BreakIn > 0:
+		name = "Take a break (after " + mins(v.BreakIn) + " more focus)"
+	case v.Break < time.Minute:
+		name = "Take a break (under a minute)"
+	}
+	m.brk.name = name
+	if v.CanBreak && m.brk.Disabled() {
+		m.brk.Enable()
+	} else if !v.CanBreak && !m.brk.Disabled() {
+		m.brk.Disable()
+		m.brk.setGlow(0)
+	}
 }
 
 // updateMusic shows whether the music plays, and hides its button when

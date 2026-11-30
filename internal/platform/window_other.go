@@ -13,3 +13,5 @@ func MoveWindow(uintptr, int, int)       {}
 func SetOpacity(uintptr, uint8) error    { return nil }
 func CursorOver(uintptr) bool            { return false }
 func CursorReport(uintptr) string        { return "" }
+func MinimizeWindow(uintptr)             {}
+func RestoreWindow(uintptr)              {}

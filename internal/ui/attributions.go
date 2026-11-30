@@ -60,9 +60,8 @@ var imageCredits = map[string]string{
 
 // fontCredits and libraryCredits are "name: who, licence" lines.
 var fontCredits = []string{
-	"**Inter** (body text): The Inter Project Authors, [github.com/rsms/inter](https://github.com/rsms/inter), " + licOFL,
-	"**JetBrains Mono** (headings and numbers): The JetBrains Mono Project Authors, " +
-		"[github.com/JetBrains/JetBrainsMono](https://github.com/JetBrains/JetBrainsMono), " + licOFL,
+	"**IBM Plex Sans** (body text) and **IBM Plex Mono** (headings and numbers): IBM Corp., " +
+		"[github.com/IBM/plex](https://github.com/IBM/plex), " + licOFL,
 	"**Atkinson Hyperlegible** (a font to choose): Braille Institute of America, Inc., " +
 		"[brailleinstitute.org/freefont](https://www.brailleinstitute.org/freefont), " + licOFL,
 	"**PT Serif** (a font for notes): ParaType Ltd., [paratype.com](https://www.paratype.com/public), " + licOFL,

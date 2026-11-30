@@ -22,7 +22,7 @@ If the window ever stops updating (some graphics drivers do this after the compu
 
 Arranging Home
 • The round buttons along the bottom show and hide each panel. More holds Lock (keeps the panels where they are), Full screen (F11), Mini timer (Ctrl+M), Reset (puts every panel back where it started) and Help.
-• The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. Its note button plays and pauses your music (crossed out while the music is paused). Its last button brings No-Game back. With the keyboard: Space starts or pauses, M plays or pauses the music, Esc brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
+• The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. In Flow, its clock button takes a break once you've earned one. Its note button plays and pauses your music (crossed out while the music is paused). At its top right, one button minimizes it (the tray icon's Mini timer brings it back) and one brings No-Game back. With the keyboard: Space starts or pauses, M plays or pauses the music, Esc brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
 • Move a panel by dragging its background or the dots along its top. Resize it from any corner, or click it and nudge it with the arrow keys. Panels never overlap.
 
 What the colours mean
@@ -86,7 +86,7 @@ Working with tasks
 • Pin a note to keep it at the top of the list. Search finds notes by title or text.
 • The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes for 30 days, so you can restore them or delete them for good.
 • The note panel on Home shows one note. Click its name to switch to another.
-• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and their text size.`},
+• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or IBM Plex Mono) and their text size.`},
 
 	{"calendar", "Calendar", `The calendar shows one week at a time.
 
@@ -117,7 +117,8 @@ Working with tasks
 • Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size), the clock and volume. Changes here are saved as you make them.
 • Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait until you press Save; Revert undoes them.
 • Blocking: the blocking restriction, then focus blocking, protection (the password, pauses and Advanced options) and what keeps No-Game running. Changes wait until you press Save.
-• Tracking & data: app and website tracking, backup and restore, importing and updates.
+• Tracking & data: app, website and phone app tracking, backup and restore, importing and updates.
+• Devices: pairing No-Game for Android with this computer, and the phones paired.
 • Instructions: these instructions and the keyboard shortcuts.
 • Attributions: credits for the sounds, fonts and libraries No-Game uses.
 

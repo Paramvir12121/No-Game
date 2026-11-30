@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"slices"
 
-	"nogame/assets"
+	"nogame/assets/backgrounds"
 	"nogame/internal/model"
 )
 
@@ -43,7 +43,7 @@ func (s *Service) BuiltinBackgroundName(path string) string {
 func (s *Service) BuiltinBackgroundThumb(path string) (data []byte, ok bool) {
 	for _, b := range BuiltinBackgrounds {
 		if path == filepath.Join(s.dataDir, "backgrounds", b.Copy) {
-			data, err := assets.Backgrounds.ReadFile("backgrounds/thumbs/" + b.File)
+			data, err := backgrounds.FS.ReadFile("thumbs/" + b.File)
 			return data, err == nil
 		}
 	}
@@ -70,7 +70,7 @@ func (s *Service) offerBuiltinBackgrounds(newUser bool) error {
 	}
 	var paths []string
 	for _, b := range BuiltinBackgrounds {
-		data, err := assets.Backgrounds.ReadFile("backgrounds/" + b.File)
+		data, err := backgrounds.FS.ReadFile(b.File)
 		if err != nil {
 			return err
 		}

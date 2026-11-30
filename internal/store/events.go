@@ -243,3 +243,125 @@ func (s *Store) SetAppCategory(exe string, c model.Category) error {
 		ON CONFLICT (exe_name) DO UPDATE SET category = excluded.category`, exe, exe, c)
 	return err
 }
+
+// SetAppLabels saves the names to show for apps (app → label).
+func (s *Store) SetAppLabels(labels map[string]string) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for app, label := range labels {
+			if _, err := tx.Exec(`INSERT INTO app_labels (app, label) VALUES (?, ?)
+				ON CONFLICT (app) DO UPDATE SET label = excluded.label`, app, label); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// AppLabels is every saved app name (app → label).
+func (s *Store) AppLabels() (map[string]string, error) {
+	rows, err := s.db.Query(`SELECT app, label FROM app_labels`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var app, label string
+		if err := rows.Scan(&app, &label); err != nil {
+			return nil, err
+		}
+		out[app] = label
+	}
+	return out, rows.Err()
+}
+
+// RecordAppUsage adds app time read in one go (day → app → seconds), the
+// apps' names, and how far the reading got (a KV entry), in one
+// transaction: a reading is counted once, or not at all.
+func (s *Store) RecordAppUsage(byDay map[string]map[string]int, labels map[string]string, kv map[string]string) error {
+	return s.tx(func(tx *sql.Tx) error {
+		for day, apps := range byDay {
+			for app, n := range apps {
+				if n <= 0 {
+					continue
+				}
+				if _, err := tx.Exec(`INSERT INTO app_usage (day, exe, seconds) VALUES (?, ?, ?)
+					ON CONFLICT (day, exe) DO UPDATE SET seconds = seconds + excluded.seconds`, day, app, n); err != nil {
+					return err
+				}
+			}
+		}
+		for app, label := range labels {
+			if _, err := tx.Exec(`INSERT INTO app_labels (app, label) VALUES (?, ?)
+				ON CONFLICT (app) DO UPDATE SET label = excluded.label`, app, label); err != nil {
+				return err
+			}
+		}
+		for k, v := range kv {
+			if _, err := tx.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+				ON CONFLICT (key) DO UPDATE SET value = excluded.value`, k, v); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// DeviceAppUsage is one row of another device's app use (device_app_usage).
+type DeviceAppUsage struct {
+	Device  string
+	Day     string
+	App     string
+	Label   string // the name to show ("YouTube"); "" if none came
+	Seconds int
+}
+
+// DeviceAppUsageBetween returns other devices' app use for days in
+// [fromDay, toDay]; kind ("android", "windows"; "" for any) picks the
+// devices by kind.
+func (s *Store) DeviceAppUsageBetween(kind, fromDay, toDay string) ([]DeviceAppUsage, error) {
+	rows, err := s.db.Query(`SELECT u.device_id, u.day, u.app, u.label, u.seconds FROM device_app_usage u
+		JOIN devices d ON d.id = u.device_id
+		WHERE u.day >= ? AND u.day <= ? AND (? = '' OR d.kind = ?) ORDER BY u.day`, fromDay, toDay, kind, kind)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []DeviceAppUsage
+	for rows.Next() {
+		var u DeviceAppUsage
+		if err := rows.Scan(&u.Device, &u.Day, &u.App, &u.Label, &u.Seconds); err != nil {
+			return nil, err
+		}
+		out = append(out, u)
+	}
+	return out, rows.Err()
+}
+
+// PickupsBetween counts the phones' pickups (unlocks during focus) from
+// one moment to another, by day ("2006-01-02", local time).
+func (s *Store) PickupsBetween(from, to time.Time) (map[string]int, error) {
+	rows, err := s.db.Query(`SELECT date(at, 'unixepoch', 'localtime'), count(*) FROM pickups
+		WHERE at >= ? AND at < ? GROUP BY 1`, from.Unix(), to.Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var day string
+		var n int
+		if err := rows.Scan(&day, &n); err != nil {
+			return nil, err
+		}
+		out[day] = n
+	}
+	return out, rows.Err()
+}
+
+// DeleteDeviceAppUsage deletes the app use other devices of kind sent
+// ("android": the phones'). What they send next is kept again.
+func (s *Store) DeleteDeviceAppUsage(kind string) error {
+	_, err := s.db.Exec(`DELETE FROM device_app_usage WHERE device_id IN (SELECT id FROM devices WHERE kind = ?)`, kind)
+	return err
+}

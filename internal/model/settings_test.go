@@ -140,3 +140,16 @@ func TestFlowEarnFromMinutes(t *testing.T) {
 		t.Fatalf("too long: %d", s.FlowEarnEverySec)
 	}
 }
+
+// Settings from before IBM Plex Sans, saved with Inter ("inter"), take the
+// app's font now; the other fonts stay as chosen.
+func TestFontFromBeforePlex(t *testing.T) {
+	for in, want := range map[string]string{"inter": FontPlex, "": FontPlex, FontAtkinson: FontAtkinson, FontSystem: FontSystem} {
+		st := DefaultSettings()
+		st.Font = in
+		st.Sanitize()
+		if st.Font != want {
+			t.Errorf("%q: %q, want %q", in, st.Font, want)
+		}
+	}
+}

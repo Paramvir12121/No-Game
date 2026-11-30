@@ -1,5 +1,6 @@
 // Package store persists everything in one SQLite database using the
-// pure-Go modernc.org/sqlite driver (no cgo).
+// pure-Go modernc.org/sqlite driver (no cgo); on Android x86_64 the cgo
+// one (driver_android_amd64.go).
 package store
 
 import (
@@ -16,8 +17,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 
 	"nogame/internal/system"
 )
@@ -46,15 +45,14 @@ func DefaultPath() (string, error) {
 // Open opens (creating if needed) the database at path and applies
 // migrations. Use ":memory:" for tests.
 func Open(path string) (*Store, error) {
-	dsn := "file::memory:?_pragma=foreign_keys(1)"
+	dsn := memoryDSN
 	if path != ":memory:" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			return nil, err
 		}
-		dsn = "file:" + uriPath(path) +
-			"?_pragma=foreign_keys(1)&_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=synchronous(NORMAL)"
+		dsn = "file:" + uriPath(path) + fileOptions
 	}
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sql.Open(driverName, dsn)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +93,7 @@ func (s *Store) migrate() error {
 		return err
 	}
 	sort.Strings(names)
+	syncFresh := false // the sync migration ran just now
 	for _, name := range names {
 		base := filepath.Base(name)
 		v, err := strconv.Atoi(strings.SplitN(base, "_", 2)[0])
@@ -129,6 +128,12 @@ func (s *Store) migrate() error {
 		if err := tx.Commit(); err != nil {
 			return err
 		}
+		if v == syncVersion {
+			syncFresh = true
+		}
+	}
+	if cur >= syncVersion || syncFresh {
+		return s.ensureSyncSchema(syncFresh)
 	}
 	return nil
 }

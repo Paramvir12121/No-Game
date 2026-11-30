@@ -493,7 +493,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	room := canvas.NewRectangle(color.Transparent)
 	room.SetMinSize(fyne.NewSize(1, fyne.MeasureText("0", stepperLeadSize, headingStyle).Height))
 	value := container.NewStack(room, container.NewCenter(s.value))
-	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
+	s.obj = container.New(vstack{gap: 2}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
 	return s
 }
 
@@ -1434,6 +1434,14 @@ func (p *dashPage) tick(now time.Time) {
 			line = "Breathe. Stretch. Drink water."
 		case task != "":
 			line = "Working on: " + task
+		}
+		// A session the phone started runs here too: say so.
+		if by := p.u.svc.StartedBy(); by != "" {
+			if line == "" || fs.Phase.IsBreak() {
+				line = "Started on " + by
+			} else {
+				line += " · started on " + by
+			}
 		}
 		if w := p.runView.Size().Width; w > 0 {
 			line = fitText(line, p.workingOn.TextSize, true, w)

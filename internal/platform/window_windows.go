@@ -21,6 +21,7 @@ var (
 	procGetCursorPos    = user32.NewProc("GetCursorPos")
 	procWindowFromPoint = user32.NewProc("WindowFromPoint")
 	procGetAncestor     = user32.NewProc("GetAncestor")
+	procShowWindow      = user32.NewProc("ShowWindow")
 )
 
 const (
@@ -120,4 +121,16 @@ func CursorReport(hwnd uintptr) string {
 // MoveWindow puts the window hwnd at x, y on the screen, in pixels.
 func MoveWindow(hwnd uintptr, x, y int) {
 	procSetWindowPos.Call(hwnd, 0, uintptr(int32(x)), uintptr(int32(y)), 0, 0, swpNoSize|swpNoZOrder|swpNoActivate)
+}
+
+// MinimizeWindow minimizes the window hwnd to the taskbar.
+func MinimizeWindow(hwnd uintptr) {
+	const swMinimize = 6
+	procShowWindow.Call(hwnd, swMinimize)
+}
+
+// RestoreWindow brings the window hwnd back from minimized.
+func RestoreWindow(hwnd uintptr) {
+	const swRestore = 9
+	procShowWindow.Call(hwnd, swRestore)
 }
