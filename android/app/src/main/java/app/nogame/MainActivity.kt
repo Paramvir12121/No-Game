@@ -228,7 +228,7 @@ private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (tab == Tab.Home) {
-                Text(SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date()), style = NG.small)
+                Text(SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd"), Locale.getDefault()).format(Date()), style = NG.small)
                 Text(stringResource(R.string.today), style = NG.heading.copy(fontSize = 24.sp))
             } else {
                 Text(stringResource(tab.label), style = NG.heading.copy(fontSize = 24.sp))
