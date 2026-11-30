@@ -36,6 +36,26 @@ android {
         debug {
             signingConfig = signingConfigs.getByName("debug")
         }
+        // The test builds CI publishes: shrunk by R8 (a smaller APK, and
+        // Compose quicker to start than in a debug build), signed with the
+        // same test key as before, so each still installs over the last.
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
+
+    // One APK per processor: a phone's (arm64) without the emulator's
+    // (x86_64) copy of the Go core, and the other way round.
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "x86_64")
+            isUniversalApk = false
+        }
     }
 
     compileOptions {

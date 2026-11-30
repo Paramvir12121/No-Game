@@ -77,6 +77,9 @@ class MainActivity : ComponentActivity() {
     /** Counts the activity's returns (from Settings, say): screens read permissions again. */
     private var resumes by mutableIntStateOf(0)
 
+    /** The core is open: the screens can show. */
+    private var opened by mutableStateOf(false)
+
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { resumes++ }
 
     /** Scans the desktop's pairing QR code, then pairs (off the UI thread). */
@@ -100,10 +103,12 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         val app = application as NoGameApp
+        app.whenReady { opened = true }
         setContent {
             NoGameTheme {
                 Ground {
-                    Root(app, resumes, ::scan) {
+                    // The core opens on its own thread: the ground alone, the moment it takes.
+                    if (opened) Root(app, resumes, ::scan) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
@@ -117,6 +122,11 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         resumes++
         val app = application as NoGameApp
+        app.inFront = true
+        app.whenReady { caughtUp(app) }
+    }
+
+    private fun caughtUp(app: NoGameApp) {
         // Bring the phone's time up to date and sync with the desktop (off
         // the UI thread), then the timer.
         Discovery.look(app) // where the desktop is now, for this sync and the next
@@ -126,7 +136,6 @@ class MainActivity : ComponentActivity() {
             UsageReader.read(app)
             app.repo.syncNow(quiet = true)
         }.start()
-        app.inFront = true
         TimerService.update(app) // a session running, or the link wanted
     }
 

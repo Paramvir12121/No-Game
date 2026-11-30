@@ -80,7 +80,7 @@ jobs:
           go get golang.org/x/mobile/bind@$GOMOBILE
           gomobile init
           mkdir -p android/app/libs
-          gomobile bind -target=android/arm64,android/amd64 -androidapi 29 -javapkg app.nogame -o android/app/libs/nogame-core.aar ./mobile
+          gomobile bind -ldflags="-s -w" -target=android/arm64,android/amd64 -androidapi 29 -javapkg app.nogame -o android/app/libs/nogame-core.aar ./mobile
           ls -l android/app/libs/nogame-core.aar
       # The app (android/): Kotlin and Compose over the core, built with
       # the runner's Android SDK. Test builds are signed with the
@@ -91,14 +91,16 @@ jobs:
       - name: Build the app
         env:
           NOGAME_BUILD: ${{ github.run_number }} # the test build's number (versionCode)
-        run: ./android/gradlew -p android --no-daemon assembleDebug
+        # The release build: shrunk by R8, one APK per processor (arm64 for
+        # phones, x86_64 for the emulator), signed with the same test key.
+        run: ./android/gradlew -p android --no-daemon assembleRelease
       # The APK, to install. Storage running out (the account's artifact
       # quota) doesn't fail the build: the app built.
       - uses: actions/upload-artifact@v4
         continue-on-error: true
         with:
           name: NoGame-android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/release/*.apk
           retention-days: 7
       # The test APK as a pre-release too ("android-test"): release
       # files don't count against the artifact quota, and the link stays
@@ -114,7 +116,10 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
           BUILD: ${{ github.run_number }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk NoGame-android-test.apk
+          # The phone's (arm64) APK, under the name it has always had, so
+          # an updater following it needs no change. The emulator's is in
+          # the workflow's artifact.
+          cp android/app/build/outputs/apk/release/app-arm64-v8a-release.apk NoGame-android-test.apk
           cp android/app/libs/nogame-core.aar nogame-core.aar
           TAG="android-test-$BUILD"
           gh release delete "$TAG" --cleanup-tag --yes 2>/dev/null || true # a re-run of this build
