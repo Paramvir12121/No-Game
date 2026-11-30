@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.material3.IconButton
@@ -110,20 +111,20 @@ fun TasksScreen(repo: Repo) {
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle("Daily", summary = if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
+                    SectionTitle(stringResource(R.string.tasks_daily), summary = if (daily.isEmpty()) "" else stringResource(R.string.tasks_daily_done, dailyDone, daily.size))
                     if (daily.isNotEmpty()) {
                         Progress(dailyDone.toFloat() / daily.size)
                         Reorderable(daily, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
                     } else if (loaded != null) {
-                        EmptyHint("No daily tasks yet", "Habits you want to do each day, like \"Read 20 pages\". Add one with Add task.")
+                        EmptyHint(stringResource(R.string.tasks_daily_empty), stringResource(R.string.tasks_daily_hint))
                     }
                 }
                 Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle("To-dos", summary = if (todos.isEmpty()) "" else "${todos.size} open")
+                    SectionTitle(stringResource(R.string.tasks_todos), summary = if (todos.isEmpty()) "" else stringResource(R.string.tasks_open, todos.size))
                     if (todos.isEmpty() && loaded != null) {
                         EmptyHint(
-                            if (doneToday.isEmpty()) "Nothing to do" else "All done",
-                            "Things to do once, by a date if you like (\"Essay friday\").",
+                            if (doneToday.isEmpty()) stringResource(R.string.tasks_nothing) else stringResource(R.string.tasks_all_done),
+                            stringResource(R.string.tasks_todos_hint),
                         )
                     }
                     Reorderable(todos, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
@@ -140,7 +141,7 @@ fun TasksScreen(repo: Repo) {
         ExtendedFloatingActionButton(
             onClick = { adding = true },
             icon = { Icon(painterResource(R.drawable.ic_add), null) },
-            text = { Text("Add task", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
+            text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
             containerColor = NG.accent,
             contentColor = NG.ink,
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -210,6 +211,8 @@ private fun Reorderable(items: List<FullTask>, repo: Repo, row: @Composable (Ful
                     }
                 }
             }
+            val moveUp = stringResource(R.string.move_up)
+            val moveDown = stringResource(R.string.move_down)
             Box(
                 Modifier
                     .onSizeChanged { heights[id] = it.height }
@@ -223,8 +226,8 @@ private fun Reorderable(items: List<FullTask>, repo: Repo, row: @Composable (Ful
                     .background(if (isDragged) NG.panelSolid else Color.Transparent)
                     .semantics {
                         customActions = buildList {
-                            if (i > 0) add(CustomAccessibilityAction("Move up") { moveTo(id, i - 1); true })
-                            if (i < order.lastIndex) add(CustomAccessibilityAction("Move down") { moveTo(id, i + 1); true })
+                            if (i > 0) add(CustomAccessibilityAction(moveUp) { moveTo(id, i - 1); true })
+                            if (i < order.lastIndex) add(CustomAccessibilityAction(moveDown) { moveTo(id, i + 1); true })
                         }
                     },
             ) { row(t, handle) }
@@ -243,12 +246,14 @@ private fun Progress(frac: Float) {
 @Composable
 private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
     val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
+    val shown = stringResource(R.string.shown)
+    val hidden = stringResource(R.string.hidden)
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClick = toggle)
-            .semantics { stateDescription = if (open) "Shown" else "Hidden" },
+            .semantics { stateDescription = if (open) shown else hidden },
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Done today ($n)", style = NG.small.copy(color = NG.ink), modifier = Modifier.weight(1f))
+        Text(stringResource(R.string.done_today, n), style = NG.small.copy(color = NG.ink), modifier = Modifier.weight(1f))
         Icon(painterResource(R.drawable.ic_expand), null, tint = NG.muted, modifier = Modifier.size(20.dp).rotate(turn))
     }
 }
@@ -268,12 +273,12 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
         Row(
             // A tap opens the task to edit; the arrow shows its steps.
             Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .clickable(onClickLabel = "Edit") { onOpen(it.id) },
+                .clickable(onClickLabel = stringResource(R.string.edit)) { onOpen(it.id) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (handle != null) {
                 Box(handle.size(width = 28.dp, height = 48.dp), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_drag), "Drag to reorder", tint = NG.muted, modifier = Modifier.size(20.dp))
+                    Icon(painterResource(R.drawable.ic_drag), stringResource(R.string.drag), tint = NG.muted, modifier = Modifier.size(20.dp))
                 }
             }
             Checkbox(
@@ -292,14 +297,19 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val wWorking = stringResource(R.string.working_on)
+                val wDue = stringResource(R.string.due, it.due)
+                val wHigh = stringResource(R.string.high_priority)
+                val wMedium = stringResource(R.string.medium_priority)
+                val wSteps = stringResource(R.string.steps_done, steps.count { s -> s.done }, steps.size)
                 val meta = buildList {
-                    if (working) add("Working on")
-                    if (it.due.isNotEmpty()) add(if (it.late) it.due else "Due ${it.due}")
+                    if (working) add(wWorking)
+                    if (it.due.isNotEmpty()) add(if (it.late) it.due else wDue)
                     when (t.priority) {
-                        3 -> add("High priority")
-                        2 -> add("Medium priority")
+                        3 -> add(wHigh)
+                        2 -> add(wMedium)
                     }
-                    if (steps.isNotEmpty()) add("${steps.count { s -> s.done }}/${steps.size} steps")
+                    if (steps.isNotEmpty()) add(wSteps)
                 }
                 if (meta.isNotEmpty() && !it.done) {
                     Text(
@@ -314,7 +324,7 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                 IconButton(onClick = { open = !open }) {
                     Icon(
                         painterResource(R.drawable.ic_expand),
-                        if (open) "Hide steps" else "Show steps",
+                        if (open) stringResource(R.string.hide_steps) else stringResource(R.string.show_steps),
                         tint = NG.muted,
                         modifier = Modifier.size(20.dp).rotate(turn),
                     )
@@ -324,7 +334,7 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                 IconButton(onClick = { repo.workOn(if (working) 0 else it.id, it.title) }) {
                     Icon(
                         painterResource(R.drawable.ic_target),
-                        if (working) "Working on ${it.title}: tap to stop" else "Work on ${it.title}",
+                        if (working) stringResource(R.string.working_on_stop, it.title) else stringResource(R.string.work_on, it.title),
                         tint = if (working) NG.focusInk else NG.muted,
                         modifier = Modifier.size(22.dp),
                     )
@@ -367,19 +377,21 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
     var text by rememberSaveable { mutableStateOf("") }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    val dailyAdded = stringResource(R.string.daily_added)
+    val todoAdded = stringResource(R.string.todo_added)
     val add = {
         val name = text.trim()
         if (name.isNotEmpty()) {
             if (daily) repo.addDailyTask(name) else repo.addTask(name)
-            repo.notify(if (daily) "Daily task added" else "To-do added")
+            repo.notify(if (daily) dailyAdded else todoAdded)
             close()
         }
     }
     ModalBottomSheet(onDismissRequest = close, sheetState = sheet, containerColor = NG.ground) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding()) {
-            Text("New task", style = NG.heading.copy(fontSize = 18.sp))
+            Text(stringResource(R.string.new_task), style = NG.heading.copy(fontSize = 18.sp))
             SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 16.dp)) {
-                listOf("To-do" to false, "Daily" to true).forEachIndexed { i, (label, isDaily) ->
+                listOf(stringResource(R.string.kind_todo) to false, stringResource(R.string.kind_daily) to true).forEachIndexed { i, (label, isDaily) ->
                     SegmentedButton(
                         selected = daily == isDaily,
                         onClick = { daily = isDaily },
@@ -392,11 +404,11 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                 shape = RoundedCornerShape(NG.rControl),
                 value = text,
                 onValueChange = { text = it },
-                label = { Text(if (daily) "Daily task" else "To-do") },
+                label = { Text(if (daily) stringResource(R.string.daily_task) else stringResource(R.string.kind_todo)) },
                 supportingText = {
                     Text(
-                        if (daily) "Every day, or say which: \"Stretch *weekdays\", \"Gym *mon *thu\"."
-                        else "Add a date or priority in words: \"Essay friday\", \"Call bank tomorrow 9am !3\".",
+                        if (daily) stringResource(R.string.daily_hint)
+                        else stringResource(R.string.todo_hint),
                         style = NG.caption,
                     )
                 },
@@ -414,7 +426,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).focusRequester(focus),
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", style = NG.body) }
+                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body) }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = { add() },
@@ -422,7 +434,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                     shape = RoundedCornerShape(NG.rControl),
                     colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text("Add", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+                ) { Text(stringResource(R.string.add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
             }
         }
     }

@@ -192,14 +192,14 @@ class TimerService : Service() {
 
     private fun sessionNotification(s: TimerState): Notification {
         val step = when (s.phase) {
-            "focus" -> "Focus"
-            "short_break" -> "Short break"
-            "long_break" -> "Long break"
-            else -> "Session"
+            "focus" -> getString(R.string.step_focus)
+            "short_break" -> getString(R.string.step_short_break)
+            "long_break" -> getString(R.string.step_long_break)
+            else -> getString(R.string.session)
         }
         val b = NotificationCompat.Builder(this, CH_SESSION)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle(if (s.paused) "$step · paused" else step)
+            .setContentTitle(if (s.paused) getString(R.string.paused_title, step) else step)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
@@ -208,15 +208,15 @@ class TimerService : Service() {
             .setContentIntent(openApp())
             .addAction(
                 if (s.paused) R.drawable.ic_play else R.drawable.ic_pause,
-                if (s.paused) "Resume" else "Pause",
+                getString(if (s.paused) R.string.resume else R.string.pause),
                 action(ACTION_PAUSE),
             )
-            .addAction(R.drawable.ic_stop, "Stop", action(ACTION_STOP))
+            .addAction(R.drawable.ic_stop, getString(R.string.stop), action(ACTION_STOP))
         val text = buildList {
             if (s.taskTitle.isNotEmpty()) add(s.taskTitle)
-            if (s.remote && s.startedBy.isEmpty()) add("on your computer")
+            if (s.remote && s.startedBy.isEmpty()) add(getString(R.string.on_your_computer))
             val n = app.repo.sessionPickups.value
-            if (n > 0) add(if (n == 1) "1 pickup" else "$n pickups")
+            if (n > 0) add(resources.getQuantityString(R.plurals.pickups_count, n, n))
         }.joinToString(" · ")
         if (text.isNotEmpty()) b.setContentText(text)
         val flow = s.mode == "flow" && s.phase == "focus"
@@ -231,17 +231,17 @@ class TimerService : Service() {
         } else {
             b.setShowWhen(false)
             val left = clock(if (flow) s.elapsedMs else s.remainingMs)
-            b.setSubText(if (flow) left else "$left left")
+            b.setSubText(if (flow) left else getString(R.string.time_left, left))
         }
         return b.build()
     }
 
     private fun linkedNotification(): Notification {
-        val name = app.repo.desktop.value.name.ifEmpty { "your computer" }
+        val name = app.repo.desktop.value.name.ifEmpty { getString(R.string.your_computer) }
         return NotificationCompat.Builder(this, CH_LINKED)
             .setSmallIcon(R.drawable.ic_notify)
-            .setContentTitle("Linked with $name")
-            .setContentText("A session started there starts here too")
+            .setContentTitle(getString(R.string.linked_with, name))
+            .setContentText(getString(R.string.linked_text))
             .setOngoing(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_MIN)
@@ -327,14 +327,14 @@ class TimerService : Service() {
         fun channels(ctx: Context) {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             nm.createNotificationChannel(
-                NotificationChannel(CH_SESSION, "Session", NotificationManager.IMPORTANCE_LOW).apply {
-                    description = "The running session's time, with Pause and Stop"
+                NotificationChannel(CH_SESSION, ctx.getString(R.string.session), NotificationManager.IMPORTANCE_LOW).apply {
+                    description = ctx.getString(R.string.channel_session_what)
                     setShowBadge(false)
                 },
             )
             nm.createNotificationChannel(
-                NotificationChannel(CH_LINKED, "Linked with your computer", NotificationManager.IMPORTANCE_MIN).apply {
-                    description = "Shown while the phone keeps in step with No-Game on your computer"
+                NotificationChannel(CH_LINKED, ctx.getString(R.string.channel_linked), NotificationManager.IMPORTANCE_MIN).apply {
+                    description = ctx.getString(R.string.channel_linked_what)
                     setShowBadge(false)
                 },
             )

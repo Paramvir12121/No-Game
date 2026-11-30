@@ -78,12 +78,16 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 
 **Tabs** along the bottom: Home, Tasks, Calendar, Notes, Stats.
 
-- **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop.
-- **Calendar:** focus sessions and breaks from both devices, task due dates, and the desktop's blocking schedules, read-only.
+- **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop. A tap opens a task to edit: its name, kind (to-do or daily), due date, priority, notes and steps, or to delete it (with Undo). Tasks are dragged into order by their handle.
+- **Calendar:** a day hour by hour, or a week (Monday to Sunday) side by side: focus sessions and breaks from both devices, the to-dos due at their time (a tap opens one), and the desktop's blocking schedules as bands behind. Today has a line at the time now.
 - **Notes:** the desktop's notes, read-only. Writing and editing stay on the desktop for now.
 - **Stats:** focus by device, screen time by device, the phone's apps by category, and how often the phone was picked up during focus.
 
 **Settings** (the gear on Home): the paired desktop, the phone's own options (section 4, Phone settings) and Setup.
+
+**Outside the app:** a home-screen widget (the step, the time left counting down, the task, and one button: start, pause or resume) and a Quick Settings tile (on while a step runs; its subtitle the time left; a tap starts or pauses).
+
+**Languages:** English and French, following the phone's language. Every word on screen is a string resource (`res/values`, `res/values-fr`); dates and weekdays come from the phone's locale. What comes from the desktop (task and note titles, app names, the core's refusals) stays as it was written there. Quick add still reads English words ("friday", "tomorrow"), and the hints say so.
 
 **Setup** (first run): pairing, then usage access, notifications and the local network permission, each with a sentence saying why.
 
@@ -265,6 +269,7 @@ JSON keeps the bound API small and stable. Kotlin turns it into its own data cla
 
 Version 1 is installed outside the Play Store, as an APK file.
 
+- **Test builds:** each pull request build publishes a pre-release (`android-test-<run>`) with `NoGame-android-test.apk`: a release build shrunk by R8, for arm64 phones only (about 20 MB; the x86_64 one for the emulator is in the workflow's artifact), signed with the committed test key so each installs over the last. The Go core is built without symbol tables (`-ldflags="-s -w"`), and opens on its own thread so the first frame doesn't wait for it.
 - **Build:** GitHub Actions builds a signed release APK on each tag, beside the Windows installer. The signing key lives in the repository's Actions secrets, with a copy kept safely offline. If the key is lost, an update can't be installed over the old app, and the app must be uninstalled first, which deletes its data. The key must be kept.
 - **First install:** download the APK on the phone, open it, and allow "Install unknown apps" for the browser or file manager when Android asks. Google Play Protect may show a warning for an app it doesn't know; choose to install anyway. From a computer, `adb install no-game.apk` also works.
 - **Updates:** the app checks GitHub releases, as the desktop does, and offers the new APK. Android installs it over the old one if it's signed with the same key.
@@ -333,6 +338,5 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 
 ## 15. Worth adding (suggestions)
 
-- **A Quick Settings tile and a home-screen widget:** start or pause focus, and see the time left, without opening the app.
 - **App categories** (productive, distracting, neutral) on the phone, as the desktop has for sites, so Stats can say how much phone time was distracting.
 - **Lock-screen notification controls:** Pause and Stop on the session notification.

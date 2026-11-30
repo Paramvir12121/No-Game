@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableLongStateOf
@@ -88,22 +89,22 @@ private fun TodayPanel(t: TodayState) {
             val frac = if (t.goalSec > 0) (t.focusSec.toFloat() / t.goalSec).coerceIn(0f, 1f) else 0f
             Tile(Modifier.weight(1.25f).fillMaxHeight()) {
                 Stat(hm(t.focusSec), NG.ink)
-                Label(if (t.goalSec > 0) "of ${hm(t.goalSec)} goal" else "focus")
+                Label(if (t.goalSec > 0) stringResource(R.string.home_goal_of, hm(t.goalSec)) else stringResource(R.string.home_focus))
                 Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
                 Box(Modifier.fillMaxWidth().height(4.dp).background(NG.stroke, RoundedCornerShape(2.dp))) {
                     Box(Modifier.fillMaxWidth(frac).height(4.dp).background(NG.focus, RoundedCornerShape(2.dp)))
                 }
             }
-            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.pomodoros}", NG.focusInk); Label("pomodoros") }
-            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.streak}", NG.focusInk); Label("day streak") }
-            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Label("due today done") }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.pomodoros}", NG.focusInk); Label(stringResource(R.string.home_pomodoros)) }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.streak}", NG.focusInk); Label(stringResource(R.string.home_streak)) }
+            Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.tasksDone}/${t.tasksTotal}", NG.breakInk); Label(stringResource(R.string.home_due_done)) }
         }
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            ScreenTime(R.drawable.ic_phone, "Phone", t.phoneSec)
-            if (t.desktopSec > 0) ScreenTime(R.drawable.ic_computer, "Computer", t.desktopSec)
+            ScreenTime(R.drawable.ic_phone, stringResource(R.string.home_phone), t.phoneSec)
+            if (t.desktopSec > 0) ScreenTime(R.drawable.ic_computer, stringResource(R.string.home_computer), t.desktopSec)
             if (t.topApp.isNotEmpty()) {
                 Text(
-                    "Most used on the phone: ${t.topApp}, ${hm(t.topAppSec)}",
+                    stringResource(R.string.home_most_used, t.topApp, hm(t.topAppSec)),
                     style = NG.caption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -137,7 +138,7 @@ private fun ModeSwitch(flow: Boolean, choose: (Boolean) -> Unit) {
         Modifier.background(NG.tile, RoundedCornerShape(NG.rControl)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        for ((label, isFlow) in listOf("Pomodoro" to false, "Flow" to true)) {
+        for ((label, isFlow) in listOf(stringResource(R.string.mode_pomodoro) to false, stringResource(R.string.mode_flow) to true)) {
             val on = flow == isFlow
             Box(
                 Modifier
@@ -186,14 +187,14 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             if (!t.active) ModeSwitch(flow) { repo.command("set_mode", if (it) 1 else 0) }
             val step = when (t.phase) {
-                "focus" -> if (t.mode == "flow") "FOCUS" else "FOCUS · ${minOf(t.cycle + 1, t.longEvery)} OF ${t.longEvery}"
-                "short_break" -> "SHORT BREAK"
-                "long_break" -> "LONG BREAK"
-                else -> if (t.mode == "flow") "FLOW" else "POMODORO"
+                "focus" -> if (t.mode == "flow") stringResource(R.string.big_focus) else stringResource(R.string.big_focus_of, minOf(t.cycle + 1, t.longEvery), t.longEvery)
+                "short_break" -> stringResource(R.string.big_short_break)
+                "long_break" -> stringResource(R.string.big_long_break)
+                else -> if (t.mode == "flow") stringResource(R.string.big_flow) else stringResource(R.string.big_pomodoro)
             }
             if (t.active) {
                 Text(
-                    if (t.paused) "$step · PAUSED" else step,
+                    if (t.paused) stringResource(R.string.big_paused, step) else step,
                     style = NG.heading.copy(fontSize = 13.sp, letterSpacing = 2.sp, color = edge),
                 )
             }
@@ -206,12 +207,13 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
             if (t.taskTitle.isNotEmpty()) Text(t.taskTitle, style = NG.small)
             if (!t.active) {
                 val next = when {
-                    t.next != "focus" -> t.next.replace('_', ' ')
-                    flow -> "focus, counting up; breaks are earned"
-                    else -> "focus session ${minOf(t.cycle + 1, t.longEvery)} of ${t.longEvery}"
+                    t.next == "long_break" -> stringResource(R.string.next_long_break)
+                    t.next != "focus" -> stringResource(R.string.next_short_break)
+                    flow -> stringResource(R.string.next_flow)
+                    else -> stringResource(R.string.next_session, minOf(t.cycle + 1, t.longEvery), t.longEvery)
                 }
-                Text("Next: $next", style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
-                Text("Swipe to switch timers · lengths are set on the desktop", style = NG.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+                Text(stringResource(R.string.next, next), style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
+                Text(stringResource(R.string.home_swipe), style = NG.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             }
             Spacer(Modifier.heightIn(min = 8.dp))
             if (!t.active) {
@@ -223,7 +225,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                 ) {
                     Icon(painterResource(R.drawable.ic_play), null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("START SESSION", style = NG.body.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp))
+                    Text(stringResource(R.string.start_session), style = NG.body.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp))
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -235,7 +237,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     ) {
                         Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (t.paused) "RESUME" else "PAUSE", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
                     }
                     OutlinedButton(
                         onClick = { repo.command("stop") },
@@ -244,7 +246,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     ) {
                         Icon(painterResource(R.drawable.ic_stop), null, tint = NG.ink, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("STOP", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(stringResource(R.string.big_stop), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
                     }
                 }
             }
@@ -258,11 +260,11 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
     var editing by rememberSaveable { mutableLongStateOf(0L) }
     if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
     Panel(Modifier.fillMaxWidth()) {
-        Heading("Tasks", Modifier.padding(bottom = 4.dp))
-        if (tasks.isEmpty()) EmptyHint("Nothing for today yet", "Add a task below, or plan your day in the Tasks tab.")
+        Heading(stringResource(R.string.tasks), Modifier.padding(bottom = 4.dp))
+        if (tasks.isEmpty()) EmptyHint(stringResource(R.string.home_empty), stringResource(R.string.home_empty_hint))
         for (t in tasks) {
             Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Edit") { editing = t.id },
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.edit)) { editing = t.id },
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(
@@ -280,14 +282,14 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
                 )
                 when {
                     t.due.isNotEmpty() -> Text(t.due, style = NG.caption.copy(color = if (t.late) NG.emberInk else NG.muted))
-                    t.daily -> Text("daily", style = NG.caption)
+                    t.daily -> Text(stringResource(R.string.daily), style = NG.caption)
                 }
                 if (!t.done) {
                     val working = t.id == activeTask
                     IconButton(onClick = { repo.workOn(if (working) 0 else t.id, t.title) }) {
                         Icon(
                             painterResource(R.drawable.ic_target),
-                            if (working) "Working on ${t.title}: tap to stop" else "Work on ${t.title}",
+                            if (working) stringResource(R.string.working_on_stop, t.title) else stringResource(R.string.work_on, t.title),
                             tint = if (working) NG.focusInk else NG.muted,
                             modifier = Modifier.size(22.dp),
                         )
@@ -301,7 +303,7 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
             shape = RoundedCornerShape(NG.rControl),
             value = text,
             onValueChange = { text = it },
-            placeholder = { Text("Add a task", style = NG.small) },
+            placeholder = { Text(stringResource(R.string.add_task), style = NG.small) },
             singleLine = true,
             textStyle = NG.body,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),

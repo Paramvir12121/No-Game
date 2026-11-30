@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -107,41 +108,41 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             .padding(horizontal = 20.dp).padding(bottom = 20.dp).navigationBarsPadding().imePadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text("Edit task", style = NG.heading.copy(fontSize = 18.sp))
+        Text(stringResource(R.string.edit_task), style = NG.heading.copy(fontSize = 18.sp))
         OutlinedTextField(
             value = title,
             onValueChange = { title = it },
-            label = { Text("Name") },
+            label = { Text(stringResource(R.string.name)) },
             singleLine = true,
             textStyle = NG.body,
             shape = RoundedCornerShape(NG.rControl),
             colors = fieldColors,
             modifier = Modifier.fillMaxWidth(),
         )
-        Choice("Kind", listOf("To-do", "Daily"), if (daily) 1 else 0) { daily = it == 1 }
+        Choice(stringResource(R.string.kind), listOf(stringResource(R.string.kind_todo), stringResource(R.string.kind_daily)), if (daily) 1 else 0) { daily = it == 1 }
         if (!daily) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Due", style = NG.small)
-                    Text(if (due == 0L) "No due date" else dueWords(due), style = NG.body)
+                    Text(stringResource(R.string.due_label), style = NG.small)
+                    Text(if (due == 0L) stringResource(R.string.no_due) else dueWords(due), style = NG.body)
                 }
                 TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (due == 0L) "Set date" else "Change", style = NG.body.copy(color = NG.accentInk))
+                    Text(if (due == 0L) stringResource(R.string.set_date) else stringResource(R.string.change), style = NG.body.copy(color = NG.accentInk))
                 }
                 if (due != 0L) {
                     TextButton(onClick = { due = 0 }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("Clear", style = NG.body.copy(color = NG.accentInk))
+                        Text(stringResource(R.string.clear), style = NG.body.copy(color = NG.accentInk))
                     }
                 }
             }
         } else {
-            Text("Daily tasks come back each day they're on; their days are set on your computer.", style = NG.caption)
+            Text(stringResource(R.string.daily_edit_hint), style = NG.caption)
         }
-        Choice("Priority", listOf("None", "Low", "Medium", "High"), priority) { priority = it }
+        Choice(stringResource(R.string.priority), listOf(stringResource(R.string.prio_none), stringResource(R.string.prio_low), stringResource(R.string.prio_medium), stringResource(R.string.prio_high)), priority) { priority = it }
         OutlinedTextField(
             value = notes,
             onValueChange = { notes = it },
-            label = { Text("Notes") },
+            label = { Text(stringResource(R.string.notes)) },
             minLines = 2,
             textStyle = NG.body,
             shape = RoundedCornerShape(NG.rControl),
@@ -149,7 +150,7 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Text("Steps", style = NG.small)
+        Text(stringResource(R.string.steps), style = NG.small)
         Column {
             for (s in t.subtasks) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -168,7 +169,7 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                         modifier = Modifier.weight(1f),
                     )
                     IconButton(onClick = { repo.deleteSubtask(s.id); reload() }) {
-                        Icon(painterResource(R.drawable.ic_delete), "Delete step ${s.title}", tint = NG.muted, modifier = Modifier.size(20.dp))
+                        Icon(painterResource(R.drawable.ic_delete), stringResource(R.string.delete_step, s.title), tint = NG.muted, modifier = Modifier.size(20.dp))
                     }
                 }
             }
@@ -182,7 +183,7 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             OutlinedTextField(
                 value = step,
                 onValueChange = { step = it },
-                placeholder = { Text("Add a step", style = NG.small) },
+                placeholder = { Text(stringResource(R.string.add_step), style = NG.small) },
                 singleLine = true,
                 textStyle = NG.body,
                 shape = RoundedCornerShape(NG.rControl),
@@ -200,10 +201,10 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             ) {
                 Icon(painterResource(R.drawable.ic_delete), null, tint = NG.emberInk, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Delete", style = NG.body.copy(color = NG.emberInk))
+                Text(stringResource(R.string.delete), style = NG.body.copy(color = NG.emberInk))
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text("Cancel", style = NG.body.copy(color = NG.accentInk)) }
+            TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk)) }
             Spacer(Modifier.width(8.dp))
             Button(
                 onClick = { if (repo.updateTask(t.id, title, notes, priority, if (daily) 0 else due, daily)) close() },
@@ -211,7 +212,7 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                 shape = RoundedCornerShape(NG.rControl),
                 colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text("Save", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            ) { Text(stringResource(R.string.save), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
         }
     }
 
@@ -225,9 +226,9 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { due = localDue(it, due) }
                     picking = false
-                }) { Text("OK") }
+                }) { Text(stringResource(R.string.ok)) }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
             colors = DatePickerDefaults.colors(containerColor = NG.ground),
         ) { DatePicker(state = state) }
     }

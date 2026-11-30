@@ -1,5 +1,6 @@
 package app.nogame
 
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -93,7 +94,7 @@ class MainActivity : ComponentActivity() {
         scanCode.launch(
             ScanOptions()
                 .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt("Scan the code in No-Game on your computer: Settings › Devices")
+                .setPrompt(getString(R.string.scan_prompt))
                 .setBeepEnabled(false)
                 .setOrientationLocked(false),
         )
@@ -145,12 +146,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private enum class Tab(val label: String, val icon: Int) {
-    Home("Home", R.drawable.ic_home),
-    Tasks("Tasks", R.drawable.ic_tasks),
-    Calendar("Calendar", R.drawable.ic_calendar),
-    Notes("Notes", R.drawable.ic_notes),
-    Stats("Stats", R.drawable.ic_stats),
+private enum class Tab(val label: Int, val icon: Int) {
+    Home(R.string.home, R.drawable.ic_home),
+    Tasks(R.string.tasks, R.drawable.ic_tasks),
+    Calendar(R.string.tab_calendar, R.drawable.ic_calendar),
+    Notes(R.string.notes, R.drawable.ic_notes),
+    Stats(R.string.tab_stats, R.drawable.ic_stats),
 }
 
 @Composable
@@ -209,7 +210,7 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
                         selected = tab == t,
                         onClick = { tab = t },
                         icon = { Icon(painterResource(t.icon), null, modifier = Modifier.size(20.dp)) },
-                        label = { Text(t.label, style = NG.caption.copy(color = if (tab == t) NG.ink else NG.muted)) },
+                        label = { Text(stringResource(t.label), style = NG.caption.copy(color = if (tab == t) NG.ink else NG.muted)) },
                         colors = NavigationBarItemDefaults.colors(
                             selectedIconColor = Color.White,
                             indicatorColor = NG.accent,
@@ -228,14 +229,14 @@ private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
         Column(Modifier.weight(1f)) {
             if (tab == Tab.Home) {
                 Text(SimpleDateFormat("EEEE, MMMM d", Locale.getDefault()).format(Date()), style = NG.small)
-                Text("Today", style = NG.heading.copy(fontSize = 24.sp))
+                Text(stringResource(R.string.today), style = NG.heading.copy(fontSize = 24.sp))
             } else {
-                Text(tab.label, style = NG.heading.copy(fontSize = 24.sp))
+                Text(stringResource(tab.label), style = NG.heading.copy(fontSize = 24.sp))
             }
         }
         SyncStatus(repo)
         IconButton(onClick = openSettings) {
-            Icon(painterResource(R.drawable.ic_settings), "Settings", tint = NG.ink)
+            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = NG.ink)
         }
     }
 }
@@ -244,10 +245,10 @@ private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
 @Composable
 private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
     val step = when (t.phase) {
-        "focus" -> "Focus"
-        "short_break" -> "Short break"
-        "long_break" -> "Long break"
-        else -> "Session"
+        "focus" -> stringResource(R.string.step_focus)
+        "short_break" -> stringResource(R.string.step_short_break)
+        "long_break" -> stringResource(R.string.step_long_break)
+        else -> stringResource(R.string.session)
     }
     val flow = t.mode == "flow" && t.phase == "focus"
     val now = rememberNow(t.running)
@@ -262,11 +263,11 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            "$step · ${clock(if (flow) t.elapsedAt(now) else t.remainingAt(now))}${if (t.paused) " · paused" else ""}",
+            "$step · ${clock(if (flow) t.elapsedAt(now) else t.remainingAt(now))}${if (t.paused) stringResource(R.string.paused_suffix) else ""}",
             style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold),
             modifier = Modifier.weight(1f),
         )
-        Text("Back to timer", style = NG.small.copy(color = if (brk) NG.breakInk else NG.focusInk))
+        Text(stringResource(R.string.back_to_timer), style = NG.small.copy(color = if (brk) NG.breakInk else NG.focusInk))
     }
 }
 
@@ -289,17 +290,15 @@ private fun SyncStatus(repo: Repo) {
             tick++
         }
     }
+    val res = LocalContext.current.resources
+    val retry = stringResource(R.string.retry)
     val text = remember(desktop.lastSyncAt, syncing, problem, tick) {
-        when {
-            syncing -> "Syncing…"
-            problem != null -> "Not synced"
-            else -> syncedText(desktop.lastSyncAt, false).removePrefix("Synced ").let { if (it.startsWith("Not")) "Not synced" else it }
-        }
+        if (problem != null && !syncing) res.getString(R.string.not_synced) else syncedText(res, desktop.lastSyncAt, syncing, short = true)
     }
     Row(
-        Modifier.heightIn(min = 48.dp).clickable(onClickLabel = "Sync now") {
+        Modifier.heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.sync_now)) {
             val why = problem
-            if (why != null && !syncing) repo.notify(why, "Retry") { Thread { repo.syncNow() }.start() }
+            if (why != null && !syncing) repo.notify(why, retry) { Thread { repo.syncNow() }.start() }
             else Thread { repo.syncNow() }.start()
         }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -339,6 +338,6 @@ private fun ErrorBanner(repo: Repo) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(msg, style = NG.small.copy(color = NG.emberInk), modifier = Modifier.weight(1f))
-        TextButton(onClick = { repo.clearError() }) { Text("OK", style = NG.small.copy(color = NG.ink)) }
+        TextButton(onClick = { repo.clearError() }) { Text(stringResource(R.string.ok), style = NG.small.copy(color = NG.ink)) }
     }
 }

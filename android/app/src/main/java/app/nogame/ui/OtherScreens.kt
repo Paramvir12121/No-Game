@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
@@ -72,7 +73,7 @@ private fun Step(title: String, why: String, done: Boolean, action: String, onCl
             if (done) {
                 Icon(painterResource(R.drawable.ic_check), null, tint = NG.breakInk, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Allowed", style = NG.small.copy(color = NG.breakInk))
+                Text(stringResource(R.string.allowed), style = NG.small.copy(color = NG.breakInk))
             }
         }
         Text(why, style = NG.small, modifier = Modifier.padding(top = 4.dp))
@@ -101,24 +102,24 @@ fun SetupSteps(requestNotifications: () -> Unit, refresh: Int) {
     val battery = remember(refresh) { Setup.batteryUnrestricted(ctx) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Step(
-            "Usage access",
-            "Lets No-Game see which apps you use and for how long, to count your phone time and the times you pick it up during focus. It stays on this phone and your desktop.",
+            stringResource(R.string.usage_access),
+            stringResource(R.string.usage_why),
             usage,
-            "Open Usage access",
+            stringResource(R.string.usage_open),
         ) { open(ctx, Setup.usageAccessIntent(ctx), Settings.ACTION_USAGE_ACCESS_SETTINGS) }
         if (!usage && Build.VERSION.SDK_INT >= 33) RestrictedHelp(ctx)
         Step(
-            "Notifications",
-            "Shows the timer while a session runs, and tells you when a step ends.",
+            stringResource(R.string.notifications),
+            stringResource(R.string.notifications_why),
             notes,
-            "Allow notifications",
+            stringResource(R.string.notifications_allow),
             requestNotifications,
         )
         Step(
-            "Battery use",
-            "Lets No-Game keep the timer running and stay in step with your desktop when the screen is off. Some phones stop apps in the background otherwise.",
+            stringResource(R.string.battery),
+            stringResource(R.string.battery_why),
             battery,
-            "Allow background use",
+            stringResource(R.string.battery_allow),
         ) { open(ctx, Setup.batteryIntent(ctx), Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS) }
     }
 }
@@ -131,12 +132,9 @@ fun SetupSteps(requestNotifications: () -> Unit, refresh: Int) {
 @Composable
 private fun RestrictedHelp(ctx: Context) {
     Panel(Modifier.fillMaxWidth()) {
-        Text("Is the switch greyed out?", style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+        Text(stringResource(R.string.restricted_q), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
         Text(
-            "Android holds back usage access from apps installed from a file. To allow it:\n" +
-                "1. Try the switch in Usage access once (it says it's restricted).\n" +
-                "2. Open App info below, tap ⋮ at the top right, then Allow restricted settings, and confirm.\n" +
-                "3. Come back and open Usage access again: the switch now works.",
+            stringResource(R.string.restricted_how),
             style = NG.small,
             modifier = Modifier.padding(top = 4.dp),
         )
@@ -150,7 +148,7 @@ private fun RestrictedHelp(ctx: Context) {
             },
             modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
             shape = RoundedCornerShape(NG.rControl),
-        ) { Text("Open App info", style = NG.body) }
+        ) { Text(stringResource(R.string.app_info), style = NG.body) }
     }
 }
 
@@ -158,8 +156,8 @@ private fun RestrictedHelp(ctx: Context) {
 @Composable
 fun SetupScreen(requestNotifications: () -> Unit, refresh: Int) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("No-Game", style = NG.heading.copy(fontSize = 28.sp))
-        Text("A few permissions first. Each says what it's for.", style = NG.small)
+        Text(stringResource(R.string.app_name), style = NG.heading.copy(fontSize = 28.sp))
+        Text(stringResource(R.string.setup_intro), style = NG.small)
         SetupSteps(requestNotifications, refresh)
     }
 }
@@ -170,9 +168,9 @@ fun SettingsScreen(repo: Repo, prefs: Prefs, scan: () -> Unit, requestNotificati
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) {
-                Icon(painterResource(R.drawable.ic_back), "Back", tint = NG.ink)
+                Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back), tint = NG.ink)
             }
-            Text("Settings", style = NG.heading.copy(fontSize = 24.sp))
+            Text(stringResource(R.string.settings), style = NG.heading.copy(fontSize = 24.sp))
         }
         DesktopPanel(repo, scan)
         PhonePanel(prefs)
@@ -186,16 +184,16 @@ private fun PhonePanel(prefs: Prefs) {
     val s by prefs.settings.collectAsState()
     val ctx = LocalContext.current
     Panel(Modifier.fillMaxWidth()) {
-        Heading("During focus")
-        Toggle("Vibrate when you pick up the phone", "A short double buzz, each unlock during focus", s.vibratePickup) { v ->
+        Heading(stringResource(R.string.during_focus))
+        Toggle(stringResource(R.string.vibrate_pickup), stringResource(R.string.vibrate_pickup_hint), s.vibratePickup) { v ->
             prefs.update { it.copy(vibratePickup = v) }
         }
-        Toggle("Vibrate when a step ends", null, s.vibrateStep) { v -> prefs.update { it.copy(vibrateStep = v) } }
-        Toggle("Keep the screen on", "While the timer is shown", s.keepScreenOn) { v -> prefs.update { it.copy(keepScreenOn = v) } }
-        Heading("Stay linked", Modifier.padding(top = 16.dp))
+        Toggle(stringResource(R.string.vibrate_step), null, s.vibrateStep) { v -> prefs.update { it.copy(vibrateStep = v) } }
+        Toggle(stringResource(R.string.screen_on), stringResource(R.string.screen_on_hint), s.keepScreenOn) { v -> prefs.update { it.copy(keepScreenOn = v) } }
+        Heading(stringResource(R.string.stay_linked), Modifier.padding(top = 16.dp))
         Toggle(
-            "Keep in step with your computer on Wi-Fi",
-            "A session started there starts here at once. Shows a quiet notification.",
+            stringResource(R.string.stay_linked_what),
+            stringResource(R.string.stay_linked_hint),
             s.stayLinked,
         ) { v ->
             prefs.update { it.copy(stayLinked = v) }
@@ -233,15 +231,15 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
     val pairing by repo.pairing.collectAsState()
     val scope = rememberCoroutineScope()
     Panel(Modifier.fillMaxWidth()) {
-        Heading("Your computer")
+        Heading(stringResource(R.string.your_computer_title))
         when {
             pairing -> {
-                Text("Waiting for your computer: say yes there to pair.", style = NG.small, modifier = Modifier.padding(top = 6.dp))
+                Text(stringResource(R.string.pair_waiting), style = NG.small, modifier = Modifier.padding(top = 6.dp))
             }
             desktop.paired -> {
                 Text(desktop.name, style = NG.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
-                Text(syncedText(desktop.lastSyncAt, syncing), style = NG.small.copy(color = NG.breakInk))
-                Text("Timer lengths, block lists and music are set on your computer. Notes are read-only here.", style = NG.caption, modifier = Modifier.padding(top = 4.dp))
+                Text(syncedText(LocalContext.current.resources, desktop.lastSyncAt, syncing), style = NG.small.copy(color = NG.breakInk))
+                Text(stringResource(R.string.computer_sets), style = NG.caption, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
                         onClick = { scope.launch(Dispatchers.IO) { repo.syncNow() } },
@@ -249,9 +247,9 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
                         shape = RoundedCornerShape(NG.rControl),
                         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                         modifier = Modifier.heightIn(min = 44.dp),
-                    ) { Text("Sync now", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+                    ) { Text(stringResource(R.string.sync_now), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
                     OutlinedButton(onClick = { repo.unpair() }, shape = RoundedCornerShape(NG.rControl), modifier = Modifier.heightIn(min = 44.dp)) {
-                        Text("Unpair", style = NG.body)
+                        Text(stringResource(R.string.unpair), style = NG.body)
                     }
                 }
             }
@@ -265,7 +263,7 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
     var code by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     Text(
-        "Pair with No-Game on your computer to keep the timer, tasks and stats in step, over your Wi-Fi. On your computer: Settings › Devices › Pair a phone.",
+        stringResource(R.string.pair_how),
         style = NG.small,
         modifier = Modifier.padding(top = 6.dp),
     )
@@ -274,8 +272,8 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         shape = RoundedCornerShape(NG.rControl),
         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
         modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-    ) { Text("Scan the code", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
-    Text("Or paste the code your computer copied:", style = NG.caption, modifier = Modifier.padding(top = 10.dp))
+    ) { Text(stringResource(R.string.scan), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+    Text(stringResource(R.string.paste_code), style = NG.caption, modifier = Modifier.padding(top = 10.dp))
     OutlinedTextField(
         shape = RoundedCornerShape(NG.rControl),
         value = code,
@@ -293,18 +291,21 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         enabled = code.isNotBlank(),
         shape = RoundedCornerShape(NG.rControl),
         modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp),
-    ) { Text("Pair", style = NG.body) }
+    ) { Text(stringResource(R.string.pair), style = NG.body) }
 }
 
-/** "Synced just now", "Synced 5 min ago", "Syncing…". */
-fun syncedText(at: Long, syncing: Boolean): String {
-    if (syncing) return "Syncing…"
-    if (at == 0L) return "Not synced yet"
-    val min = (System.currentTimeMillis() - at) / 60_000
+/** "Synced just now", "Synced 5 min ago", "Syncing…"; short, without "Synced" ("5 min ago"). */
+fun syncedText(res: android.content.res.Resources, at: Long, syncing: Boolean, short: Boolean = false): String {
+    if (syncing) return res.getString(R.string.syncing)
+    if (at == 0L) return res.getString(if (short) R.string.not_synced else R.string.not_synced_yet)
+    val min = ((System.currentTimeMillis() - at) / 60_000).toInt()
     return when {
-        min < 1 -> "Synced just now"
-        min < 60 -> "Synced $min min ago"
-        min < 24 * 60 -> "Synced ${min / 60} h ago"
-        else -> "Synced " + java.text.SimpleDateFormat("MMM d", java.util.Locale.getDefault()).format(java.util.Date(at))
+        min < 1 -> res.getString(if (short) R.string.just_now else R.string.synced_now)
+        min < 60 -> res.getString(if (short) R.string.min_ago else R.string.synced_min, min)
+        min < 24 * 60 -> res.getString(if (short) R.string.h_ago else R.string.synced_h, min / 60)
+        else -> {
+            val day = java.text.SimpleDateFormat("d MMM", java.util.Locale.getDefault()).format(java.util.Date(at))
+            if (short) day else res.getString(R.string.synced_on, day)
+        }
     }
 }

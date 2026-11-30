@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -87,7 +88,7 @@ fun NotesScreen(repo: Repo) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (loaded != null && notes.isEmpty()) {
-            Panel(Modifier.fillMaxWidth()) { Empty("No notes. Write them in No-Game on your computer; they show here to read.") }
+            Panel(Modifier.fillMaxWidth()) { Empty(stringResource(R.string.notes_empty)) }
         }
         for (n in notes) NoteRow(n) { open = n.id }
     }
@@ -97,8 +98,8 @@ fun NotesScreen(repo: Repo) {
 private fun NoteRow(n: NoteItem, onOpen: () -> Unit) {
     Panel(Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onOpen)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(n.title.ifEmpty { "Untitled" }, style = NG.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
-            if (n.pinned) Text("Pinned", style = NG.caption)
+            Text(n.title.ifEmpty { stringResource(R.string.untitled) }, style = NG.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+            if (n.pinned) Text(stringResource(R.string.pinned), style = NG.caption)
         }
         if (n.preview.isNotEmpty()) Text(n.preview, style = NG.small, maxLines = 2, modifier = Modifier.padding(top = 2.dp))
     }
@@ -108,11 +109,11 @@ private fun NoteRow(n: NoteItem, onOpen: () -> Unit) {
 private fun NoteScreen(note: Note?, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), "Back to notes", tint = NG.ink) }
-            Text(note?.title?.ifEmpty { "Untitled" } ?: "", style = NG.heading.copy(fontSize = 20.sp))
+            IconButton(onClick = onBack) { Icon(painterResource(R.drawable.ic_back), stringResource(R.string.back_to_notes), tint = NG.ink) }
+            Text(note?.title?.ifEmpty { stringResource(R.string.untitled) } ?: "", style = NG.heading.copy(fontSize = 20.sp))
         }
         Panel(Modifier.fillMaxWidth().padding(top = 8.dp)) {
-            Text(note?.body ?: "This note isn't here any more.", style = NG.body.copy(lineHeight = 22.sp))
+            Text(note?.body ?: stringResource(R.string.note_gone), style = NG.body.copy(lineHeight = 22.sp))
         }
     }
 }

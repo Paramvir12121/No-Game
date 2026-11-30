@@ -1,9 +1,15 @@
 package app.nogame
 
+import android.content.Context
 import app.nogame.mobile.Core
 import app.nogame.mobile.Listener
 import android.os.SystemClock
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.concurrent.Executors
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.StateFlow
@@ -127,7 +133,12 @@ data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList
  * What the screens show, read from the core as JSON and kept as state;
  * read again when the core says something changed.
  */
-class Repo(private val core: Core, private val prefs: Prefs, private val onTimer: () -> Unit) {
+class Repo(private val ctx: Context, private val core: Core, private val prefs: Prefs, private val onTimer: () -> Unit) {
+    /** The app's words, in the phone's language. */
+    private fun words(id: Int, vararg args: Any): String = ctx.getString(id, *args)
+
+    private val computerName get() = _desktop.value.name.ifEmpty { words(R.string.your_computer) }
+
     private val _timer = MutableStateFlow(TimerState())
     private val _today = MutableStateFlow(TodayState())
     private val _tasks = MutableStateFlow<List<TaskItem>>(emptyList())
@@ -215,11 +226,11 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         try {
             core.syncNow()
             _syncProblem.value = null
-            if (!quiet) notify("Synced with ${_desktop.value.name.ifEmpty { "your computer" }}")
+            if (!quiet) notify(words(R.string.synced_with, computerName))
         } catch (e: Exception) {
             val why = syncFailure(e)
             _syncProblem.value = why
-            if (!quiet) notify(why, "Retry") { Thread { syncNow() }.start() }
+            if (!quiet) notify(why, words(R.string.retry)) { Thread { syncNow() }.start() }
         } finally {
             _syncing.value = false
             refreshDesktop()
@@ -230,12 +241,12 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     /** A sync's failure in words: what happened and what to do. */
     private fun syncFailure(e: Exception): String {
         val msg = e.message ?: ""
-        val name = _desktop.value.name.ifEmpty { "your computer" }
+        val name = computerName
         return when {
             msg.contains("unreachable", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) ->
-                "Can't reach $name. Is No-Game open there, on the same Wi-Fi?"
-            msg.contains("not paired", ignoreCase = true) -> "$name no longer knows this phone. Pair again in Settings."
-            else -> "Couldn't sync: $msg"
+                words(R.string.sync_unreachable, name)
+            msg.contains("not paired", ignoreCase = true) -> words(R.string.sync_unpaired, name)
+            else -> words(R.string.sync_failed, msg)
         }
     }
 
@@ -374,10 +385,33 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
         }
     }
 
-    private fun taskItem(o: JSONObject) = TaskItem(
-        o.getLong("id"), o.getString("title"), o.optBoolean("done"), o.optString("due"), o.optBoolean("late"),
-        o.optBoolean("daily"), o.optLong("due_at"),
-    )
+    private fun taskItem(o: JSONObject): TaskItem {
+        val dueAt = o.optLong("due_at")
+        val (due, late) = dueWords(dueAt)
+        return TaskItem(o.getLong("id"), o.getString("title"), o.optBoolean("done"), due, late, o.optBoolean("daily"), dueAt)
+    }
+
+    /**
+     * When a task is due, in words (the phone's language): "today",
+     * "tomorrow", its weekday within the week, its date after; "2 days
+     * late". True if late.
+     */
+    private fun dueWords(at: Long): Pair<String, Boolean> {
+        if (at == 0L) return "" to false
+        fun midnight(ms: Long) = Calendar.getInstance().apply {
+            timeInMillis = ms
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        // Whole days (rounded: a day with a clock change is 23 or 25 hours).
+        val days = ((midnight(at) - midnight(System.currentTimeMillis())) / 86_400_000.0).roundToInt()
+        return when {
+            days < 0 -> ctx.resources.getQuantityString(R.plurals.days_late, -days, -days) to true
+            days == 0 -> words(R.string.due_today) to false
+            days == 1 -> words(R.string.due_tomorrow) to false
+            days < 7 -> SimpleDateFormat("EEE", Locale.getDefault()).format(Date(at)) to false
+            else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(Date(at)) to false
+        }
+    }
 
     /** The Stats tab's numbers. */
     fun stats(): StatsView {
@@ -461,7 +495,7 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     fun deleteTask(id: Long, title: String) {
         var saved = ""
         if (attemptOk { saved = core.deleteTask(id) }) {
-            notify("Deleted: $title", "Undo") { attempt { core.restoreTask(saved) } }
+            notify(words(R.string.deleted, title), words(R.string.undo)) { attempt { core.restoreTask(saved) } }
         }
     }
 
@@ -475,14 +509,14 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     /** Makes a task the one the timer counts for (0: none); says so. */
     fun workOn(id: Long, title: String) {
         command("set_task", id) { err ->
-            if (err == null) notify(if (id == 0L) "No task chosen" else "Working on: $title")
+            if (err == null) notify(if (id == 0L) words(R.string.no_task_chosen) else words(R.string.now_working_on, title))
         }
     }
 
     /** Ticks a task off (with Undo) or back on. */
     fun setTaskDone(id: Long, done: Boolean, title: String = "") {
         if (attemptOk { core.setTaskDone(id, done) } && done && title.isNotEmpty()) {
-            notify("Done: $title", "Undo") { attempt { core.setTaskDone(id, false) } }
+            notify(words(R.string.done_task, title), words(R.string.undo)) { attempt { core.setTaskDone(id, false) } }
         }
     }
 

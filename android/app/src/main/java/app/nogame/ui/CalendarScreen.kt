@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -86,7 +87,7 @@ fun CalendarScreen(repo: Repo) {
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-            listOf("Day" to false, "Week" to true).forEachIndexed { i, (label, isWeek) ->
+            listOf(stringResource(R.string.cal_day) to false, stringResource(R.string.cal_week) to true).forEachIndexed { i, (label, isWeek) ->
                 SegmentedButton(
                     selected = week == isWeek,
                     onClick = { week = isWeek },
@@ -97,7 +98,7 @@ fun CalendarScreen(repo: Repo) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { move(-1) }) {
-                Icon(painterResource(R.drawable.ic_back), if (week) "The week before" else "The day before", tint = NG.ink)
+                Icon(painterResource(R.drawable.ic_back), if (week) stringResource(R.string.cal_week_before) else stringResource(R.string.cal_day_before), tint = NG.ink)
             }
             Text(
                 if (week) weekTitle(days) else SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(dayMs)),
@@ -108,13 +109,13 @@ fun CalendarScreen(repo: Repo) {
             )
             if (!showsToday) {
                 TextButton(onClick = { dayMs = today }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text("Today", style = NG.small.copy(color = NG.accentInk))
+                    Text(stringResource(R.string.today), style = NG.small.copy(color = NG.accentInk))
                 }
             }
             IconButton(onClick = { move(1) }) {
                 Icon(
                     painterResource(R.drawable.ic_back),
-                    if (week) "The week after" else "The day after",
+                    if (week) stringResource(R.string.cal_week_after) else stringResource(R.string.cal_day_after),
                     tint = NG.ink,
                     modifier = Modifier.size(24.dp).graphicsLayer { scaleX = -1f },
                 )
@@ -137,10 +138,10 @@ fun CalendarScreen(repo: Repo) {
 @Composable
 private fun Legend() {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Key(NG.focus, "Focus")
-        Key(NG.breakFill, "Break")
-        Key(BLOCKING.copy(alpha = 0.6f), "Blocking")
-        Key(NG.accentInk, "Due")
+        Key(NG.focus, stringResource(R.string.step_focus))
+        Key(NG.breakFill, stringResource(R.string.cal_break))
+        Key(BLOCKING.copy(alpha = 0.6f), stringResource(R.string.cal_blocking))
+        Key(NG.accentInk, stringResource(R.string.cal_due))
     }
 }
 
@@ -186,7 +187,7 @@ private fun Timeline(
                 for (d in days) {
                     val isToday = d == today
                     Column(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = "Show this day") { onDay(d) }
+                        Modifier.weight(1f).heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.cal_show_day)) { onDay(d) }
                             .background(if (isToday) NG.accent.copy(alpha = 0.3f) else Color.Transparent, RoundedCornerShape(NG.rSmall)),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
@@ -248,14 +249,15 @@ private fun DayColumn(
             for (b in data.blocks) {
                 val top = b.startMin.toFloat()
                 val bottom = b.endMin.coerceAtMost(24 * 60).toFloat()
+                val blockWords = stringResource(R.string.cal_blocking_what, b.title)
                 Box(
                     Modifier.offset(y = y(top)).height(y(bottom - top)).fillMaxWidth()
                         .background(BLOCKING.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
-                        .semantics { contentDescription = "Blocking: ${b.title}" },
+                        .semantics { contentDescription = blockWords },
                 ) {
                     if (detailed) {
                         Text(
-                            "${b.title} · blocking",
+                            stringResource(R.string.cal_blocking_band, b.title),
                             style = NG.caption.copy(color = Color(0xFFF2A49C)),
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                             maxLines = 1,
@@ -269,11 +271,11 @@ private fun DayColumn(
                 if (bottom <= top) continue
                 val focus = s.kind == "focus"
                 val what = when (s.kind) {
-                    "focus" -> "Focus"
-                    "long_break" -> "Long break"
-                    else -> "Short break"
+                    "focus" -> stringResource(R.string.step_focus)
+                    "long_break" -> stringResource(R.string.step_long_break)
+                    else -> stringResource(R.string.step_short_break)
                 }
-                val where = s.device.ifEmpty { "This phone" }
+                val where = s.device.ifEmpty { stringResource(R.string.this_phone) }
                 val words = buildString {
                     append(what)
                     if (s.task.isNotEmpty()) append(" · ").append(s.task)
@@ -284,7 +286,7 @@ private fun DayColumn(
                     Modifier.offset(y = y(top)).height(y(bottom - top).coerceAtLeast(3.dp))
                         .fillMaxWidth(if (detailed) 0.72f else 1f)
                         .background((if (focus) NG.focus else NG.breakFill).copy(alpha = 0.85f), RoundedCornerShape(5.dp))
-                        .clickable(onClickLabel = "Details") { onSession(words) }
+                        .clickable(onClickLabel = stringResource(R.string.details)) { onSession(words) }
                         .semantics { contentDescription = words },
                 ) {
                     if (detailed && y(bottom - top) >= 20.dp) {
@@ -300,10 +302,11 @@ private fun DayColumn(
             }
             for (t in data.due) {
                 val at = ((t.at - day) / 60_000f).coerceIn(0f, 24 * 60f - 10f)
+                val dueWords = stringResource(R.string.cal_due_what, t.title, clock.format(Date(t.at)))
                 Row(
                     Modifier.offset(y = y(at) - 9.dp).fillMaxWidth().heightIn(min = 18.dp)
-                        .clickable(onClickLabel = "Edit") { onTask(t.id) }
-                        .semantics(mergeDescendants = true) { contentDescription = "Due: ${t.title}, ${clock.format(Date(t.at))}" },
+                        .clickable(onClickLabel = stringResource(R.string.edit)) { onTask(t.id) }
+                        .semantics(mergeDescendants = true) { contentDescription = dueWords },
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.End,
                 ) {

@@ -42,7 +42,7 @@ class NoGameApp : Application() {
         prefs = Prefs(this)
         Thread({
             openedCore = Mobile.open(filesDir.path, deviceName())
-            openedRepo = Repo(openedCore, prefs) {
+            openedRepo = Repo(this, openedCore, prefs) {
                 TimerService.update(this)
                 QuickTimer.refresh(this)
             }

@@ -1,5 +1,7 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -44,7 +46,9 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import app.nogame.R
 import androidx.compose.ui.unit.sp
 import app.nogame.Repo
 import app.nogame.StatsDay
@@ -74,28 +78,30 @@ fun StatsScreen(repo: Repo) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            val res = LocalContext.current.resources
             Overview(view, today.pickups)
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("Focus", summary = "last ${view.days.size / 7 + if (view.days.size % 7 > 0) 1 else 0} weeks")
-                DayGrid(view.days, NG.focus, "focus", describe = { d ->
-                    if (d.focusSec == 0) "no focus" else "${hm(d.focusSec)} focus, ${d.pomodoros} pomodoro${if (d.pomodoros == 1) "" else "s"}"
+                val weeks = view.days.size / 7 + if (view.days.size % 7 > 0) 1 else 0
+                SectionTitle(stringResource(R.string.stats_focus), summary = pluralStringResource(R.plurals.stats_last_weeks, weeks, weeks))
+                DayGrid(view.days, NG.focus, stringResource(R.string.stats_focus_grid), describe = { d ->
+                    if (d.focusSec == 0) res.getString(R.string.stats_no_focus) else res.getQuantityString(R.plurals.stats_focus_day, d.pomodoros, hm(d.focusSec), d.pomodoros)
                 }) { it.focusSec }
             }
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("Phone activity", summary = "screen time a day")
-                DayGrid(view.days, NG.phone, "phone use", describe = { d ->
-                    val pick = if (d.pickups > 0) ", picked up ${d.pickups} time${if (d.pickups == 1) "" else "s"} during focus" else ""
-                    "${hm(d.phoneSec)} on the phone$pick"
+                SectionTitle(stringResource(R.string.stats_phone_activity), summary = stringResource(R.string.stats_screen_a_day))
+                DayGrid(view.days, NG.phone, stringResource(R.string.stats_phone_grid), describe = { d ->
+                    val pick = if (d.pickups > 0) res.getQuantityString(R.plurals.stats_picked_up, d.pickups, d.pickups) else ""
+                    res.getString(R.string.stats_on_phone, hm(d.phoneSec), pick)
                 }) { it.phoneSec }
             }
             Panel(Modifier.fillMaxWidth()) {
-                SectionTitle("When you focus", summary = "by weekday and hour")
+                SectionTitle(stringResource(R.string.stats_when), summary = stringResource(R.string.stats_by_hour))
                 HourGrid(view.hours)
             }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SectionTitle("Screen time")
+                SectionTitle(stringResource(R.string.stats_screen_time))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf("Today", "Week", "Month").forEachIndexed { i, label ->
+                    listOf(stringResource(R.string.today), stringResource(R.string.cal_week), stringResource(R.string.stats_month)).forEachIndexed { i, label ->
                         SegmentedButton(
                             selected = period == i,
                             onClick = { period = i },
@@ -104,12 +110,12 @@ fun StatsScreen(repo: Repo) {
                         ) { Text(label, style = NG.small.copy(color = NG.ink)) }
                     }
                 }
-                UsagePanel("Phone", "Most used on this phone", "No app use counted yet. It's read about every hour.", usage, days)
+                UsagePanel(stringResource(R.string.home_phone), stringResource(R.string.stats_most_phone), stringResource(R.string.stats_phone_empty), usage, days)
                 if (computer != null) {
                     UsagePanel(
-                        "Computer",
-                        "Most used on ${desktop.name.ifEmpty { "your computer" }}",
-                        "Nothing from your computer yet. It comes with each sync; app tracking must be on there.",
+                        stringResource(R.string.home_computer),
+                        stringResource(R.string.stats_most_on, desktop.name.ifEmpty { stringResource(R.string.your_computer) }),
+                        stringResource(R.string.stats_computer_empty),
                         computer,
                         days,
                     )
@@ -121,6 +127,12 @@ fun StatsScreen(repo: Repo) {
 }
 
 private val dayIn = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+
+/** Monday to Sunday, short, in the phone's language ("Mon", "lun."). */
+private fun weekdayNames(): List<String> {
+    val w = java.text.DateFormatSymbols.getInstance().shortWeekdays // 1: Sunday
+    return (2..7).map { w[it] } + w[1]
+}
 /** "Tue 12 Nov" for "2026-11-12", in the phone's language as it is now. */
 private fun dayName(day: String): String = try {
     SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(dayIn.parse(day)!!)
@@ -134,12 +146,12 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom) {
             Column(Modifier.weight(1f)) {
-                Text("Focus today", style = NG.small)
+                Text(stringResource(R.string.stats_focus_today), style = NG.small)
                 Text(hm(v.todayFocusSec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 34.sp, color = NG.focusInk))
             }
             Column(horizontalAlignment = Alignment.End) {
                 Text("${v.streak}", style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 22.sp))
-                Text("day streak", style = NG.caption)
+                Text(stringResource(R.string.home_streak), style = NG.caption)
             }
         }
         if (v.goalSec > 0) {
@@ -149,20 +161,20 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
             }
             val left = v.goalSec - v.todayFocusSec
             Text(
-                if (left <= 0) "Goal of ${hm(v.goalSec)} reached" else "${hm(left)} to your ${hm(v.goalSec)} goal",
+                if (left <= 0) stringResource(R.string.stats_goal_reached, hm(v.goalSec)) else stringResource(R.string.stats_goal_left, hm(left), hm(v.goalSec)),
                 style = NG.caption,
                 modifier = Modifier.padding(top = 6.dp),
             )
         }
         // Labels may take two lines (a big font size, a narrow phone): tiles keep one height.
         Row(Modifier.fillMaxWidth().padding(top = 14.dp).height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Figure(Modifier.weight(1f), hm(v.weekFocusSec), "last 7 days")
-            Figure(Modifier.weight(1f), hm(v.totalFocusSec), "all time")
-            Figure(Modifier.weight(1f), "${v.totalPomodoros}", "pomodoros")
-            Figure(Modifier.weight(1f), "$pickupsToday", "pickups today", if (pickupsToday > 0) NG.emberInk else NG.ink)
+            Figure(Modifier.weight(1f), hm(v.weekFocusSec), stringResource(R.string.stats_7_days))
+            Figure(Modifier.weight(1f), hm(v.totalFocusSec), stringResource(R.string.stats_all_time))
+            Figure(Modifier.weight(1f), "${v.totalPomodoros}", stringResource(R.string.home_pomodoros))
+            Figure(Modifier.weight(1f), "$pickupsToday", stringResource(R.string.stats_pickups_today), if (pickupsToday > 0) NG.emberInk else NG.ink)
         }
         if (v.bestDaySec > 0) {
-            Text("Best day: ${dayName(v.bestDay)}, ${hm(v.bestDaySec)}", style = NG.caption, modifier = Modifier.padding(top = 10.dp))
+            Text(stringResource(R.string.stats_best_day, dayName(v.bestDay), hm(v.bestDaySec)), style = NG.caption, modifier = Modifier.padding(top = 10.dp))
         }
     }
 }
@@ -188,13 +200,14 @@ private fun step(v: Int, top: Int, base: Color): Color = when {
 @Composable
 private fun DayGrid(days: List<StatsDay>, base: Color, what: String, describe: (StatsDay) -> String, value: (StatsDay) -> Int) {
     if (days.isEmpty()) {
-        EmptyHint("Nothing yet", "Each day you use No-Game fills a square here.")
+        EmptyHint(stringResource(R.string.nothing_yet), stringResource(R.string.stats_grid_empty))
         return
     }
     var picked by remember(days) { mutableIntStateOf(days.size - 1) }
+    val gridWords = stringResource(R.string.stats_grid_what, what)
     val weeks = (days.size + 6) / 7
     val top = days.maxOf(value)
-    val labels = listOf("M", "", "W", "", "F", "", "S")
+    val labels = weekdayNames().mapIndexed { i, n -> if (i % 2 == 0) n.take(1).uppercase() else "" }
     Row(Modifier.fillMaxWidth()) {
         // The weekdays, a row each, as tall as the squares.
         Column(Modifier.padding(end = 6.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -217,7 +230,7 @@ private fun DayGrid(days: List<StatsDay>, base: Color, what: String, describe: (
                             if (i < days.size) picked = i
                         }
                     }
-                    .semantics { contentDescription = "Grid of $what by day; tap a day for its numbers" },
+                    .semantics { contentDescription = gridWords },
             ) {
                 val gap = 3.dp.toPx()
                 val cellW = (size.width - gap * (weeks - 1)) / weeks
@@ -237,7 +250,7 @@ private fun DayGrid(days: List<StatsDay>, base: Color, what: String, describe: (
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         val d = days.getOrNull(picked)
         Text(
-            if (d == null) "" else "${dayName(d.day)}: ${describe(d)}",
+            if (d == null) "" else stringResource(R.string.stats_day_is, dayName(d.day), describe(d)),
             style = NG.small.copy(color = NG.ink),
             maxLines = 2,
             modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
@@ -249,14 +262,14 @@ private fun DayGrid(days: List<StatsDay>, base: Color, what: String, describe: (
 @Composable
 private fun Legend(base: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
-        Text("Less", style = NG.caption)
+        Text(stringResource(R.string.less), style = NG.caption)
         for (s in listOf(0, 1, 2, 3, 4)) {
             Box(
                 Modifier.padding(horizontal = 1.5.dp).size(10.dp)
                     .background(if (s == 0) NG.tile else base.copy(alpha = 0.25f + 0.75f * s / 4f), RoundedCornerShape(2.dp)),
             )
         }
-        Text("More", style = NG.caption)
+        Text(stringResource(R.string.more), style = NG.caption)
     }
 }
 
@@ -264,16 +277,17 @@ private fun Legend(base: Color) {
 @Composable
 private fun HourGrid(hours: List<List<Int>>) {
     if (hours.size != 7 || hours.all { r -> r.all { it == 0 } }) {
-        EmptyHint("Nothing yet", "Once you've focused a few times, this shows the hours you do it most.")
+        EmptyHint(stringResource(R.string.nothing_yet), stringResource(R.string.stats_hours_empty))
         return
     }
     val top = hours.maxOf { r -> r.max() }
-    val names = listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+    val names = weekdayNames()
     // The busiest hour, in words, for screen readers and at a glance.
     var bestDay = 0
     var bestHour = 0
     for (d in 0 until 7) for (h in 0 until 24) if (hours[d][h] > hours[bestDay][bestHour]) { bestDay = d; bestHour = h }
-    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = "Most focus on ${names[bestDay]} around ${bestHour}:00" }) {
+    val bestWords = stringResource(R.string.stats_most_focus, names[bestDay], bestHour)
+    Column(Modifier.semantics(mergeDescendants = true) { contentDescription = bestWords }) {
         for (d in 0 until 7) {
             Row(Modifier.fillMaxWidth().padding(vertical = 1.5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(names[d], style = NG.caption, modifier = Modifier.width(32.dp))
@@ -289,7 +303,7 @@ private fun HourGrid(hours: List<List<Int>>) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, top = 4.dp)) {
             for (label in listOf("0", "6", "12", "18")) Text(label, style = NG.caption, modifier = Modifier.weight(1f))
         }
-        Text("Most focus: ${names[bestDay]} around ${bestHour}:00", style = NG.small.copy(color = NG.ink), modifier = Modifier.padding(top = 8.dp))
+        Text(bestWords, style = NG.small.copy(color = NG.ink), modifier = Modifier.padding(top = 8.dp))
     }
 }
 

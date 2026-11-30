@@ -48,12 +48,14 @@ object QuickTimer {
         }
     }
 
-    fun stepName(s: TimerState): String = when (s.phase) {
-        "focus" -> "Focus"
-        "short_break" -> "Short break"
-        "long_break" -> "Long break"
-        else -> if (s.next == "focus") "Ready to focus" else "Break next"
-    }
+    fun stepName(ctx: Context, s: TimerState): String = ctx.getString(
+        when (s.phase) {
+            "focus" -> R.string.step_focus
+            "short_break" -> R.string.step_short_break
+            "long_break" -> R.string.step_long_break
+            else -> if (s.next == "focus") R.string.ready_to_focus else R.string.break_next
+        },
+    )
 
     /** The time left (or, in flow, so far) now, as 25:00. */
     fun clock(s: TimerState): String {
@@ -65,7 +67,7 @@ object QuickTimer {
 
     private fun views(app: NoGameApp, s: TimerState): RemoteViews {
         val v = RemoteViews(app.packageName, R.layout.widget_timer)
-        val step = stepName(s) + if (s.paused) " · paused" else ""
+        val step = stepName(app, s) + if (s.paused) app.getString(R.string.paused_suffix) else ""
         v.setTextViewText(R.id.widget_step, step)
         v.setTextColor(R.id.widget_step, if (s.phase == "focus" || !s.active) 0xFFE5B568.toInt() else 0xFF89D0AA.toInt())
         if (s.active) {
@@ -81,10 +83,10 @@ object QuickTimer {
             v.setViewVisibility(R.id.widget_idle, View.VISIBLE)
             v.setTextViewText(R.id.widget_idle, clock(s))
         }
-        v.setTextViewText(R.id.widget_task, s.taskTitle.ifEmpty { if (s.active) "No task" else "Tap play to start" })
+        v.setTextViewText(R.id.widget_task, s.taskTitle.ifEmpty { app.getString(if (s.active) R.string.no_task else R.string.tap_play) })
         val playing = s.active && !s.paused
         v.setImageViewResource(R.id.widget_toggle, if (playing) R.drawable.ic_pause else R.drawable.ic_play)
-        v.setContentDescription(R.id.widget_toggle, if (!s.active) "Start" else if (s.paused) "Resume" else "Pause")
+        v.setContentDescription(R.id.widget_toggle, app.getString(if (!s.active) R.string.start else if (s.paused) R.string.resume else R.string.pause))
         v.setOnClickPendingIntent(
             R.id.widget_toggle,
             PendingIntent.getBroadcast(
@@ -137,14 +139,14 @@ class TimerTile : TileService() {
         val tile = qsTile ?: return
         val s = app.repo.timer.value
         tile.state = if (s.active && !s.paused) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.label = if (s.active) QuickTimer.stepName(s) else getString(R.string.tile_label)
+        tile.label = if (s.active) QuickTimer.stepName(this, s) else getString(R.string.tile_label)
         tile.subtitle = when {
-            !s.active -> "Start"
-            s.paused -> "Paused · " + QuickTimer.clock(s)
-            else -> QuickTimer.clock(s) + if (s.mode == "flow" && s.phase == "focus") "" else " left"
+            !s.active -> getString(R.string.start)
+            s.paused -> getString(R.string.paused_at, QuickTimer.clock(s))
+            else -> if (s.mode == "flow" && s.phase == "focus") QuickTimer.clock(s) else getString(R.string.time_left, QuickTimer.clock(s))
         }
         tile.contentDescription = tile.label.toString() + ", " + tile.subtitle
-        if (Build.VERSION.SDK_INT >= 30) tile.stateDescription = if (s.active && !s.paused) "Running" else "Not running"
+        if (Build.VERSION.SDK_INT >= 30) tile.stateDescription = getString(if (s.active && !s.paused) R.string.running else R.string.not_running)
         tile.updateTile()
     }
 }

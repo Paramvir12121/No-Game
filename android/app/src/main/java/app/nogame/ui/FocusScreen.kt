@@ -1,5 +1,7 @@
 package app.nogame.ui
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import android.view.accessibility.AccessibilityManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -114,14 +116,10 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
             Controls(t, repo)
             Spacer(Modifier.height(20.dp))
             Text(
-                when (pickups) {
-                    0 -> "Not picked up this session"
-                    1 -> "Picked up once this session"
-                    else -> "Picked up $pickups times this session"
-                },
+                if (pickups == 0) stringResource(R.string.pickups_none) else pluralStringResource(R.plurals.pickups, pickups, pickups),
                 style = NG.small.copy(color = if (pickups > 0) NG.emberInk else NG.muted),
             )
-            Text("Tap anywhere for more", style = NG.caption, modifier = Modifier.padding(top = 4.dp))
+            Text(stringResource(R.string.focus_tap_more), style = NG.caption, modifier = Modifier.padding(top = 4.dp))
         }
         AnimatedVisibility(
             visible = sheet,
@@ -140,23 +138,26 @@ fun FocusScreen(repo: Repo, settings: PhoneSettings, onNotes: () -> Unit, onHome
 private fun TimerFace(t: TimerState, edge: Color, now: Long) {
     val flow = t.mode == "flow" && t.phase == "focus"
     val step = when (t.phase) {
-        "focus" -> if (t.mode == "flow") "FLOW" else "FOCUS · ${minOf(t.cycle + 1, t.longEvery)} OF ${t.longEvery}"
-        "short_break" -> "SHORT BREAK"
-        "long_break" -> "LONG BREAK"
+        "focus" -> if (t.mode == "flow") stringResource(R.string.big_flow) else stringResource(R.string.big_focus_of, minOf(t.cycle + 1, t.longEvery), t.longEvery)
+        "short_break" -> stringResource(R.string.big_short_break)
+        "long_break" -> stringResource(R.string.big_long_break)
         else -> ""
     }
     Text(
-        if (t.paused) "$step · PAUSED" else step,
+        if (t.paused) stringResource(R.string.big_paused, step) else step,
         style = NG.heading.copy(fontSize = 14.sp, letterSpacing = 2.4.sp, color = edge),
     )
     val elapsed = t.elapsedAt(now)
     val left = t.remainingAt(now)
     val ms = if (flow) elapsed else left
+    val minSoFar = (ms / 60000).toInt()
+    val minLeft = ((ms + 59999) / 60000).toInt()
+    val spoken = if (flow) pluralStringResource(R.plurals.minutes_so_far, minSoFar, minSoFar) else pluralStringResource(R.plurals.minutes_left, minLeft, minLeft)
     Text(
         clock(ms),
         style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 84.sp),
         modifier = Modifier.semantics {
-            contentDescription = (if (flow) "${ms / 60000} minutes so far" else "${(ms + 59999) / 60000} minutes left")
+            contentDescription = spoken
             liveRegion = LiveRegionMode.Polite
         },
     )
@@ -167,11 +168,13 @@ private fun TimerFace(t: TimerState, edge: Color, now: Long) {
             Box(Modifier.fillMaxWidth(frac).height(6.dp).background(edge, RoundedCornerShape(3.dp)))
         }
     }
+    val startedOn = stringResource(R.string.started_on, t.startedBy)
+    val onComputer = stringResource(R.string.on_your_computer)
     val sub = buildList {
         if (t.taskTitle.isNotEmpty()) add(t.taskTitle)
         when {
-            t.startedBy.isNotEmpty() -> add("started on ${t.startedBy}")
-            t.remote -> add("on your computer")
+            t.startedBy.isNotEmpty() -> add(startedOn)
+            t.remote -> add(onComputer)
         }
     }.joinToString(" · ")
     if (sub.isNotEmpty()) {
@@ -200,13 +203,13 @@ private fun Controls(t: TimerState, repo: Repo) {
         ) {
             Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (t.paused) "Resume" else "Pause", style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
+            Text(if (t.paused) stringResource(R.string.resume) else stringResource(R.string.pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
-        Outlined("Stop", R.drawable.ic_stop) { repo.command("stop") }
+        Outlined(stringResource(R.string.stop), R.drawable.ic_stop) { repo.command("stop") }
         when {
-            flowFocus -> Outlined("Break", R.drawable.ic_skip) { repo.command("take_break") }
-            flowBreak -> Outlined("Focus", R.drawable.ic_skip) { repo.command("end_break") }
-            else -> Outlined("Skip", R.drawable.ic_skip) { repo.command("skip") }
+            flowFocus -> Outlined(stringResource(R.string.take_break), R.drawable.ic_skip) { repo.command("take_break") }
+            flowBreak -> Outlined(stringResource(R.string.step_focus), R.drawable.ic_skip) { repo.command("end_break") }
+            else -> Outlined(stringResource(R.string.skip), R.drawable.ic_skip) { repo.command("skip") }
         }
     }
 }
@@ -261,17 +264,17 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
             // Taps inside don't fall through to the screen behind.
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
     ) {
-        Heading("Working on")
+        Heading(stringResource(R.string.working_on))
         val open = tasks.filter { !it.done }.take(5)
         Column(Modifier.padding(top = 6.dp)) {
-            TaskChoice("No task", t.taskId == 0L) { repo.command("set_task", 0) }
+            TaskChoice(stringResource(R.string.no_task), t.taskId == 0L) { repo.command("set_task", 0) }
             for (task in open) TaskChoice(task.title, task.id == t.taskId) { repo.command("set_task", task.id) }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val canAdd = t.mode != "flow" || t.phase != "focus"
-            if (canAdd) SheetButton("+5 min") { repo.command("add_min", 5) }
-            SheetButton("Notes", onNotes)
-            SheetButton("Home", onHome)
+            if (canAdd) SheetButton(stringResource(R.string.plus_5)) { repo.command("add_min", 5) }
+            SheetButton(stringResource(R.string.notes), onNotes)
+            SheetButton(stringResource(R.string.home), onHome)
         }
     }
 }
