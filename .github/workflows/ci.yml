@@ -52,7 +52,6 @@ jobs:
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
           govulncheck ./...
-          GOOS=windows govulncheck ./...
 
   android:
     name: Android app
@@ -150,6 +149,15 @@ jobs:
         env:
           CGO_ENABLED: "1"
         run: go test ./...
+      # Known vulnerabilities in the Windows build's code (its platform
+      # code, which the Linux check never compiles). Here, where cgo
+      # builds Fyne.
+      - name: govulncheck
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          govulncheck ./...
       - name: Install NSIS
         run: choco install nsis -y --no-progress
       - name: Build app and installer
