@@ -302,3 +302,69 @@ func TestMoveAndPickTask(t *testing.T) {
 		t.Fatalf("the active task while idle: %+v", tm)
 	}
 }
+
+// A task edited on the phone: title, priority, due date, kind, steps;
+// deleted, then put back with its steps.
+func TestEditTask(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	c.AddTask("Essay")
+	var items []TaskItem
+	js, _ := c.TasksJSON()
+	json.Unmarshal([]byte(js), &items)
+	id := items[0].ID
+	detail := func() TaskDetail {
+		t.Helper()
+		var d TaskDetail
+		js, err := c.TaskJSON(id)
+		if err != nil || json.Unmarshal([]byte(js), &d) != nil {
+			t.Fatalf("%q %v", js, err)
+		}
+		return d
+	}
+	due := time.Date(2026, 12, 4, 23, 59, 0, 0, time.Local).UnixMilli()
+	if err := c.UpdateTask(id, "Essay draft", "two pages", 2, due, false); err != nil {
+		t.Fatal(err)
+	}
+	if d := detail(); d.Title != "Essay draft" || d.Notes != "two pages" || d.Priority != 2 || d.DueAt != due || d.Daily {
+		t.Fatalf("edited: %+v", d)
+	}
+	if err := c.UpdateTask(id, "Essay draft", "", 9, due, true); err != nil {
+		t.Fatal(err)
+	}
+	if d := detail(); !d.Daily || d.Repeat != "daily" || d.DueAt != 0 || d.Priority != 3 {
+		t.Fatalf("made daily: %+v", d)
+	}
+	if err := c.UpdateTask(id, " ", "", 0, 0, false); err == nil {
+		t.Fatal("a task without a title saved")
+	}
+	c.AddSubtask(id, "Outline")
+	c.AddSubtask(id, "Sources")
+	d := detail()
+	if len(d.Subtasks) != 2 {
+		t.Fatalf("steps %+v", d.Subtasks)
+	}
+	c.SetSubtaskDone(d.Subtasks[0].ID, true)
+	c.DeleteSubtask(d.Subtasks[1].ID)
+
+	saved, err := c.DeleteTask(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	js, _ = c.TasksJSON()
+	if json.Unmarshal([]byte(js), &items); len(items) != 0 {
+		t.Fatalf("still listed: %+v", items)
+	}
+	if err := c.RestoreTask(saved); err != nil {
+		t.Fatal(err)
+	}
+	var all []FullTask
+	js, _ = c.AllTasksJSON()
+	json.Unmarshal([]byte(js), &all)
+	if len(all) != 1 || all[0].Title != "Essay draft" || len(all[0].Subtasks) != 1 || !all[0].Subtasks[0].Done || !all[0].Daily {
+		t.Fatalf("put back: %+v", all)
+	}
+}

@@ -1,5 +1,8 @@
 package app.nogame.ui
 
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -252,11 +255,16 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
 @Composable
 private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
     var text by remember { mutableStateOf("") }
+    var editing by rememberSaveable { mutableLongStateOf(0L) }
+    if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
     Panel(Modifier.fillMaxWidth()) {
         Heading("Tasks", Modifier.padding(bottom = 4.dp))
         if (tasks.isEmpty()) EmptyHint("Nothing for today yet", "Add a task below, or plan your day in the Tasks tab.")
         for (t in tasks) {
-            Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = "Edit") { editing = t.id },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Checkbox(
                     checked = t.done,
                     onCheckedChange = { repo.setTaskDone(t.id, it, t.title) },

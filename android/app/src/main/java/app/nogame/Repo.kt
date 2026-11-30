@@ -78,6 +78,18 @@ data class DayTime(val day: String, val sec: Int)
 data class DesktopState(val paired: Boolean = false, val name: String = "", val lastSyncAt: Long = 0)
 
 data class Subtask(val id: Long, val title: String, val done: Boolean)
+
+/** One task in full, to edit (the core's TaskDetail). */
+data class TaskDetail(
+    val id: Long,
+    val title: String,
+    val notes: String,
+    val priority: Int,
+    /** Unix ms; 0: none. */
+    val dueAt: Long,
+    val daily: Boolean,
+    val subtasks: List<Subtask>,
+)
 data class FullTask(val item: TaskItem, val priority: Int, val subtasks: List<Subtask>)
 data class NoteItem(val id: Long, val title: String, val preview: String, val pinned: Boolean, val updated: Long)
 data class Note(val id: Long, val title: String, val body: String, val updated: Long)
@@ -424,6 +436,32 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
     fun addTask(text: String) = attempt { core.addTask(text) }
 
     fun addDailyTask(text: String) = attempt { core.addDailyTask(text) }
+
+    /** One task in full, to edit. */
+    fun taskDetail(id: Long): TaskDetail {
+        val o = JSONObject(core.taskJSON(id))
+        val subs = o.getJSONArray("subtasks")
+        return TaskDetail(
+            o.getLong("id"), o.optString("title"), o.optString("notes"), o.optInt("priority"), o.optLong("due_at"), o.optBoolean("daily"),
+            (0 until subs.length()).map { j -> subs.getJSONObject(j).let { Subtask(it.getLong("id"), it.optString("title"), it.optBoolean("done")) } },
+        )
+    }
+
+    /** Saves a task's edit; false (and the reason shown) if it can't be saved. */
+    fun updateTask(id: Long, title: String, notes: String, priority: Int, dueAt: Long, daily: Boolean): Boolean =
+        attemptOk { core.updateTask(id, title.trim(), notes.trim(), priority.toLong(), dueAt, daily) }
+
+    /** Deletes a task, with Undo. */
+    fun deleteTask(id: Long, title: String) {
+        var saved = ""
+        if (attemptOk { saved = core.deleteTask(id) }) {
+            notify("Deleted: $title", "Undo") { attempt { core.restoreTask(saved) } }
+        }
+    }
+
+    fun addSubtask(taskId: Long, title: String) = attempt { core.addSubtask(taskId, title.trim()) }
+
+    fun deleteSubtask(id: Long) = attempt { core.deleteSubtask(id) }
 
     /** Moves a task to place to among the tasks shown with it (shown: their ids, in order). */
     fun moveTask(shown: List<Long>, id: Long, to: Int) = attempt { core.moveTask(shown.joinToString(","), id, to.toLong()) }

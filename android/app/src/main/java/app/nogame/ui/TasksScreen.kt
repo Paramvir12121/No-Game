@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.key
 import androidx.compose.material3.IconButton
 import androidx.compose.ui.semantics.customActions
@@ -92,6 +93,8 @@ fun TasksScreen(repo: Repo) {
     val timer by repo.timer.collectAsState()
     val active = timer.taskId
     var adding by rememberSaveable { mutableStateOf(false) }
+    var editing by rememberSaveable { mutableLongStateOf(0L) }
+    val open: (Long) -> Unit = { editing = it }
     var showDone by rememberSaveable { mutableStateOf(false) }
 
     val daily = tasks.filter { it.item.daily }
@@ -110,7 +113,7 @@ fun TasksScreen(repo: Repo) {
                     SectionTitle("Daily", summary = if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
                     if (daily.isNotEmpty()) {
                         Progress(dailyDone.toFloat() / daily.size)
-                        Reorderable(daily, repo) { t, handle -> TaskRow(t, repo, active, handle) }
+                        Reorderable(daily, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
                     } else if (loaded != null) {
                         EmptyHint("No daily tasks yet", "Habits you want to do each day, like \"Read 20 pages\". Add one with Add task.")
                     }
@@ -123,11 +126,11 @@ fun TasksScreen(repo: Repo) {
                             "Things to do once, by a date if you like (\"Essay friday\").",
                         )
                     }
-                    Reorderable(todos, repo) { t, handle -> TaskRow(t, repo, active, handle) }
+                    Reorderable(todos, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
                     if (doneToday.isNotEmpty()) {
                         DoneToggle(doneToday.size, showDone) { showDone = !showDone }
                         AnimatedVisibility(showDone) {
-                            Column { for (t in doneToday) TaskRow(t, repo, active, null) }
+                            Column { for (t in doneToday) TaskRow(t, repo, active, null, open) }
                         }
                     }
                 }
@@ -144,6 +147,7 @@ fun TasksScreen(repo: Repo) {
         )
     }
     if (adding) AddTaskSheet(repo) { adding = false }
+    if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
 }
 
 /**
@@ -255,15 +259,16 @@ private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
  * button that makes it the task being worked on. A tap opens its steps.
  */
 @Composable
-private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?) {
+private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, onOpen: (Long) -> Unit) {
     val it = t.item
     var open by rememberSaveable(it.id) { mutableStateOf(false) }
     val steps = t.subtasks
     val working = it.id == active
     Column(Modifier.fillMaxWidth()) {
         Row(
+            // A tap opens the task to edit; the arrow shows its steps.
             Modifier.fillMaxWidth().heightIn(min = 56.dp)
-                .clickable(enabled = steps.isNotEmpty()) { open = !open },
+                .clickable(onClickLabel = "Edit") { onOpen(it.id) },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (handle != null) {
@@ -306,12 +311,14 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?) {
             }
             if (steps.isNotEmpty()) {
                 val turn by animateFloatAsState(if (open) 180f else 0f, label = "chevron")
-                Icon(
-                    painterResource(R.drawable.ic_expand),
-                    if (open) "Hide steps" else "Show steps",
-                    tint = NG.muted,
-                    modifier = Modifier.padding(horizontal = 4.dp).size(20.dp).rotate(turn),
-                )
+                IconButton(onClick = { open = !open }) {
+                    Icon(
+                        painterResource(R.drawable.ic_expand),
+                        if (open) "Hide steps" else "Show steps",
+                        tint = NG.muted,
+                        modifier = Modifier.size(20.dp).rotate(turn),
+                    )
+                }
             }
             if (!it.done) {
                 IconButton(onClick = { repo.workOn(if (working) 0 else it.id, it.title) }) {
