@@ -425,6 +425,16 @@ class Repo(private val core: Core, private val prefs: Prefs, private val onTimer
 
     fun addDailyTask(text: String) = attempt { core.addDailyTask(text) }
 
+    /** Moves a task to place to among the tasks shown with it (shown: their ids, in order). */
+    fun moveTask(shown: List<Long>, id: Long, to: Int) = attempt { core.moveTask(shown.joinToString(","), id, to.toLong()) }
+
+    /** Makes a task the one the timer counts for (0: none); says so. */
+    fun workOn(id: Long, title: String) {
+        command("set_task", id) { err ->
+            if (err == null) notify(if (id == 0L) "No task chosen" else "Working on: $title")
+        }
+    }
+
     /** Ticks a task off (with Undo) or back on. */
     fun setTaskDone(id: Long, done: Boolean, title: String = "") {
         if (attemptOk { core.setTaskDone(id, done) } && done && title.isNotEmpty()) {

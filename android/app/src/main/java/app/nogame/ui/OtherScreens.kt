@@ -80,7 +80,7 @@ private fun Step(title: String, why: String, done: Boolean, action: String, onCl
             Button(
                 onClick = onClick,
                 modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-                shape = RoundedCornerShape(9.dp),
+                shape = RoundedCornerShape(NG.rControl),
                 colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
             ) { Text(action, style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
         }
@@ -149,7 +149,7 @@ private fun RestrictedHelp(ctx: Context) {
                 )
             },
             modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-            shape = RoundedCornerShape(9.dp),
+            shape = RoundedCornerShape(NG.rControl),
         ) { Text("Open App info", style = NG.body) }
     }
 }
@@ -246,11 +246,11 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
                     Button(
                         onClick = { scope.launch(Dispatchers.IO) { repo.syncNow() } },
                         enabled = !syncing,
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(NG.rControl),
                         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                         modifier = Modifier.heightIn(min = 44.dp),
                     ) { Text("Sync now", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
-                    OutlinedButton(onClick = { repo.unpair() }, shape = RoundedCornerShape(9.dp), modifier = Modifier.heightIn(min = 44.dp)) {
+                    OutlinedButton(onClick = { repo.unpair() }, shape = RoundedCornerShape(NG.rControl), modifier = Modifier.heightIn(min = 44.dp)) {
                         Text("Unpair", style = NG.body)
                     }
                 }
@@ -271,12 +271,13 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
     )
     Button(
         onClick = scan,
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(NG.rControl),
         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
         modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
     ) { Text("Scan the code", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
     Text("Or paste the code your computer copied:", style = NG.caption, modifier = Modifier.padding(top = 10.dp))
     OutlinedTextField(
+        shape = RoundedCornerShape(NG.rControl),
         value = code,
         onValueChange = { code = it },
         singleLine = true,
@@ -290,7 +291,7 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
             scope.launch(Dispatchers.IO) { if (repo.pair(invite)) code = "" }
         },
         enabled = code.isNotBlank(),
-        shape = RoundedCornerShape(9.dp),
+        shape = RoundedCornerShape(NG.rControl),
         modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp),
     ) { Text("Pair", style = NG.body) }
 }

@@ -1,5 +1,20 @@
 package app.nogame.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -74,13 +89,14 @@ import app.nogame.Repo
 fun TasksScreen(repo: Repo) {
     val loaded = rememberData(repo) { repo.allTasks() }
     val tasks = loaded ?: emptyList()
+    val timer by repo.timer.collectAsState()
+    val active = timer.taskId
     var adding by rememberSaveable { mutableStateOf(false) }
     var showDone by rememberSaveable { mutableStateOf(false) }
 
     val daily = tasks.filter { it.item.daily }
+    // In the order kept (the desktop's, and as dragged here).
     val todos = tasks.filter { !it.item.daily && !it.item.done }
-        // Late first, then by due date (none last), then as the desktop keeps them.
-        .sortedWith(compareBy({ !it.item.late }, { if (it.item.dueAt == 0L) Long.MAX_VALUE else it.item.dueAt }))
     val doneToday = tasks.filter { !it.item.daily && it.item.done }
     val dailyDone = daily.count { it.item.done }
 
@@ -94,8 +110,7 @@ fun TasksScreen(repo: Repo) {
                     SectionTitle("Daily", summary = if (daily.isEmpty()) "" else "$dailyDone of ${daily.size} done today")
                     if (daily.isNotEmpty()) {
                         Progress(dailyDone.toFloat() / daily.size)
-                        // Still to do first, then those ticked off today.
-                        for (t in daily.sortedBy { it.item.done }) TaskRow(t, repo)
+                        Reorderable(daily, repo) { t, handle -> TaskRow(t, repo, active, handle) }
                     } else if (loaded != null) {
                         EmptyHint("No daily tasks yet", "Habits you want to do each day, like \"Read 20 pages\". Add one with Add task.")
                     }
@@ -108,11 +123,11 @@ fun TasksScreen(repo: Repo) {
                             "Things to do once, by a date if you like (\"Essay friday\").",
                         )
                     }
-                    for (t in todos) TaskRow(t, repo)
+                    Reorderable(todos, repo) { t, handle -> TaskRow(t, repo, active, handle) }
                     if (doneToday.isNotEmpty()) {
                         DoneToggle(doneToday.size, showDone) { showDone = !showDone }
                         AnimatedVisibility(showDone) {
-                            Column { for (t in doneToday) TaskRow(t, repo) }
+                            Column { for (t in doneToday) TaskRow(t, repo, active, null) }
                         }
                     }
                 }
@@ -129,6 +144,88 @@ fun TasksScreen(repo: Repo) {
         )
     }
     if (adding) AddTaskSheet(repo) { adding = false }
+}
+
+/**
+ * A section's tasks, in the order kept, each with a handle to drag it to
+ * another place (TalkBack: Move up, Move down). The new order is kept
+ * when the drag ends.
+ */
+@Composable
+private fun Reorderable(items: List<FullTask>, repo: Repo, row: @Composable (FullTask, Modifier) -> Unit) {
+    var order by remember(items) { mutableStateOf(items) }
+    var dragged by remember { mutableStateOf<Long?>(null) }
+    var offset by remember { mutableFloatStateOf(0f) }
+    val heights = remember { mutableStateMapOf<Long, Int>() }
+    val haptics = LocalHapticFeedback.current
+    val shown = items.map { it.item.id }
+    fun moveTo(id: Long, to: Int) {
+        if (to != shown.indexOf(id)) repo.moveTask(shown, id, to)
+    }
+    Column {
+        for ((i, t) in order.withIndex()) key(t.item.id) {
+            // Keyed by the task: its row (and the drag going on in it)
+            // moves with it as the order changes, rather than being made
+            // anew, which would end the drag.
+            val id = t.item.id
+            val isDragged = id == dragged
+            val handle = Modifier.pointerInput(id) {
+                detectDragGestures(
+                    onDragStart = {
+                        dragged = id
+                        offset = 0f
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                    },
+                    onDragEnd = {
+                        moveTo(id, order.indexOfFirst { it.item.id == id })
+                        dragged = null
+                        offset = 0f
+                    },
+                    onDragCancel = {
+                        dragged = null
+                        offset = 0f
+                        order = items
+                    },
+                ) { change, amount ->
+                    change.consume()
+                    offset += amount.y
+                    // Past half the next task's height: it takes the dragged one's place.
+                    val at = order.indexOfFirst { it.item.id == id }
+                    if (offset > 0 && at < order.lastIndex) {
+                        val h = heights[order[at + 1].item.id] ?: 0
+                        if (offset > h / 2f) {
+                            order = order.toMutableList().apply { add(at + 1, removeAt(at)) }
+                            offset -= h
+                        }
+                    } else if (offset < 0 && at > 0) {
+                        val h = heights[order[at - 1].item.id] ?: 0
+                        if (-offset > h / 2f) {
+                            order = order.toMutableList().apply { add(at - 1, removeAt(at)) }
+                            offset += h
+                        }
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .onSizeChanged { heights[id] = it.height }
+                    .zIndex(if (isDragged) 1f else 0f)
+                    .graphicsLayer {
+                        translationY = if (isDragged) offset else 0f
+                        shadowElevation = if (isDragged) 12f else 0f
+                        shape = RoundedCornerShape(NG.rSmall)
+                        clip = isDragged
+                    }
+                    .background(if (isDragged) NG.panelSolid else Color.Transparent)
+                    .semantics {
+                        customActions = buildList {
+                            if (i > 0) add(CustomAccessibilityAction("Move up") { moveTo(id, i - 1); true })
+                            if (i < order.lastIndex) add(CustomAccessibilityAction("Move down") { moveTo(id, i + 1); true })
+                        }
+                    },
+            ) { row(t, handle) }
+        }
+    }
 }
 
 /** A slim bar: how much of a section is done. */
@@ -153,20 +250,27 @@ private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
 }
 
 /**
- * A task: tick box, title, and under it when it's due, its priority and
- * its steps. A tap opens its steps.
+ * A task: its drag handle (none: it can't be moved), tick box, title, and
+ * under it when it's due, its priority and its steps; on the right, the
+ * button that makes it the task being worked on. A tap opens its steps.
  */
 @Composable
-private fun TaskRow(t: FullTask, repo: Repo) {
+private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?) {
     val it = t.item
     var open by rememberSaveable(it.id) { mutableStateOf(false) }
     val steps = t.subtasks
+    val working = it.id == active
     Column(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 56.dp)
                 .clickable(enabled = steps.isNotEmpty()) { open = !open },
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (handle != null) {
+                Box(handle.size(width = 28.dp, height = 48.dp), contentAlignment = Alignment.Center) {
+                    Icon(painterResource(R.drawable.ic_drag), "Drag to reorder", tint = NG.muted, modifier = Modifier.size(20.dp))
+                }
+            }
             Checkbox(
                 checked = it.done,
                 onCheckedChange = { done -> repo.setTaskDone(it.id, done, it.title) },
@@ -184,6 +288,7 @@ private fun TaskRow(t: FullTask, repo: Repo) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 val meta = buildList {
+                    if (working) add("Working on")
                     if (it.due.isNotEmpty()) add(if (it.late) it.due else "Due ${it.due}")
                     when (t.priority) {
                         3 -> add("High priority")
@@ -194,7 +299,7 @@ private fun TaskRow(t: FullTask, repo: Repo) {
                 if (meta.isNotEmpty() && !it.done) {
                     Text(
                         meta.joinToString(" · "),
-                        style = NG.caption.copy(color = if (it.late) NG.emberInk else NG.muted),
+                        style = NG.caption.copy(color = if (it.late) NG.emberInk else if (working) NG.focusInk else NG.muted),
                         modifier = Modifier.padding(top = 2.dp),
                     )
                 }
@@ -205,8 +310,18 @@ private fun TaskRow(t: FullTask, repo: Repo) {
                     painterResource(R.drawable.ic_expand),
                     if (open) "Hide steps" else "Show steps",
                     tint = NG.muted,
-                    modifier = Modifier.padding(horizontal = 12.dp).size(20.dp).rotate(turn),
+                    modifier = Modifier.padding(horizontal = 4.dp).size(20.dp).rotate(turn),
                 )
+            }
+            if (!it.done) {
+                IconButton(onClick = { repo.workOn(if (working) 0 else it.id, it.title) }) {
+                    Icon(
+                        painterResource(R.drawable.ic_target),
+                        if (working) "Working on ${it.title}: tap to stop" else "Work on ${it.title}",
+                        tint = if (working) NG.focusInk else NG.muted,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
         AnimatedVisibility(open && steps.isNotEmpty()) {
@@ -267,6 +382,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                 }
             }
             OutlinedTextField(
+                shape = RoundedCornerShape(NG.rControl),
                 value = text,
                 onValueChange = { text = it },
                 label = { Text(if (daily) "Daily task" else "To-do") },
@@ -296,7 +412,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                 Button(
                     onClick = { add() },
                     enabled = text.isNotBlank(),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(NG.rControl),
                     colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) { Text("Add", style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }

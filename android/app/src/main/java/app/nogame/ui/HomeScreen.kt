@@ -1,5 +1,6 @@
 package app.nogame.ui
 
+import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.selection.selectable
@@ -130,14 +131,14 @@ private fun ScreenTime(icon: Int, label: String, sec: Int) {
 @Composable
 private fun ModeSwitch(flow: Boolean, choose: (Boolean) -> Unit) {
     Row(
-        Modifier.background(NG.tile, RoundedCornerShape(9.dp)).padding(3.dp),
+        Modifier.background(NG.tile, RoundedCornerShape(NG.rControl)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         for ((label, isFlow) in listOf("Pomodoro" to false, "Flow" to true)) {
             val on = flow == isFlow
             Box(
                 Modifier
-                    .background(if (on) NG.accent else Color.Transparent, RoundedCornerShape(7.dp))
+                    .background(if (on) NG.accent else Color.Transparent, RoundedCornerShape(NG.rSmall))
                     .selectable(selected = on, role = Role.Tab) { if (!on) choose(isFlow) }
                     .heightIn(min = 36.dp)
                     .padding(horizontal = 16.dp),
@@ -214,7 +215,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                 Button(
                     onClick = { repo.command("start") },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(9.dp),
+                    shape = RoundedCornerShape(NG.rControl),
                     colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                 ) {
                     Icon(painterResource(R.drawable.ic_play), null, modifier = Modifier.size(14.dp))
@@ -226,7 +227,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     Button(
                         onClick = { repo.command(if (t.paused) "resume" else "pause") },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(NG.rControl),
                         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     ) {
                         Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
@@ -236,7 +237,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     OutlinedButton(
                         onClick = { repo.command("stop") },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(9.dp),
+                        shape = RoundedCornerShape(NG.rControl),
                     ) {
                         Icon(painterResource(R.drawable.ic_stop), null, tint = NG.ink, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
@@ -273,13 +274,23 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
                     t.due.isNotEmpty() -> Text(t.due, style = NG.caption.copy(color = if (t.late) NG.emberInk else NG.muted))
                     t.daily -> Text("daily", style = NG.caption)
                 }
-                if (t.id == activeTask) {
-                    Spacer(Modifier.width(8.dp))
-                    Box(Modifier.size(10.dp).background(NG.focusInk, RoundedCornerShape(5.dp)).semantics { contentDescription = "Active task" })
+                if (!t.done) {
+                    val working = t.id == activeTask
+                    IconButton(onClick = { repo.workOn(if (working) 0 else t.id, t.title) }) {
+                        Icon(
+                            painterResource(R.drawable.ic_target),
+                            if (working) "Working on ${t.title}: tap to stop" else "Work on ${t.title}",
+                            tint = if (working) NG.focusInk else NG.muted,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                } else {
+                    Spacer(Modifier.width(48.dp))
                 }
             }
         }
         OutlinedTextField(
+            shape = RoundedCornerShape(NG.rControl),
             value = text,
             onValueChange = { text = it },
             placeholder = { Text("Add a task", style = NG.small) },

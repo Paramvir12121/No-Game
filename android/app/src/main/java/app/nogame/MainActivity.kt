@@ -245,8 +245,8 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
     val brk = t.phase == "short_break" || t.phase == "long_break"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(NG.panel, RoundedCornerShape(10.dp))
-            .border(1.dp, NG.stroke, RoundedCornerShape(10.dp))
+            .background(NG.panel, RoundedCornerShape(NG.rTile))
+            .border(1.dp, NG.stroke, RoundedCornerShape(NG.rTile))
             .clickable(onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp),
@@ -315,7 +315,7 @@ private fun Notices(repo: Repo, modifier: Modifier) {
         repo.clearNotice(n)
     }
     SnackbarHost(host, modifier.padding(8.dp)) { data ->
-        Snackbar(data, containerColor = Color(0xFF1E3133), contentColor = NG.ink, actionColor = NG.accentInk, dismissActionContentColor = NG.muted)
+        Snackbar(data, shape = RoundedCornerShape(NG.rControl), containerColor = Color(0xFF1E3133), contentColor = NG.ink, actionColor = NG.accentInk, dismissActionContentColor = NG.muted)
     }
 }
 
@@ -326,7 +326,7 @@ private fun ErrorBanner(repo: Repo) {
     val msg = error ?: return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(Color(0x33BD413D), RoundedCornerShape(10.dp)).padding(start = 12.dp),
+            .background(Color(0x33BD413D), RoundedCornerShape(NG.rTile)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(msg, style = NG.small.copy(color = NG.emberInk), modifier = Modifier.weight(1f))

@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"encoding/json"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -254,5 +256,49 @@ func TestStatsView(t *testing.T) {
 	json.Unmarshal([]byte(js), &items)
 	if len(items) != 1 || !items[0].Daily {
 		t.Fatalf("a daily task: %+v", items)
+	}
+}
+
+// Tasks reordered by dragging: among those shown, the moved one takes its
+// new place; the active task is chosen with no session running.
+func TestMoveAndPickTask(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	for _, s := range []string{"A", "B", "C"} {
+		c.AddTask(s)
+	}
+	list := func() (titles []string, ids []string) {
+		var items []FullTask
+		js, _ := c.AllTasksJSON()
+		json.Unmarshal([]byte(js), &items)
+		for _, it := range items {
+			titles = append(titles, it.Title)
+			ids = append(ids, strconv.FormatInt(it.ID, 10))
+		}
+		return
+	}
+	titles, ids := list()
+	if strings.Join(titles, "") != "ABC" {
+		t.Fatalf("at first %v", titles)
+	}
+	c3, _ := strconv.ParseInt(ids[2], 10, 64)
+	if err := c.MoveTask(strings.Join(ids, ","), c3, 0); err != nil {
+		t.Fatal(err)
+	}
+	if titles, _ = list(); strings.Join(titles, "") != "CAB" {
+		t.Fatalf("after moving C first: %v", titles)
+	}
+	if err := c.MoveTask("1,x", c3, 0); err == nil {
+		t.Fatal("a bad id taken")
+	}
+
+	if err := c.Command(CmdSetTask, c3); err != nil {
+		t.Fatal(err)
+	}
+	if tm := timerOf(t, c); tm.Phase != "idle" || tm.TaskID != c3 || tm.TaskTitle != "C" {
+		t.Fatalf("the active task while idle: %+v", tm)
 	}
 }

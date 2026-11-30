@@ -193,7 +193,7 @@ private fun Controls(t: TimerState, repo: Repo) {
         Button(
             onClick = { repo.command(if (t.paused) "resume" else "pause") },
             modifier = Modifier.weight(1f).heightIn(min = 52.dp),
-            shape = RoundedCornerShape(9.dp),
+            shape = RoundedCornerShape(NG.rControl),
             colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
         ) {
             Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
@@ -211,7 +211,7 @@ private fun Controls(t: TimerState, repo: Repo) {
 
 @Composable
 private fun RowScope.Outlined(label: String, icon: Int, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(9.dp)) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 52.dp), shape = RoundedCornerShape(NG.rControl)) {
         Icon(painterResource(icon), null, tint = NG.ink, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
         Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold))
@@ -240,8 +240,8 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
     Panel(
         // Solid under the glass, with a shadow: the timer's words don't show through.
         Modifier.fillMaxWidth().padding(12.dp)
-            .shadow(12.dp, RoundedCornerShape(12.dp))
-            .background(NG.ground, RoundedCornerShape(12.dp))
+            .shadow(12.dp, RoundedCornerShape(NG.rPanel))
+            .background(NG.ground, RoundedCornerShape(NG.rPanel))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -273,7 +273,7 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
 private fun TaskChoice(title: String, selected: Boolean, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 44.dp)
-            .background(if (selected) NG.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(8.dp))
+            .background(if (selected) NG.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(NG.rSmall))
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -288,7 +288,7 @@ private fun TaskChoice(title: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun RowScope.SheetButton(label: String, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(9.dp)) {
+    OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(NG.rControl)) {
         Text(label, style = NG.body)
     }
 }

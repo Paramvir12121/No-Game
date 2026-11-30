@@ -32,6 +32,7 @@ import app.nogame.R
 object NG {
     val ground = Color(0xFF0A1416)
     val panel = Color(0xD10E1C1E) // the glass: 82 % over the gradient
+    val panelSolid = Color(0xFF0E1C1E) // the glass made solid: what's lifted over the rest (a dragged task)
     val stroke = Color(0x1FFFFFFF)
     val tile = Color(0x0EFFFFFF)
     val ink = Color(0xFFF3F3F3)
@@ -44,6 +45,14 @@ object NG {
     val breakInk = Color(0xFF89D0AA) // sage text: a break is always named too
     val emberInk = Color(0xFFF08A80) // late, distracting
     val phone = Color(0xFF7FA7D9) // the phone's use: a cool blue, apart from teal and the session colours
+
+    // Corners: the desktop's at 175 % roundness (Settings › Appearance ›
+    // Corners): its 12 px glass panels become 21, and every other corner
+    // in step. Thin bars and dots keep theirs.
+    val rPanel = 21.dp
+    val rTile = 18.dp
+    val rControl = 16.dp // buttons, fields, chips
+    val rSmall = 13.dp
 
     val sans = FontFamily(
         Font(R.font.plex_sans_regular, FontWeight.Normal),
@@ -88,7 +97,7 @@ fun Ground(content: @Composable () -> Unit) {
 /** A frosted panel. */
 @Composable
 fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(NG.rPanel)
     Column(
         modifier
             .background(NG.panel, shape)
@@ -101,7 +110,7 @@ fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 /** A lighter area inside a panel. */
 @Composable
 fun Tile(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.background(NG.tile, RoundedCornerShape(10.dp)).padding(horizontal = 10.dp, vertical = 10.dp), content = content)
+    Column(modifier.background(NG.tile, RoundedCornerShape(NG.rTile)).padding(horizontal = 10.dp, vertical = 10.dp), content = content)
 }
 
 @Composable

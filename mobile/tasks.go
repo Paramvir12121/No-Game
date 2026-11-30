@@ -1,8 +1,10 @@
 package mobile
 
 import (
+	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"nogame/internal/stats"
@@ -81,4 +83,23 @@ func (c *Core) SetTaskDone(id int64, done bool) error {
 		return c.svc.CompleteTask(id)
 	}
 	return c.svc.ReopenTask(id)
+}
+
+// MoveTask moves the task id to place to among the tasks shown with it
+// (visible: their ids in the order shown, comma-separated: gomobile
+// takes no lists), as dragging it does; the tasks not shown keep their
+// places.
+func (c *Core) MoveTask(visible string, id, to int64) error {
+	var ids []int64
+	for _, f := range strings.Split(visible, ",") {
+		if f = strings.TrimSpace(f); f == "" {
+			continue
+		}
+		n, err := strconv.ParseInt(f, 10, 64)
+		if err != nil {
+			return fmt.Errorf("a task id %q: %w", f, err)
+		}
+		ids = append(ids, n)
+	}
+	return c.svc.MoveTaskTo(ids, id, int(to))
 }
