@@ -117,7 +117,10 @@ func (s *Service) startSyncServer(always bool) error {
 	s.sync.ln, s.sync.port = ln, ln.Addr().(*net.TCPAddr).Port
 	srv := s.sync.server
 	port := s.sync.port
-	srv.Addrs = func() []string { return SyncAddrs(port) }
+	// The address finder is taken once, here: the goroutines below don't
+	// read the variable again (a test swaps it, and back).
+	addrsOf := SyncAddrs
+	srv.Addrs = func() []string { return addrsOf(port) }
 	go func() {
 		if err := srv.Serve(ln); err != nil {
 			s.log.Warn("sync server stopped", "err", err)
@@ -132,15 +135,15 @@ func (s *Service) startSyncServer(always bool) error {
 		s.sync.mdns = a
 		stop := make(chan struct{})
 		s.sync.stopWatch = stop
-		go s.watchAddrs(self, port, stop)
+		go s.watchAddrs(self, port, addrsOf, stop)
 	}
 	return nil
 }
 
 // watchAddrs announces the desktop again when its addresses change, so a
 // phone looking for it finds where it is now, not where it was.
-func (s *Service) watchAddrs(self store.Device, port int, stop chan struct{}) {
-	last := strings.Join(SyncAddrs(port), ",")
+func (s *Service) watchAddrs(self store.Device, port int, addrsOf func(int) []string, stop chan struct{}) {
+	last := strings.Join(addrsOf(port), ",")
 	t := time.NewTicker(addrsEvery)
 	defer t.Stop()
 	for {
@@ -149,7 +152,7 @@ func (s *Service) watchAddrs(self store.Device, port int, stop chan struct{}) {
 			return
 		case <-t.C:
 		}
-		now := strings.Join(SyncAddrs(port), ",")
+		now := strings.Join(addrsOf(port), ",")
 		if now == last {
 			continue
 		}
