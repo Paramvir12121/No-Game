@@ -105,3 +105,11 @@ fun <T> rememberLoaded(initial: T, vararg keys: Any?, load: () -> T): T {
     }
     return v
 }
+
+/**
+ * The phone's language as the screen knows it: read from the composition,
+ * so a change of language draws the screen again (Locale.getDefault()
+ * isn't watched).
+ */
+@Composable
+fun currentLocale(): java.util.Locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]

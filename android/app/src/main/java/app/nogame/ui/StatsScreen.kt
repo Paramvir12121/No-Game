@@ -51,6 +51,17 @@ import androidx.compose.ui.unit.dp
 import app.nogame.R
 import androidx.compose.ui.unit.sp
 import app.nogame.Repo
+import androidx.compose.runtime.key
+import app.nogame.AppCategory
+import app.nogame.AppCategories
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.res.painterResource
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.Icon
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import app.nogame.StatsDay
 import app.nogame.StatsView
 import app.nogame.UsageState
@@ -110,7 +121,7 @@ fun StatsScreen(repo: Repo) {
                         ) { Text(label, style = NG.small.copy(color = NG.ink)) }
                     }
                 }
-                UsagePanel(stringResource(R.string.home_phone), stringResource(R.string.stats_most_phone), stringResource(R.string.stats_phone_empty), usage, days)
+                UsagePanel(stringResource(R.string.home_phone), stringResource(R.string.stats_most_phone), stringResource(R.string.stats_phone_empty), usage, days, repo.categories)
                 if (computer != null) {
                     UsagePanel(
                         stringResource(R.string.home_computer),
@@ -309,7 +320,9 @@ private fun HourGrid(hours: List<List<Int>>) {
 
 /** A device's screen time: the total, a bar a day, its most used apps. */
 @Composable
-private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: UsageState, days: Int) {
+private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: UsageState, days: Int, categories: AppCategories? = null) {
+    // A category changed: drawn again.
+    var changed by remember { mutableIntStateOf(0) }
     Panel(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Heading(title, Modifier.weight(1f))
@@ -332,18 +345,94 @@ private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: U
                 }
             }
         }
+        if (categories != null && usage.apps.isNotEmpty()) {
+            key(changed) { CategorySplit(usage, categories) }
+        }
         Text(mostTitle, style = NG.small, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
+        if (categories != null && usage.apps.isNotEmpty()) {
+            Text(stringResource(R.string.cat_tap_hint), style = NG.caption, modifier = Modifier.padding(bottom = 4.dp))
+        }
         if (usage.apps.isEmpty()) {
             Text(empty, style = NG.small)
         }
         val most = usage.apps.firstOrNull()?.sec?.coerceAtLeast(1) ?: 1
         for (a in usage.apps.take(8)) {
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(a.label, style = NG.body.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(104.dp))
-                Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                    Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(NG.muted, RoundedCornerShape(4.dp)))
+            val cat = if (categories != null && a.app.isNotEmpty()) key(changed) { categories.of(a.app) } else null
+            var choosing by remember(a.app) { mutableStateOf(false) }
+            val catName = cat?.let { stringResource(it.words()) }
+            Box {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .then(if (cat != null) Modifier.heightIn(min = 44.dp).clickable(onClickLabel = stringResource(R.string.cat_choose)) { choosing = true } else Modifier)
+                        .padding(vertical = 4.dp)
+                        .semantics(mergeDescendants = true) { if (catName != null) stateDescription = catName },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(a.label, style = NG.body.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(104.dp))
+                    Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                        Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(cat?.color() ?: NG.muted, RoundedCornerShape(4.dp)))
+                    }
+                    Text(hm(a.sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
                 }
-                Text(hm(a.sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
+                if (cat != null && categories != null) {
+                    DropdownMenu(expanded = choosing, onDismissRequest = { choosing = false }, containerColor = NG.panelSolid) {
+                        for (c in AppCategory.entries) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(c.words()), style = NG.body) },
+                                leadingIcon = { Box(Modifier.size(10.dp).background(c.color(), RoundedCornerShape(3.dp))) },
+                                trailingIcon = if (c == cat) {
+                                    { Icon(painterResource(R.drawable.ic_check), null, tint = NG.ink, modifier = Modifier.size(16.dp)) }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    categories.set(a.app, c)
+                                    changed++
+                                    choosing = false
+                                },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The category's colour: sage productive, ember distracting, grey neutral. */
+private fun AppCategory.color(): Color = when (this) {
+    AppCategory.Productive -> NG.breakInk
+    AppCategory.Distracting -> NG.emberInk
+    AppCategory.Neutral -> NG.muted
+}
+
+private fun AppCategory.words(): Int = when (this) {
+    AppCategory.Productive -> R.string.cat_productive
+    AppCategory.Distracting -> R.string.cat_distracting
+    AppCategory.Neutral -> R.string.cat_neutral
+}
+
+/** The phone's time by category: a bar in three parts, and each part's time. */
+@Composable
+private fun CategorySplit(usage: UsageState, categories: AppCategories) {
+    val by = AppCategory.entries.associateWith { c -> usage.apps.filter { it.app.isNotEmpty() && categories.of(it.app) == c }.sumOf { it.sec } }
+    val total = by.values.sum().coerceAtLeast(1)
+    Row(
+        Modifier.fillMaxWidth().padding(top = 12.dp).height(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        for (c in AppCategory.entries) {
+            val sec = by[c] ?: 0
+            if (sec > 0) Box(Modifier.weight(sec.toFloat() / total).fillMaxHeight().background(c.color(), RoundedCornerShape(3.dp)))
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        for (c in listOf(AppCategory.Distracting, AppCategory.Productive, AppCategory.Neutral)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
+                Box(Modifier.size(8.dp).background(c.color(), RoundedCornerShape(2.dp)))
+                Spacer(Modifier.width(5.dp))
+                Text(stringResource(c.words()) + " ", style = NG.caption)
+                Text(hm(by[c] ?: 0), style = NG.caption.copy(color = NG.ink, fontFamily = NG.mono))
             }
         }
     }

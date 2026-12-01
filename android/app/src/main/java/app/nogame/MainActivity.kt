@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.text.font.FontWeight
 import app.nogame.ui.clock
+import app.nogame.ui.currentLocale
 import app.nogame.ui.SyncOnPull
 import app.nogame.ui.rememberNow
 import app.nogame.ui.syncedText
@@ -228,7 +229,7 @@ private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (tab == Tab.Home) {
-                Text(SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEEEMMMMd"), Locale.getDefault()).format(Date()), style = NG.small)
+                Text(SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(currentLocale(), "EEEEMMMMd"), currentLocale()).format(Date()), style = NG.small)
                 Text(stringResource(R.string.today), style = NG.heading.copy(fontSize = 24.sp))
             } else {
                 Text(stringResource(tab.label), style = NG.heading.copy(fontSize = 24.sp))

@@ -49,6 +49,9 @@ data class TimerState(
     fun elapsedAt(now: Long): Long = if (running) elapsedMs + (now - readAt).coerceAtLeast(0) else elapsedMs
 }
 
+/** The timer's lengths (the core's Lengths): by command, the value and its low, high and step. */
+data class TimerLengths(val values: Map<String, Int>, val ranges: Map<String, IntArray>)
+
 /** Today's numbers (the core's Today). */
 data class TodayState(
     val focusSec: Int = 0,
@@ -77,7 +80,8 @@ data class TaskItem(
     val dueAt: Long = 0,
 )
 
-data class AppTime(val label: String, val sec: Int)
+/** An app's time; app is its package on the phone (its program on the computer). */
+data class AppTime(val label: String, val sec: Int, val app: String = "")
 data class DayTime(val day: String, val sec: Int)
 
 /** The paired desktop (the core's Desktop). */
@@ -134,6 +138,9 @@ data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList
  * read again when the core says something changed.
  */
 class Repo(private val ctx: Context, private val core: Core, private val prefs: Prefs, private val onTimer: () -> Unit) {
+    /** The phone's apps' categories (productive, distracting, neutral). */
+    val categories = AppCategories(ctx, prefs)
+
     /** The app's words, in the phone's language. */
     private fun words(id: Int, vararg args: Any): String = ctx.getString(id, *args)
 
@@ -318,6 +325,17 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         )
     }
 
+    /** The timer's lengths, as Home's tiles show them (the computer's, while paired). */
+    fun lengths(): TimerLengths {
+        val o = JSONObject(core.lengthsJSON())
+        val v = o.getJSONObject("values")
+        val r = o.getJSONObject("ranges")
+        return TimerLengths(
+            v.keys().asSequence().associateWith { v.getInt(it) },
+            r.keys().asSequence().associateWith { k -> r.getJSONArray(k).let { a -> IntArray(a.length()) { a.getInt(it) } } },
+        )
+    }
+
     fun refreshTimer() {
         val o = JSONObject(core.timerJSON())
         _timer.value = TimerState(
@@ -383,6 +401,8 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
             val o = a.getJSONObject(i)
             taskItem(o)
         }
+        // A to-do due, moved or done: the next reminder set again.
+        DueReminders.schedule(ctx, prefs, _tasks.value)
     }
 
     private fun taskItem(o: JSONObject): TaskItem {
@@ -445,7 +465,7 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         return UsageState(
             totalSec = o.optInt("total_sec"),
             days = (0 until d.length()).map { DayTime(d.getJSONObject(it).getString("day"), d.getJSONObject(it).getInt("sec")) },
-            apps = (0 until a.length()).map { AppTime(a.getJSONObject(it).getString("label"), a.getJSONObject(it).getInt("sec")) },
+            apps = (0 until a.length()).map { a.getJSONObject(it).let { o -> AppTime(o.getString("label"), o.getInt("sec"), o.optString("app")) } },
         )
     }
 

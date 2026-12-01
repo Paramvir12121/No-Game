@@ -54,6 +54,8 @@ class NoGameApp : Application() {
                 SyncWorker.schedule(this)
                 NetworkWatch.start(this)
                 QuickTimer.refresh(this)
+                // A session that ended while the app was stopped: Do Not Disturb back.
+                FocusDnd.follow(this, openedRepo.timer.value)
             }
         }, "core-open").start()
     }
