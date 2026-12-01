@@ -49,6 +49,9 @@ data class TimerState(
     fun elapsedAt(now: Long): Long = if (running) elapsedMs + (now - readAt).coerceAtLeast(0) else elapsedMs
 }
 
+/** The timer's lengths (the core's Lengths): by command, the value and its low, high and step. */
+data class TimerLengths(val values: Map<String, Int>, val ranges: Map<String, IntArray>)
+
 /** Today's numbers (the core's Today). */
 data class TodayState(
     val focusSec: Int = 0,
@@ -315,6 +318,17 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
                 val d = ds.getJSONObject(it)
                 CalDue(d.getLong("id"), d.optString("title"), d.getLong("at"))
             },
+        )
+    }
+
+    /** The timer's lengths, as Home's tiles show them (the computer's, while paired). */
+    fun lengths(): TimerLengths {
+        val o = JSONObject(core.lengthsJSON())
+        val v = o.getJSONObject("values")
+        val r = o.getJSONObject("ranges")
+        return TimerLengths(
+            v.keys().asSequence().associateWith { v.getInt(it) },
+            r.keys().asSequence().associateWith { k -> r.getJSONArray(k).let { a -> IntArray(a.length()) { a.getInt(it) } } },
         )
     }
 

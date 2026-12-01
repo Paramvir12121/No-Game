@@ -168,10 +168,50 @@ const (
 // the phone has none in version 1, so then they're refused with the
 // reason.
 func (c *Core) Command(name string, arg int64) error {
+	if _, isLength := app.LengthCommand(name); isLength {
+		return c.setLength(name, arg)
+	}
 	if c.linked(time.Now()) {
 		return c.remoteCommand(name, arg)
 	}
 	return c.svc.TimerCommand(name, arg, "")
+}
+
+// setLength changes one of the timer's lengths. Paired, the desktop's are
+// the ones that count (its settings are its own, the phone keeps a copy):
+// the change goes to it, linked or not, and is pulled back at once. On
+// its own, the phone changes its own.
+func (c *Core) setLength(name string, arg int64) error {
+	if _, paired, err := c.desktop(); err != nil || !paired {
+		if err != nil {
+			return err
+		}
+		return c.svc.TimerCommand(name, arg, "")
+	}
+	if err := c.remoteCommand(name, arg); err != nil {
+		return err
+	}
+	c.SyncNow() // the new value here at once; a failure leaves it for the next sync
+	return nil
+}
+
+// Lengths are the timer's lengths as Home shows them (the desktop's,
+// as last synced, while paired): Pomodoro's and Flow's, each with the
+// range and step its arrows keep to.
+type Lengths struct {
+	Values map[string]int    `json:"values"` // by command (set_focus_min: 25)
+	Ranges map[string][3]int `json:"ranges"` // by command: low, high, step
+}
+
+// LengthsJSON is the timer's lengths, as Lengths in JSON.
+func (c *Core) LengthsJSON() string {
+	st := c.svc.Settings()
+	out := Lengths{Values: map[string]int{}, Ranges: map[string][3]int{}}
+	for _, l := range app.TimerLengths {
+		out.Values[l.Cmd] = l.Get(st)
+		out.Ranges[l.Cmd] = [3]int{l.Lo, l.Hi, l.Step}
+	}
+	return mustJSON(out)
 }
 
 // Today is today's numbers, as TodayJSON gives them.

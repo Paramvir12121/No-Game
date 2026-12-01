@@ -73,7 +73,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 **Home**, top to bottom:
 
 1. **Today:** the desktop's four numbers (focus against the goal, as a filling tile; Pomodoros; streak; tasks done), and a line with the phone's and the desktop's screen time and the phone's most-used app.
-2. **Timer:** Pomodoro or Flow, the time, the cycle, what comes next, and START. The lengths are the desktop's, shown read-only ("25 · 5 · 15 min, set on Home PC").
+2. **Timer:** Pomodoro or Flow, the time, the cycle, what comes next, and START. Under it, idle, the lengths as on the desktop's Home: a tile each (Pomodoro: focus, short break, long break, long break after; Flow: long break, long break after, 1 min break per, break available after), with an arrow up and down, and a swipe up or down on the tile doing the same, a step a notch. Changes go together once the tiles rest. Paired, they're the desktop's: the phone sends them to it (linked or not) and syncs them back; a looser timer (a shorter session, a longer break) needs the timer's unlock, so the phone's is refused, saying to change it on the computer.
 3. **Tasks:** today's tasks, with the active one (the one focus is for) marked, and a field to add one.
 
 **Tabs** along the bottom: Home, Tasks, Calendar, Notes, Stats.

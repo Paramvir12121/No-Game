@@ -108,6 +108,17 @@ const (
 	CmdSetTask   = "set_task"   // the active task (arg: its id, 0 for none)
 	CmdAddMin    = "add_min"    // more time on the phase (arg: minutes)
 	CmdSetMode   = "set_mode"   // the timer, while idle (arg 0: Pomodoro, 1: Flow)
+	// The timer's lengths (arg: the new value), as Home's arrows set
+	// them: TimerLengths names each. Loosening the timer (a shorter
+	// session, a longer break…) needs its unlock, as there.
+	CmdSetFocusMin         = "set_focus_min"
+	CmdSetShortBreakMin    = "set_short_break_min"
+	CmdSetLongBreakMin     = "set_long_break_min"
+	CmdSetLongBreakEvery   = "set_long_break_every"
+	CmdSetFlowLongBreakMin = "set_flow_long_break_min"
+	CmdSetFlowLongAfterMin = "set_flow_long_after_min"
+	CmdSetFlowEarnEverySec = "set_flow_earn_every_sec"
+	CmdSetFlowMinFocusMin  = "set_flow_min_focus_min"
 )
 
 // ErrUnknownCommand is TimerCommand's error for a name it doesn't know.
@@ -153,6 +164,9 @@ func (s *Service) TimerCommand(name string, arg int64, by string) error {
 		}
 		return s.SetTimerMode(mode)
 	default:
+		if l, ok := lengthNamed(name); ok {
+			return s.setLength(l, arg)
+		}
 		return fmt.Errorf("%w %q", ErrUnknownCommand, name)
 	}
 	return nil
@@ -167,4 +181,61 @@ func (s *Service) StartedBy() string {
 	s.started.mu.Lock()
 	defer s.started.mu.Unlock()
 	return s.started.name
+}
+
+// TimerLength is one of the timer's lengths, as Home's arrows change it:
+// its command, its range and step (the desktop's), and the setting.
+type TimerLength struct {
+	Cmd          string
+	Lo, Hi, Step int
+	Get          func(model.Settings) int
+	Set          func(*model.Settings, int)
+}
+
+// TimerLengths are the lengths Home's arrows change, Pomodoro's then
+// Flow's, with the desktop's ranges (internal/ui's steppers).
+var TimerLengths = []TimerLength{
+	{CmdSetFocusMin, 5, 240, 5, func(s model.Settings) int { return s.FocusMin }, func(s *model.Settings, v int) { s.FocusMin = v }},
+	{CmdSetShortBreakMin, 1, 60, 1, func(s model.Settings) int { return s.ShortBreakMin }, func(s *model.Settings, v int) { s.ShortBreakMin = v }},
+	{CmdSetLongBreakMin, 5, 120, 5, func(s model.Settings) int { return s.LongBreakMin }, func(s *model.Settings, v int) { s.LongBreakMin = v }},
+	{CmdSetLongBreakEvery, 1, 12, 1, func(s model.Settings) int { return s.LongBreakEvery }, func(s *model.Settings, v int) { s.LongBreakEvery = v }},
+	{CmdSetFlowLongBreakMin, 5, 120, 5, func(s model.Settings) int { return s.FlowLongBreakMin }, func(s *model.Settings, v int) { s.FlowLongBreakMin = v }},
+	{CmdSetFlowLongAfterMin, 10, 600, 10, func(s model.Settings) int { return s.FlowLongAfterMin }, func(s *model.Settings, v int) { s.FlowLongAfterMin = v }},
+	{CmdSetFlowEarnEverySec, model.FlowEarnMinSec, model.FlowEarnMaxSec, model.FlowEarnStepSec,
+		func(s model.Settings) int { return s.FlowEarnEverySec }, func(s *model.Settings, v int) { s.FlowEarnEverySec = v }},
+	{CmdSetFlowMinFocusMin, 0, 120, 5, func(s model.Settings) int { return s.FlowMinFocusMin }, func(s *model.Settings, v int) { s.FlowMinFocusMin = v }},
+}
+
+// LengthCommand is the length a command sets, if it sets one.
+func LengthCommand(cmd string) (TimerLength, bool) { return lengthNamed(cmd) }
+
+func lengthNamed(cmd string) (TimerLength, bool) {
+	for _, l := range TimerLengths {
+		if l.Cmd == cmd {
+			return l, true
+		}
+	}
+	return TimerLength{}, false
+}
+
+// ErrLoosenElsewhere: a length that loosens the timer, asked for without
+// its unlock (from the phone, which can't give it).
+var ErrLoosenElsewhere = errors.New("a shorter session or a longer break needs the timer's unlock: change it on the computer")
+
+// setLength sets one of the timer's lengths. A value loosening the timer
+// needs its unlock, which a command can't carry: it's refused, saying so.
+func (s *Service) setLength(l TimerLength, arg int64) error {
+	if arg < int64(l.Lo) || arg > int64(l.Hi) {
+		return fmt.Errorf("%d is out of range: %d to %d", arg, l.Lo, l.Hi)
+	}
+	st := s.Settings()
+	if l.Get(st) == int(arg) {
+		return nil
+	}
+	l.Set(&st, int(arg))
+	err := s.SaveSettings(st, "")
+	if errors.Is(err, ErrUnlock) {
+		return ErrLoosenElsewhere
+	}
+	return err
 }

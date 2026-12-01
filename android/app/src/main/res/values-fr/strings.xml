@@ -45,7 +45,7 @@
     <string name="next_flow">concentration, en comptant ; les pauses se gagnent</string>
     <string name="next_session">séance %1$d sur %2$d</string>
     <string name="next">Ensuite : %1$s</string>
-    <string name="home_swipe">Balayez pour changer de minuteur · les durées se règlent sur l\'ordinateur</string>
+    <string name="home_swipe">Balayez de côté pour changer de minuteur · vers le haut ou le bas sur un nombre pour le changer</string>
     <string name="start_session">DÉMARRER</string>
     <string name="big_resume">REPRENDRE</string>
     <string name="big_pause">PAUSE</string>
@@ -222,7 +222,7 @@
     <string name="stay_linked_hint">Une séance démarrée là-bas démarre ici aussitôt. Affiche une notification discrète.</string>
     <string name="your_computer_title">Votre ordinateur</string>
     <string name="pair_waiting">En attente de l\'ordinateur : acceptez-y l\'association.</string>
-    <string name="computer_sets">Les durées, les listes de blocage et la musique se règlent sur l\'ordinateur. Ici, les notes se lisent seulement.</string>
+    <string name="computer_sets">Les listes de blocage et la musique se règlent sur l\'ordinateur. Ici, les notes se lisent seulement.</string>
     <string name="sync_now">Synchroniser</string>
     <string name="unpair">Dissocier</string>
     <string name="pair_how">Associez-vous à No-Game sur l\'ordinateur pour garder minuteur, tâches et statistiques en phase, par votre Wi-Fi. Sur l\'ordinateur : Settings › Devices › Pair a phone.</string>
@@ -280,4 +280,16 @@
     <string name="running">En cours</string>
     <string name="not_running">Arrêté</string>
     <string name="widget_label">Minuteur No-Game</string>
+    <string name="len_focus">Concentration</string>
+    <string name="len_short_break">Pause courte</string>
+    <string name="len_long_break">Pause longue</string>
+    <string name="len_long_after">Pause longue après</string>
+    <string name="len_earn">1 min de pause pour</string>
+    <string name="len_break_after">Pause possible après</string>
+    <string name="len_min">min</string>
+    <string name="len_sessions">séances</string>
+    <string name="len_min_focus">min de conc.</string>
+    <string name="len_more">%1$s : plus</string>
+    <string name="len_less">%1$s : moins</string>
+    <string name="len_needs_unlock">Une séance plus courte ou une pause plus longue demande de déverrouiller le minuteur : changez-la sur l\'ordinateur.</string>
 </resources>

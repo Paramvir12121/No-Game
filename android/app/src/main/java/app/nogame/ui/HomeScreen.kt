@@ -214,6 +214,8 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                 }
                 Text(stringResource(R.string.next, next), style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
                 Text(stringResource(R.string.home_swipe), style = NG.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+                // The lengths, as on the desktop's Home: arrows, or a swipe up or down.
+                LengthSteppers(repo, flow, Modifier.padding(top = 12.dp))
             }
             Spacer(Modifier.heightIn(min = 8.dp))
             if (!t.active) {
