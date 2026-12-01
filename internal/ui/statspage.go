@@ -177,14 +177,20 @@ func newStatsPage(u *UI) *statsPage {
 		container.NewHBox(exportEntries, exportSessions),
 	)
 	p.tiles = tiles
-	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng, u.helpButton("stats")), container.NewVScroll(container.NewVBox(
-		p.empty,
-		tiles,
-		p.log.obj,
-		p.numbers,
-	)))
+	// The cards stand a little in from the rail (statsInset).
+	p.root = u.newPageFrame("Stats", "", container.NewHBox(widget.NewLabel("Range"), p.rng, u.helpButton("stats")), container.NewVScroll(
+		container.New(layout.NewCustomPaddedLayout(0, 0, statsInset, 0), container.NewVBox(
+			p.empty,
+			tiles,
+			p.log.obj,
+			p.numbers,
+		))))
 	return p
 }
+
+// statsInset is the room left of the Stats cards, so they don't crowd the
+// rail.
+const statsInset = 12
 
 func (p *statsPage) content() fyne.CanvasObject { return p.root }
 

@@ -169,6 +169,14 @@ func newDashPage(u *UI) *dashPage {
 		} else {
 			dock.Add(dp.btn)
 		}
+		if dp.key == "notes" {
+			// The mini timer, beside Notes: not a panel, it swaps the
+			// window for the timer alone.
+			mini := newNavButton(theme.ViewRestoreIcon(), "Mini timer", u.openMini)
+			mini.d, mini.fit = 48, true
+			mini.onHover = func() { p.board.clearHot() }
+			dock.Add(mini)
+		}
 	}
 
 	p.showMusicBar()

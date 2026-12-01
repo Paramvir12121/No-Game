@@ -16,6 +16,7 @@ import (
 // The dock's More slides a column of round buttons up out of it, like the
 // dock's own, on a glass panel: the lock that keeps the panels in place,
 // full screen, the panels put back where they started, and Home's help.
+// (The mini timer has its own button in the dock, beside Notes.)
 // The lock and full screen are filled while on, as a shown panel's button
 // is. The column stays open as its buttons are used; a tap beside it or on
 // More again, Esc, or another page slides it back in.
@@ -38,7 +39,6 @@ func (p *dashPage) buildMore() {
 	p.moreBtns = []*navButton{ // top to bottom
 		btn(iconUnlock, "Lock", p.toggleLock),
 		btn(theme.ViewFullScreenIcon(), "Full screen", u.toggleFullScreen),
-		btn(theme.ViewRestoreIcon(), "Mini timer", func() { p.closeMore(); u.openMini() }),
 		btn(theme.ViewRefreshIcon(), "Reset", p.resetLayout),
 		btn(theme.QuestionIcon(), "Help", func() { u.showHelp("home") }),
 	}

@@ -21,7 +21,7 @@ If the window ever stops updating (some graphics drivers do this after the compu
 	{"home", "Home", `Home is your dashboard. It's made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
 Arranging Home
-• The round buttons along the bottom show and hide each panel. More holds Lock (keeps the panels where they are), Full screen (F11), Mini timer (Ctrl+M), Reset (puts every panel back where it started) and Help.
+• The round buttons along the bottom show and hide each panel; Mini timer, beside Notes, swaps the window for the timer alone (Ctrl+M). More holds Lock (keeps the panels where they are), Full screen (F11), Reset (puts every panel back where it started) and Help.
 • The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. In Flow, its clock button takes a break once you've earned one. Its note button plays and pauses your music (crossed out while the music is paused). At its top right, one button minimizes it (the tray icon's Mini timer brings it back) and one brings No-Game back. With the keyboard: Space starts or pauses, M plays or pauses the music, Esc brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
 • Move a panel by dragging its background or the dots along its top. Resize it from any corner, or click it and nudge it with the arrow keys. Panels never overlap.
 
