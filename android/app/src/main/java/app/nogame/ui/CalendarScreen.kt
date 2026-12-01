@@ -101,7 +101,7 @@ fun CalendarScreen(repo: Repo) {
                 Icon(painterResource(R.drawable.ic_back), if (week) stringResource(R.string.cal_week_before) else stringResource(R.string.cal_day_before), tint = NG.ink)
             }
             Text(
-                if (week) weekTitle(days) else SimpleDateFormat("EEEE d MMMM", Locale.getDefault()).format(Date(dayMs)),
+                if (week) weekTitle(days) else SimpleDateFormat("EEEE d MMMM", currentLocale()).format(Date(dayMs)),
                 style = NG.body.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.weight(1f).semantics { heading() },
                 maxLines = 1,
@@ -192,8 +192,8 @@ private fun Timeline(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(SimpleDateFormat("EEE", Locale.getDefault()).format(Date(d)), style = NG.caption)
-                        Text(SimpleDateFormat("d", Locale.getDefault()).format(Date(d)), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(SimpleDateFormat("EEE", currentLocale()).format(Date(d)), style = NG.caption)
+                        Text(SimpleDateFormat("d", currentLocale()).format(Date(d)), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
                     }
                 }
             }
@@ -236,7 +236,7 @@ private fun DayColumn(
     modifier: Modifier,
 ) {
     fun y(min: Float): Dp = hourHeight * (min / 60f)
-    val clock = SimpleDateFormat("HH:mm", Locale.getDefault())
+    val clock = SimpleDateFormat("HH:mm", currentLocale())
     Box(modifier.height(hourHeight * 24).padding(horizontal = 1.dp)) {
         // The hour lines.
         Canvas(Modifier.fillMaxSize()) {
