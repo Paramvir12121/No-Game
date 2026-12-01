@@ -30,8 +30,9 @@ type TimerHost interface {
 	TimerCommand(name string, arg int64, by string) error
 }
 
-// keepAlive is how often a quiet stream says it's still there.
-const keepAlive = 25 * time.Second
+// KeepAlive is how often a quiet stream says it's still there (tests
+// shorten it).
+var KeepAlive = 25 * time.Second
 
 // What a stream is told changed.
 const (
@@ -113,8 +114,9 @@ func (s *Server) timerNow(w http.ResponseWriter, _ *http.Request, _ store.Device
 	w.Write(s.Timer.TimerState())
 }
 
-// timerStream sends the timer's state now, then each time it changes,
-// until the phone goes; a comment every keepAlive keeps the line open.
+// timerStream sends the timer's state now, each time it changes, and
+// again every KeepAlive while nothing does (so the line stays open and the
+// phone knows the link is alive), until the phone goes.
 func (s *Server) timerStream(w http.ResponseWriter, r *http.Request, _ store.Device) {
 	fl, ok := w.(http.Flusher)
 	if s.Timer == nil || !ok {
@@ -133,7 +135,7 @@ func (s *Server) timerStream(w http.ResponseWriter, r *http.Request, _ store.Dev
 	if !send() {
 		return
 	}
-	tick := time.NewTicker(keepAlive)
+	tick := time.NewTicker(KeepAlive)
 	defer tick.Stop()
 	for {
 		select {
@@ -151,10 +153,13 @@ func (s *Server) timerStream(w http.ResponseWriter, r *http.Request, _ store.Dev
 				fl.Flush()
 			}
 		case <-tick.C:
-			if _, err := io.WriteString(w, ": still here\n\n"); err != nil {
+			// The state again, not a bare comment: the phone takes the
+			// link as gone when it hears no state for a while, and a long
+			// Flow focus changes nothing for many minutes. Its time left
+			// is put right by the desktop's clock on the way.
+			if !send() {
 				return
 			}
-			fl.Flush()
 		}
 	}
 }
@@ -239,7 +244,7 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("the desktop said: %s", strings.TrimSpace(string(msg)))
 	}
-	// The line is quiet at most keepAlive: longer, and it's gone.
+	// The line is quiet at most KeepAlive: longer, and it's gone.
 	lines := make(chan string)
 	errc := make(chan error, 1)
 	go func() {
@@ -255,7 +260,7 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges
 		errc <- sc.Err()
 	}()
 	event := "" // the event being read ("": the timer's state)
-	quiet := time.NewTimer(3 * keepAlive)
+	quiet := time.NewTimer(3 * KeepAlive)
 	defer quiet.Stop()
 	for {
 		select {
@@ -269,7 +274,7 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges
 		case <-quiet.C:
 			return errors.New("the desktop went quiet")
 		case line := <-lines:
-			quiet.Reset(3 * keepAlive)
+			quiet.Reset(3 * KeepAlive)
 			if name, ok := strings.CutPrefix(line, "event: "); ok {
 				event = name
 				continue

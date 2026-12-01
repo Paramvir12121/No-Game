@@ -17,7 +17,7 @@ import (
 
 // staleAfter: a link that heard nothing for longer (the desktop says it's
 // there every 25 s) is taken as gone.
-const staleAfter = 80 * time.Second
+var staleAfter = 80 * time.Second
 
 type link struct {
 	mu     sync.Mutex
