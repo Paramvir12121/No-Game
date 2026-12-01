@@ -303,8 +303,17 @@ func (h timerHost) TimerState() []byte {
 	return b
 }
 
-func (h timerHost) TimerCommand(name string, arg int64, by string) error {
-	return h.s.TimerCommand(name, arg, by)
+func (h timerHost) TimerCommand(name string, arg int64, by, token string) error {
+	return h.s.TimerCommandUnlocked(name, arg, by, token)
+}
+
+func (h timerHost) AskUnlock(name string, again bool) []byte {
+	b, _ := json.Marshal(h.s.AskUnlock(name, again))
+	return b
+}
+
+func (h timerHost) Unlock(name, typed, password, reason, by string) (string, error) {
+	return h.s.UnlockCommand(name, typed, password, reason, by)
 }
 
 // timerChanged tells the phones watching the desktop's timer.
@@ -346,16 +355,42 @@ func (s *Service) WatchDesktopTimer(ctx context.Context, onState func(TimerView)
 
 // DesktopTimerCommand runs a timer command on the paired desktop (the
 // phone, while linked); it returns the desktop's timer after it.
-func (s *Service) DesktopTimerCommand(ctx context.Context, name string, arg int64) (TimerView, error) {
+func (s *Service) DesktopTimerCommand(ctx context.Context, name string, arg int64, token string) (TimerView, error) {
 	c, err := s.syncClient()
 	if err != nil {
 		return TimerView{}, err
 	}
-	b, err := c.TimerCommand(ctx, name, arg)
+	b, err := c.TimerCommand(ctx, name, arg, token)
 	if err != nil {
 		return TimerView{}, err
 	}
 	var v TimerView
 	err = json.Unmarshal(b, &v)
 	return v, err
+}
+
+// DesktopAskUnlock asks the paired desktop what the command name needs
+// unlocked (the phone, while linked).
+func (s *Service) DesktopAskUnlock(ctx context.Context, name string, again bool) (UnlockAsk, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return UnlockAsk{}, err
+	}
+	b, err := c.AskUnlock(ctx, name, again)
+	if err != nil {
+		return UnlockAsk{}, err
+	}
+	var a UnlockAsk
+	err = json.Unmarshal(b, &a)
+	return a, err
+}
+
+// DesktopUnlock unlocks the command name on the paired desktop with the
+// answers it asked for, and returns the token for DesktopTimerCommand.
+func (s *Service) DesktopUnlock(ctx context.Context, name, typed, password, reason string) (string, error) {
+	c, err := s.syncClient()
+	if err != nil {
+		return "", err
+	}
+	return c.Unlock(ctx, name, typed, password, reason)
 }

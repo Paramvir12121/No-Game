@@ -198,7 +198,8 @@ private fun Timeline(
                 }
             }
         }
-        Panel(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
+        // On the page itself, no card: the hour lines are enough.
+        Column(Modifier.fillMaxWidth().weight(1f).padding(top = 6.dp)) {
             Row(Modifier.fillMaxWidth().verticalScroll(scroll)) {
                 Column(Modifier.width(gutter)) {
                     for (h in 0 until 24) {

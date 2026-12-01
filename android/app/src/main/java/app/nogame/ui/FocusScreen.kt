@@ -193,6 +193,7 @@ private fun TimerFace(t: TimerState, edge: Color, now: Long) {
 private fun Controls(t: TimerState, repo: Repo) {
     val flowFocus = t.mode == "flow" && t.phase == "focus"
     val flowBreak = t.mode == "flow" && t.phase != "focus"
+    val endSession = LocalEndSession.current
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = { repo.command(if (t.paused) "resume" else "pause") },
@@ -205,11 +206,11 @@ private fun Controls(t: TimerState, repo: Repo) {
             Spacer(Modifier.width(6.dp))
             Text(if (t.paused) stringResource(R.string.resume) else stringResource(R.string.pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
         }
-        Outlined(stringResource(R.string.stop), R.drawable.ic_stop) { repo.command("stop") }
+        Outlined(stringResource(R.string.stop), R.drawable.ic_stop) { endSession("stop") }
         when {
             flowFocus -> Outlined(stringResource(R.string.take_break), R.drawable.ic_skip) { repo.command("take_break") }
             flowBreak -> Outlined(stringResource(R.string.step_focus), R.drawable.ic_skip) { repo.command("end_break") }
-            else -> Outlined(stringResource(R.string.skip), R.drawable.ic_skip) { repo.command("skip") }
+            else -> Outlined(stringResource(R.string.skip), R.drawable.ic_skip) { endSession("skip") }
         }
     }
 }

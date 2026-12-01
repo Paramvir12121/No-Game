@@ -26,8 +26,15 @@ import (
 type TimerHost interface {
 	// TimerState is the timer's state now, in JSON.
 	TimerState() []byte
-	// TimerCommand runs a command from the device named by.
-	TimerCommand(name string, arg int64, by string) error
+	// TimerCommand runs a command from the device named by, with an
+	// unlock's token ("" for none) for one the protection asks it for.
+	TimerCommand(name string, arg int64, by, token string) error
+	// AskUnlock says (JSON) what the command name needs unlocked before
+	// it can run; again keeps a countdown under way.
+	AskUnlock(name string, again bool) []byte
+	// Unlock unlocks the command name for the device named by, returning
+	// the token TimerCommand takes, or why not.
+	Unlock(name, typed, password, reason, by string) (string, error)
 }
 
 // KeepAlive is how often a quiet stream says it's still there (tests
@@ -101,8 +108,23 @@ func (s *Server) TimerChanged() { s.feed.tell(feedTimer) }
 func (s *Server) DataChanged() { s.feed.tell(feedChanges) }
 
 type timerCommand struct {
-	Name string `json:"name"`
-	Arg  int64  `json:"arg"`
+	Name  string `json:"name"`
+	Arg   int64  `json:"arg"`
+	Token string `json:"token,omitempty"` // an unlock's, for a protected stop or skip
+}
+
+// unlockRequest asks what a command needs unlocked (Again: a new set, the
+// countdown going on), or unlocks it with the answers.
+type unlockRequest struct {
+	Name     string `json:"name"`
+	Again    bool   `json:"again,omitempty"`
+	Typed    string `json:"typed,omitempty"`
+	Password string `json:"password,omitempty"`
+	Reason   string `json:"reason,omitempty"`
+}
+
+type unlockReply struct {
+	Token string `json:"token"`
 }
 
 func (s *Server) timerNow(w http.ResponseWriter, _ *http.Request, _ store.Device) {
@@ -174,7 +196,7 @@ func (s *Server) timerCmd(w http.ResponseWriter, r *http.Request, peer store.Dev
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	if err := s.Timer.TimerCommand(cmd.Name, cmd.Arg, peer.Name); err != nil {
+	if err := s.Timer.TimerCommand(cmd.Name, cmd.Arg, peer.Name, cmd.Token); err != nil {
 		// Refused (an unlock needed, say): the reason, for the phone to show.
 		http.Error(w, err.Error(), http.StatusConflict)
 		return
@@ -183,12 +205,75 @@ func (s *Server) timerCmd(w http.ResponseWriter, r *http.Request, peer store.Dev
 	w.Write(s.Timer.TimerState())
 }
 
+// unlockAsk says what a command needs unlocked: the phone asks the same
+// of its user (the desktop's protection, unlocked from the phone).
+func (s *Server) unlockAsk(w http.ResponseWriter, r *http.Request, _ store.Device) {
+	var req unlockRequest
+	if s.Timer == nil {
+		http.Error(w, "no timer", http.StatusNotFound)
+		return
+	}
+	if err := decode(w, r, &req); err != nil || req.Name == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Write(s.Timer.AskUnlock(req.Name, req.Again))
+}
+
+// unlock checks the phone's answers and gives the token for the command;
+// a wrong answer is refused with the reason.
+func (s *Server) unlock(w http.ResponseWriter, r *http.Request, peer store.Device) {
+	var req unlockRequest
+	if s.Timer == nil {
+		http.Error(w, "no timer", http.StatusNotFound)
+		return
+	}
+	if err := decode(w, r, &req); err != nil || req.Name == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	tok, err := s.Timer.Unlock(req.Name, req.Typed, req.Password, req.Reason, peer.Name)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	writeJSON(w, unlockReply{Token: tok})
+}
+
 // ErrRefused is a timer command the desktop refused; its message says why.
 var ErrRefused = errors.New("refused by the desktop")
 
-// TimerCommand sends a timer command to the paired desktop and returns
-// its timer's state after it.
-func (c *Client) TimerCommand(ctx context.Context, name string, arg int64) ([]byte, error) {
+// TimerCommand sends a timer command to the paired desktop, with an
+// unlock's token ("" for none), and returns its timer's state after it.
+func (c *Client) TimerCommand(ctx context.Context, name string, arg int64, token string) ([]byte, error) {
+	return c.timerPost(ctx, "/v1/timer", timerCommand{Name: name, Arg: arg, Token: token})
+}
+
+// AskUnlock asks the paired desktop what the command name needs unlocked
+// (its JSON); again keeps a countdown under way.
+func (c *Client) AskUnlock(ctx context.Context, name string, again bool) ([]byte, error) {
+	return c.timerPost(ctx, "/v1/timer/unlock/ask", unlockRequest{Name: name, Again: again})
+}
+
+// Unlock unlocks the command name on the paired desktop with the answers
+// asked for, and returns the token for TimerCommand; ErrRefused (with the
+// reason) when an answer is wrong or the countdown isn't over.
+func (c *Client) Unlock(ctx context.Context, name, typed, password, reason string) (string, error) {
+	b, err := c.timerPost(ctx, "/v1/timer/unlock", unlockRequest{Name: name, Typed: typed, Password: password, Reason: reason})
+	if err != nil {
+		return "", err
+	}
+	var rep unlockReply
+	if err := json.Unmarshal(b, &rep); err != nil || rep.Token == "" {
+		return "", fmt.Errorf("the desktop's unlock reply: %s", strings.TrimSpace(string(b)))
+	}
+	return rep.Token, nil
+}
+
+// timerPost sends body (JSON) to the paired desktop's path and returns its
+// reply; a refusal (409) is ErrRefused with the desktop's reason.
+func (c *Client) timerPost(ctx context.Context, path string, payload any) ([]byte, error) {
 	p, err := c.peer()
 	if err != nil {
 		return nil, err
@@ -199,8 +284,8 @@ func (c *Client) TimerCommand(ctx context.Context, name string, arg int64) ([]by
 	if err != nil {
 		return nil, err
 	}
-	b, _ := json.Marshal(timerCommand{Name: name, Arg: arg})
-	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+"/v1/timer", bytes.NewReader(b))
+	b, _ := json.Marshal(payload)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, "https://"+addr+path, bytes.NewReader(b))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {

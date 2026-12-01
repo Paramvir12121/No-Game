@@ -307,4 +307,19 @@
     <string name="cat_neutral">Neutre</string>
     <string name="cat_choose">Choisir à quoi elle sert</string>
     <string name="cat_tap_hint">Touchez une appli pour dire à quoi elle sert</string>
+    <string name="unlock_title_stop">Terminer la séance ?</string>
+    <string name="unlock_title_skip">Passer la séance ?</string>
+    <string name="unlock_why">Votre protection le demande avant de terminer une séance plus tôt.</string>
+    <string name="unlock_wait">Vous pourrez terminer dans %1$s</string>
+    <string name="unlock_locked">Trop de mots de passe faux. Réessayez dans %1$s.</string>
+    <string name="unlock_type">Tapez ces caractères :</string>
+    <string name="unlock_typed">Caractères</string>
+    <string name="unlock_password">Mot de passe</string>
+    <string name="unlock_reason">Pourquoi ? Au moins %1$d mots</string>
+    <string name="unlock_stop">Terminer</string>
+    <string name="unlock_mistyped">Les caractères ne correspondent pas. Voici une nouvelle série.</string>
+    <string name="unlock_wrong_password">Mot de passe faux.</string>
+    <string name="unlock_not_yet">Le compte à rebours n\'est pas fini.</string>
+    <string name="unlock_reason_short">Dites pourquoi en au moins %1$d mots.</string>
+    <string name="unlock_locked_now">Trop de mots de passe faux : le déverrouillage est bloqué un moment.</string>
 </resources>

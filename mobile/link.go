@@ -2,6 +2,9 @@ package mobile
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -178,10 +181,77 @@ func (c *Core) timer(now time.Time) app.TimerView {
 func (c *Core) remoteCommand(name string, arg int64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
-	v, err := c.svc.DesktopTimerCommand(ctx, name, arg)
+	v, err := c.svc.DesktopTimerCommand(ctx, name, arg, "")
 	if err != nil {
 		return err
 	}
 	c.heard(v, time.Now())
 	return nil
+}
+
+// AskUnlockJSON says (an app.UnlockAsk in JSON) what the command cmd
+// (stop, skip) needs unlocked before it can run: the desktop's protection
+// while linked, this phone's own (its copy of the desktop's settings)
+// otherwise. again keeps a countdown under way: after a mistyped set, a
+// new set with the same countdown.
+func (c *Core) AskUnlockJSON(cmd string, again bool) (string, error) {
+	if c.linked(time.Now()) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		a, err := c.svc.DesktopAskUnlock(ctx, cmd, again)
+		if err != nil {
+			return "", err
+		}
+		return mustJSON(a), nil
+	}
+	return mustJSON(c.svc.AskUnlock(cmd, again)), nil
+}
+
+// CommandUnlocked unlocks the command cmd (stop, skip) with the answers
+// AskUnlockJSON asked for and runs it. A refusal's message starts with
+// what was wrong, for the phone to say in its own words: "mistyped:" (a
+// new set is ready: ask again), "wait:", "password:", "reason:",
+// "locked:"; then the core's own words.
+func (c *Core) CommandUnlocked(cmd, typed, password, reason string) error {
+	if c.linked(time.Now()) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		tok, err := c.svc.DesktopUnlock(ctx, cmd, typed, password, reason)
+		if err != nil {
+			return unlockErr(err)
+		}
+		v, err := c.svc.DesktopTimerCommand(ctx, cmd, 0, tok)
+		if err != nil {
+			return err
+		}
+		c.heard(v, time.Now())
+		return nil
+	}
+	tok, err := c.svc.UnlockCommand(cmd, typed, password, reason, "")
+	if err != nil {
+		return unlockErr(err)
+	}
+	return c.svc.TimerCommandUnlocked(cmd, 0, "", tok)
+}
+
+// unlockErr marks an unlock's refusal with what was wrong (the desktop's
+// arrives as words: matched on them).
+func unlockErr(err error) error {
+	msg := err.Error()
+	code := ""
+	switch {
+	case errors.Is(err, app.ErrMistyped) || strings.Contains(msg, "don't match"):
+		code = "mistyped"
+	case errors.Is(err, app.ErrTooSoon) || strings.Contains(msg, "countdown"):
+		code = "wait"
+	case errors.Is(err, app.ErrLocked) || strings.Contains(msg, "too many wrong passwords"):
+		code = "locked"
+	case errors.Is(err, app.ErrPassword) || strings.Contains(msg, "password"):
+		code = "password"
+	case strings.Contains(msg, "say why"):
+		code = "reason"
+	default:
+		return err
+	}
+	return fmt.Errorf("%s: %s", code, msg)
 }
