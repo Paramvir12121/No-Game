@@ -127,6 +127,7 @@ class TimerService : Service() {
             if (app.prefs.settings.value.vibrateStep) buzz(this, STEP_END)
         }
         repo.trackSession(s)
+        FocusDnd.follow(this, s)
         val want = when {
             s.active -> Mode.Session
             wantLinked(this) -> Mode.Linked

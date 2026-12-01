@@ -292,4 +292,19 @@
     <string name="len_more">%1$s : plus</string>
     <string name="len_less">%1$s : moins</string>
     <string name="len_needs_unlock">Une séance plus courte ou une pause plus longue demande de déverrouiller le minuteur : changez-la sur l\'ordinateur.</string>
+    <string name="focus_dnd">Ne pas déranger pendant la concentration</string>
+    <string name="focus_dnd_hint">Prioritaires seulement pendant une séance, puis comme avant. Les alarmes sonnent toujours. Ne touche jamais un Ne pas déranger que vous avez activé vous-même.</string>
+    <string name="focus_dnd_allow">Autoriser l\'accès à Ne pas déranger</string>
+    <string name="reminders">Rappels</string>
+    <string name="remind_due">Me rappeler une tâche à son échéance</string>
+    <string name="remind_due_hint">À son heure, ou à 9 h le jour même si elle n\'a pas d\'heure</string>
+    <string name="remind_channel_what">Une tâche à faire maintenant, ou aujourd\'hui</string>
+    <string name="remind_due_now">À faire maintenant</string>
+    <string name="remind_due_today">À faire aujourd\'hui</string>
+    <string name="remind_done">Faite</string>
+    <string name="cat_productive">Productif</string>
+    <string name="cat_distracting">Distrayant</string>
+    <string name="cat_neutral">Neutre</string>
+    <string name="cat_choose">Choisir à quoi elle sert</string>
+    <string name="cat_tap_hint">Touchez une appli pour dire à quoi elle sert</string>
 </resources>

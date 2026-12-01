@@ -81,7 +81,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 - **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop. A tap opens a task to edit: its name, kind (to-do or daily), due date, priority, notes and steps, or to delete it (with Undo). Tasks are dragged into order by their handle.
 - **Calendar:** a day hour by hour, or a week (Monday to Sunday) side by side: focus sessions and breaks from both devices, the to-dos due at their time (a tap opens one), and the desktop's blocking schedules as bands behind. Today has a line at the time now.
 - **Notes:** the desktop's notes, read-only. Writing and editing stay on the desktop for now.
-- **Stats:** focus by device, screen time by device, the phone's apps by category, and how often the phone was picked up during focus.
+- **Stats:** focus by device, screen time by device, the phone's apps by category, and how often the phone was picked up during focus. Each phone app is productive, distracting or neutral: Android's own category to start with (games, social, video and audio distracting; productivity apps productive), changed with a tap on the app; Stats splits the phone's time by it.
 
 **Settings** (the gear on Home): the paired desktop, the phone's own options (section 4, Phone settings) and Setup.
 
@@ -112,7 +112,8 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 The phone keeps its own settings, never synced, and shows none of the desktop's:
 
 - **Desktop:** the paired desktop, its connection and last sync, Unpair.
-- **During focus:** Do Not Disturb while focus runs (an option, off by default; not built yet); keep the screen on; vibrate when you pick up the phone; vibrate when a step ends.
+- **During focus:** Do Not Disturb while focus runs (an option, off by default): priority only while a focus phase runs, not paused, on the phone or the linked computer, then back as it was. No-Game turns it on only if it was off and back off only if it's still as it left it, so the user's own Do Not Disturb is never changed. It needs Android's Do Not Disturb access, which the setting asks for. Also: keep the screen on; vibrate when you pick up the phone; vibrate when a step ends.
+- **Reminders:** a notification when a to-do is due (on unless turned off): at its time, or at 9:00 on its day when it has a date alone, with Done to tick it off. One exact alarm for the next reminder, set again when the tasks change (here or synced), at each reminder, and after the phone restarts.
 - **Stay linked:** keep the connection to the desktop open on its Wi-Fi (section 6.5).
 - **Tracking:** usage access, battery use (with the phone maker's steps), and app categories (productive, distracting, neutral) for Stats.
 
@@ -308,7 +309,7 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 2. **Sync** in the core: pairing, `/v1/changes`, with two cores syncing against each other in tests. This tests the protocol before any Android code. **Done** (discovery moved to step 4).
 3. **Android shell:** project, `gomobile` build in CI, Setup, usage reader, Home's Today panel, Stats. The phone tracks on its own. **Built.**
 4. **Pairing and record sync** with the desktop: the desktop's sync server, its Pair a phone dialog and mDNS announcement; the phone's pairing (QR scan) and Sync now; the service reloading after a sync. Tasks, notes (one way), sessions, usage. The Tasks, Calendar and Notes tabs. **Built.**
-5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration. **Built.** Not yet: the Do Not Disturb option (off by default), counting pickups from Android's unlock events when the service was killed, and starting the link by itself when the phone joins the Wi-Fi (for now it starts when the app is opened, and stays on).
+5. **Shared timer:** the timer stream and commands, starting on both, the timer-only screen and its sheet, the service in both modes, the session notification, pickups and their vibration. **Built.** Not yet: counting pickups from Android's unlock events when the service was killed, and starting the link by itself when the phone joins the Wi-Fi (for now it starts when the app is opened, and stays on).
 6. **Release:** a signed APK in GitHub releases, the update check, install notes in the README.
 
 ### Testing
@@ -338,5 +339,4 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 
 ## 15. Worth adding (suggestions)
 
-- **App categories** (productive, distracting, neutral) on the phone, as the desktop has for sites, so Stats can say how much phone time was distracting.
 - **Lock-screen notification controls:** Pause and Stop on the session notification.

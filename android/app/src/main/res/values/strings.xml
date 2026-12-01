@@ -284,4 +284,19 @@
     <string name="len_more">%1$s: more</string>
     <string name="len_less">%1$s: less</string>
     <string name="len_needs_unlock">A shorter session or a longer break needs the timer\'s unlock: change it on your computer.</string>
+    <string name="focus_dnd">Do Not Disturb during focus</string>
+    <string name="focus_dnd_hint">Priority only while a focus session runs, then back as it was. Alarms still sound. Never changes a Do Not Disturb you turned on yourself.</string>
+    <string name="focus_dnd_allow">Allow Do Not Disturb access</string>
+    <string name="reminders">Reminders</string>
+    <string name="remind_due">Remind me when a to-do is due</string>
+    <string name="remind_due_hint">At its time, or at 9:00 on its day if it has no time</string>
+    <string name="remind_channel_what">A to-do that is due now, or today</string>
+    <string name="remind_due_now">Due now</string>
+    <string name="remind_due_today">Due today</string>
+    <string name="remind_done">Done</string>
+    <string name="cat_productive">Productive</string>
+    <string name="cat_distracting">Distracting</string>
+    <string name="cat_neutral">Neutral</string>
+    <string name="cat_choose">Choose what it\'s for</string>
+    <string name="cat_tap_hint">Tap an app to say what it\'s for</string>
 </resources>

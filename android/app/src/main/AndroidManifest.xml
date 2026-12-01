@@ -16,6 +16,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- The buzz at a step's end and at a pickup. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Due reminders: their alarm is set again after the phone restarts. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Do Not Disturb during focus (an option, off by default): the user allows it in Settings. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
     <!-- A step's end on time in Doze: timer apps may (Android 13 and later). -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission
@@ -63,6 +67,15 @@
         <receiver
             android:name=".StepAlarm"
             android:exported="false" />
+        <!-- Due reminders: the alarm, Done, and the phone's restart (sent only by Android). -->
+        <receiver
+            android:name=".DueAlarm"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <!-- The timer on the home screen, and in Quick Settings. -->
         <receiver
             android:name=".TimerWidget"

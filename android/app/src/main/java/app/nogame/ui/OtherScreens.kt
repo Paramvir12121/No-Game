@@ -43,6 +43,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.Prefs
+import androidx.compose.material3.TextButton
+import app.nogame.DueReminders
+import app.nogame.NoGameApp
+import app.nogame.FocusDnd
 import app.nogame.R
 import app.nogame.TimerService
 import androidx.compose.foundation.selection.toggleable
@@ -173,14 +177,14 @@ fun SettingsScreen(repo: Repo, prefs: Prefs, scan: () -> Unit, requestNotificati
             Text(stringResource(R.string.settings), style = NG.heading.copy(fontSize = 24.sp))
         }
         DesktopPanel(repo, scan)
-        PhonePanel(prefs)
+        PhonePanel(prefs, refresh)
         SetupSteps(requestNotifications, refresh)
     }
 }
 
 /** The phone's own settings: during focus, and staying linked. */
 @Composable
-private fun PhonePanel(prefs: Prefs) {
+private fun PhonePanel(prefs: Prefs, refresh: Int) {
     val s by prefs.settings.collectAsState()
     val ctx = LocalContext.current
     Panel(Modifier.fillMaxWidth()) {
@@ -190,6 +194,22 @@ private fun PhonePanel(prefs: Prefs) {
         }
         Toggle(stringResource(R.string.vibrate_step), null, s.vibrateStep) { v -> prefs.update { it.copy(vibrateStep = v) } }
         Toggle(stringResource(R.string.screen_on), stringResource(R.string.screen_on_hint), s.keepScreenOn) { v -> prefs.update { it.copy(keepScreenOn = v) } }
+        Toggle(stringResource(R.string.focus_dnd), stringResource(R.string.focus_dnd_hint), s.focusDnd) { v ->
+            prefs.update { it.copy(focusDnd = v) }
+            // On: Android asks the user to allow it, once. Off: back at once.
+            if (v && !FocusDnd.allowed(ctx)) open(ctx, FocusDnd.accessIntent(), Settings.ACTION_SETTINGS)
+            (ctx.applicationContext as NoGameApp).let { app -> if (app.ready) FocusDnd.follow(ctx, app.repo.timer.value) }
+        }
+        if (s.focusDnd && !remember(refresh) { FocusDnd.allowed(ctx) }) {
+            TextButton(onClick = { open(ctx, FocusDnd.accessIntent(), Settings.ACTION_SETTINGS) }, modifier = Modifier.heightIn(min = 48.dp)) {
+                Text(stringResource(R.string.focus_dnd_allow), style = NG.small.copy(color = NG.accentInk))
+            }
+        }
+        Heading(stringResource(R.string.reminders), Modifier.padding(top = 16.dp))
+        Toggle(stringResource(R.string.remind_due), stringResource(R.string.remind_due_hint), s.remindDue) { v ->
+            prefs.update { it.copy(remindDue = v) }
+            DueReminders.schedule(ctx)
+        }
         Heading(stringResource(R.string.stay_linked), Modifier.padding(top = 16.dp))
         Toggle(
             stringResource(R.string.stay_linked_what),
