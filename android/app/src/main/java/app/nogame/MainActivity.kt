@@ -111,6 +111,10 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(Language.wrap(base))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

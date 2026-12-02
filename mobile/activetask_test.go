@@ -91,3 +91,26 @@ func TestActiveTaskMadeOnThePhone(t *testing.T) {
 		t.Fatalf("the desktop works on task %d (%q)", got, desk.TaskTitle(got))
 	}
 }
+
+// In a Flow focus the timer says which breaks can be taken, and how long
+// each is: the phone shows a short and a long break from it.
+func TestFlowBreaksInTheView(t *testing.T) {
+	c, err := Open(t.TempDir(), "Pixel 8")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if err := c.Command(app.CmdSetMode, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Command(app.CmdStart, 0); err != nil {
+		t.Fatal(err)
+	}
+	tm := timerOf(t, c)
+	if tm.Mode != "flow" || tm.Phase != "focus" || tm.LongMs <= 0 {
+		t.Fatalf("a Flow focus's view: %+v", tm)
+	}
+	if tm.CanBreak || tm.CanLong || tm.BreakInMs <= 0 {
+		t.Fatalf("no break can be taken at once: %+v", tm)
+	}
+}

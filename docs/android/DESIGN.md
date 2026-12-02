@@ -87,7 +87,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 
 **Outside the app:** a home-screen widget (the step, the time left counting down, the task, and one button: start, pause or resume) and a Quick Settings tile (on while a step runs; its subtitle the time left; a tap starts or pauses).
 
-**Languages:** English and French, following the phone's language. Every word on screen is a string resource (`res/values`, `res/values-fr`); dates and weekdays come from the phone's locale. What comes from the desktop (task and note titles, app names, the core's refusals) stays as it was written there. Quick add still reads English words ("friday", "tomorrow"), and the hints say so.
+**Languages:** English and French, following the phone's language unless Settings picks one (Language: the phone's, English, Français; on Android 13 and later it's the system's per-app language too). Every word on screen is a string resource (`res/values`, `res/values-fr`); dates and weekdays come from the phone's locale. What comes from the desktop (task and note titles, app names, the core's refusals) stays as it was written there. Quick add still reads English words ("friday", "tomorrow"), and the hints say so.
 
 **Setup** (first run): pairing, then usage access, notifications and the local network permission, each with a sentence saying why.
 
@@ -95,7 +95,8 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 
 - When a session starts, on this phone or on the desktop, the app shows **only the timer**: the step ("FOCUS · 3 OF 4"), the time, its progress, the active task, and Pause, Stop and Skip. The window's edge takes the session's colour, as the desktop's timer panel does.
 - **Stop and Skip** go through the protection, as on the desktop: when it asks for an unlock (a countdown, characters to type, the password, a reason), the phone asks for it in a sheet and sends the answers; the computer checks them and records the unlock as done from the phone. Unlinked, the phone's own copy of the protection is asked. The notification's Stop, when it needs an unlock, opens the app on that sheet.
-- **A tap** anywhere else brings up a sheet: change the active task, open Notes (to read), add 5 minutes, and Home. It returns to the timer alone after 5 seconds without a touch, and at once with Back.
+- **In a Flow focus** the buttons are Pause, Stop, Break and Long (FR: Courte, Longue): the short and the long break, each greyed until the focus it needs is in (by the phone's clock, from what the timer says is still needed). The words shrink a little to fit four in a row.
+- **A tap** anywhere else brings up a sheet: change the active task (or tick one done with its box), open Notes (to read), add 5 minutes, and Home. It returns to the timer alone after 5 seconds without a touch, and at once with Back.
 - The sheet doesn't hide while TalkBack or a keyboard is moving through it; it waits until focus leaves it.
 - During a break the same screen is sage, with "Back to focus" for Flow.
 - Under the buttons: how many times the phone has been picked up this session.

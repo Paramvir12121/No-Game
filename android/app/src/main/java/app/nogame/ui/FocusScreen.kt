@@ -1,5 +1,10 @@
 package app.nogame.ui
 
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.Checkbox
+import android.os.SystemClock
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import android.view.accessibility.AccessibilityManager
@@ -197,18 +202,30 @@ private fun Controls(t: TimerState, repo: Repo) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Button(
             onClick = { repo.command(if (t.paused) "resume" else "pause") },
-            modifier = Modifier.weight(1f).heightIn(min = 52.dp),
+            // A little wider with four in the row: "Reprendre" fits.
+            modifier = Modifier.weight(if (flowFocus) 1.3f else 1f).heightIn(min = 52.dp),
             shape = RoundedCornerShape(NG.rControl),
             colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
             contentPadding = PaddingValues(horizontal = 8.dp),
         ) {
             Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(6.dp))
-            Text(if (t.paused) stringResource(R.string.resume) else stringResource(R.string.pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
+            Text(if (t.paused) stringResource(R.string.resume) else stringResource(R.string.pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, autoSize = fitLabel())
         }
         Outlined(stringResource(R.string.stop), R.drawable.ic_stop) { endSession("stop") }
         when {
-            flowFocus -> Outlined(stringResource(R.string.take_break), R.drawable.ic_skip) { repo.command("take_break") }
+            flowFocus -> {
+                // Ticks so the breaks open when the focus they need is in.
+                var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+                LaunchedEffect(t) {
+                    while (true) {
+                        now = SystemClock.elapsedRealtime()
+                        delay(1_000)
+                    }
+                }
+                Outlined(stringResource(R.string.take_break), R.drawable.ic_skip, t.breakOpen(now, false)) { repo.command("take_break", 0) }
+                Outlined(stringResource(R.string.long_break_short), R.drawable.ic_skip, t.breakOpen(now, true)) { repo.command("take_break", 1) }
+            }
             flowBreak -> Outlined(stringResource(R.string.step_focus), R.drawable.ic_skip) { repo.command("end_break") }
             else -> Outlined(stringResource(R.string.skip), R.drawable.ic_skip) { endSession("skip") }
         }
@@ -216,18 +233,23 @@ private fun Controls(t: TimerState, repo: Repo) {
 }
 
 @Composable
-private fun RowScope.Outlined(label: String, icon: Int, onClick: () -> Unit) {
+private fun RowScope.Outlined(label: String, icon: Int, enabled: Boolean = true, onClick: () -> Unit) {
     OutlinedButton(
         onClick = onClick,
+        enabled = enabled,
         modifier = Modifier.weight(1f).heightIn(min = 52.dp),
         shape = RoundedCornerShape(NG.rControl),
         contentPadding = PaddingValues(horizontal = 8.dp),
     ) {
-        Icon(painterResource(icon), null, tint = NG.ink, modifier = Modifier.size(14.dp))
+        val ink = if (enabled) NG.ink else NG.ink.copy(alpha = 0.38f)
+        Icon(painterResource(icon), null, tint = ink, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(6.dp))
-        Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, softWrap = false)
+        Text(label, style = NG.body.copy(fontWeight = FontWeight.SemiBold, color = ink), maxLines = 1, autoSize = fitLabel())
     }
 }
+
+/** A button's word shrinks to fit when four share the row (Flow's focus). */
+private fun fitLabel() = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = NG.body.fontSize, stepSize = 0.5.sp)
 
 /**
  * The sheet: the active task, Notes, 5 minutes more, Home. It hides
@@ -269,7 +291,11 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
         val open = tasks.filter { !it.done }.take(5)
         Column(Modifier.padding(top = 6.dp)) {
             TaskChoice(stringResource(R.string.no_task), t.taskId == 0L) { repo.command("set_task", 0) }
-            for (task in open) TaskChoice(task.title, task.id == t.taskId) { repo.command("set_task", task.id) }
+            for (task in open) {
+                TaskChoice(task.title, task.id == t.taskId, onDone = { repo.setTaskDone(task.id, true, task.title) }) {
+                    repo.command("set_task", task.id)
+                }
+            }
         }
         Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val canAdd = t.mode != "flow" || t.phase != "focus"
@@ -280,20 +306,29 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
     }
 }
 
+/**
+ * A task to work on: tapping it makes it the active one (tinted), and
+ * its box (as on Home) ticks it done. "No task" has no box.
+ */
 @Composable
-private fun TaskChoice(title: String, selected: Boolean, onClick: () -> Unit) {
+private fun TaskChoice(title: String, selected: Boolean, onDone: (() -> Unit)? = null, onClick: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 44.dp)
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
             .background(if (selected) NG.accent.copy(alpha = 0.35f) else Color.Transparent, RoundedCornerShape(NG.rSmall))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp),
+            .selectable(selected = selected, onClick = onClick)
+            .padding(end = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (selected) {
-            Icon(painterResource(R.drawable.ic_check), null, tint = NG.ink, modifier = Modifier.size(16.dp))
-            Spacer(Modifier.width(8.dp))
+        if (onDone != null) {
+            Checkbox(
+                checked = false,
+                onCheckedChange = { onDone() },
+                colors = CheckboxDefaults.colors(uncheckedColor = NG.muted),
+            )
+        } else {
+            Spacer(Modifier.width(48.dp))
         }
-        Text(title, style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }
 

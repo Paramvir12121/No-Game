@@ -35,6 +35,15 @@ type TimerView struct {
 	// device numbers its tasks its own way, so it finds the task by this,
 	// never by TaskID.
 	TaskUID string `json:"task_uid,omitempty"`
+	// Flow's breaks, during its focus: whether the short break and the
+	// long one can be taken now, how long each would be, and the focus
+	// still needed before each can (counted on by the reader's clock).
+	CanBreak  bool  `json:"can_break,omitempty"`
+	CanLong   bool  `json:"can_long,omitempty"`
+	BreakMs   int64 `json:"break_ms,omitempty"`
+	LongMs    int64 `json:"long_ms,omitempty"`
+	BreakInMs int64 `json:"break_in_ms,omitempty"`
+	LongInMs  int64 `json:"long_in_ms,omitempty"`
 	// NextMs is the next phase's length, while idle (Flow's focus counts
 	// up from 0: 0).
 	NextMs int64 `json:"next_ms"`
@@ -69,6 +78,12 @@ func (s *Service) TimerView(now time.Time) TimerView {
 		TaskID: fs.TaskID, Now: now.UnixMilli()}
 	if t.Phase == "" {
 		t.Phase = string(model.PhaseIdle)
+	}
+	if fs.Mode == focus.ModeFlow && fs.Phase == model.PhaseFocus && fs.Active() {
+		f := s.FocusFlow()
+		t.CanBreak, t.CanLong = f.CanBreak, f.CanLong
+		t.BreakMs, t.LongMs = f.Break.Milliseconds(), f.Long.Milliseconds()
+		t.BreakInMs, t.LongInMs = f.BreakIn.Milliseconds(), f.LongIn.Milliseconds()
 	}
 	if fs.Active() {
 		t.RemainingMs = fs.Remaining(now).Milliseconds()
