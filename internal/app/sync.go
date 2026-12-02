@@ -360,7 +360,15 @@ func (s *Service) DesktopTimerCommand(ctx context.Context, name string, arg int6
 	if err != nil {
 		return TimerView{}, err
 	}
-	b, err := c.TimerCommand(ctx, name, arg, token)
+	// A task is named by its uid: the desktop numbers its tasks its own way.
+	uid := ""
+	if arg != 0 && (name == CmdSetTask || name == CmdStart) {
+		if uid = s.TaskUID(arg); uid == "" {
+			return TimerView{}, fmt.Errorf("task %d has no uid to send", arg)
+		}
+		arg = 0
+	}
+	b, err := c.TimerCommand(ctx, name, arg, token, uid)
 	if err != nil {
 		return TimerView{}, err
 	}
