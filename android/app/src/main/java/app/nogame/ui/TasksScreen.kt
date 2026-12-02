@@ -79,13 +79,22 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.FullTask
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.material3.TabRowDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
 import app.nogame.R
 import app.nogame.Repo
 
 /**
  * Tasks: the daily tasks (habits, back each day they're set for) and the
- * to-dos (once, maybe by a date), each in its section; what was done
- * today folded away under them. One button adds either.
+ * to-dos (once, maybe by a date), each on its own tab: tap the tab, or
+ * swipe across. On the page itself, no cards; what was done today folds
+ * away under the to-dos. One button adds either; a task is held and
+ * dragged to put it elsewhere.
  */
 @Composable
 fun TasksScreen(repo: Repo) {
@@ -104,38 +113,67 @@ fun TasksScreen(repo: Repo) {
     val doneToday = tasks.filter { !it.item.daily && it.item.done }
     val dailyDone = daily.count { it.item.done }
 
+    val pager = rememberPagerState { 2 }
+    val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-        SyncOnPull(repo) {
-            Column(
-                Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+        Column(Modifier.fillMaxSize()) {
+            // Daily and To-dos side by side: a tab each, or a swipe across.
+            PrimaryTabRow(
+                selectedTabIndex = pager.currentPage,
+                containerColor = Color.Transparent,
+                contentColor = NG.ink,
+                indicator = { TabRowDefaults.PrimaryIndicator(Modifier.tabIndicatorOffset(pager.currentPage), color = NG.accentInk, width = 56.dp) },
+                divider = { Box(Modifier.fillMaxWidth().height(1.dp).background(NG.stroke)) },
             ) {
-                Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle(stringResource(R.string.tasks_daily), summary = if (daily.isEmpty()) "" else stringResource(R.string.tasks_daily_done, dailyDone, daily.size))
-                    if (daily.isNotEmpty()) {
-                        Progress(dailyDone.toFloat() / daily.size)
-                        Reorderable(daily, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
-                    } else if (loaded != null) {
-                        EmptyHint(stringResource(R.string.tasks_daily_empty), stringResource(R.string.tasks_daily_hint))
-                    }
+                val titles = listOf(
+                    stringResource(R.string.tasks_daily) + if (daily.isEmpty()) "" else "  $dailyDone/${daily.size}",
+                    stringResource(R.string.tasks_todos) + if (todos.isEmpty()) "" else "  ${todos.size}",
+                )
+                titles.forEachIndexed { i, title ->
+                    Tab(
+                        selected = pager.currentPage == i,
+                        onClick = { scope.launch { pager.animateScrollToPage(i) } },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                        text = {
+                            Text(
+                                title,
+                                style = NG.body.copy(fontWeight = FontWeight.SemiBold, color = if (pager.currentPage == i) NG.ink else NG.muted),
+                            )
+                        },
+                    )
                 }
-                Panel(Modifier.fillMaxWidth()) {
-                    SectionTitle(stringResource(R.string.tasks_todos), summary = if (todos.isEmpty()) "" else stringResource(R.string.tasks_open, todos.size))
-                    if (todos.isEmpty() && loaded != null) {
-                        EmptyHint(
-                            if (doneToday.isEmpty()) stringResource(R.string.tasks_nothing) else stringResource(R.string.tasks_all_done),
-                            stringResource(R.string.tasks_todos_hint),
-                        )
-                    }
-                    Reorderable(todos, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
-                    if (doneToday.isNotEmpty()) {
-                        DoneToggle(doneToday.size, showDone) { showDone = !showDone }
-                        AnimatedVisibility(showDone) {
-                            Column { for (t in doneToday) TaskRow(t, repo, active, null, open) }
+            }
+            HorizontalPager(pager, Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.Top) { page ->
+                SyncOnPull(repo) {
+                    Column(
+                        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        if (page == 0) {
+                            if (daily.isNotEmpty()) {
+                                Text(stringResource(R.string.tasks_daily_done, dailyDone, daily.size), style = NG.small, modifier = Modifier.padding(bottom = 6.dp))
+                                Progress(dailyDone.toFloat() / daily.size)
+                                Reorderable(daily, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
+                            } else if (loaded != null) {
+                                EmptyHint(stringResource(R.string.tasks_daily_empty), stringResource(R.string.tasks_daily_hint))
+                            }
+                        } else {
+                            if (todos.isEmpty() && loaded != null) {
+                                EmptyHint(
+                                    if (doneToday.isEmpty()) stringResource(R.string.tasks_nothing) else stringResource(R.string.tasks_all_done),
+                                    stringResource(R.string.tasks_todos_hint),
+                                )
+                            }
+                            Reorderable(todos, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
+                            if (doneToday.isNotEmpty()) {
+                                DoneToggle(doneToday.size, showDone) { showDone = !showDone }
+                                AnimatedVisibility(showDone) {
+                                    Column { for (t in doneToday) TaskRow(t, repo, active, null, open) }
+                                }
+                            }
                         }
+                        FabRoom()
                     }
                 }
-                FabRoom()
             }
         }
         ExtendedFloatingActionButton(
@@ -151,89 +189,6 @@ fun TasksScreen(repo: Repo) {
     if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
 }
 
-/**
- * A section's tasks, in the order kept, each with a handle to drag it to
- * another place (TalkBack: Move up, Move down). The new order is kept
- * when the drag ends.
- */
-@Composable
-private fun Reorderable(items: List<FullTask>, repo: Repo, row: @Composable (FullTask, Modifier) -> Unit) {
-    var order by remember(items) { mutableStateOf(items) }
-    var dragged by remember { mutableStateOf<Long?>(null) }
-    var offset by remember { mutableFloatStateOf(0f) }
-    val heights = remember { mutableStateMapOf<Long, Int>() }
-    val haptics = LocalHapticFeedback.current
-    val shown = items.map { it.item.id }
-    fun moveTo(id: Long, to: Int) {
-        if (to != shown.indexOf(id)) repo.moveTask(shown, id, to)
-    }
-    Column {
-        for ((i, t) in order.withIndex()) key(t.item.id) {
-            // Keyed by the task: its row (and the drag going on in it)
-            // moves with it as the order changes, rather than being made
-            // anew, which would end the drag.
-            val id = t.item.id
-            val isDragged = id == dragged
-            val handle = Modifier.pointerInput(id) {
-                detectDragGestures(
-                    onDragStart = {
-                        dragged = id
-                        offset = 0f
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onDragEnd = {
-                        moveTo(id, order.indexOfFirst { it.item.id == id })
-                        dragged = null
-                        offset = 0f
-                    },
-                    onDragCancel = {
-                        dragged = null
-                        offset = 0f
-                        order = items
-                    },
-                ) { change, amount ->
-                    change.consume()
-                    offset += amount.y
-                    // Past half the next task's height: it takes the dragged one's place.
-                    val at = order.indexOfFirst { it.item.id == id }
-                    if (offset > 0 && at < order.lastIndex) {
-                        val h = heights[order[at + 1].item.id] ?: 0
-                        if (offset > h / 2f) {
-                            order = order.toMutableList().apply { add(at + 1, removeAt(at)) }
-                            offset -= h
-                        }
-                    } else if (offset < 0 && at > 0) {
-                        val h = heights[order[at - 1].item.id] ?: 0
-                        if (-offset > h / 2f) {
-                            order = order.toMutableList().apply { add(at - 1, removeAt(at)) }
-                            offset += h
-                        }
-                    }
-                }
-            }
-            val moveUp = stringResource(R.string.move_up)
-            val moveDown = stringResource(R.string.move_down)
-            Box(
-                Modifier
-                    .onSizeChanged { heights[id] = it.height }
-                    .zIndex(if (isDragged) 1f else 0f)
-                    .graphicsLayer {
-                        translationY = if (isDragged) offset else 0f
-                        shadowElevation = if (isDragged) 12f else 0f
-                        shape = RoundedCornerShape(NG.rSmall)
-                        clip = isDragged
-                    }
-                    .background(if (isDragged) NG.panelSolid else Color.Transparent)
-                    .semantics {
-                        customActions = buildList {
-                            if (i > 0) add(CustomAccessibilityAction(moveUp) { moveTo(id, i - 1); true })
-                            if (i < order.lastIndex) add(CustomAccessibilityAction(moveDown) { moveTo(id, i + 1); true })
-                        }
-                    },
-            ) { row(t, handle) }
-        }
-    }
-}
 
 /** A slim bar: how much of a section is done. */
 @Composable

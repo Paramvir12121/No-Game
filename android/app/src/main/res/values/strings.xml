@@ -299,4 +299,19 @@
     <string name="cat_neutral">Neutral</string>
     <string name="cat_choose">Choose what it\'s for</string>
     <string name="cat_tap_hint">Tap an app to say what it\'s for</string>
+    <string name="unlock_title_stop">End the session?</string>
+    <string name="unlock_title_skip">Skip the session?</string>
+    <string name="unlock_why">Your protection asks for this before a focus session can end early.</string>
+    <string name="unlock_wait">You can end it in %1$s</string>
+    <string name="unlock_locked">Too many wrong passwords. Try again in %1$s.</string>
+    <string name="unlock_type">Type these characters:</string>
+    <string name="unlock_typed">Characters</string>
+    <string name="unlock_password">Password</string>
+    <string name="unlock_reason">Why? At least %1$d words</string>
+    <string name="unlock_stop">End session</string>
+    <string name="unlock_mistyped">The characters don\'t match. Here is a new set.</string>
+    <string name="unlock_wrong_password">Wrong password.</string>
+    <string name="unlock_not_yet">The countdown isn\'t over yet.</string>
+    <string name="unlock_reason_short">Say why in at least %1$d words.</string>
+    <string name="unlock_locked_now">Too many wrong passwords: unlocking is locked for a while.</string>
 </resources>

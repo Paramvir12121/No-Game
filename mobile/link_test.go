@@ -11,6 +11,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/platform"
 	"nogame/internal/store"
+	"nogame/internal/syncer"
 )
 
 // desktopService is a desktop's service (blocking seeded, protection on,
@@ -153,5 +154,35 @@ func TestSetMode(t *testing.T) {
 	desk.FocusStart(0)
 	if err := c.Command(CmdSetMode, 0); err == nil {
 		t.Fatal("switched while a session runs")
+	}
+}
+
+// A long Flow focus on the desktop changes nothing for minutes at a time:
+// the line only says it's still there. The phone must keep showing the
+// desktop's running timer all the same, not fall back to its own (idle)
+// one as if the link had gone.
+func TestQuietLinkStaysLinked(t *testing.T) {
+	oldKeep, oldStale := syncer.KeepAlive, staleAfter
+	syncer.KeepAlive, staleAfter = 100*time.Millisecond, 400*time.Millisecond
+	t.Cleanup(func() { syncer.KeepAlive, staleAfter = oldKeep, oldStale })
+
+	desk, c := desktopService(t)
+	if err := desk.TimerCommand(app.CmdSetMode, 1, ""); err != nil { // Flow
+		t.Fatal(err)
+	}
+	if err := desk.TimerCommand(app.CmdStart, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	c.StartLink()
+	waitFor(t, "the link", c.Linked)
+	waitFor(t, "the desktop's session on the phone", func() bool { return timerOf(t, c).Phase == "focus" })
+
+	// Nothing changes on the desktop for well past staleAfter.
+	time.Sleep(3 * staleAfter)
+	if !c.Linked() {
+		t.Fatal("a quiet link was taken as gone")
+	}
+	if tm := timerOf(t, c); !tm.Remote || tm.Phase != "focus" || !tm.Running || tm.Mode != "flow" {
+		t.Fatalf("after a quiet while the phone shows: %+v", tm)
 	}
 }

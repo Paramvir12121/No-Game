@@ -78,7 +78,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 
 **Tabs** along the bottom: Home, Tasks, Calendar, Notes, Stats.
 
-- **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop. A tap opens a task to edit: its name, kind (to-do or daily), due date, priority, notes and steps, or to delete it (with Undo). Tasks are dragged into order by their handle.
+- **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop, on two tabs (Daily, To-dos) reached by a tap or a swipe across, with no cards around them. A tap opens a task to edit: its name, kind (to-do or daily), due date, priority, notes and steps, or to delete it (with Undo). Tasks are put in order by holding one and dragging it (or by its handle), on Home as well.
 - **Calendar:** a day hour by hour, or a week (Monday to Sunday) side by side: focus sessions and breaks from both devices, the to-dos due at their time (a tap opens one), and the desktop's blocking schedules as bands behind. Today has a line at the time now.
 - **Notes:** the desktop's notes, read-only. Writing and editing stay on the desktop for now.
 - **Stats:** focus by device, screen time by device, the phone's apps by category, and how often the phone was picked up during focus. Each phone app is productive, distracting or neutral: Android's own category to start with (games, social, video and audio distracting; productivity apps productive), changed with a tap on the app; Stats splits the phone's time by it.
@@ -94,6 +94,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 ### While a session runs: the timer screen
 
 - When a session starts, on this phone or on the desktop, the app shows **only the timer**: the step ("FOCUS · 3 OF 4"), the time, its progress, the active task, and Pause, Stop and Skip. The window's edge takes the session's colour, as the desktop's timer panel does.
+- **Stop and Skip** go through the protection, as on the desktop: when it asks for an unlock (a countdown, characters to type, the password, a reason), the phone asks for it in a sheet and sends the answers; the computer checks them and records the unlock as done from the phone. Unlinked, the phone's own copy of the protection is asked. The notification's Stop, when it needs an unlock, opens the app on that sheet.
 - **A tap** anywhere else brings up a sheet: change the active task, open Notes (to read), add 5 minutes, and Home. It returns to the timer alone after 5 seconds without a touch, and at once with Back.
 - The sheet doesn't hide while TalkBack or a keyboard is moving through it; it waits until focus leaves it.
 - During a break the same screen is sage, with "Back to focus" for Flow.

@@ -85,7 +85,7 @@ func (c *Core) NotesJSON() (string, error) {
 	}
 	out := []NoteItem{}
 	for _, n := range ns {
-		out = append(out, NoteItem{ID: n.ID, Title: n.Title, Preview: preview(n.Body, 120), Pinned: n.Pinned, Updated: ms(n.UpdatedAt)})
+		out = append(out, NoteItem{ID: n.ID, Title: noteTitle(n), Preview: preview(noteText(n), 120), Pinned: n.Pinned, Updated: ms(n.UpdatedAt)})
 	}
 	slices.SortStableFunc(out, func(a, b NoteItem) int {
 		if a.Pinned != b.Pinned {
@@ -105,7 +105,31 @@ func (c *Core) NoteJSON(id int64) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return mustJSON(Note{ID: n.ID, Title: n.Title, Body: n.Body, Updated: ms(n.UpdatedAt)}), nil
+	return mustJSON(Note{ID: n.ID, Title: noteTitle(n), Body: noteText(n), Updated: ms(n.UpdatedAt)}), nil
+}
+
+// noteTitle is a note's name, as the desktop shows it: its title, else its
+// first line ("" when it has no words at all: the phone says Untitled).
+func noteTitle(n model.Note) string {
+	if strings.TrimSpace(n.Title) == "" && strings.TrimSpace(n.Body) == "" {
+		return ""
+	}
+	return n.Name()
+}
+
+// noteText is a note's text under its name: with no title, the text after
+// the first line (which is the name).
+func noteText(n model.Note) string {
+	if strings.TrimSpace(n.Title) != "" {
+		return n.Body
+	}
+	lines := strings.Split(n.Body, "\n")
+	for i, line := range lines {
+		if strings.TrimSpace(line) != "" {
+			return strings.TrimLeft(strings.Join(lines[i+1:], "\n"), "\n")
+		}
+	}
+	return ""
 }
 
 // preview is the start of a text, on one line, at most n characters.

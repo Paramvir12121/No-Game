@@ -245,6 +245,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /v1/timer", s.paired(s.timerNow))
 	mux.HandleFunc("GET /v1/timer/stream", s.paired(s.timerStream))
 	mux.HandleFunc("POST /v1/timer", s.paired(s.timerCmd))
+	mux.HandleFunc("POST /v1/timer/unlock/ask", s.paired(s.unlockAsk))
+	mux.HandleFunc("POST /v1/timer/unlock", s.paired(s.unlock))
 	return mux
 }
 

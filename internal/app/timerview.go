@@ -128,8 +128,14 @@ var ErrUnknownCommand = errors.New("unknown timer command")
 // named by (another device's name, "" for this one): a session it starts
 // is shown as started there. Stopping or skipping goes through the
 // protection as here, with no unlock: when one is needed, it's refused
-// with the reason (the unlock is given on this device itself).
+// with the reason (TimerCommandUnlocked carries one).
 func (s *Service) TimerCommand(name string, arg int64, by string) error {
+	return s.TimerCommandUnlocked(name, arg, by, "")
+}
+
+// TimerCommandUnlocked is TimerCommand with an unlock's token (from
+// UnlockCommand) for a stop or a skip the protection asks one for.
+func (s *Service) TimerCommandUnlocked(name string, arg int64, by, token string) error {
 	switch name {
 	case CmdStart:
 		s.FocusStart(arg) // clears who started it…
@@ -141,9 +147,9 @@ func (s *Service) TimerCommand(name string, arg int64, by string) error {
 	case CmdResume:
 		s.FocusResume()
 	case CmdStop:
-		return s.FocusStop("", "")
+		return s.FocusStop("", token)
 	case CmdSkip:
-		return s.FocusSkip("")
+		return s.FocusSkip(token)
 	case CmdTakeBreak:
 		if !s.FocusTakeBreak(arg == 1) {
 			return errors.New("no break can be taken yet")
@@ -238,4 +244,77 @@ func (s *Service) setLength(l TimerLength, arg int64) error {
 		return ErrLoosenElsewhere
 	}
 	return err
+}
+
+// UnlockAsk is what stopping or skipping the session needs before it can
+// be done, as another device (the phone) shows it: nothing, or the
+// timer's (or blocking's) unlock: a countdown, characters to type, the
+// password, a reason. Times are left, not clock times: the devices'
+// clocks needn't agree.
+type UnlockAsk struct {
+	Needed   bool   `json:"needed"`
+	Text     string `json:"text,omitempty"` // to type exactly (spaces aside)
+	Password bool   `json:"password,omitempty"`
+	Reason   bool   `json:"reason,omitempty"`
+	MinWords int    `json:"min_words,omitempty"`
+	WaitMs   int64  `json:"wait_ms,omitempty"`   // the countdown left
+	LockedMs int64  `json:"locked_ms,omitempty"` // wrong passwords: no unlocking for this long
+	Timer    bool   `json:"timer,omitempty"`     // the timer's restriction (else blocking's)
+}
+
+// unlockAction is the protected action a timer command is, if any.
+func unlockAction(cmd string) (Action, bool) {
+	switch cmd {
+	case CmdStop, CmdSkip:
+		return ActStopSession, true
+	}
+	return "", false
+}
+
+// AskUnlock says what the command cmd (stop, skip) needs now. again keeps
+// the countdown under way (after a mistyped set: a new set, the same
+// countdown); otherwise the countdown starts now.
+func (s *Service) AskUnlock(cmd string, again bool) UnlockAsk {
+	a, ok := unlockAction(cmd)
+	if !ok {
+		return UnlockAsk{}
+	}
+	needed := s.inFocus() || s.focusBlocking()
+	if cmd == CmdStop {
+		needed = needed || s.flowBreakOfBlocking() || s.breakBeforeBlocking()
+	}
+	if !needed || !s.restrictionFor(a).on() {
+		return UnlockAsk{}
+	}
+	c := s.NewChallenge(a)
+	if again {
+		c = s.NewSet(a)
+	}
+	now := s.now()
+	ask := UnlockAsk{Needed: true, Text: c.Text, Password: c.Password, Reason: c.Reason, MinWords: c.MinWords, Timer: c.Timer}
+	if c.Wait > 0 && c.Ready.After(now) {
+		ask.WaitMs = c.Ready.Sub(now).Milliseconds()
+	}
+	if c.LockedUntil.After(now) {
+		ask.LockedMs = c.LockedUntil.Sub(now).Milliseconds()
+	}
+	return ask
+}
+
+// UnlockCommand unlocks the command cmd (stop, skip) with what was typed,
+// the password and the reason, as Unlock does; recorded as done from the
+// device named by. It returns the token for TimerCommandUnlocked.
+func (s *Service) UnlockCommand(cmd, typed, password, reason, by string) (string, error) {
+	a, ok := unlockAction(cmd)
+	if !ok {
+		return "", fmt.Errorf("%w %q", ErrUnknownCommand, cmd)
+	}
+	label := "Stop the session"
+	if cmd == CmdSkip {
+		label = "Skip the session"
+	}
+	if by != "" {
+		label += " (from " + by + ")"
+	}
+	return s.Unlock(a, label, typed, password, reason)
 }

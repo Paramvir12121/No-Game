@@ -49,6 +49,23 @@ data class TimerState(
     fun elapsedAt(now: Long): Long = if (running) elapsedMs + (now - readAt).coerceAtLeast(0) else elapsedMs
 }
 
+/**
+ * What ending (or skipping) the session asks before it's done (the core's
+ * UnlockAsk): nothing, or the protection's unlock: a countdown, characters
+ * to type, the password, a reason. Times are left, by this phone's clock.
+ */
+data class UnlockAsk(
+    val needed: Boolean = false,
+    val text: String = "",
+    val password: Boolean = false,
+    val reason: Boolean = false,
+    val minWords: Int = 0,
+    val waitMs: Long = 0,
+    val lockedMs: Long = 0,
+    /** When it was asked (elapsedRealtime): the times count down from there. */
+    val askedAt: Long = SystemClock.elapsedRealtime(),
+)
+
 /** The timer's lengths (the core's Lengths): by command, the value and its low, high and step. */
 data class TimerLengths(val values: Map<String, Int>, val ranges: Map<String, IntArray>)
 
@@ -323,6 +340,38 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
                 CalDue(d.getLong("id"), d.optString("title"), d.getLong("at"))
             },
         )
+    }
+
+    /** What the command cmd (stop, skip) asks before it's done; again: a new set, the countdown going on. */
+    fun askUnlock(cmd: String, again: Boolean = false): UnlockAsk {
+        val o = JSONObject(core.askUnlockJSON(cmd, again))
+        return UnlockAsk(
+            needed = o.optBoolean("needed"),
+            text = o.optString("text"),
+            password = o.optBoolean("password"),
+            reason = o.optBoolean("reason"),
+            minWords = o.optInt("min_words"),
+            waitMs = o.optLong("wait_ms"),
+            lockedMs = o.optLong("locked_ms"),
+        )
+    }
+
+    /**
+     * Unlocks and runs cmd (stop, skip) with the answers asked for; done
+     * gets null, or the refusal ("mistyped: …", "wait: …", "password: …",
+     * "reason: …", "locked: …", or the core's words). In order with the
+     * other timer commands.
+     */
+    fun commandUnlocked(cmd: String, typed: String, password: String, reason: String, done: (String?) -> Unit) {
+        commands.execute {
+            val err = try {
+                core.commandUnlocked(cmd, typed, password, reason)
+                null
+            } catch (e: Exception) {
+                e.message ?: e.toString()
+            }
+            done(err)
+        }
     }
 
     /** The timer's lengths, as Home's tiles show them (the computer's, while paired). */

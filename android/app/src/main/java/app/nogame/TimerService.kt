@@ -167,8 +167,19 @@ class TimerService : Service() {
 
     private fun command(name: String) {
         app.repo.command(name) { err ->
-            // Refused (Stop needs the unlock on the computer, say): say why.
-            if (err != null) main.post { Toast.makeText(this, err, Toast.LENGTH_LONG).show() }
+            when {
+                // Stop needs an unlock: the app opens on it, to give it there.
+                err != null && name == "stop" && err.contains("unlock") -> main.post {
+                    app.repo.clearError()
+                    startActivity(
+                        Intent(this, MainActivity::class.java)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                            .putExtra(MainActivity.EXTRA_END, "stop"),
+                    )
+                }
+                // Refused otherwise: say why.
+                err != null -> main.post { Toast.makeText(this, err, Toast.LENGTH_LONG).show() }
+            }
             checkSoon()
         }
     }

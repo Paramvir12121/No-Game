@@ -164,6 +164,7 @@ private fun Stat(text: String, color: Color) {
 private fun TimerPanel(t: TimerState, repo: Repo) {
     // While a phase runs, its time moves on by the phone's clock.
     val now = rememberNow(t.running)
+    val endSession = LocalEndSession.current
     val breakPhase = t.phase == "short_break" || t.phase == "long_break"
     val edge = when {
         !t.active -> NG.stroke
@@ -206,14 +207,6 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
             Text(time, style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.Bold, fontSize = 64.sp))
             if (t.taskTitle.isNotEmpty()) Text(t.taskTitle, style = NG.small)
             if (!t.active) {
-                val next = when {
-                    t.next == "long_break" -> stringResource(R.string.next_long_break)
-                    t.next != "focus" -> stringResource(R.string.next_short_break)
-                    flow -> stringResource(R.string.next_flow)
-                    else -> stringResource(R.string.next_session, minOf(t.cycle + 1, t.longEvery), t.longEvery)
-                }
-                Text(stringResource(R.string.next, next), style = NG.small.copy(color = NG.ink, fontWeight = FontWeight.SemiBold), textAlign = TextAlign.Center)
-                Text(stringResource(R.string.home_swipe), style = NG.caption, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
                 // The lengths, as on the desktop's Home: arrows, or a swipe up or down.
                 LengthSteppers(repo, flow, Modifier.padding(top = 12.dp))
             }
@@ -242,7 +235,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                         Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
                     }
                     OutlinedButton(
-                        onClick = { repo.command("stop") },
+                        onClick = { endSession("stop") },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(NG.rControl),
                     ) {
@@ -261,10 +254,12 @@ private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
     var text by remember { mutableStateOf("") }
     var editing by rememberSaveable { mutableLongStateOf(0L) }
     if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
-    Panel(Modifier.fillMaxWidth()) {
-        Heading(stringResource(R.string.tasks), Modifier.padding(bottom = 4.dp))
+    // On the page itself, no card: a title, the tasks (hold one and drag
+    // it to put it elsewhere), and the field to add one.
+    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        SectionTitle(stringResource(R.string.tasks))
         if (tasks.isEmpty()) EmptyHint(stringResource(R.string.home_empty), stringResource(R.string.home_empty_hint))
-        for (t in tasks) {
+        Reorderable(tasks, { it.id }, repo) { t, _ ->
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.edit)) { editing = t.id },
                 verticalAlignment = Alignment.CenterVertically,

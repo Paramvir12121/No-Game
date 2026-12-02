@@ -3,6 +3,8 @@ package app.nogame
 import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.os.Build
+import app.nogame.ui.UnlockGate
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -76,8 +78,16 @@ import java.util.Date
 import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    companion object {
+        /** The timer command (stop) to end the session with, through the unlock sheet. */
+        const val EXTRA_END = "app.nogame.END"
+    }
+
     /** Counts the activity's returns (from Settings, say): screens read permissions again. */
     private var resumes by mutableIntStateOf(0)
+
+    /** A stop asked for outside the app (the notification's, refused for its unlock): the unlock sheet shows. */
+    private var pendingEnd by mutableStateOf<String?>(null)
 
     /** The core is open: the screens can show. */
     private var opened by mutableStateOf(false)
@@ -106,18 +116,28 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         val app = application as NoGameApp
         app.whenReady { opened = true }
+        pendingEnd = intent?.getStringExtra(EXTRA_END)
         setContent {
             NoGameTheme {
                 Ground {
                     // The core opens on its own thread: the ground alone, the moment it takes.
-                    if (opened) Root(app, resumes, ::scan) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    if (opened) {
+                        UnlockGate(app.repo, pendingEnd, taken = { pendingEnd = null }) {
+                            Root(app, resumes, ::scan) {
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(EXTRA_END)?.let { pendingEnd = it }
     }
 
     override fun onResume() {
