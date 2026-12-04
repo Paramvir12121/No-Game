@@ -65,6 +65,7 @@ func WindowPos(hwnd uintptr) (x, y int, ok bool) {
 const (
 	gwlExStyle  = ^uintptr(19) // GWL_EXSTYLE (-20)
 	wsExLayered = 0x00080000
+	lwaColorKey = 0x1
 	lwaAlpha    = 0x2
 )
 
@@ -77,6 +78,22 @@ func SetOpacity(hwnd uintptr, alpha uint8) error {
 		procSetWindowLongW.Call(hwnd, gwlExStyle, ex|wsExLayered)
 	}
 	if ok, _, err := procSetLayeredWA.Call(hwnd, 0, uintptr(alpha), lwaAlpha); ok == 0 {
+		return fmt.Errorf("SetLayeredWindowAttributes: %w", err)
+	}
+	return nil
+}
+
+// SetOpacityKey is SetOpacity that also makes every pixel of the colour
+// r, g, b fully transparent, and lets clicks there through to what is
+// under the window: a desktop widget paints its window that colour around
+// its panel (round corners) or, with no panel, around its text.
+func SetOpacityKey(hwnd uintptr, alpha uint8, r, g, b uint8) error {
+	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
+	if ex&wsExLayered == 0 {
+		procSetWindowLongW.Call(hwnd, gwlExStyle, ex|wsExLayered)
+	}
+	key := uintptr(r) | uintptr(g)<<8 | uintptr(b)<<16 // COLORREF: 0x00bbggrr
+	if ok, _, err := procSetLayeredWA.Call(hwnd, key, uintptr(alpha), lwaAlpha|lwaColorKey); ok == 0 {
 		return fmt.Errorf("SetLayeredWindowAttributes: %w", err)
 	}
 	return nil

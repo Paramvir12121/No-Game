@@ -49,7 +49,8 @@ type UI struct {
 	background func(func()) // runs slow work off the UI thread
 	bgShown    string       // what the background shows (shownBackground), to tell when it changes
 
-	mini *miniTimer // the small always-on-top timer window, once opened (mini.go)
+	mini    *miniTimer // the small always-on-top timer window, once opened (mini.go)
+	widgets *widgetSet // the desktop widgets (deskwidget.go)
 
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
@@ -127,6 +128,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 	u.restart = u.restartApp
 	u.music = newMusicCtl(u)
+	u.widgets = newWidgetSet(u)
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
@@ -516,6 +518,7 @@ func (u *UI) Run(startHidden bool) {
 	default:
 		u.Show()
 	}
+	u.widgets.restore() // those left on the desktop, whatever the window does
 	u.updateTray()
 	go u.clock()
 	u.a.Run()
@@ -1000,6 +1003,7 @@ func (u *UI) quit() {
 	u.flushNotes()
 	u.toast.flush() // a delete waiting for Undo becomes final
 	u.music.save()  // where the song was
+	u.widgets.saveAll()
 	if u.onQuit != nil {
 		u.onQuit()
 	}

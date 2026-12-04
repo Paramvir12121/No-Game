@@ -14,13 +14,12 @@ import (
 )
 
 var (
-	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
-	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
-	procGetMessageW         = user32.NewProc("GetMessageW")
-	procDispatchMessageW    = user32.NewProc("DispatchMessageW")
-	procPostThreadMessageW  = user32.NewProc("PostThreadMessageW")
-	procGetCurrentThreadId  = kernel32.NewProc("GetCurrentThreadId")
-	procDestroyWindow       = user32.NewProc("DestroyWindow")
+	procCreateWindowExW    = user32.NewProc("CreateWindowExW")
+	procGetMessageW        = user32.NewProc("GetMessageW")
+	procDispatchMessageW   = user32.NewProc("DispatchMessageW")
+	procPostThreadMessageW = user32.NewProc("PostThreadMessageW")
+	procGetCurrentThreadId = kernel32.NewProc("GetCurrentThreadId")
+	procDestroyWindow      = user32.NewProc("DestroyWindow")
 )
 
 // fakeBrowser opens a window titled title with a text box holding address,
