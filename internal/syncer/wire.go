@@ -129,45 +129,68 @@ func applyAll(db *sql.DB, recs []Record, fromDesktop bool) ([]string, error) {
 		}
 		return 0
 	})
+	// A change whose error ended the whole transaction (SQLite does that
+	// for some errors, and then has no savepoint to go back to) is left
+	// out and the batch written again without it.
+	skip := map[int]bool{}
+	for len(skip) <= len(recs) {
+		touched, bad, err := applyOnce(db, recs, skip, fromDesktop)
+		if bad < 0 {
+			return touched, err
+		}
+		skip[bad] = true
+	}
+	return nil, errors.New("applying changes: every change ended the transaction")
+}
+
+// applyOnce is one try at applyAll, without the changes in skip. If a
+// change that can never be written here ended the transaction, nothing is
+// written and bad is its index; otherwise bad is -1.
+func applyOnce(db *sql.DB, recs []Record, skip map[int]bool, fromDesktop bool) (touched []string, bad int, err error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, err
+		return nil, -1, err
 	}
 	defer tx.Rollback()
-	var touched []string
-	for _, r := range recs {
+	for i, r := range recs {
+		if skip[i] {
+			continue
+		}
 		// Each change on its own: one that can never be written here (it
 		// breaks a rule of this database) is left out, logged, rather than
 		// holding up every sync after it; one that failed for now (the
 		// database busy) fails the lot, to be tried again.
 		if _, err := tx.Exec(`SAVEPOINT rec`); err != nil {
-			return nil, err
+			return nil, -1, err
 		}
 		res, err := apply(tx, r, fromDesktop)
 		if err != nil {
-			if _, rerr := tx.Exec(`ROLLBACK TO rec`); rerr != nil {
-				return nil, rerr
-			}
 			if transient(err) {
-				return nil, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
+				return nil, -1, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
+			}
+			if _, rerr := tx.Exec(`ROLLBACK TO rec`); rerr != nil {
+				// The error ended the transaction, savepoint and all.
+				slog.Warn("sync: a change that can't be written here ended the batch; trying again without it",
+					"table", r.Tbl, "uid", r.UID, "err", err, "rollback", rerr)
+				return nil, i, nil
 			}
 			slog.Warn("sync: a change that can't be written here, left out", "table", r.Tbl, "uid", r.UID, "err", err)
 		}
 		if _, err := tx.Exec(`RELEASE rec`); err != nil {
-			return nil, err
+			return nil, -1, err
 		}
 		if err == nil && res == applied && !slices.Contains(touched, r.Tbl) {
 			touched = append(touched, r.Tbl)
 		}
 	}
-	return touched, tx.Commit()
+	return touched, -1, tx.Commit()
 }
 
 // transient: an error that may not happen next time (the database busy
 // or locked, the disk), as against one about the change itself.
 func transient(err error) bool {
 	msg := strings.ToLower(err.Error())
-	for _, s := range []string{"locked", "busy", "disk i/o", "interrupted", "out of memory", "no space", "readonly"} {
+	for _, s := range []string{"locked", "busy", "disk i/o", "interrupted", "out of memory", "no space", "full", "readonly"} {
 		if strings.Contains(msg, s) {
 			return true
 		}
