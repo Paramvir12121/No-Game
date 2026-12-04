@@ -119,27 +119,28 @@ func TestWidgetMenu(t *testing.T) {
 	}
 }
 
-// Arranging outlines each widget shown, with a grip to resize it.
+// Each widget has a grip at its bottom right to resize it, muted, in
+// the accent colour while arranging, which also outlines each widget.
 func TestWidgetArranging(t *testing.T) {
 	u := newTestUI(t)
 	d := testWidget(u, "a")
 	d.show()
-	if d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
-		t.Fatal("grip or outline before arranging")
+	if !d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
+		t.Fatal("no grip, or an outline, before arranging")
 	}
-	u.widgets.setArranging(true)
-	if !d.grip.Visible() || d.outline.StrokeColor == color.Transparent {
-		t.Fatal("arranging: no grip or outline")
-	}
-	// Dragging the grip resizes the widget.
+	// Dragging the grip resizes the widget, arranging or not.
 	before := d.w.Canvas().Size()
 	at := fyne.NewPos(before.Width-widgetGripD/2, before.Height-widgetGripD/2) // the bottom right corner
 	test.Drag(d.w.Canvas(), at, 30, 20)
 	if after := d.w.Canvas().Size(); after.Width <= before.Width {
 		t.Errorf("grip drag: %v → %v", before, after)
 	}
+	u.widgets.setArranging(true)
+	if d.outline.StrokeColor == color.Transparent {
+		t.Fatal("arranging: no outline")
+	}
 	u.widgets.setArranging(false)
-	if d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
+	if d.outline.StrokeColor != color.Transparent {
 		t.Error("still arranging")
 	}
 }

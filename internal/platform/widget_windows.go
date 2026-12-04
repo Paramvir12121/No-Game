@@ -1,10 +1,16 @@
 package platform
 
 import (
+	"fmt"
+	"image/color"
+	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
 )
 
 // Window helpers for the desktop widgets (internal/ui/deskwidget.go):
@@ -175,4 +181,115 @@ func PopupMenu(hwnd uintptr, items []MenuItem) int {
 		return -1
 	}
 	return int(id) - menuFirstItem
+}
+
+// MonitorRect is the whole of the monitor the window hwnd is on (most
+// of), in pixels: where the wallpaper is laid out for it.
+func MonitorRect(hwnd uintptr) (Rect, bool) {
+	const monitorDefaultToNearest = 2
+	mon, _, _ := procMonitorFromWindow.Call(hwnd, monitorDefaultToNearest)
+	if mon == 0 {
+		return Rect{}, false
+	}
+	mi := monitorInfo{cbSize: uint32(unsafe.Sizeof(monitorInfo{}))}
+	if ok, _, _ := procGetMonitorInfoW.Call(mon, uintptr(unsafe.Pointer(&mi))); ok == 0 {
+		return Rect{}, false
+	}
+	m := mi.monitor
+	return Rect{int(m.Left), int(m.Top), int(m.Right - m.Left), int(m.Bottom - m.Top)}, true
+}
+
+var procSystemParametersInfoW = user32.NewProc("SystemParametersInfoW")
+
+// DesktopWallpaper is the desktop's background as Windows shows it: the
+// picture (or, if it has gone, Windows' own copy of it), how it is laid
+// out, and the colour round it or alone.
+func DesktopWallpaper() Wallpaper {
+	const spiGetDeskWallpaper = 0x0073
+	buf := make([]uint16, windows.MAX_PATH)
+	procSystemParametersInfoW.Call(spiGetDeskWallpaper, uintptr(len(buf)), uintptr(unsafe.Pointer(&buf[0])), 0)
+	w := Wallpaper{Path: windows.UTF16ToString(buf), Color: color.NRGBA{A: 0xff}}
+	if w.Path != "" {
+		if _, err := os.Stat(w.Path); err != nil {
+			w.Path = filepath.Join(os.Getenv("APPDATA"), "Microsoft", "Windows", "Themes", "TranscodedWallpaper")
+			if _, err := os.Stat(w.Path); err != nil {
+				w.Path = ""
+			}
+		}
+	}
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\Desktop`, registry.QUERY_VALUE); err == nil {
+		style, _, _ := k.GetStringValue("WallpaperStyle")
+		tile, _, _ := k.GetStringValue("TileWallpaper")
+		k.Close()
+		switch {
+		case tile == "1":
+			w.Style = WallTile
+		case style == "0":
+			w.Style = WallCenter
+		case style == "2":
+			w.Style = WallStretch
+		case style == "6":
+			w.Style = WallFit
+		case style == "22":
+			w.Style = WallSpan
+		default: // "10", and anything unknown
+			w.Style = WallFill
+		}
+	}
+	if k, err := registry.OpenKey(registry.CURRENT_USER, `Control Panel\Colors`, registry.QUERY_VALUE); err == nil {
+		bg, _, _ := k.GetStringValue("Background") // "r g b"
+		k.Close()
+		var r, g, b uint8
+		if n, _ := fmt.Sscanf(bg, "%d %d %d", &r, &g, &b); n == 3 {
+			w.Color = color.NRGBA{R: r, G: g, B: b, A: 0xff}
+		}
+	}
+	return w
+}
+
+// The desktop watch: Windows calls back (on the thread that asked, the
+// UI thread, as it handles its messages) each time another window comes
+// to the front. Show desktop (the corner of the taskbar, or Win+D) brings
+// the desktop's own window to the front, over every other: the widgets
+// are told, to come up over it, and told again when a program comes back.
+var (
+	desktopOnce sync.Once
+	desktopCB   uintptr
+	desktopTell func(desktop bool)
+	desktopSeen int // the first few windows are logged, to tell what Windows does
+)
+
+const (
+	eventSystemForeground = 0x0003
+	wineventOutOfContext  = 0x0000
+	wineventSkipOwnProc   = 0x0002
+)
+
+var procSetWinEventHook = user32.NewProc("SetWinEventHook")
+
+// WatchDesktop calls tell(true) when the desktop comes to the front (Show
+// desktop, Win+D, a click on the wallpaper) and tell(false) when another
+// program's window does; this app's own windows are left out. Call it once,
+// on the UI thread; later calls only change what is told.
+func WatchDesktop(tell func(desktop bool)) {
+	desktopTell = tell
+	desktopOnce.Do(func() {
+		desktopCB = windows.NewCallback(func(hook, event, hwnd, idObject, idChild, thread, at uintptr) uintptr {
+			class := windowText(hwnd, procGetClassNameW)
+			desk := class == "WorkerW" || class == "Progman"
+			if desktopSeen < 8 {
+				desktopSeen++
+				slog.Info("widgets: a window came to the front", "class", class, "desktop", desk)
+			}
+			if desktopTell != nil && class != "Shell_TrayWnd" { // the taskbar, on the way to Show desktop
+				desktopTell(desk)
+			}
+			return 0
+		})
+		h, _, err := procSetWinEventHook.Call(eventSystemForeground, eventSystemForeground, 0, desktopCB, 0, 0,
+			wineventOutOfContext|wineventSkipOwnProc)
+		if h == 0 {
+			slog.Warn("widgets: can't watch for Show desktop", "err", err)
+		}
+	})
 }

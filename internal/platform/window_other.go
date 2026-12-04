@@ -25,3 +25,8 @@ func SendToBack(uintptr)                {}
 func WindowRect(uintptr) (Rect, bool)   { return Rect{}, false }
 func WorkAreas() []Rect                 { return nil }
 func PopupMenu(uintptr, []MenuItem) int { return -1 }
+
+// Elsewhere there is no wallpaper to frost with, and no Show desktop.
+func MonitorRect(uintptr) (Rect, bool) { return Rect{}, false }
+func DesktopWallpaper() Wallpaper      { return Wallpaper{} }
+func WatchDesktop(func(bool))          {}

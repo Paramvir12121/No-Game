@@ -1,8 +1,13 @@
 package ui
 
 import (
+	"fmt"
+	"image"
 	"image/color"
+	_ "image/jpeg" // wallpapers
+	_ "image/png"
 	"log/slog"
+	"os"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -28,11 +33,16 @@ import (
 // On Windows a widget is a tool window, so it has no taskbar button and
 // isn't in Alt+Tab, and, unless it takes typing, it never takes the focus
 // from the window being worked in: clicking its buttons works all the
-// same. Its window is cut to the panel's round corners, and is a little
-// see-through (widgetOpacity), so the desktop shows through the glass as
-// Home's backdrop does. Glass blur is off: there is no backdrop to blur.
-// (Windows won't show an OpenGL window's own transparency, so the corners
-// are cut, and the window as a whole is see-through.)
+// same. Its window is cut to the panel's round corners. Windows won't
+// show an OpenGL window's own transparency, nor blur what is behind it, so
+// a widget frosts the desktop itself: it draws the part of the wallpaper
+// under it, blurred, under Home's glass, as Home's glass frosts Home's
+// backdrop (Settings › Widgets can turn that off, and make the widgets
+// see-through as a whole instead, or as well).
+//
+// Show desktop (the corner of the taskbar, or Win+D) brings the desktop's
+// own window up over every other: the widgets come up over it then, and go
+// back as they were when a program comes to the front again.
 
 // widgetMode is how a widget lives with the other windows.
 type widgetMode string
@@ -72,10 +82,22 @@ const (
 	widgetGripD       = 18 // the resize grip, bottom right, while arranging
 )
 
-// widgetOpacity is how opaque a widget is (of 255): the desktop shows
-// through its glass a little, as Home's backdrop shows through the panels,
-// the text still easy to read.
-const widgetOpacity = 0xd8 // 85 %
+// widgetLook is how every widget looks (Settings › Widgets), kept as the
+// pref "widgets.look".
+type widgetLook struct {
+	Frost   bool `json:"frost"`   // the wallpaper under it, blurred, behind the glass
+	Opacity int  `json:"opacity"` // per cent: below 100, the desktop shows through it all
+}
+
+// The look a widget has until it is changed; the opacities Settings offers.
+var defaultWidgetLook = widgetLook{Frost: true, Opacity: 100}
+
+const (
+	widgetLookPref     = "widgets.look"
+	widgetOpacityLeast = 40
+	widgetFrostBlur    = 24 // the frost's blur radius, as Home's glass blurs a little less
+	widgetFrostScale   = 4  // the wallpaper is taken at a quarter of its size: it is blurred anyway
+)
 
 // widgetSpec says what a widget is.
 type widgetSpec struct {
@@ -96,11 +118,14 @@ type deskWidget struct {
 	w     fyne.Window // nil until first shown
 	shown bool
 
-	body    fyne.CanvasObject // what it shows; nil until its window is made
-	outline *canvas.Rectangle // its edge while arranging
-	grip    *widgetGrip
-	corner  *fyne.Container // holds the grip: laid out again as it shows or hides
-	drag    *widgetDrag
+	body fyne.CanvasObject // what it shows; nil until its window is made
+	// The frost: the wallpaper under it, blurred, behind the glass.
+	frostImg  *canvas.Image
+	frostBlur *canvas.Blur
+	outline   *canvas.Rectangle // its edge while arranging
+	grip      *widgetGrip
+	corner    *fyne.Container // holds the grip: laid out again as it shows or hides
+	drag      *widgetDrag
 }
 
 // widgetSet is the desktop widgets.
@@ -115,10 +140,68 @@ type widgetSet struct {
 	menu  func(hwnd uintptr, items []platform.MenuItem) int
 
 	warned bool // a failed opacity change is logged once
+
+	look widgetLook
+	// The wallpaper, read once and again only when it changes (wallKey),
+	// off the UI thread; nil until read, or with none.
+	wall    image.Image
+	wallOf  platform.Wallpaper
+	wallKey string
+	reading bool
+	// onChange is told when a widget is shown or hidden, or the mode or
+	// look changes (Settings › Widgets shows them).
+	onChange func()
 }
 
 func newWidgetSet(u *UI) *widgetSet {
-	return &widgetSet{u: u, areas: platform.WorkAreas, menu: platform.PopupMenu}
+	s := &widgetSet{u: u, areas: platform.WorkAreas, menu: platform.PopupMenu, look: defaultWidgetLook}
+	u.svc.LoadPref(widgetLookPref, &s.look)
+	s.look.Opacity = min(max(s.look.Opacity, widgetOpacityLeast), 100)
+	return s
+}
+
+// changed tells Settings that something it shows changed.
+func (s *widgetSet) changed() {
+	if s.onChange != nil {
+		s.onChange()
+	}
+}
+
+// setLook gives every widget the look l.
+func (s *widgetSet) setLook(l widgetLook) {
+	l.Opacity = min(max(l.Opacity, widgetOpacityLeast), 100)
+	if l == s.look {
+		return
+	}
+	s.look = l
+	if err := s.u.svc.SavePref(widgetLookPref, l); err != nil {
+		slog.Warn("widgets: can't save the look", "err", err)
+	}
+	for _, d := range s.all {
+		if d.shown {
+			d.shape()
+			d.frost()
+		}
+	}
+	s.changed()
+}
+
+// desktopShown is told by Windows when the desktop comes to the front
+// (Show desktop: on) and when a program does (off): the widgets come up
+// over the desktop, and go back as they were.
+func (s *widgetSet) desktopShown(on bool) {
+	fyne.Do(func() {
+		for _, d := range s.all {
+			if !d.shown {
+				continue
+			}
+			if on {
+				d.native(func(hwnd uintptr) { platform.KeepOnTop(hwnd, true) })
+			} else {
+				d.applyMode()
+			}
+		}
+	})
 }
 
 // add makes the widget spec known, with what it kept from the last run.
@@ -190,6 +273,7 @@ func (s *widgetSet) setModeAll(m widgetMode) {
 	for _, d := range s.all {
 		d.setMode(m)
 	}
+	s.changed()
 }
 
 func (d *deskWidget) prefKey() string { return "widgets." + d.key }
@@ -247,6 +331,7 @@ func (d *deskWidget) refit() {
 func (d *deskWidget) resize(s fyne.Size) {
 	d.w.Resize(s)
 	d.shape()
+	d.frost()
 }
 
 // shape cuts the window to its panel's round corners (at the corner
@@ -255,7 +340,7 @@ func (d *deskWidget) resize(s fyne.Size) {
 func (d *deskWidget) shape() {
 	d.native(func(hwnd uintptr) {
 		platform.RoundWindow(hwnd, int(roundness(glassRadius)*d.w.Canvas().Scale()+0.5))
-		if err := platform.SetOpacity(hwnd, widgetOpacity); err != nil && !d.set.warned {
+		if err := platform.SetOpacity(hwnd, uint8(d.set.look.Opacity*255/100)); err != nil && !d.set.warned {
 			d.set.warned = true
 			slog.Warn("widgets: can't be made see-through", "err", err)
 		}
@@ -285,8 +370,11 @@ func (d *deskWidget) show() {
 		}
 		d.keepOnScreen()
 		d.applyMode()
+		platform.WatchDesktop(d.set.desktopShown)
 	})
 	d.shape()
+	d.frost()
+	d.set.changed()
 }
 
 // refresh brings the widgets shown up to date with the service, as Home
@@ -300,6 +388,7 @@ func (s *widgetSet) refresh() {
 		d.refit()
 		d.shape() // the corner roundness may have changed
 	}
+	s.readWallpaper() // if it has changed
 }
 
 // tick moves the widgets' clock and timer on, each second.
@@ -345,6 +434,7 @@ func (d *deskWidget) hide() {
 	d.shown, d.prefs.Shown = false, false
 	d.save()
 	d.w.Hide()
+	d.set.changed()
 }
 
 // makeWindow makes the widget's window, with its part of Home in it.
@@ -362,6 +452,12 @@ func (d *deskWidget) makeWindow() {
 	d.outline = canvas.NewRectangle(color.Transparent)
 	d.outline.StrokeWidth = 2
 	rounded(d.outline, glassRadius)
+	d.frostImg = canvas.NewImageFromImage(nil)
+	d.frostImg.FillMode = canvas.ImageFillStretch
+	d.frostImg.ScaleMode = canvas.ImageScaleSmooth
+	d.frostImg.Hide()
+	d.frostBlur = canvas.NewBlur(widgetFrostBlur)
+	d.frostBlur.Hide()
 	d.drag = newWidgetDrag(d)
 	d.grip = newWidgetGrip(d)
 	d.body = container.NewStack()
@@ -369,20 +465,108 @@ func (d *deskWidget) makeWindow() {
 		d.body = d.part(d.set.homeParts())
 	}
 	d.corner = container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)
-	d.w.SetContent(container.NewStack(d.drag, d.body, d.outline, d.corner))
+	frost := container.New(frostLayout{}, d.frostImg) // reaches past the edges: the blur's are clean
+	d.w.SetContent(container.NewStack(frost, d.frostBlur, d.drag, d.body, d.outline, d.corner))
 }
 
-// showArranging shows the outline and the grip while arranging.
+// frost lays the part of the wallpaper under the widget, blurred, behind
+// its glass, or takes it away with the frost off. The wallpaper is read
+// first, if it hasn't been.
+func (d *deskWidget) frost() {
+	if d.w == nil || !d.shown {
+		return
+	}
+	s := d.set
+	if !s.look.Frost {
+		d.frostImg.Hide()
+		d.frostBlur.Hide()
+		return
+	}
+	if s.wallKey == "" {
+		s.readWallpaper() // frosts the widgets once read
+		return
+	}
+	d.native(func(hwnd uintptr) {
+		r, ok := platform.WindowRect(hwnd)
+		mon, ok2 := platform.MonitorRect(hwnd)
+		if !ok || !ok2 {
+			return
+		}
+		m := int(widgetFrostBlur * d.w.Canvas().Scale()) // as frostLayout reaches past the edges, in pixels
+		r = platform.Rect{X: r.X - m, Y: r.Y - m, W: r.W + 2*m, H: r.H + 2*m}
+		d.frostImg.Image = platform.WallpaperUnder(s.wall, s.wallOf.Style, s.wallOf.Color, mon, r, widgetFrostScale)
+		d.frostImg.Show()
+		d.frostBlur.Show()
+		d.frostImg.Refresh()
+	})
+}
+
+// frostLayout lays the frost's picture past the window's edges by the
+// blur's radius each way, so the blur near an edge blurs wallpaper, not
+// the dark beyond it.
+type frostLayout struct{}
+
+func (frostLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	const m = widgetFrostBlur
+	for _, o := range objs {
+		o.Move(fyne.NewPos(-m, -m))
+		o.Resize(fyne.NewSize(size.Width+2*m, size.Height+2*m))
+	}
+}
+
+func (frostLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
+
+// readWallpaper reads the desktop's wallpaper, if it has changed since it
+// was last read (another picture, the picture changed, another layout or
+// colour), off the UI thread, then frosts the widgets shown with it.
+func (s *widgetSet) readWallpaper() {
+	if s.reading || !s.look.Frost {
+		return
+	}
+	w := platform.DesktopWallpaper()
+	key := fmt.Sprintf("%s|%d|%v", w.Path, w.Style, w.Color)
+	if fi, err := os.Stat(w.Path); err == nil {
+		key += fmt.Sprintf("|%d|%d", fi.Size(), fi.ModTime().UnixNano())
+	}
+	if w.Path == "" && w.Color == (color.NRGBA{}) {
+		return // nothing known (not Windows): no frost
+	}
+	if key == s.wallKey {
+		return
+	}
+	s.reading = true
+	go func() {
+		var img image.Image
+		if w.Path != "" {
+			if f, err := os.Open(w.Path); err == nil {
+				img, _, err = image.Decode(f)
+				f.Close()
+				if err != nil {
+					slog.Warn("widgets: can't read the wallpaper", "path", w.Path, "err", err)
+				}
+			}
+		}
+		fyne.Do(func() {
+			s.reading = false
+			s.wall, s.wallOf, s.wallKey = img, w, key
+			for _, d := range s.all {
+				d.frost()
+			}
+		})
+	}()
+}
+
+// showArranging shows the outline while arranging, and the grip in the
+// accent colour (muted, the rest of the time).
 func (d *deskWidget) showArranging() {
 	if d.w == nil {
 		return
 	}
 	d.outline.StrokeColor = color.Transparent
-	d.grip.Hide()
 	if d.set.arranging {
 		d.outline.StrokeColor = accent()
-		d.grip.Show()
 	}
+	d.grip.Refresh()
 	d.corner.Refresh()
 	d.outline.Refresh()
 }
@@ -449,6 +633,7 @@ func (d *deskWidget) setMode(m widgetMode) {
 	if d.shown {
 		d.applyMode()
 	}
+	d.set.changed()
 }
 
 // resizeBy grows (or shrinks) the window by delta, not under its least.
@@ -556,6 +741,7 @@ func (g *widgetDrag) MouseDown(e *desktop.MouseEvent) {
 		g.d.notePlace()
 		g.d.keepOnScreen()
 		g.d.save()
+		g.d.frost()
 	}
 }
 func (g *widgetDrag) MouseUp(*desktop.MouseEvent)        {}
@@ -565,7 +751,7 @@ func (g *widgetDrag) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }
 
-// widgetGrip, at a widget's bottom right while arranging, resizes it.
+// widgetGrip, at a widget's bottom right, resizes it.
 type widgetGrip struct {
 	widget.BaseWidget
 	d *deskWidget
@@ -574,25 +760,35 @@ type widgetGrip struct {
 func newWidgetGrip(d *deskWidget) *widgetGrip {
 	g := &widgetGrip{d: d}
 	g.ExtendBaseWidget(g)
-	g.Hide()
 	return g
 }
 
 func (g *widgetGrip) MinSize() fyne.Size        { return fyne.NewSquareSize(widgetGripD) }
 func (g *widgetGrip) Dragged(e *fyne.DragEvent) { g.d.resizeBy(e.Dragged) }
-func (g *widgetGrip) DragEnd()                  { g.d.noteSize() }
+func (g *widgetGrip) DragEnd()                  { g.d.noteSize(); g.d.frost() }
 func (g *widgetGrip) Cursor() desktop.Cursor    { return desktop.NWSEResizeCursor }
 
-// Three dots along the corner's diagonal, in the accent colour.
+// Three dots along the corner's diagonal: muted, or in the accent colour
+// while arranging.
 func (g *widgetGrip) CreateRenderer() fyne.WidgetRenderer {
-	r := &widgetGripRenderer{}
+	r := &widgetGripRenderer{g: g}
 	for i := 0; i < 3; i++ {
-		r.dots = append(r.dots, canvas.NewCircle(accent()))
+		r.dots = append(r.dots, canvas.NewCircle(r.ink()))
 	}
 	return r
 }
 
-type widgetGripRenderer struct{ dots []*canvas.Circle }
+type widgetGripRenderer struct {
+	g    *widgetGrip
+	dots []*canvas.Circle
+}
+
+func (r *widgetGripRenderer) ink() color.Color {
+	if r.g.d.set.arranging {
+		return accent()
+	}
+	return cMuted()
+}
 
 func (r *widgetGripRenderer) Layout(size fyne.Size) {
 	const d, step = 3, 4.5
@@ -605,7 +801,7 @@ func (r *widgetGripRenderer) Layout(size fyne.Size) {
 func (r *widgetGripRenderer) MinSize() fyne.Size { return fyne.NewSquareSize(widgetGripD) }
 func (r *widgetGripRenderer) Refresh() {
 	for _, c := range r.dots {
-		c.FillColor = accent()
+		c.FillColor = r.ink()
 		c.Refresh()
 	}
 }

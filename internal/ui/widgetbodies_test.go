@@ -148,3 +148,42 @@ func TestNotesInMoreColumn(t *testing.T) {
 		t.Fatalf("Notes from More: shown %v (was %v), button filled %v", notes.Visible(), was, b.selected)
 	}
 }
+
+// Settings › Widgets shows each widget on the desktop or not, the mode
+// and the look, and changes them; changes made elsewhere (Home's Widgets
+// menu) show there too. The look is kept for the next start.
+func TestSettingsWidgetsTab(t *testing.T) {
+	u := newTestUI(t)
+	tab := u.settings.widgets
+	if tab == nil || len(tab.shown) != 3 {
+		t.Fatal("no Widgets tab, or not a switch for each widget")
+	}
+	tab.shown["timer"].SetChecked(true)
+	if !u.widgets.widget("timer").shown {
+		t.Fatal("the switch didn't show the timer widget")
+	}
+	u.widgets.widget("today").toggle() // Home's Widgets menu
+	if !tab.shown["today"].Checked {
+		t.Fatal("the tab doesn't follow the Widgets menu")
+	}
+	tab.mode.SetSelected("Keep on top of windows")
+	for _, d := range u.widgets.all {
+		if d.mode() != widgetOnTop {
+			t.Fatalf("%s: mode %q", d.key, d.mode())
+		}
+	}
+	if !tab.frost.Checked || tab.opacity.Value != 100 {
+		t.Fatalf("the first look: frosted %v, opacity %v", tab.frost.Checked, tab.opacity.Value)
+	}
+	tab.frost.SetChecked(false)
+	tab.opacity.SetValue(70)
+	tab.opacity.OnChangeEnded(70)
+	if u.widgets.look != (widgetLook{Frost: false, Opacity: 70}) {
+		t.Fatalf("look %+v", u.widgets.look)
+	}
+	if again := newWidgetSet(u); again.look != u.widgets.look {
+		t.Fatalf("the look after a restart: %+v", again.look)
+	}
+	u.widgets.desktopShown(true) // Show desktop: nothing to do off Windows, but no harm
+	u.widgets.desktopShown(false)
+}
