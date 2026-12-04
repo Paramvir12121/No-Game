@@ -16,6 +16,7 @@ import (
 	"fyne.io/fyne/v2/driver"
 	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/layout"
+	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/platform"
@@ -50,19 +51,17 @@ type widgetMode string
 const (
 	widgetOnTop  widgetMode = "top"    // above every window
 	widgetBehind widgetMode = "behind" // under every window, on the desktop
-	// Only while no program window shows on its monitor: faded out
-	// meanwhile. Until that watch is built, it sits behind windows.
-	widgetClear widgetMode = "clear"
 )
 
-// widgetModes are the modes in the order menus offer them, with their names.
+// widgetModes are the modes in the order menus offer them, with their
+// names. (Only when the desktop is clear comes with its watch, later: a
+// mode not offered, saved or not, is taken as the default.)
 var widgetModes = []struct {
 	mode widgetMode
 	name string
 }{
 	{widgetOnTop, "Keep on top of windows"},
 	{widgetBehind, "Behind windows"},
-	{widgetClear, "Only when the desktop is clear"},
 }
 
 // widgetPrefs is what a widget keeps between runs, as the pref
@@ -79,7 +78,15 @@ type widgetPrefs struct {
 
 const (
 	widgetDefaultMode = widgetBehind
-	widgetGripD       = 18 // the resize grip, bottom right, while arranging
+	widgetGripD       = 18 // the resize grip, at the bottom right, while arranging
+	widgetEdgeD       = 6  // the room along the right and bottom edges that resizes a widget
+	widgetCloseD      = 18 // the close button, at the top right
+	// widgetResizeEvery is how often a resize follows the pointer: each
+	// resize lays the panel out again and redraws it, and the frost.
+	widgetResizeEvery = 30 * time.Millisecond
+	// widgetGap is the room left round the widgets placed first, and
+	// between them.
+	widgetGap = 24
 )
 
 // widgetLook is how every widget looks (Settings › Widgets), kept as the
@@ -95,8 +102,10 @@ var defaultWidgetLook = widgetLook{Frost: true, Opacity: 100}
 const (
 	widgetLookPref     = "widgets.look"
 	widgetOpacityLeast = 40
-	widgetFrostBlur    = 24 // the frost's blur radius, as Home's glass blurs a little less
-	widgetFrostScale   = 4  // the wallpaper is taken at a quarter of its size: it is blurred anyway
+	widgetFrostBlur    = 24               // the frost's blur radius, as Home's glass blurs a little less
+	widgetFrostScale   = 4                // the wallpaper is taken at a quarter of its size: it is blurred anyway
+	widgetWallSide     = 1920             // the wallpaper is kept no bigger than this, each way
+	widgetWallEvery    = 30 * time.Second // how often Windows is asked whether it has changed
 )
 
 // widgetSpec says what a widget is.
@@ -105,6 +114,13 @@ type widgetSpec struct {
 	typing    bool      // takes the keyboard, so takes the focus when clicked
 	size      fyne.Size // its size when first shown (at least what it shows)
 	minSize   fyne.Size // the smallest it can be made (at least what it shows)
+	maxSize   fyne.Size // the biggest (0: no bound)
+	// tall: its height can be changed (the task list, which scrolls);
+	// otherwise it is as tall as what it shows, only its width changes.
+	tall bool
+	// place is where it goes first on a monitor's work area (left or
+	// right, then down by the room of those before it): see placeFirst.
+	right bool
 	// part is what it shows: one of Home's parts, from the widgets' own
 	// copy of Home (widgetSet.home).
 	part func(home *dashPage) fyne.CanvasObject
@@ -123,9 +139,15 @@ type deskWidget struct {
 	frostImg  *canvas.Image
 	frostBlur *canvas.Blur
 	outline   *canvas.Rectangle // its edge while arranging
-	grip      *widgetGrip
-	corner    *fyne.Container // holds the grip: laid out again as it shows or hides
+	grip      *widgetGrip       // the corner: dotted while arranging
+	edges     []*widgetGrip     // the right edge, and the bottom one if tall: unseen, but the pointer changes
+	closeBtn  *widgetClose
+	corner    *fyne.Container // holds the grip
 	drag      *widgetDrag
+	// last is the window's place and size, as last shaped and frosted:
+	// Windows may move or resize it itself (another monitor's scale, the
+	// app's Scale), so each tick looks.
+	last platform.Rect
 }
 
 // widgetSet is the desktop widgets.
@@ -141,20 +163,25 @@ type widgetSet struct {
 
 	warned bool // a failed opacity change is logged once
 
+	// after runs f on the UI thread after d; tests run it at once.
+	after func(d time.Duration, f func())
+
 	look widgetLook
 	// The wallpaper, read once and again only when it changes (wallKey),
 	// off the UI thread; nil until read, or with none.
-	wall    image.Image
-	wallOf  platform.Wallpaper
-	wallKey string
-	reading bool
+	wall      image.Image
+	wallOf    platform.Wallpaper
+	wallKey   string
+	wallAsked time.Time
+	reading   bool
 	// onChange is told when a widget is shown or hidden, or the mode or
 	// look changes (Settings › Widgets shows them).
 	onChange func()
 }
 
 func newWidgetSet(u *UI) *widgetSet {
-	s := &widgetSet{u: u, areas: platform.WorkAreas, menu: platform.PopupMenu, look: defaultWidgetLook}
+	s := &widgetSet{u: u, areas: platform.WorkAreas, menu: platform.PopupMenu, look: defaultWidgetLook,
+		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
 	u.svc.LoadPref(widgetLookPref, &s.look)
 	s.look.Opacity = min(max(s.look.Opacity, widgetOpacityLeast), 100)
 	return s
@@ -241,17 +268,59 @@ func (s *widgetSet) saveAll() {
 }
 
 // resetPlaces forgets where the widgets were left and their sizes: each
-// goes back to its own size, where Windows puts a new window.
+// goes back to its own size and its first place.
 func (s *widgetSet) resetPlaces() {
-	for _, d := range s.all {
+	for _, d := range s.all { // in order: each is placed under those before it
 		d.prefs.Placed, d.prefs.X, d.prefs.Y, d.prefs.W, d.prefs.H = false, 0, 0, 0, 0
-		d.save()
 		if d.shown && d.w != nil {
 			d.resize(d.wantSize())
-			d.w.CenterOnScreen()
-			d.keepOnScreen()
+			d.placeFirst()
+		}
+		d.save()
+	}
+}
+
+// placeFirst puts a widget never placed in its first place, on the main
+// monitor's work area: at its left or right edge, under the widgets before
+// it on that side (so the first ones shown don't all open in the middle,
+// on top of each other), and notes it.
+func (d *deskWidget) placeFirst() {
+	areas := d.set.areas()
+	if len(areas) == 0 {
+		return
+	}
+	a := areas[0]
+	for _, x := range areas { // the main monitor has the screen's origin
+		if x.X <= 0 && x.Y <= 0 && x.X+x.W > 0 && x.Y+x.H > 0 {
+			a = x
 		}
 	}
+	d.native(func(hwnd uintptr) {
+		r, ok := platform.WindowRect(hwnd)
+		if !ok {
+			return
+		}
+		gap := int(widgetGap * d.w.Canvas().Scale())
+		x, y := a.X+gap, a.Y+gap
+		if d.right {
+			x = a.X + a.W - r.W - gap
+		}
+		for _, e := range d.set.all {
+			if e == d {
+				break
+			}
+			if e.shown && e.right == d.right && e.last.H > 0 {
+				y += e.last.H + gap
+			}
+		}
+		if y+r.H > a.Y+a.H { // no room left under them: at the top
+			y = a.Y + gap
+		}
+		platform.MoveWindow(hwnd, x, y)
+	})
+	d.notePlace()
+	d.shape()
+	d.frost()
 }
 
 // setArranging outlines every widget shown, solid, with a grip to resize
@@ -293,38 +362,61 @@ func (d *deskWidget) mode() widgetMode {
 	return widgetDefaultMode
 }
 
-// wantSize is the size it was left at, or its own, never under its least
-// nor under what it shows.
+// wantSize is the size it was left at, or its own, within its bounds.
 func (d *deskWidget) wantSize() fyne.Size {
-	need := fyne.Size{}
-	if d.body != nil {
-		need = d.body.MinSize()
-	}
 	s := d.size
 	if d.prefs.W > 0 && d.prefs.H > 0 {
 		s = fyne.NewSize(d.prefs.W, d.prefs.H)
 	}
-	return s.Max(d.minSize).Max(need)
+	return d.bound(s)
 }
 
-// leastSize is the smallest the grip can make it.
-func (d *deskWidget) leastSize() fyne.Size {
-	if d.body == nil {
-		return d.minSize
+// bound is s within the widget's bounds: never under its least or under
+// what it shows, never over its most, and, unless it is tall, exactly as
+// tall as what it shows (it would only be empty room, or cut off).
+func (d *deskWidget) bound(s fyne.Size) fyne.Size {
+	need := fyne.Size{}
+	if d.body != nil {
+		need = d.body.MinSize()
 	}
-	return d.minSize.Max(d.body.MinSize())
+	least := d.minSize.Max(need)
+	if d.maxSize.Width > 0 {
+		s.Width = min(s.Width, max(d.maxSize.Width, least.Width))
+	}
+	if d.maxSize.Height > 0 {
+		s.Height = min(s.Height, max(d.maxSize.Height, least.Height))
+	}
+	s = s.Max(least)
+	if !d.tall {
+		s.Height = need.Height
+	}
+	return s
 }
 
-// refit grows the window if what it shows has grown past it (a line
-// added under Today, say).
+// refit keeps the window in its bounds as what it shows changes (a line
+// added under Today, a narrower Settings: what it needs changes).
 func (d *deskWidget) refit() {
-	if !d.shown || d.w == nil {
+	if !d.shown || d.w == nil || d.resizing() {
 		return
 	}
 	cur := d.w.Canvas().Size()
-	if want := cur.Max(d.leastSize()); want != cur {
+	if want := d.bound(cur); want != cur {
 		d.resize(want)
 	}
+}
+
+// lookAgain shapes and frosts the window again if Windows moved or
+// resized it since it was last (another monitor's scale, say).
+func (d *deskWidget) lookAgain() {
+	if !d.shown {
+		return
+	}
+	d.native(func(hwnd uintptr) {
+		if r, ok := platform.WindowRect(hwnd); ok && r != d.last {
+			d.shape()
+			d.frost()
+		}
+	})
 }
 
 // resize makes the window size s, and cuts it to its new shape.
@@ -339,6 +431,7 @@ func (d *deskWidget) resize(s fyne.Size) {
 // see-through.
 func (d *deskWidget) shape() {
 	d.native(func(hwnd uintptr) {
+		d.last, _ = platform.WindowRect(hwnd)
 		platform.RoundWindow(hwnd, int(roundness(glassRadius)*d.w.Canvas().Scale()+0.5))
 		if err := platform.SetOpacity(hwnd, uint8(d.set.look.Opacity*255/100)); err != nil && !d.set.warned {
 			d.set.warned = true
@@ -368,7 +461,14 @@ func (d *deskWidget) show() {
 		if d.prefs.Placed {
 			platform.MoveWindow(hwnd, d.prefs.X, d.prefs.Y)
 		}
-		d.keepOnScreen()
+	})
+	d.shape()
+	if !d.prefs.Placed {
+		d.placeFirst()
+		d.save()
+	}
+	d.keepOnScreen()
+	d.native(func(uintptr) {
 		d.applyMode()
 		platform.WatchDesktop(d.set.desktopShown)
 	})
@@ -385,8 +485,10 @@ func (s *widgetSet) refresh() {
 	}
 	s.home.refresh()
 	for _, d := range s.all {
-		d.refit()
-		d.shape() // the corner roundness may have changed
+		if d.shown {
+			d.refit()
+			d.shape() // the corner roundness may have changed
+		}
 	}
 	s.readWallpaper() // if it has changed
 }
@@ -397,12 +499,9 @@ func (s *widgetSet) tick(now time.Time) {
 		return
 	}
 	s.home.tick(now)
-	s.refit()
-}
-
-func (s *widgetSet) refit() {
 	for _, d := range s.all {
 		d.refit()
+		d.lookAgain()
 	}
 }
 
@@ -446,8 +545,9 @@ func (d *deskWidget) makeWindow() {
 		d.w = u.a.NewWindow("")
 	}
 	d.w.SetTitle("No-Game " + d.name)
-	d.w.SetCloseIntercept(d.hide) // Alt+F4, when it has the focus
-	d.w.SetFixedSize(true)        // resized by its grip, not its edges
+	d.w.SetCloseIntercept(d.hide) // Alt+F4 when it has the focus, or Windows asking it to close
+	d.w.SetFixedSize(true)        // resized by its grips, not Windows' edges
+	d.w.SetPadded(false)          // the panel to the window's edges, where the grips are
 
 	d.outline = canvas.NewRectangle(color.Transparent)
 	d.outline.StrokeWidth = 2
@@ -459,12 +559,24 @@ func (d *deskWidget) makeWindow() {
 	d.frostBlur = canvas.NewBlur(widgetFrostBlur)
 	d.frostBlur.Hide()
 	d.drag = newWidgetDrag(d)
-	d.grip = newWidgetGrip(d)
+	d.grip = newWidgetGrip(d, true, d.tall, true)
+	d.edges = []*widgetGrip{newWidgetGrip(d, true, false, false)}
+	if d.tall {
+		d.edges = append(d.edges, newWidgetGrip(d, false, true, false))
+	}
+	d.closeBtn = newWidgetClose(d)
 	d.body = container.NewStack()
 	if d.part != nil {
 		d.body = d.part(d.set.homeParts())
 	}
-	d.corner = container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)
+	edges := []fyne.CanvasObject{}
+	for _, e := range d.edges {
+		edges = append(edges, e)
+	}
+	d.corner = container.NewStack(
+		container.New(edgeLayout{}, edges...),
+		container.New(layout.NewCustomPaddedLayout(4, 2, 0, 4), container.NewBorder(
+			container.NewHBox(layout.NewSpacer(), d.closeBtn), container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)))
 	frost := container.New(frostLayout{}, d.frostImg) // reaches past the edges: the blur's are clean
 	d.w.SetContent(container.NewStack(frost, d.frostBlur, d.drag, d.body, d.outline, d.corner))
 }
@@ -523,6 +635,12 @@ func (s *widgetSet) readWallpaper() {
 	if s.reading || !s.look.Frost {
 		return
 	}
+	// Asking Windows is quick, but this runs on every event: once in a
+	// while is enough to see a new wallpaper.
+	if s.wallKey != "" && time.Since(s.wallAsked) < widgetWallEvery {
+		return
+	}
+	s.wallAsked = time.Now()
 	w := platform.DesktopWallpaper()
 	key := fmt.Sprintf("%s|%d|%v", w.Path, w.Style, w.Color)
 	if fi, err := os.Stat(w.Path); err == nil {
@@ -543,6 +661,8 @@ func (s *widgetSet) readWallpaper() {
 				f.Close()
 				if err != nil {
 					slog.Warn("widgets: can't read the wallpaper", "path", w.Path, "err", err)
+				} else {
+					img = platform.Shrink(img, widgetWallSide) // it is only ever blurred: no need to keep 8K
 				}
 			}
 		}
@@ -563,10 +683,11 @@ func (d *deskWidget) showArranging() {
 		return
 	}
 	d.outline.StrokeColor = color.Transparent
+	d.grip.Hide()
 	if d.set.arranging {
 		d.outline.StrokeColor = accent()
+		d.grip.Show()
 	}
-	d.grip.Refresh()
 	d.corner.Refresh()
 	d.outline.Refresh()
 }
@@ -608,6 +729,8 @@ func (d *deskWidget) keepOnScreen() {
 		if to := platform.PullOnScreen(r, d.set.areas()); to != r {
 			slog.Info("widgets: pulled back onto the screen", "widget", d.key, "from", r, "to", to)
 			platform.MoveWindow(hwnd, to.X, to.Y)
+			d.prefs.Placed, d.prefs.X, d.prefs.Y = true, to.X, to.Y
+			d.save()
 		}
 	})
 }
@@ -639,7 +762,7 @@ func (d *deskWidget) setMode(m widgetMode) {
 // resizeBy grows (or shrinks) the window by delta, not under its least.
 func (d *deskWidget) resizeBy(delta fyne.Delta) {
 	cur := d.w.Canvas().Size()
-	to := fyne.NewSize(cur.Width+delta.DX, cur.Height+delta.DY).Max(d.leastSize())
+	to := d.bound(fyne.NewSize(cur.Width+delta.DX, cur.Height+delta.DY))
 	if to != cur {
 		d.resize(to)
 	}
@@ -751,27 +874,138 @@ func (g *widgetDrag) CreateRenderer() fyne.WidgetRenderer {
 	return widget.NewSimpleRenderer(canvas.NewRectangle(color.Transparent))
 }
 
-// widgetGrip, at a widget's bottom right, resizes it.
+// widgetGrip resizes a widget, from its right edge, its bottom edge (one
+// that is tall) or, while arranging, its dotted bottom right corner: the
+// window's edge follows the pointer (where Windows says it is, so the window
+// growing under it doesn't throw it off), at most every widgetResizeEvery,
+// within the widget's bounds; one that isn't tall only gets wider or
+// narrower.
 type widgetGrip struct {
 	widget.BaseWidget
-	d *deskWidget
+	d          *deskWidget
+	wide, high bool // which way it resizes
+	dots       bool // the corner's dots show
+
+	dragging     bool
+	from         fyne.Size // the size as the drag began
+	fromX, fromY int       // the pointer then, in screen pixels
+	byPointer    bool      // Windows says where the pointer is (else: the drag's own steps)
+	to           fyne.Size // the size asked for
+	waiting      bool      // a resize is due
 }
 
-func newWidgetGrip(d *deskWidget) *widgetGrip {
-	g := &widgetGrip{d: d}
+func newWidgetGrip(d *deskWidget, wide, high, dots bool) *widgetGrip {
+	g := &widgetGrip{d: d, wide: wide, high: high, dots: dots}
 	g.ExtendBaseWidget(g)
+	if dots {
+		g.Hide() // until arranging
+	}
 	return g
 }
 
-func (g *widgetGrip) MinSize() fyne.Size        { return fyne.NewSquareSize(widgetGripD) }
-func (g *widgetGrip) Dragged(e *fyne.DragEvent) { g.d.resizeBy(e.Dragged) }
-func (g *widgetGrip) DragEnd()                  { g.d.noteSize(); g.d.frost() }
-func (g *widgetGrip) Cursor() desktop.Cursor    { return desktop.NWSEResizeCursor }
+func (g *widgetGrip) MinSize() fyne.Size {
+	if g.dots {
+		return fyne.NewSquareSize(widgetGripD)
+	}
+	return fyne.NewSquareSize(widgetEdgeD)
+}
+
+func (g *widgetGrip) Dragged(e *fyne.DragEvent) {
+	d := g.d
+	if !g.dragging {
+		g.dragging = true
+		g.from = d.w.Canvas().Size()
+		g.to = g.from
+		g.fromX, g.fromY, g.byPointer = platform.CursorPos()
+	}
+	if x, y, ok := platform.CursorPos(); g.byPointer && ok {
+		sc := d.w.Canvas().Scale()
+		g.to = fyne.NewSize(g.from.Width+float32(x-g.fromX)/sc, g.from.Height+float32(y-g.fromY)/sc)
+	} else {
+		g.to = fyne.NewSize(g.to.Width+e.Dragged.DX, g.to.Height+e.Dragged.DY)
+	}
+	if !g.wide {
+		g.to.Width = g.from.Width
+	}
+	if !g.high {
+		g.to.Height = g.from.Height
+	}
+	if g.waiting {
+		return
+	}
+	g.waiting = true
+	d.set.after(widgetResizeEvery, func() {
+		g.waiting = false
+		g.apply()
+	})
+}
+
+// apply resizes the window to the size asked for, within its bounds.
+func (g *widgetGrip) apply() {
+	d := g.d
+	if !d.shown {
+		return
+	}
+	if want := d.bound(g.to); want != d.w.Canvas().Size() {
+		d.resize(want)
+	}
+}
+
+func (g *widgetGrip) DragEnd() {
+	g.apply()
+	g.dragging = false
+	g.d.noteSize()
+	g.d.keepOnScreen()
+}
+
+func (g *widgetGrip) Cursor() desktop.Cursor {
+	switch {
+	case g.wide && g.high:
+		return desktop.NWSEResizeCursor
+	case g.high:
+		return desktop.VResizeCursor
+	}
+	return desktop.HResizeCursor
+}
+
+// resizing is whether one of its grips is being dragged.
+func (d *deskWidget) resizing() bool {
+	if d.grip != nil && d.grip.dragging {
+		return true
+	}
+	for _, e := range d.edges {
+		if e.dragging {
+			return true
+		}
+	}
+	return false
+}
+
+// edgeLayout lays the edge grips along the right edge (the first) and the
+// bottom (the second), widgetEdgeD deep, inside the panel's own padding.
+type edgeLayout struct{}
+
+func (edgeLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
+	for i, o := range objs {
+		if i == 0 {
+			o.Move(fyne.NewPos(size.Width-widgetEdgeD, widgetCloseD+6)) // under the close button
+			o.Resize(fyne.NewSize(widgetEdgeD, size.Height-widgetCloseD-6))
+		} else {
+			o.Move(fyne.NewPos(0, size.Height-widgetEdgeD))
+			o.Resize(fyne.NewSize(size.Width-widgetEdgeD, widgetEdgeD))
+		}
+	}
+}
+
+func (edgeLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.Size{} }
 
 // Three dots along the corner's diagonal: muted, or in the accent colour
 // while arranging.
 func (g *widgetGrip) CreateRenderer() fyne.WidgetRenderer {
 	r := &widgetGripRenderer{g: g}
+	if !g.dots { // an edge: nothing to see, the pointer says it
+		return r
+	}
 	for i := 0; i < 3; i++ {
 		r.dots = append(r.dots, canvas.NewCircle(r.ink()))
 	}
@@ -798,7 +1032,7 @@ func (r *widgetGripRenderer) Layout(size fyne.Size) {
 		c.Move(fyne.NewPos(size.Width-d-4-off, size.Height-d-4-float32(2-i)*step))
 	}
 }
-func (r *widgetGripRenderer) MinSize() fyne.Size { return fyne.NewSquareSize(widgetGripD) }
+func (r *widgetGripRenderer) MinSize() fyne.Size { return r.g.MinSize() }
 func (r *widgetGripRenderer) Refresh() {
 	for _, c := range r.dots {
 		c.FillColor = r.ink()
@@ -813,3 +1047,61 @@ func (r *widgetGripRenderer) Objects() []fyne.CanvasObject {
 	return o
 }
 func (r *widgetGripRenderer) Destroy() {}
+
+// widgetClose, at a widget's top right, hides it (Home's Widgets button
+// and Settings bring it back): a small round button, muted until the
+// pointer is over it.
+type widgetClose struct {
+	widget.BaseWidget
+	d   *deskWidget
+	hot bool
+}
+
+func newWidgetClose(d *deskWidget) *widgetClose {
+	c := &widgetClose{d: d}
+	c.ExtendBaseWidget(c)
+	return c
+}
+
+func (c *widgetClose) MinSize() fyne.Size             { return fyne.NewSquareSize(widgetCloseD) }
+func (c *widgetClose) Tapped(*fyne.PointEvent)        { c.d.hide() }
+func (c *widgetClose) Cursor() desktop.Cursor         { return desktop.PointerCursor }
+func (c *widgetClose) MouseIn(*desktop.MouseEvent)    { c.hot = true; c.Refresh() }
+func (c *widgetClose) MouseMoved(*desktop.MouseEvent) {}
+func (c *widgetClose) MouseOut()                      { c.hot = false; c.Refresh() }
+func (c *widgetClose) AccessibilityLabel() string     { return "Hide the " + c.d.name + " widget" }
+
+func (c *widgetClose) CreateRenderer() fyne.WidgetRenderer {
+	bg := canvas.NewCircle(color.Transparent)
+	icon := canvas.NewImageFromResource(theme.NewColoredResource(theme.CancelIcon(), theme.ColorNamePlaceHolder))
+	r := &widgetCloseRenderer{c: c, bg: bg, icon: icon}
+	r.Refresh()
+	return r
+}
+
+type widgetCloseRenderer struct {
+	c    *widgetClose
+	bg   *canvas.Circle
+	icon *canvas.Image
+}
+
+func (r *widgetCloseRenderer) Layout(size fyne.Size) {
+	r.bg.Resize(size)
+	const pad = 3
+	r.icon.Move(fyne.NewPos(pad, pad))
+	r.icon.Resize(fyne.NewSize(size.Width-2*pad, size.Height-2*pad))
+}
+func (r *widgetCloseRenderer) MinSize() fyne.Size { return fyne.NewSquareSize(widgetCloseD) }
+func (r *widgetCloseRenderer) Refresh() {
+	name := theme.ColorNamePlaceHolder
+	r.bg.FillColor = color.Transparent
+	if r.c.hot {
+		name = theme.ColorNameForeground
+		r.bg.FillColor = withAlpha(theme.Color(theme.ColorNameForeground), 0x30)
+	}
+	r.icon.Resource = theme.NewColoredResource(theme.CancelIcon(), name)
+	r.bg.Refresh()
+	r.icon.Refresh()
+}
+func (r *widgetCloseRenderer) Objects() []fyne.CanvasObject { return []fyne.CanvasObject{r.bg, r.icon} }
+func (r *widgetCloseRenderer) Destroy()                     {}

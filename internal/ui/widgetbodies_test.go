@@ -7,6 +7,7 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
+	"fyne.io/fyne/v2/driver/desktop"
 	"fyne.io/fyne/v2/test"
 )
 
@@ -186,4 +187,86 @@ func TestSettingsWidgetsTab(t *testing.T) {
 	}
 	u.widgets.desktopShown(true) // Show desktop: nothing to do off Windows, but no harm
 	u.widgets.desktopShown(false)
+}
+
+// Today and the timer are as tall as what they show: a resize only makes
+// them wider or narrower, within what reads well; the task list can be
+// made taller too, within its bounds.
+func TestWidgetBounds(t *testing.T) {
+	u := newTestUI(t)
+	u.widgets.after = func(_ time.Duration, f func()) { f() }
+	for _, k := range []string{"today", "timer", "tasks"} {
+		d := u.widgets.widget(k)
+		d.show()
+		need := d.body.MinSize()
+		d.resizeBy(fyne.NewDelta(2000, 2000))
+		got := d.w.Canvas().Size()
+		if got.Width != max(d.maxSize.Width, need.Width) {
+			t.Errorf("%s: %v wide at most, want %v", k, got.Width, d.maxSize.Width)
+		}
+		if !d.tall && got.Height != need.Height {
+			t.Errorf("%s: %v tall, want what it shows, %v", k, got.Height, need.Height)
+		}
+		if d.tall && got.Height != d.maxSize.Height {
+			t.Errorf("%s: %v tall at most, want %v", k, got.Height, d.maxSize.Height)
+		}
+		d.resizeBy(fyne.NewDelta(-5000, -5000))
+		got = d.w.Canvas().Size()
+		if got.Width < d.minSize.Width || got.Width < need.Width || got.Height < need.Height {
+			t.Errorf("%s: shrunk to %v, under its least (%v, what it shows %v)", k, got, d.minSize, need)
+		}
+		if d.edges[0].Cursor() != desktop.HResizeCursor || (len(d.edges) == 2) != d.tall {
+			t.Errorf("%s: edges %d, the right one's pointer %v", k, len(d.edges), d.edges[0].Cursor())
+		}
+	}
+}
+
+// Each widget has a close button at its top right: it hides the widget,
+// as its menu's Hide does, and Settings and Home's menu show it hidden;
+// shown and hidden again and again, it comes back each time.
+func TestWidgetCloseButton(t *testing.T) {
+	u := newTestUI(t)
+	d := u.widgets.widget("timer")
+	for i := 0; i < 3; i++ {
+		d.show()
+		if !d.shown || !u.settings.widgets.shown["timer"].Checked {
+			t.Fatalf("round %d: not shown", i)
+		}
+		test.Tap(d.closeBtn)
+		if d.shown || d.prefs.Shown || u.settings.widgets.shown["timer"].Checked {
+			t.Fatalf("round %d: the close button didn't hide it", i)
+		}
+	}
+	if d.closeBtn.AccessibilityLabel() != "Hide the Timer widget" {
+		t.Errorf("close button named %q", d.closeBtn.AccessibilityLabel())
+	}
+}
+
+// Only the modes built are offered; a widget left in one not offered (the
+// desktop-clear mode, from an earlier build) is behind windows.
+func TestWidgetModesOffered(t *testing.T) {
+	u := newTestUI(t)
+	d := u.widgets.widget("today")
+	d.prefs.Mode = "clear"
+	if d.mode() != widgetBehind {
+		t.Fatalf("mode %q", d.mode())
+	}
+	for _, c := range d.menu() {
+		if strings.Contains(c.item.Label, "desktop is clear") {
+			t.Fatal("the desktop-clear mode is offered before it is built")
+		}
+	}
+}
+
+// An error from a widget (the main window hidden) is shown in the main
+// window, brought up for it.
+func TestWidgetErrorBringsTheWindow(t *testing.T) {
+	u := newTestUI(t)
+	u.widgets.widget("timer").show()
+	if u.visible {
+		t.Fatal("the window is up already")
+	}
+	if w := u.widgets.home.errWindow(); w != u.w || !u.visible {
+		t.Fatal("an error from a widget leaves the window hidden")
+	}
 }

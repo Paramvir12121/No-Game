@@ -15,13 +15,17 @@ func (s *widgetSet) addHomeWidgets() {
 	part := func(key string) func(*dashPage) fyne.CanvasObject {
 		return func(h *dashPage) fyne.CanvasObject { return h.widgetParts[key] }
 	}
+	// Today and the timer are as tall as what they show: only their width
+	// changes, within what reads well (wider, the tiles and buttons would
+	// only stretch). The task list scrolls, so it can be made taller too.
 	s.add(widgetSpec{key: "today", name: "Today", size: fyne.NewSize(460, 0),
-		minSize: fyne.NewSize(300, 0), part: part("today")})
-	s.add(widgetSpec{key: "timer", name: "Timer", size: fyne.NewSize(dashRightW, 0),
-		minSize: fyne.NewSize(300, 0), part: part("timer")})
+		minSize: fyne.NewSize(340, 0), maxSize: fyne.NewSize(640, 0), part: part("today")})
+	s.add(widgetSpec{key: "timer", name: "Timer", right: true, size: fyne.NewSize(dashRightW, 0),
+		minSize: fyne.NewSize(dashRightW, 0), maxSize: fyne.NewSize(520, 0), part: part("timer")})
 	// Tasks take typing (its field adds a task), so it takes the focus.
-	s.add(widgetSpec{key: "tasks", name: "Tasks", typing: true, size: fyne.NewSize(dashRightW, 420),
-		minSize: fyne.NewSize(280, 240), part: part("tasks")})
+	s.add(widgetSpec{key: "tasks", name: "Tasks", typing: true, tall: true, right: true,
+		size: fyne.NewSize(dashRightW, 420), minSize: fyne.NewSize(300, 260), maxSize: fyne.NewSize(600, 1000),
+		part: part("tasks")})
 }
 
 // homeParts is the widgets' own copy of Home's parts, made with the first

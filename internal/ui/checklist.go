@@ -50,7 +50,9 @@ func (p *dashPage) buildChecklist() fyne.CanvasObject {
 
 	p.rowCache = newRowCache()
 	p.sort = newSortable(p.canReorder, func(keys []int64, id int64, to int) {
-		showErr(p.u.w, p.u.svc.MoveTaskTo(keys, id, to))
+		if err := p.u.svc.MoveTaskTo(keys, id, to); err != nil {
+			showErr(p.errWindow(), err)
+		}
 	})
 	p.sort.limit = p.dropRange
 
@@ -138,7 +140,7 @@ func (p *dashPage) refreshChecklist() {
 	svc := p.u.svc
 	all, err := svc.Checklist()
 	if err != nil {
-		showErrAt(p.u.w, "Show the tasks", err)
+		showErrAt(p.errWindow(), "Show the tasks", err)
 		return
 	}
 	now := svc.Now()

@@ -30,3 +30,4 @@ func PopupMenu(uintptr, []MenuItem) int { return -1 }
 func MonitorRect(uintptr) (Rect, bool) { return Rect{}, false }
 func DesktopWallpaper() Wallpaper      { return Wallpaper{} }
 func WatchDesktop(func(bool))          {}
+func CursorPos() (int, int, bool)      { return 0, 0, false }

@@ -66,3 +66,18 @@ func TestWallpaperUnder(t *testing.T) {
 		t.Errorf("no picture: %v, %v", small.Bounds(), small.NRGBAAt(5, 5))
 	}
 }
+
+// A big wallpaper is kept smaller, its shape and its picture kept.
+func TestShrink(t *testing.T) {
+	img := quarters() // 200×100
+	if Shrink(img, 300) != image.Image(img) {
+		t.Error("one that fits is kept as it is")
+	}
+	s := Shrink(img, 50)
+	if b := s.Bounds(); b.Dx() != 50 || b.Dy() != 25 {
+		t.Fatalf("shrunk to %v", b)
+	}
+	if c := color.NRGBAModel.Convert(s.At(40, 20)).(color.NRGBA); c != (color.NRGBA{R: 255, G: 255, A: 255}) {
+		t.Errorf("bottom right %v", c)
+	}
+}

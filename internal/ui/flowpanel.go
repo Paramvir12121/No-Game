@@ -61,7 +61,7 @@ func (p *dashPage) buildFlow() {
 			mode = model.TimerFlow
 		}
 		if err := p.u.svc.SetTimerMode(mode); err != nil {
-			showErr(p.u.w, err)
+			showErr(p.errWindow(), err)
 			p.tick(time.Now()) // back to the timer that is on
 		}
 	})

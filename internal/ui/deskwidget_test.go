@@ -3,6 +3,7 @@ package ui
 import (
 	"image/color"
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -12,7 +13,8 @@ import (
 // testWidget adds a widget showing a label to u's set: the frame alone.
 func testWidget(u *UI, key string) *deskWidget {
 	l := widget.NewLabel("body")
-	return u.widgets.add(widgetSpec{key: key, name: "Test",
+	u.widgets.after = func(_ time.Duration, f func()) { f() } // a resize follows the pointer at once
+	return u.widgets.add(widgetSpec{key: key, name: "Test", tall: true,
 		size: fyne.NewSize(300, 120), minSize: fyne.NewSize(200, 80),
 		part: func(*dashPage) fyne.CanvasObject { return l }})
 }
@@ -119,28 +121,37 @@ func TestWidgetMenu(t *testing.T) {
 	}
 }
 
-// Each widget has a grip at its bottom right to resize it, muted, in
-// the accent colour while arranging, which also outlines each widget.
+// A widget is resized from its right edge (and its bottom, if tall),
+// where nothing shows but the pointer; arranging outlines each widget and
+// shows a dotted grip at its corner.
 func TestWidgetArranging(t *testing.T) {
 	u := newTestUI(t)
 	d := testWidget(u, "a")
 	d.show()
-	if !d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
-		t.Fatal("no grip, or an outline, before arranging")
+	if d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
+		t.Fatal("a grip, or an outline, before arranging")
 	}
-	// Dragging the grip resizes the widget, arranging or not.
 	before := d.w.Canvas().Size()
-	at := fyne.NewPos(before.Width-widgetGripD/2, before.Height-widgetGripD/2) // the bottom right corner
-	test.Drag(d.w.Canvas(), at, 30, 20)
-	if after := d.w.Canvas().Size(); after.Width <= before.Width {
-		t.Errorf("grip drag: %v → %v", before, after)
+	test.Drag(d.w.Canvas(), fyne.NewPos(before.Width-widgetEdgeD/2, before.Height/2), 30, 20) // the right edge
+	if after := d.w.Canvas().Size(); after.Width != before.Width+30 || after.Height != before.Height {
+		t.Errorf("right edge drag: %v → %v, want only wider", before, after)
+	}
+	before = d.w.Canvas().Size()
+	test.Drag(d.w.Canvas(), fyne.NewPos(before.Width/2, before.Height-widgetEdgeD/2), 30, 20) // the bottom edge
+	if after := d.w.Canvas().Size(); after.Height != before.Height+20 || after.Width != before.Width {
+		t.Errorf("bottom edge drag: %v → %v, want only taller", before, after)
 	}
 	u.widgets.setArranging(true)
-	if d.outline.StrokeColor == color.Transparent {
-		t.Fatal("arranging: no outline")
+	if d.outline.StrokeColor == color.Transparent || !d.grip.Visible() {
+		t.Fatal("arranging: no outline or grip")
+	}
+	before = d.w.Canvas().Size()
+	test.Drag(d.w.Canvas(), fyne.NewPos(before.Width-widgetGripD/2-2, before.Height-widgetGripD/2-2), 30, 20) // the corner
+	if after := d.w.Canvas().Size(); after.Width <= before.Width || after.Height <= before.Height {
+		t.Errorf("corner drag: %v → %v", before, after)
 	}
 	u.widgets.setArranging(false)
-	if d.outline.StrokeColor != color.Transparent {
+	if d.outline.StrokeColor != color.Transparent || d.grip.Visible() {
 		t.Error("still arranging")
 	}
 }

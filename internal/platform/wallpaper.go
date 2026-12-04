@@ -95,3 +95,22 @@ func wrap(v, n float64) float64 {
 	}
 	return v
 }
+
+// Shrink is img made no bigger than side pixels each way, keeping its
+// shape (nearest pixels: it is to be blurred); img itself if it fits.
+func Shrink(img image.Image, side int) image.Image {
+	b := img.Bounds()
+	w, h := b.Dx(), b.Dy()
+	if w <= side && h <= side || w == 0 || h == 0 {
+		return img
+	}
+	k := float64(max(w, h)) / float64(side)
+	nw, nh := max(int(float64(w)/k), 1), max(int(float64(h)/k), 1)
+	out := image.NewNRGBA(image.Rect(0, 0, nw, nh))
+	for y := 0; y < nh; y++ {
+		for x := 0; x < nw; x++ {
+			out.Set(x, y, img.At(b.Min.X+int(float64(x)*k), b.Min.Y+int(float64(y)*k)))
+		}
+	}
+	return out
+}

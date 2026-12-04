@@ -240,6 +240,15 @@ func (p *dashPage) inWindow(f func()) func() {
 	}
 }
 
+// errWindow is the window to show an error in: the main window, brought
+// up first if the error came from a desktop widget while it was hidden.
+func (p *dashPage) errWindow() fyne.Window {
+	if p.widget && !p.u.visible {
+		p.u.Show()
+	}
+	return p.u.w
+}
+
 // dashMargin is Home's margin to the window edge; dockGap is the room
 // above the dock row.
 const dashMargin, dockGap = 10, 8
@@ -886,7 +895,7 @@ func (p *dashPage) addTask() {
 		return
 	}
 	if _, err := p.u.svc.QuickAdd(text); err != nil {
-		showErrAt(p.u.w, "Add the task", err)
+		showErrAt(p.errWindow(), "Add the task", err)
 		return
 	}
 	p.addEntry.SetText("")

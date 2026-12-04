@@ -14,7 +14,6 @@ import (
 )
 
 var (
-	procCreateWindowExW    = user32.NewProc("CreateWindowExW")
 	procGetMessageW        = user32.NewProc("GetMessageW")
 	procDispatchMessageW   = user32.NewProc("DispatchMessageW")
 	procPostThreadMessageW = user32.NewProc("PostThreadMessageW")

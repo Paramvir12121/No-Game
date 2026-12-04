@@ -29,6 +29,9 @@ var (
 	procCreateRoundRectRgn  = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
 	procDeleteObject        = windows.NewLazySystemDLL("gdi32.dll").NewProc("DeleteObject")
 	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
+	procCreateWindowExW     = user32.NewProc("CreateWindowExW")
+	procSetWindowLongPtrW   = user32.NewProc("SetWindowLongPtrW")
+	procGetWindowLongPtrW   = user32.NewProc("GetWindowLongPtrW")
 )
 
 const (
@@ -45,8 +48,16 @@ const (
 // one that clicking never activates, so it never takes the focus from
 // the window being worked in (its buttons still work). Windows only drops
 // a taskbar button as a window is shown, so a window already showing is
-// hidden and shown again, without being activated.
+// hidden and shown again, without being activated. It is also given a
+// hidden owner (widgetOwner): Windows never gives an owned window a
+// taskbar button, whatever else changes its styles.
 func SetWidgetStyle(hwnd uintptr, noActivate bool) {
+	if owner := widgetOwner(); owner != 0 {
+		const gwlpHwndParent = ^uintptr(7) // GWLP_HWNDPARENT (-8): the owner, for a top-level window
+		if cur, _, _ := procGetWindowLongPtrW.Call(hwnd, gwlpHwndParent); cur != owner {
+			procSetWindowLongPtrW.Call(hwnd, gwlpHwndParent, owner)
+		}
+	}
 	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
 	want := (ex | wsExToolWindow) &^ wsExAppWindow
 	if noActivate {
@@ -82,10 +93,47 @@ func RoundWindow(hwnd uintptr, radius int) {
 	}
 }
 
+// The widgets' owner: a window never shown, made once, on the UI thread,
+// and kept at the bottom of the windows' order (an owned window is always
+// above its owner, so Behind windows can put the widgets low only if the
+// owner is lower still).
+var (
+	ownerOnce sync.Once
+	ownerHwnd uintptr
+)
+
+func widgetOwner() uintptr {
+	ownerOnce.Do(func() {
+		const wsPopup = 0x80000000
+		class, _ := windows.UTF16PtrFromString("STATIC")
+		h, _, err := procCreateWindowExW.Call(wsExToolWindow, uintptr(unsafe.Pointer(class)), 0, wsPopup,
+			0, 0, 0, 0, 0, 0, 0, 0)
+		if h == 0 {
+			slog.Warn("widgets: can't make their owner window", "err", err)
+			return
+		}
+		procSetWindowPos.Call(h, hwndBottom, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+		ownerHwnd = h
+	})
+	return ownerHwnd
+}
+
+// CursorPos is where the mouse pointer is on the screen, in pixels.
+func CursorPos() (x, y int, ok bool) {
+	var p struct{ X, Y int32 }
+	if r, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&p))); r == 0 {
+		return 0, 0, false
+	}
+	return int(p.X), int(p.Y), true
+}
+
 // SendToBack puts the window hwnd under every other window (and no longer
 // on top of them).
 func SendToBack(hwnd uintptr) {
 	procSetWindowPos.Call(hwnd, hwndNotTopmost, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+	if ownerHwnd != 0 {
+		procSetWindowPos.Call(ownerHwnd, hwndBottom, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
+	}
 	procSetWindowPos.Call(hwnd, hwndBottom, 0, 0, 0, 0, swpNoMove|swpNoSize|swpNoActivate)
 }
 
