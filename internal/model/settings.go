@@ -15,17 +15,20 @@ const DefaultAccent = "#7653bf"
 // so fields added later fall back to the defaults below.
 type Settings struct {
 	// Pomodoro
-	FocusMin          int    `json:"focus_min"`
-	ShortBreakMin     int    `json:"short_break_min"`
-	LongBreakMin      int    `json:"long_break_min"`
-	LongBreakEvery    int    `json:"long_break_every"`
-	AutoStartBreaks   bool   `json:"auto_start_breaks"`
-	AutoStartFocus    bool   `json:"auto_start_focus"`
-	FocusTakesTopTask bool   `json:"focus_takes_top_task"` // focus started with no task works on the top one of Home's list
-	NextTaskOnDone    bool   `json:"next_task_on_done"`    // ticking off the timer's task moves it on to the next one
-	FocusBlockListID  int64  `json:"focus_block_list_id"`  // 0 = no blocking during focus
-	FocusAction       Action `json:"focus_action"`
-	BlockDuringBreaks bool   `json:"block_during_breaks"`
+	FocusMin          int  `json:"focus_min"`
+	ShortBreakMin     int  `json:"short_break_min"`
+	LongBreakMin      int  `json:"long_break_min"`
+	LongBreakEvery    int  `json:"long_break_every"`
+	AutoStartBreaks   bool `json:"auto_start_breaks"`
+	AutoStartFocus    bool `json:"auto_start_focus"`
+	FocusTakesTopTask bool `json:"focus_takes_top_task"` // focus started with no task works on the top one of Home's list
+	NextTaskOnDone    bool `json:"next_task_on_done"`    // ticking off the timer's task moves it on to the next one
+	// SubtasksCompleteTask: ticking a task's last open sub-task ticks the
+	// task off too.
+	SubtasksCompleteTask bool   `json:"subtasks_complete_task"`
+	FocusBlockListID     int64  `json:"focus_block_list_id"` // 0 = no blocking during focus
+	FocusAction          Action `json:"focus_action"`
+	BlockDuringBreaks    bool   `json:"block_during_breaks"`
 	// BlockBetweenSessions: after a break (not the long one, which ends a
 	// set), focus blocking carries on until the next focus session starts
 	// or the user chooses Done for now.
@@ -375,6 +378,7 @@ func DefaultSettings() Settings {
 		VideoHardware:           true,
 		FocusTakesTopTask:       true,
 		NextTaskOnDone:          true,
+		SubtasksCompleteTask:    true,
 	}
 }
 

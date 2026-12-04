@@ -347,7 +347,7 @@ func TestEditTask(t *testing.T) {
 	if len(d.Subtasks) != 2 {
 		t.Fatalf("steps %+v", d.Subtasks)
 	}
-	c.SetSubtaskDone(d.Subtasks[0].ID, true)
+	c.SetSubtaskDone(d.Subtasks[0].ID, true, true)
 	c.DeleteSubtask(d.Subtasks[1].ID)
 
 	saved, err := c.DeleteTask(id)

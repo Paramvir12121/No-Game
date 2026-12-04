@@ -56,8 +56,12 @@ func (c *Core) AllTasksJSON() (string, error) {
 	return mustJSON(out), nil
 }
 
-// SetSubtaskDone ticks a subtask off or unticks it.
-func (c *Core) SetSubtaskDone(id int64, done bool) error { return c.svc.SetSubtaskDone(id, done) }
+// SetSubtaskDone ticks a sub-task off or unticks it. With completeTask
+// (the phone's setting), ticking a task's last open sub-task ticks the
+// task off too, and completed says so.
+func (c *Core) SetSubtaskDone(id int64, done, completeTask bool) (completed bool, err error) {
+	return c.svc.TickSubtask(id, done, completeTask)
+}
 
 // NoteItem is one note in the Notes tab's list.
 type NoteItem struct {

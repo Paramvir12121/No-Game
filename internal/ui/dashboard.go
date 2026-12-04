@@ -25,6 +25,7 @@ import (
 // the right, today's status top-left and a big clock bottom-left.
 
 type dashPage struct {
+	subs   *subtaskView // the tasks' sub-tasks (subtaskui.go)
 	u      *UI
 	root   *fyne.Container
 	board  *board
@@ -112,6 +113,7 @@ const (
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u}
+	p.subs = newSubtaskView(u, p.refreshChecklist)
 	p.board = newBoard()
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize

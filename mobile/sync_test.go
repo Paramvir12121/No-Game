@@ -77,7 +77,7 @@ func TestPhoneWithDesktop(t *testing.T) {
 		len(tasks[0].Subtasks) != 1 || tasks[0].Subtasks[0].Title != "Outline" {
 		t.Fatalf("tasks %s %v", js, err)
 	}
-	if err := c.SetSubtaskDone(tasks[0].Subtasks[0].ID, true); err != nil {
+	if _, err := c.SetSubtaskDone(tasks[0].Subtasks[0].ID, true, true); err != nil {
 		t.Fatal(err)
 	}
 

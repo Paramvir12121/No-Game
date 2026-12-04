@@ -462,3 +462,51 @@ func TestTasksToday(t *testing.T) {
 		t.Fatalf("%d/%d: want 3/2 (to-dos ticked off today count, past the total)", done, total)
 	}
 }
+
+// Ticking a task's last open sub-task ticks the task off too (the default,
+// SubtasksCompleteTask), a daily task for today; with the setting off, or
+// passed off by the phone, the task stays to do.
+func TestLastSubtaskCompletesTask(t *testing.T) {
+	e := newEnv(t)
+	task, _ := e.s.QuickAdd("Report")
+	a, _ := e.s.AddSubtask(task.ID, "Outline")
+	b, _ := e.s.AddSubtask(task.ID, "Draft")
+	status := func(id int64) model.TaskStatus { tk, _ := e.s.Task(id); return tk.Status }
+
+	if err := e.s.SetSubtaskDone(a.ID, true); err != nil || status(task.ID) == model.TaskDone {
+		t.Fatalf("one of two ticked: %v, %v", err, status(task.ID))
+	}
+	if err := e.s.SetSubtaskDone(b.ID, true); err != nil || status(task.ID) != model.TaskDone {
+		t.Fatalf("both ticked: %v, %v", err, status(task.ID))
+	}
+	// Already done: unticking and ticking again leaves it as it is.
+	e.s.SetSubtaskDone(b.ID, false)
+	if done, err := e.s.TickSubtask(b.ID, true, true); err != nil || done {
+		t.Fatalf("a done task completed again: %v %v", done, err)
+	}
+
+	// The setting off.
+	tune(t, e, func(st *model.Settings) { st.SubtasksCompleteTask = false })
+	off, _ := e.s.QuickAdd("Errands")
+	c, _ := e.s.AddSubtask(off.ID, "Post office")
+	if err := e.s.SetSubtaskDone(c.ID, true); err != nil || status(off.ID) == model.TaskDone {
+		t.Fatalf("setting off: %v, %v", err, status(off.ID))
+	}
+	// The phone passes its own setting, whatever the desktop's.
+	if done, err := e.s.TickSubtask(c.ID, true, true); err != nil || !done || status(off.ID) != model.TaskDone {
+		t.Fatalf("passed on: %v %v %v", done, err, status(off.ID))
+	}
+
+	// A daily task: done for today, once.
+	daily, _ := e.s.QuickAddDaily("Stretch")
+	d, _ := e.s.AddSubtask(daily.ID, "Legs")
+	if done, err := e.s.TickSubtask(d.ID, true, true); err != nil || !done {
+		t.Fatalf("daily: %v %v", done, err)
+	}
+	if m, _ := e.s.DailyDone(e.s.Now()); !m[daily.ID] {
+		t.Fatal("the daily task isn't done today")
+	}
+	if done, _ := e.s.TickSubtask(d.ID, true, true); done {
+		t.Fatal("the daily task was ticked off twice")
+	}
+}

@@ -14,6 +14,8 @@ data class PhoneSettings(
     val focusDnd: Boolean = false,
     /** A notification when a to-do is due. */
     val remindDue: Boolean = true,
+    /** Ticking a task's last sub-task ticks the task off too. */
+    val subtasksComplete: Boolean = true,
 )
 
 class Prefs(ctx: Context) {
@@ -28,6 +30,7 @@ class Prefs(ctx: Context) {
         stayLinked = sp.getBoolean("stay_linked", true),
         focusDnd = sp.getBoolean("focus_dnd", false),
         remindDue = sp.getBoolean("remind_due", true),
+        subtasksComplete = sp.getBoolean("subtasks_complete", true),
     )
 
     fun update(f: (PhoneSettings) -> PhoneSettings) {
@@ -39,6 +42,7 @@ class Prefs(ctx: Context) {
             .putBoolean("stay_linked", s.stayLinked)
             .putBoolean("focus_dnd", s.focusDnd)
             .putBoolean("remind_due", s.remindDue)
+            .putBoolean("subtasks_complete", s.subtasksComplete)
             .apply()
         _settings.value = s
     }

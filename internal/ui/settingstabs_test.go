@@ -28,7 +28,7 @@ func settingsUI(t *testing.T) (*UI, *settingsPage) {
 	return u, u.settings
 }
 
-// Settings is in six tabs: Save and Revert are on Timers and Blocking
+// Settings is in eight tabs: Save and Revert are on Timers and Blocking
 // only, and the tab last used is opened again, remembered by name (one
 // remembered by its place before Timers and Blocking were apart opens as
 // it was).
@@ -38,10 +38,10 @@ func TestSettingsTabs(t *testing.T) {
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "Appearance, Timers, Blocking, Tracking & data, Devices, Instructions, Attributions" {
+	if strings.Join(titles, ", ") != "General, Appearance, Timers, Blocking, Tracking & data, Devices, Instructions, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
-	for tab, want := range map[int]bool{tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabDevices: false, tabInstructions: false, tabAttributions: false} {
+	for tab, want := range map[int]bool{tabGeneral: false, tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabDevices: false, tabInstructions: false, tabAttributions: false} {
 		p.tabs.SelectIndex(tab)
 		if p.saveBtn.obj.Visible() != want || p.revert.Visible() != want {
 			t.Errorf("tab %d: Save shown %v, want %v", tab, p.saveBtn.obj.Visible(), want)
@@ -61,6 +61,23 @@ func TestSettingsTabs(t *testing.T) {
 		if got := p.lastTab(); got != want {
 			t.Errorf("remembered as place %d: tab %d, want %d", old, got, want)
 		}
+	}
+}
+
+// General's sub-task option saves as it changes, and shows the setting.
+func TestSettingsGeneralSubtasks(t *testing.T) {
+	u, p := settingsUI(t)
+	p.tabs.SelectIndex(tabGeneral)
+	if !p.subtasksDone.Checked || !u.svc.Settings().SubtasksCompleteTask {
+		t.Fatal("on by default")
+	}
+	p.subtasksDone.SetChecked(false)
+	if u.svc.Settings().SubtasksCompleteTask {
+		t.Fatal("not saved off")
+	}
+	p.subtasksDone.SetChecked(true)
+	if !u.svc.Settings().SubtasksCompleteTask {
+		t.Fatal("not saved on")
 	}
 }
 
