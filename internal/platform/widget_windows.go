@@ -20,9 +20,9 @@ var (
 	procDestroyMenu         = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procPostMessageW        = user32.NewProc("PostMessageW")
-	procDwmBlurBehind       = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmEnableBlurBehindWindow")
-	procCreateRectRgn       = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRectRgn")
+	procCreateRoundRectRgn  = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRoundRectRgn")
 	procDeleteObject        = windows.NewLazySystemDLL("gdi32.dll").NewProc("DeleteObject")
+	procSetWindowRgn        = user32.NewProc("SetWindowRgn")
 )
 
 const (
@@ -39,10 +39,8 @@ const (
 // one that clicking never activates, so it never takes the focus from
 // the window being worked in (its buttons still work). Windows only drops
 // a taskbar button as a window is shown, so a window already showing is
-// hidden and shown again, without being activated. The window is also
-// made see-through wherever it draws nothing (see seeThrough).
+// hidden and shown again, without being activated.
 func SetWidgetStyle(hwnd uintptr, noActivate bool) {
-	seeThrough(hwnd)
 	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
 	want := (ex | wsExToolWindow) &^ wsExAppWindow
 	if noActivate {
@@ -58,34 +56,24 @@ func SetWidgetStyle(hwnd uintptr, noActivate bool) {
 	procShowWindow.Call(hwnd, swShowNA)
 }
 
-// dwmBlurBehind is DWM_BLURBEHIND.
-type dwmBlurBehind struct {
-	flags       uint32
-	enable      int32
-	region      uintptr
-	onMaximized int32
-}
-
-const (
-	dwmBBEnable     = 0x1
-	dwmBBBlurRegion = 0x2
-)
-
-// seeThrough has Windows show the window hwnd with its own alpha: where
-// it draws nothing, the desktop shows; where it draws half see-through
-// (the app's glass), the desktop shows through. It is GLFW's way to a
-// transparent OpenGL window: blur behind it, over an empty region, so
-// nothing is blurred but the window's alpha is kept. The app's theme
-// clears every window to a transparent colour (an ordinary window, with
-// this off, ignores its alpha).
-func seeThrough(hwnd uintptr) {
-	rgn, _, _ := procCreateRectRgn.Call(0, 0, ^uintptr(0), ^uintptr(0)) // (0,0)-(-1,-1): empty
+// RoundWindow cuts the window hwnd to a rectangle with corners rounded at
+// radius pixels, as the panel it shows is: Windows draws nothing of it
+// outside, and clicks there go to what is under it. (Windows won't show
+// an OpenGL window's own transparency, so its corners can't be left out
+// by drawing nothing there.) Call it again as the window's size changes.
+func RoundWindow(hwnd uintptr, radius int) {
+	r, ok := WindowRect(hwnd)
+	if !ok || r.W <= 0 || r.H <= 0 {
+		return
+	}
+	d := uintptr(2 * max(radius, 0)) // the corners' ellipse
+	rgn, _, _ := procCreateRoundRectRgn.Call(0, 0, uintptr(r.W+1), uintptr(r.H+1), d, d)
 	if rgn == 0 {
 		return
 	}
-	defer procDeleteObject.Call(rgn)
-	bb := dwmBlurBehind{flags: dwmBBEnable | dwmBBBlurRegion, enable: 1, region: rgn}
-	procDwmBlurBehind.Call(hwnd, uintptr(unsafe.Pointer(&bb)))
+	if ok, _, _ := procSetWindowRgn.Call(hwnd, rgn, 1); ok == 0 {
+		procDeleteObject.Call(rgn) // Windows owns it only once it is set
+	}
 }
 
 // SendToBack puts the window hwnd under every other window (and no longer

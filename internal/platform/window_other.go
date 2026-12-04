@@ -20,6 +20,7 @@ func RestoreWindow(uintptr)              {}
 // areas known, a widget stays where it is put; with no menu of the
 // window's own, ok is false and the widget shows Fyne's.
 func SetWidgetStyle(uintptr, bool)      {}
+func RoundWindow(uintptr, int)          {}
 func SendToBack(uintptr)                {}
 func WindowRect(uintptr) (Rect, bool)   { return Rect{}, false }
 func WorkAreas() []Rect                 { return nil }

@@ -28,12 +28,6 @@ func (t appTheme) Color(n fyne.ThemeColorName, _ fyne.ThemeVariant) color.Color 
 	case theme.ColorNameDisabled:
 		// Low-importance labels use this; the default is too faint to read.
 		return mutedInk
-	case theme.ColorNameBackground:
-		// What a window is cleared to before anything is drawn: the default
-		// dark, fully transparent. The main window and the mini timer cover
-		// it, and Windows ignores their alpha; a desktop widget shows the
-		// desktop wherever it draws nothing (deskwidget.go).
-		return color.NRGBA{R: 0x17, G: 0x17, B: 0x18, A: 0}
 	case theme.ColorNameInputBorder:
 		// Tick boxes are outlined in this: the default (#39393a) all but
 		// vanishes on the dark glass. This is 3:1 against a field.

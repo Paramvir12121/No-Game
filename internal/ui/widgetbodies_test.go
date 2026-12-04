@@ -10,12 +10,15 @@ import (
 	"fyne.io/fyne/v2/test"
 )
 
-// Each widget is Home's own part, made again: the clock with its
-// shadowed time, Today's tiles, the timer panel and the task list, with no
-// glass blur. Shown widgets keep up with the clock and the service.
+// Each widget is Home's own part, made again: Today's tiles, the timer
+// panel and the task list, with no glass blur; there is no clock widget.
+// Shown widgets keep up with the clock and the service.
 func TestWidgetsAreHomesParts(t *testing.T) {
 	u := newTestUI(t)
-	for _, k := range []string{"clock", "today", "timer", "tasks"} {
+	if u.widgets.widget("clock") != nil {
+		t.Fatal("a clock widget")
+	}
+	for _, k := range []string{"today", "timer", "tasks"} {
 		u.widgets.widget(k).show()
 	}
 	h := u.widgets.home
@@ -29,14 +32,6 @@ func TestWidgetsAreHomesParts(t *testing.T) {
 		if b.Visible() {
 			t.Fatal("glass blur on a widget")
 		}
-	}
-	if got, want := u.widgets.widget("clock").w.Canvas().Size(), h.clock.MinSize(); got != want {
-		t.Fatalf("the clock widget is %v, its clock %v", got, want)
-	}
-	at := time.Date(2026, 12, 3, 14, 32, 0, 0, time.Local)
-	u.widgets.tick(at)
-	if h.timeFg.Text != "14:32" || h.dateFg.Text != "Thursday December 3" {
-		t.Fatalf("clock %q %q", h.timeFg.Text, h.dateFg.Text)
 	}
 	// The task list has today's task (newTestUI adds one).
 	found := false
@@ -112,25 +107,25 @@ func TestDockWidgetsMenu(t *testing.T) {
 		return m
 	}
 	m := menu()
-	if m["Clock"] == nil || m["Today"] == nil || m["Timer"] == nil || m["Tasks"] == nil || m["Clock"].Checked || !m["Arrange widgets"].Disabled {
+	if m["Clock"] != nil || m["Today"] == nil || m["Timer"] == nil || m["Tasks"] == nil || m["Today"].Checked || !m["Arrange widgets"].Disabled {
 		t.Fatalf("menu with no widget shown: %+v", m)
 	}
-	m["Clock"].Action()
-	if !u.widgets.widget("clock").shown {
-		t.Fatal("Clock not shown")
+	m["Today"].Action()
+	if !u.widgets.widget("today").shown {
+		t.Fatal("Today not shown")
 	}
 	m = menu()
-	if !m["Clock"].Checked || m["Arrange widgets"].Disabled {
-		t.Fatal("Clock not ticked, or Arrange off")
+	if !m["Today"].Checked || m["Arrange widgets"].Disabled {
+		t.Fatal("Today not ticked, or Arrange off")
 	}
 	m["Arrange widgets"].Action()
 	if !u.widgets.arranging {
 		t.Fatal("not arranging")
 	}
 	m = menu()
-	m["Clock"].Action()
-	if u.widgets.widget("clock").shown {
-		t.Fatal("Clock still shown")
+	m["Today"].Action()
+	if u.widgets.widget("today").shown {
+		t.Fatal("Today still shown")
 	}
 }
 

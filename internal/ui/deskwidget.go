@@ -17,8 +17,8 @@ import (
 )
 
 // Desktop widgets: each part of Home can also live on the Windows desktop
-// as its own small borderless window (the clock, today's numbers, the
-// timer, the tasks), moved, hidden and resized on its own, as the mini
+// as its own small borderless window (today's numbers, the timer, the
+// tasks), moved, hidden and resized on its own, as the mini
 // timer is. This file is the frame they share: the window, dragging and
 // resizing, where it is left, whether it floats over other windows or
 // sits behind them, and its right-click menu. What each shows is Home's
@@ -28,10 +28,11 @@ import (
 // On Windows a widget is a tool window, so it has no taskbar button and
 // isn't in Alt+Tab, and, unless it takes typing, it never takes the focus
 // from the window being worked in: clicking its buttons works all the
-// same. Its window is see-through wherever it draws nothing, so the glass
-// panels show the desktop through them as they show Home's backdrop, with
-// round corners, and the clock stands on the wallpaper. Glass blur is
-// off: there is no backdrop to blur.
+// same. Its window is cut to the panel's round corners, and is a little
+// see-through (widgetOpacity), so the desktop shows through the glass as
+// Home's backdrop does. Glass blur is off: there is no backdrop to blur.
+// (Windows won't show an OpenGL window's own transparency, so the corners
+// are cut, and the window as a whole is see-through.)
 
 // widgetMode is how a widget lives with the other windows.
 type widgetMode string
@@ -71,15 +72,15 @@ const (
 	widgetGripD       = 18 // the resize grip, bottom right, while arranging
 )
 
-// widgetArrangeFill is laid under a widget while arranging, so there is
-// something to see and take hold of round the clock's text.
-var widgetArrangeFill = color.NRGBA{R: 40, G: 32, B: 52, A: 0xb0}
+// widgetOpacity is how opaque a widget is (of 255): the desktop shows
+// through its glass a little, as Home's backdrop shows through the panels,
+// the text still easy to read.
+const widgetOpacity = 0xd8 // 85 %
 
 // widgetSpec says what a widget is.
 type widgetSpec struct {
 	key, name string
 	typing    bool      // takes the keyboard, so takes the focus when clicked
-	fit       bool      // as big as what it shows, and no bigger (the clock)
 	size      fyne.Size // its size when first shown (at least what it shows)
 	minSize   fyne.Size // the smallest it can be made (at least what it shows)
 	// part is what it shows: one of Home's parts, from the widgets' own
@@ -96,7 +97,6 @@ type deskWidget struct {
 	shown bool
 
 	body    fyne.CanvasObject // what it shows; nil until its window is made
-	bg      *canvas.Rectangle // nothing, but a faint panel while arranging
 	outline *canvas.Rectangle // its edge while arranging
 	grip    *widgetGrip
 	corner  *fyne.Container // holds the grip: laid out again as it shows or hides
@@ -113,6 +113,8 @@ type widgetSet struct {
 	// Windows' parts, replaced by tests.
 	areas func() []platform.Rect
 	menu  func(hwnd uintptr, items []platform.MenuItem) int
+
+	warned bool // a failed opacity change is logged once
 }
 
 func newWidgetSet(u *UI) *widgetSet {
@@ -162,7 +164,7 @@ func (s *widgetSet) resetPlaces() {
 		d.prefs.Placed, d.prefs.X, d.prefs.Y, d.prefs.W, d.prefs.H = false, 0, 0, 0, 0
 		d.save()
 		if d.shown && d.w != nil {
-			d.w.Resize(d.wantSize())
+			d.resize(d.wantSize())
 			d.w.CenterOnScreen()
 			d.keepOnScreen()
 		}
@@ -208,14 +210,11 @@ func (d *deskWidget) mode() widgetMode {
 }
 
 // wantSize is the size it was left at, or its own, never under its least
-// nor under what it shows; a widget that fits is what it shows.
+// nor under what it shows.
 func (d *deskWidget) wantSize() fyne.Size {
 	need := fyne.Size{}
 	if d.body != nil {
 		need = d.body.MinSize()
-	}
-	if d.fit {
-		return need
 	}
 	s := d.size
 	if d.prefs.W > 0 && d.prefs.H > 0 {
@@ -232,20 +231,35 @@ func (d *deskWidget) leastSize() fyne.Size {
 	return d.minSize.Max(d.body.MinSize())
 }
 
-// refit grows the window if what it shows has grown past it (a task
-// added, a longer date), and keeps a widget that fits its own size.
+// refit grows the window if what it shows has grown past it (a line
+// added under Today, say).
 func (d *deskWidget) refit() {
 	if !d.shown || d.w == nil {
 		return
 	}
 	cur := d.w.Canvas().Size()
-	want := cur.Max(d.leastSize())
-	if d.fit {
-		want = d.wantSize()
+	if want := cur.Max(d.leastSize()); want != cur {
+		d.resize(want)
 	}
-	if want != cur {
-		d.w.Resize(want)
-	}
+}
+
+// resize makes the window size s, and cuts it to its new shape.
+func (d *deskWidget) resize(s fyne.Size) {
+	d.w.Resize(s)
+	d.shape()
+}
+
+// shape cuts the window to its panel's round corners (at the corner
+// roundness chosen, in the screen's pixels) and makes it a little
+// see-through.
+func (d *deskWidget) shape() {
+	d.native(func(hwnd uintptr) {
+		platform.RoundWindow(hwnd, int(roundness(glassRadius)*d.w.Canvas().Scale()+0.5))
+		if err := platform.SetOpacity(hwnd, widgetOpacity); err != nil && !d.set.warned {
+			d.set.warned = true
+			slog.Warn("widgets: can't be made see-through", "err", err)
+		}
+	})
 }
 
 // show puts the widget on the desktop: where it was left (pulled back
@@ -272,6 +286,7 @@ func (d *deskWidget) show() {
 		d.keepOnScreen()
 		d.applyMode()
 	})
+	d.shape()
 }
 
 // refresh brings the widgets shown up to date with the service, as Home
@@ -281,7 +296,10 @@ func (s *widgetSet) refresh() {
 		return
 	}
 	s.home.refresh()
-	s.refit()
+	for _, d := range s.all {
+		d.refit()
+		d.shape() // the corner roundness may have changed
+	}
 }
 
 // tick moves the widgets' clock and timer on, each second.
@@ -341,10 +359,8 @@ func (d *deskWidget) makeWindow() {
 	d.w.SetCloseIntercept(d.hide) // Alt+F4, when it has the focus
 	d.w.SetFixedSize(true)        // resized by its grip, not its edges
 
-	d.bg = canvas.NewRectangle(color.Transparent)
 	d.outline = canvas.NewRectangle(color.Transparent)
 	d.outline.StrokeWidth = 2
-	rounded(d.bg, glassRadius)
 	rounded(d.outline, glassRadius)
 	d.drag = newWidgetDrag(d)
 	d.grip = newWidgetGrip(d)
@@ -353,28 +369,22 @@ func (d *deskWidget) makeWindow() {
 		d.body = d.part(d.set.homeParts())
 	}
 	d.corner = container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)
-	d.w.SetContent(container.NewStack(d.bg, d.drag, d.body, d.outline, d.corner))
+	d.w.SetContent(container.NewStack(d.drag, d.body, d.outline, d.corner))
 }
 
-// showArranging shows the outline, a faint panel (something to take
-// hold of round the clock's text) and the grip while arranging; a widget
-// that fits its content has no grip.
+// showArranging shows the outline and the grip while arranging.
 func (d *deskWidget) showArranging() {
 	if d.w == nil {
 		return
 	}
-	on := d.set.arranging
-	d.outline.StrokeColor, d.bg.FillColor = color.Transparent, color.Transparent
+	d.outline.StrokeColor = color.Transparent
 	d.grip.Hide()
-	if on {
-		d.outline.StrokeColor, d.bg.FillColor = accent(), widgetArrangeFill
-		if !d.fit {
-			d.grip.Show()
-		}
+	if d.set.arranging {
+		d.outline.StrokeColor = accent()
+		d.grip.Show()
 	}
 	d.corner.Refresh()
 	d.outline.Refresh()
-	d.bg.Refresh()
 }
 
 // native runs f with the widget window's HWND, on Windows (and not at all
@@ -446,7 +456,7 @@ func (d *deskWidget) resizeBy(delta fyne.Delta) {
 	cur := d.w.Canvas().Size()
 	to := fyne.NewSize(cur.Width+delta.DX, cur.Height+delta.DY).Max(d.leastSize())
 	if to != cur {
-		d.w.Resize(to)
+		d.resize(to)
 	}
 }
 

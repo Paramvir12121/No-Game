@@ -10,10 +10,9 @@ import (
 )
 
 // testWidget adds a widget showing a label to u's set: the frame alone.
-// One that fits is the label's size.
-func testWidget(u *UI, key string, fit bool) *deskWidget {
+func testWidget(u *UI, key string) *deskWidget {
 	l := widget.NewLabel("body")
-	return u.widgets.add(widgetSpec{key: key, name: "Test", fit: fit,
+	return u.widgets.add(widgetSpec{key: key, name: "Test",
 		size: fyne.NewSize(300, 120), minSize: fyne.NewSize(200, 80),
 		part: func(*dashPage) fyne.CanvasObject { return l }})
 }
@@ -22,8 +21,8 @@ func testWidget(u *UI, key string, fit bool) *deskWidget {
 // and size; one hidden stays hidden.
 func TestWidgetKeepsItsPrefs(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", false)
-	b := testWidget(u, "b", false)
+	d := testWidget(u, "a")
+	b := testWidget(u, "b")
 	if d.w != nil {
 		t.Fatal("a widget never shown has no window")
 	}
@@ -39,7 +38,7 @@ func TestWidgetKeepsItsPrefs(t *testing.T) {
 
 	again := newWidgetSet(u)
 	u.widgets = again
-	d2, b2 := testWidget(u, "a", false), testWidget(u, "b", false)
+	d2, b2 := testWidget(u, "a"), testWidget(u, "b")
 	again.restore()
 	if !d2.shown || b2.shown {
 		t.Fatalf("after a restart: a shown %v (want true), b shown %v (want false)", d2.shown, b2.shown)
@@ -59,7 +58,7 @@ func TestWidgetKeepsItsPrefs(t *testing.T) {
 // and places.
 func TestWidgetResize(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", false)
+	d := testWidget(u, "a")
 	d.show()
 	d.resizeBy(fyne.NewDelta(-500, -500))
 	if got := d.w.Canvas().Size(); got != d.minSize {
@@ -77,7 +76,7 @@ func TestWidgetResize(t *testing.T) {
 // do what they say: a mode, arranging, and hiding it.
 func TestWidgetMenu(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", false)
+	d := testWidget(u, "a")
 	d.show()
 	pick := func(label string) menuChoice {
 		t.Helper()
@@ -120,27 +119,17 @@ func TestWidgetMenu(t *testing.T) {
 	}
 }
 
-// Arranging outlines each widget shown on a faint panel, with a grip to
-// resize it; a widget that fits what it shows (the clock) has no grip,
-// and is always that size.
+// Arranging outlines each widget shown, with a grip to resize it.
 func TestWidgetArranging(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", false)
-	fit := testWidget(u, "bare", true)
+	d := testWidget(u, "a")
 	d.show()
-	fit.show()
-	if got, want := fit.w.Canvas().Size(), fit.body.MinSize(); got != want {
-		t.Fatalf("a widget that fits: %v, what it shows %v", got, want)
-	}
-	if d.grip.Visible() || d.bg.FillColor != color.Transparent {
-		t.Fatal("grip or panel before arranging")
+	if d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
+		t.Fatal("grip or outline before arranging")
 	}
 	u.widgets.setArranging(true)
-	if !d.grip.Visible() || d.outline.StrokeColor == color.Transparent || d.bg.FillColor == color.Transparent {
-		t.Fatal("arranging: no grip, outline or panel")
-	}
-	if fit.grip.Visible() || fit.bg.FillColor == color.Transparent {
-		t.Fatal("arranging a widget that fits: a grip, or no panel")
+	if !d.grip.Visible() || d.outline.StrokeColor == color.Transparent {
+		t.Fatal("arranging: no grip or outline")
 	}
 	// Dragging the grip resizes the widget.
 	before := d.w.Canvas().Size()
@@ -150,7 +139,7 @@ func TestWidgetArranging(t *testing.T) {
 		t.Errorf("grip drag: %v → %v", before, after)
 	}
 	u.widgets.setArranging(false)
-	if d.grip.Visible() || d.bg.FillColor != color.Transparent {
+	if d.grip.Visible() || d.outline.StrokeColor != color.Transparent {
 		t.Error("still arranging")
 	}
 }

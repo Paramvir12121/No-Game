@@ -6,7 +6,7 @@ import (
 )
 
 // What the desktop widgets show (deskwidget.go is their frame): Home's
-// own parts (its clock, Today, timer and task panels), made again by the
+// own parts (its Today, timer and task panels), made again by the
 // same code for the widgets, so each looks and works just as it does on
 // Home, and kept up to date by the same events.
 
@@ -15,7 +15,6 @@ func (s *widgetSet) addHomeWidgets() {
 	part := func(key string) func(*dashPage) fyne.CanvasObject {
 		return func(h *dashPage) fyne.CanvasObject { return h.widgetParts[key] }
 	}
-	s.add(widgetSpec{key: "clock", name: "Clock", fit: true, part: part("clock")})
 	s.add(widgetSpec{key: "today", name: "Today", size: fyne.NewSize(460, 0),
 		minSize: fyne.NewSize(300, 0), part: part("today")})
 	s.add(widgetSpec{key: "timer", name: "Timer", size: fyne.NewSize(dashRightW, 0),
@@ -26,8 +25,9 @@ func (s *widgetSet) addHomeWidgets() {
 }
 
 // homeParts is the widgets' own copy of Home's parts, made with the first
-// widget shown: a Home with no board, dock or backdrop, its clock, Today,
-// timer and task panels each put in a widget. Its glass has no blur (no
+// widget shown: a Home with no board, dock or backdrop, its Today, timer
+// and task panels each put in a widget. (Its clock is made too, as Home's
+// tick sets it, but isn't a widget.) Its glass has no blur (no
 // backdrop to blur), and its tooltips are left out: a widget is too small
 // a window to show them in, and Home's are drawn in the main window.
 func (s *widgetSet) homeParts() *dashPage {
