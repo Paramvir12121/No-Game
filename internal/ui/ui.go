@@ -129,6 +129,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.restart = u.restartApp
 	u.music = newMusicCtl(u)
 	u.widgets = newWidgetSet(u)
+	u.widgets.addHomeWidgets()
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
@@ -604,6 +605,7 @@ func (u *UI) onEvent(e app.Event) {
 		u.dash.notesChanged()
 	}
 	u.updateTray()
+	u.widgets.refresh() // on the desktop, window open or not
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
 		u.applyAppearance()
@@ -700,6 +702,10 @@ func (u *UI) clock() {
 			}
 			if u.mini != nil {
 				u.mini.update() // shown or not: it checks
+			}
+			u.widgets.tick(now) // those on the desktop, window open or not
+			if newMinute {
+				u.widgets.refresh() // focus time running, a new day
 			}
 			if u.visible {
 				for _, p := range []page{u.dash, u.stats} {

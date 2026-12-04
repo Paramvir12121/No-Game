@@ -97,7 +97,14 @@ type widgetSpec struct {
 	typing    bool      // takes the keyboard, so takes the focus when clicked
 	size      fyne.Size // its size when first shown
 	minSize   fyne.Size // the smallest it can be made
-	build     func(d *deskWidget) fyne.CanvasObject
+	make      func(d *deskWidget) widgetBody
+}
+
+// widgetBody is what a widget shows, built with its window.
+type widgetBody interface {
+	object() fyne.CanvasObject
+	refresh()           // on the service's events, and each minute
+	tick(now time.Time) // each second
 }
 
 // deskWidget is one widget: its window, once first shown, and its prefs.
@@ -110,7 +117,7 @@ type deskWidget struct {
 	shown bool
 	solid bool // drawn solid: the pointer is over it, or arranging
 
-	body    fyne.CanvasObject
+	body    widgetBody        // nil until its window is made
 	bg      *canvas.Rectangle // the panel (key colour with none, but while arranging)
 	outline *canvas.Rectangle // its edge while arranging
 	grip    *widgetGrip
@@ -262,6 +269,7 @@ func (d *deskWidget) show() {
 	}
 	d.shown, d.prefs.Shown = true, true
 	d.save()
+	d.refresh()
 	d.showArranging()
 	d.w.Resize(d.wantSize())
 	d.w.Show()
@@ -277,6 +285,48 @@ func (d *deskWidget) show() {
 		d.setSolid(d.set.arranging, "showing")
 		d.set.watch(d, hwnd)
 	})
+}
+
+// refresh shows the service's news, if the widget is shown.
+func (d *deskWidget) refresh() {
+	if d.shown && d.body != nil {
+		d.body.refresh()
+	}
+}
+
+// refresh brings each widget shown up to date.
+func (s *widgetSet) refresh() {
+	for _, d := range s.all {
+		d.refresh()
+	}
+}
+
+// tick moves the clocks and timers of the widgets shown on.
+func (s *widgetSet) tick(now time.Time) {
+	for _, d := range s.all {
+		if d.shown && d.body != nil {
+			d.body.tick(now)
+		}
+	}
+}
+
+// anyShown is whether a widget is on the desktop.
+func (s *widgetSet) anyShown() bool {
+	for _, d := range s.all {
+		if d.shown {
+			return true
+		}
+	}
+	return false
+}
+
+// toggle shows the widget, or hides it.
+func (d *deskWidget) toggle() {
+	if d.shown {
+		d.hide()
+	} else {
+		d.show()
+	}
 }
 
 // hide takes the widget off the desktop, remembering where it was.
@@ -314,15 +364,14 @@ func (d *deskWidget) makeWindow() {
 	rounded(d.outline, widgetRadius)
 	d.drag = newWidgetDrag(d)
 	d.grip = newWidgetGrip(d)
-	if d.widgetSpec.build != nil {
-		d.body = d.widgetSpec.build(d)
-	}
-	if d.body == nil {
-		d.body = container.NewStack()
+	content := fyne.CanvasObject(container.NewStack())
+	if d.make != nil {
+		d.body = d.make(d)
+		content = d.body.object()
 	}
 	key := canvas.NewRectangle(widgetKey) // under the panel's corners
 	d.corner = container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)
-	d.w.SetContent(container.NewStack(key, d.bg, d.drag, d.body, d.outline, d.corner))
+	d.w.SetContent(container.NewStack(key, d.bg, d.drag, content, d.outline, d.corner))
 }
 
 // showArranging shows the outline and the grip while arranging, and a

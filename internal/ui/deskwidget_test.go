@@ -2,6 +2,7 @@ package ui
 
 import (
 	"testing"
+	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
@@ -12,8 +13,15 @@ import (
 func testWidget(u *UI, key string, panel bool) *deskWidget {
 	return u.widgets.add(widgetSpec{key: key, name: "Test", panel: panel,
 		size: fyne.NewSize(300, 120), minSize: fyne.NewSize(200, 80),
-		build: func(*deskWidget) fyne.CanvasObject { return widget.NewLabel("body") }})
+		make: func(*deskWidget) widgetBody { return &labelBody{widget.NewLabel("body")} }})
 }
+
+// labelBody is a widget body that shows a label and counts its updates.
+type labelBody struct{ l *widget.Label }
+
+func (b *labelBody) object() fyne.CanvasObject { return b.l }
+func (b *labelBody) refresh()                  { b.l.SetText(b.l.Text + "r") }
+func (b *labelBody) tick(time.Time)            { b.l.SetText(b.l.Text + "t") }
 
 // A widget shown stays shown the next time No-Game starts, with its mode,
 // opacity and size; one hidden stays hidden.
@@ -131,7 +139,7 @@ func TestWidgetMenu(t *testing.T) {
 func TestWidgetArranging(t *testing.T) {
 	u := newTestUI(t)
 	d := testWidget(u, "a", true)
-	clock := testWidget(u, "clock", false)
+	clock := testWidget(u, "bare", false)
 	d.show()
 	clock.show()
 	if d.grip.Visible() || clock.bg.FillColor != widgetKey {

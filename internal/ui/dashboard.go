@@ -44,6 +44,9 @@ type dashPage struct {
 	moreShown float32
 	moreAnim  *fyne.Animation
 	dockRow   *fyne.Container // the dock buttons and the music player
+	notesBtn  *navButton      // shows and hides the Notes panel, from More's column
+	// widgetsMenu is the Widgets button's menu, once opened (widgetbodies.go)
+	widgetsMenu *widget.PopUpMenu
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -164,18 +167,27 @@ func newDashPage(u *UI) *dashPage {
 		if !dp.on {
 			dp.obj.Hide()
 		}
-		if dp.left {
+		switch {
+		case dp.key == "notes":
+			p.notesBtn = dp.btn // in More's column (dashmore.go), to leave the dock room
+		case dp.left:
 			leftDock.Add(dp.btn)
-		} else {
+		default:
 			dock.Add(dp.btn)
 		}
 		if dp.key == "notes" {
-			// The mini timer, beside Notes: not a panel, it swaps the
+			// The mini timer, in Notes' place: not a panel, it swaps the
 			// window for the timer alone.
 			mini := newNavButton(theme.ViewRestoreIcon(), "Mini timer", u.openMini)
 			mini.d, mini.fit = 48, true
 			mini.onHover = func() { p.board.clearHot() }
 			dock.Add(mini)
+			// The desktop widgets, beside it: a menu to show and hide them.
+			var wb *navButton
+			wb = newNavButton(theme.GridIcon(), "Widgets", func() { p.showWidgetsMenu(wb) })
+			wb.d, wb.fit = 48, true
+			wb.onHover = func() { p.board.clearHot() }
+			dock.Add(wb)
 		}
 	}
 

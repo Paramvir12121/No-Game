@@ -158,8 +158,8 @@ func TestDockNamesMoreAndMusicToAdd(t *testing.T) {
 	}
 }
 
-// The dock's Mini timer sits right after Notes, the dock's size, and
-// swaps the window for the mini timer.
+// The dock's Mini timer sits right after Today (Notes is in More's
+// column), the dock's size, and swaps the window for the mini timer.
 func TestDockMiniTimer(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
@@ -173,7 +173,7 @@ func TestDockMiniTimer(t *testing.T) {
 		}
 	}
 	got := strings.Join(names, ", ")
-	if !strings.Contains(got, "Notes, Mini timer") || mini == nil || mini.d != u.dash.more.d {
+	if !strings.Contains(got, "Today, Mini timer") || strings.Contains(got, "Notes") || mini == nil || mini.d != u.dash.more.d {
 		t.Fatalf("the dock: %s", got)
 	}
 	test.Tap(mini)
@@ -227,7 +227,7 @@ func TestMoreColumn(t *testing.T) {
 		}
 		names = append(names, b.label)
 	}
-	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
+	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help, Notes" {
 		t.Fatalf("More's column: %s", got)
 	}
 	standsOnMore("open")

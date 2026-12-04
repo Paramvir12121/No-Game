@@ -803,11 +803,17 @@ func TestDockSidesAndFullScreen(t *testing.T) {
 	// bottom right, More (the lock, full screen) in the corner.
 	mid := u.w.Canvas().Size().Width / 2
 	for _, p := range d.panels {
+		if p.key == "notes" { // in More's column
+			continue
+		}
 		if left := abs(p.btn).X < mid; left != (p.key == "sounds" || p.key == "clock" || p.key == "music") {
 			t.Errorf("%s button at x=%v", p.key, abs(p.btn).X)
 		}
 	}
 	for _, p := range d.panels {
+		if p.key == "notes" {
+			continue
+		}
 		if abs(p.btn).X >= abs(d.more).X {
 			t.Errorf("%s button is right of More", p.key)
 		}
@@ -1264,6 +1270,9 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	for _, h := range []float32{800, 560} {
 		u.w.Resize(fyne.NewSize(1200, h))
 		for _, dp := range u.dash.panels {
+			if dp.key == "notes" { // in More's column, not the dock
+				continue
+			}
 			if got, want := mid(set), mid(dp.btn); got != want {
 				t.Fatalf("window %v high: Settings' middle at %v, the %s dock button's at %v", h, got, dp.key, want)
 			}
