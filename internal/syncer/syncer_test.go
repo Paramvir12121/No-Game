@@ -589,6 +589,35 @@ func TestUnwritableChangeLeftOut(t *testing.T) {
 	}
 }
 
+// A change whose error ends the whole transaction (SQLite does that for
+// some errors; a trigger stands in for them here) used to fail every sync
+// with "no such savepoint: rec". It is left out and the rest written.
+func TestChangeEndingTheTransactionLeftOut(t *testing.T) {
+	src := openStore(t, "Home PC", store.DeviceWindows)
+	var recs []Record
+	for _, title := range []string{"One", "Bad", "Two"} {
+		tk, _ := src.SaveTask(model.Task{Title: title})
+		r, err := export(src.DB(), mustTable(t, "tasks"), uidOf(t, src, "tasks", tk.ID))
+		if err != nil {
+			t.Fatal(err)
+		}
+		recs = append(recs, r)
+	}
+	dst := openStore(t, "Pixel 8", store.DeviceAndroid)
+	if _, err := dst.DB().Exec(`CREATE TEMP TRIGGER ends_it BEFORE INSERT ON tasks WHEN NEW.title = 'Bad'
+		BEGIN SELECT RAISE(ROLLBACK, 'gone'); END`); err != nil {
+		t.Fatal(err)
+	}
+	touched, err := applyAll(dst.DB(), recs, true)
+	if err != nil {
+		t.Fatalf("the batch failed: %v", err)
+	}
+	titles := taskTitles(t, dst)
+	if len(titles) != 2 || titles[recs[0].UID] != "One" || titles[recs[2].UID] != "Two" || len(touched) != 1 {
+		t.Fatalf("written %v, touched %v", titles, touched)
+	}
+}
+
 func mustTable(t *testing.T, name string) table {
 	t.Helper()
 	tb, ok := tableNamed(name)

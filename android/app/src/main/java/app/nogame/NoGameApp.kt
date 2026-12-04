@@ -37,6 +37,10 @@ class NoGameApp : Application() {
     /** The core and the screens' state are open (a core event can come before). */
     val ready get() = opened.count == 0L
 
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(Language.wrap(base))
+    }
+
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)

@@ -1,5 +1,12 @@
 package app.nogame.ui
 
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.ExperimentalMaterial3Api
+import app.nogame.Language
+import android.content.ContextWrapper
+import android.app.Activity
 import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -178,6 +185,7 @@ fun SettingsScreen(repo: Repo, prefs: Prefs, scan: () -> Unit, requestNotificati
         }
         DesktopPanel(repo, scan)
         PhonePanel(prefs, refresh)
+        LanguagePanel()
         SetupSteps(requestNotifications, refresh)
     }
 }
@@ -220,6 +228,35 @@ private fun PhonePanel(prefs: Prefs, refresh: Int) {
             TimerService.update(ctx)
         }
     }
+}
+
+/** The app's language: the phone's, English or French, each named in itself. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LanguagePanel() {
+    val ctx = LocalContext.current
+    val picked = remember { Language.current(ctx) }
+    val names = listOf(stringResource(R.string.language_phone), "English", "Français")
+    Panel(Modifier.fillMaxWidth()) {
+        Heading(stringResource(R.string.language))
+        SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            Language.tags.forEachIndexed { i, tag ->
+                SegmentedButton(
+                    selected = tag == picked,
+                    onClick = { ctx.activity()?.let { Language.set(it, tag) } },
+                    shape = SegmentedButtonDefaults.itemShape(i, Language.tags.size),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
+                    icon = {},
+                ) { Text(names[i], style = NG.small.copy(color = NG.ink), maxLines = 1) }
+            }
+        }
+    }
+}
+
+private tailrec fun Context.activity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.activity()
+    else -> null
 }
 
 @Composable

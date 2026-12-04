@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"nogame/internal/app"
+	"nogame/internal/syncer"
 )
 
 // The link to the desktop's timer (docs/android/DESIGN.md, section 6.4):
@@ -169,6 +170,14 @@ func (c *Core) timer(now time.Time) app.TimerView {
 		v.ElapsedMs += d
 	}
 	v.Remote = true
+	// The desktop's task, as this phone numbers it (its number isn't
+	// this phone's); not here yet (to come with the next sync): none.
+	if v.TaskID != 0 {
+		v.TaskID = 0
+		if id, ok := c.svc.TaskByUID(v.TaskUID); ok {
+			v.TaskID = id
+		}
+	}
 	if v.StartedBy == c.name {
 		v.StartedBy = "" // this phone started it: it's not another's
 	}
@@ -182,6 +191,11 @@ func (c *Core) remoteCommand(name string, arg int64) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	v, err := c.svc.DesktopTimerCommand(ctx, name, arg, "")
+	if err != nil && strings.Contains(err.Error(), syncer.ErrUnknownTask.Error()) {
+		// A task made here the desktop doesn't have yet: sync, then again.
+		c.SyncNow()
+		v, err = c.svc.DesktopTimerCommand(ctx, name, arg, "")
+	}
 	if err != nil {
 		return err
 	}

@@ -75,7 +75,8 @@
     <string name="resume">Reprendre</string>
     <string name="pause">Pause</string>
     <string name="stop">Arrêter</string>
-    <string name="take_break">Pause</string>
+    <string name="take_break">Courte</string>
+    <string name="long_break_short">Longue</string>
     <string name="skip">Passer</string>
     <string name="working_on">En cours</string>
     <string name="no_task">Aucune tâche</string>
@@ -322,4 +323,6 @@
     <string name="unlock_not_yet">Le compte à rebours n\'est pas fini.</string>
     <string name="unlock_reason_short">Dites pourquoi en au moins %1$d mots.</string>
     <string name="unlock_locked_now">Trop de mots de passe faux : le déverrouillage est bloqué un moment.</string>
+    <string name="language">Langue</string>
+    <string name="language_phone">Du téléphone</string>
 </resources>

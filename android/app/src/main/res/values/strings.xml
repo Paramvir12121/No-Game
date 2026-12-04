@@ -73,6 +73,7 @@
     <string name="pause">Pause</string>
     <string name="stop">Stop</string>
     <string name="take_break">Break</string>
+    <string name="long_break_short">Long</string>
     <string name="skip">Skip</string>
     <string name="working_on">Working on</string>
     <string name="no_task">No task</string>
@@ -314,4 +315,6 @@
     <string name="unlock_not_yet">The countdown isn\'t over yet.</string>
     <string name="unlock_reason_short">Say why in at least %1$d words.</string>
     <string name="unlock_locked_now">Too many wrong passwords: unlocking is locked for a while.</string>
+    <string name="language">Language</string>
+    <string name="language_phone">Phone’s</string>
 </resources>

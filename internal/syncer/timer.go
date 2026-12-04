@@ -111,7 +111,16 @@ type timerCommand struct {
 	Name  string `json:"name"`
 	Arg   int64  `json:"arg"`
 	Token string `json:"token,omitempty"` // an unlock's, for a protected stop or skip
+	// TaskUID is the task a command names (set_task, start), as every
+	// device knows it: each numbers its tasks its own way, so Arg, the
+	// sender's number, would name another task here. The desktop takes
+	// its own number for it.
+	TaskUID string `json:"task_uid,omitempty"`
 }
+
+// ErrUnknownTask: a command names a task the desktop doesn't have yet
+// (made on the phone, not synced): sync, and send it again.
+var ErrUnknownTask = errors.New("the desktop doesn't have this task yet")
 
 // unlockRequest asks what a command needs unlocked (Again: a new set, the
 // countdown going on), or unlocks it with the answers.
@@ -196,6 +205,14 @@ func (s *Server) timerCmd(w http.ResponseWriter, r *http.Request, peer store.Dev
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
+	if cmd.TaskUID != "" {
+		var id int64
+		if err := s.st.DB().QueryRow(`SELECT id FROM tasks WHERE uid = ?`, cmd.TaskUID).Scan(&id); err != nil {
+			http.Error(w, ErrUnknownTask.Error(), http.StatusConflict)
+			return
+		}
+		cmd.Arg = id
+	}
 	if err := s.Timer.TimerCommand(cmd.Name, cmd.Arg, peer.Name, cmd.Token); err != nil {
 		// Refused (an unlock needed, say): the reason, for the phone to show.
 		http.Error(w, err.Error(), http.StatusConflict)
@@ -245,9 +262,10 @@ func (s *Server) unlock(w http.ResponseWriter, r *http.Request, peer store.Devic
 var ErrRefused = errors.New("refused by the desktop")
 
 // TimerCommand sends a timer command to the paired desktop, with an
-// unlock's token ("" for none), and returns its timer's state after it.
-func (c *Client) TimerCommand(ctx context.Context, name string, arg int64, token string) ([]byte, error) {
-	return c.timerPost(ctx, "/v1/timer", timerCommand{Name: name, Arg: arg, Token: token})
+// unlock's token ("" for none) and the uid of the task it names ("" for
+// none: then arg is no task's), and returns its timer's state after it.
+func (c *Client) TimerCommand(ctx context.Context, name string, arg int64, token, taskUID string) ([]byte, error) {
+	return c.timerPost(ctx, "/v1/timer", timerCommand{Name: name, Arg: arg, Token: token, TaskUID: taskUID})
 }
 
 // AskUnlock asks the paired desktop what the command name needs unlocked

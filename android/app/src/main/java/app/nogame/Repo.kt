@@ -35,12 +35,29 @@ data class TimerState(
     val startedAt: Long = 0,
     /** The device that started the session, if not this one. */
     val startedBy: String = "",
+    /** Flow's focus: the short and the long break, and the focus still needed before each. */
+    val canBreak: Boolean = false,
+    val canLong: Boolean = false,
+    val breakInMs: Long = 0,
+    val longInMs: Long = 0,
     /** The timer is the desktop's (linked). */
     val remote: Boolean = false,
     /** When it was read (SystemClock.elapsedRealtime): the time left moves on from there. */
     val readAt: Long = SystemClock.elapsedRealtime(),
 ) {
     val active get() = phase != "idle"
+
+    /** Whether Flow's short (or long) break can be taken at now (elapsedRealtime). */
+    fun breakOpen(now: Long, long: Boolean): Boolean {
+        val can = if (long) canLong else canBreak
+        val left = if (long) longInMs else breakInMs
+        if (can) return true
+        if (left <= 0 || paused) return false
+        // The focus still needed runs out by this phone's clock; the short
+        // break needs it too, so the long one waits on both.
+        val gone = now - readAt
+        return left - gone <= 0 && (!long || breakInMs - gone <= 0)
+    }
 
     /** Time left of the phase at now (elapsedRealtime), counted on from when it was read. */
     fun remainingAt(now: Long): Long = if (running) (remainingMs - (now - readAt)).coerceAtLeast(0) else remainingMs
@@ -403,6 +420,10 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
             nextMs = o.optLong("next_ms"),
             startedAt = o.optLong("started_at"),
             startedBy = o.optString("started_by"),
+            canBreak = o.optBoolean("can_break"),
+            canLong = o.optBoolean("can_long"),
+            breakInMs = o.optLong("break_in_ms"),
+            longInMs = o.optLong("long_in_ms"),
             remote = o.optBoolean("remote"),
         )
     }
