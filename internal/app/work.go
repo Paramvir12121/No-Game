@@ -643,7 +643,6 @@ type Today struct {
 	FocusSec, GoalSec, Pomodoros, TasksDone, Blocks int
 	Streak, LongestStreak                           int
 	ScheduledSec                                    int
-	Sessions                                        int // focus phases begun today, finished or not
 }
 
 // Today returns today's numbers.
@@ -660,7 +659,7 @@ func (s *Service) Today() (Today, error) {
 		return Today{}, err
 	}
 	return Today{FocusSec: r.TotalFocusSec, GoalSec: st.DailyGoalMin * 60, Pomodoros: r.TotalPomodoros,
-		TasksDone: r.TotalTasksDone, Blocks: r.TotalBlocks, Sessions: r.FocusPhases, Streak: cur, LongestStreak: longest, ScheduledSec: r.ScheduledSec[0]}, nil
+		TasksDone: r.TotalTasksDone, Blocks: r.TotalBlocks, Streak: cur, LongestStreak: longest, ScheduledSec: r.ScheduledSec[0]}, nil
 }
 
 // ExportCSV writes time entries (sessions=false) or Pomodoro phases.

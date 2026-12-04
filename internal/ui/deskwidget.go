@@ -3,7 +3,6 @@ package ui
 import (
 	"image/color"
 	"log/slog"
-	"sync"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -19,19 +18,20 @@ import (
 
 // Desktop widgets: each part of Home can also live on the Windows desktop
 // as its own small borderless window (the clock, today's numbers, the
-// timer, the tasks, music and sounds, a dock into the app), moved, hidden
-// and resized on its own, as the mini timer is. This file is the frame
-// they share: the window, its panel, dragging and resizing, where it is
-// left, whether it floats over other windows or sits behind them, how
-// see-through it is, and its right-click menu. What each shows is built
-// apart (a widget's body), from the same parts and events as Home.
+// timer, the tasks), moved, hidden and resized on its own, as the mini
+// timer is. This file is the frame they share: the window, dragging and
+// resizing, where it is left, whether it floats over other windows or
+// sits behind them, and its right-click menu. What each shows is Home's
+// own part, made again for the desktop (widgetbodies.go), so a widget
+// looks just as the panel does on Home.
 //
 // On Windows a widget is a tool window, so it has no taskbar button and
 // isn't in Alt+Tab, and, unless it takes typing, it never takes the focus
 // from the window being worked in: clicking its buttons works all the
-// same. Its window is painted a key colour that Windows leaves out, so the
-// panel's corners are round and the clock can stand on the wallpaper with
-// no panel at all. Glass blur is off: there is no backdrop to blur.
+// same. Its window is see-through wherever it draws nothing, so the glass
+// panels show the desktop through them as they show Home's backdrop, with
+// round corners, and the clock stands on the wallpaper. Glass blur is
+// off: there is no backdrop to blur.
 
 // widgetMode is how a widget lives with the other windows.
 type widgetMode string
@@ -63,48 +63,28 @@ type widgetPrefs struct {
 	Y      int        `json:"y"`
 	W      float32    `json:"w"` // its size in Fyne units (display scaling aside); 0: the widget's own
 	H      float32    `json:"h"`
-	Mode   widgetMode `json:"mode"`    // "": widgetDefaultMode
-	Alpha  uint8      `json:"opacity"` // how opaque, of 255, while the pointer isn't over it; 0: solid
+	Mode   widgetMode `json:"mode"` // "": widgetDefaultMode
 }
 
 const (
 	widgetDefaultMode = widgetBehind
-	widgetSeeThrough  = 204 // the menu's See-through: 80 %
-	widgetSolid       = 255
-	widgetHoverEvery  = 100 * time.Millisecond
-	widgetRadius      = 14 // the panel's corners
 	widgetGripD       = 18 // the resize grip, bottom right, while arranging
 )
 
-// widgetKey is the colour painted round a widget's panel (or text) that
-// Windows leaves out of the window: transparent, and clicked through.
-// Nearly black, so text and corners smoothed against it are rimmed dark,
-// as a shadow would, and never a colour the panels draw.
-var widgetKey = color.NRGBA{R: 1, G: 1, B: 2, A: 0xff}
-
-// widgetFill is a widget's panel: Home's glass tint, solid (the window
-// as a whole is made see-through, not the panel over the key colour).
-func widgetFill() color.Color {
-	c := color.NRGBAModel.Convert(panelFill()).(color.NRGBA)
-	c.A = 0xff
-	return c
-}
+// widgetArrangeFill is laid under a widget while arranging, so there is
+// something to see and take hold of round the clock's text.
+var widgetArrangeFill = color.NRGBA{R: 40, G: 32, B: 52, A: 0xb0}
 
 // widgetSpec says what a widget is.
 type widgetSpec struct {
 	key, name string
-	panel     bool      // drawn on a panel; the clock stands on the wallpaper
 	typing    bool      // takes the keyboard, so takes the focus when clicked
-	size      fyne.Size // its size when first shown
-	minSize   fyne.Size // the smallest it can be made
-	make      func(d *deskWidget) widgetBody
-}
-
-// widgetBody is what a widget shows, built with its window.
-type widgetBody interface {
-	object() fyne.CanvasObject
-	refresh()           // on the service's events, and each minute
-	tick(now time.Time) // each second
+	fit       bool      // as big as what it shows, and no bigger (the clock)
+	size      fyne.Size // its size when first shown (at least what it shows)
+	minSize   fyne.Size // the smallest it can be made (at least what it shows)
+	// part is what it shows: one of Home's parts, from the widgets' own
+	// copy of Home (widgetSet.home).
+	part func(home *dashPage) fyne.CanvasObject
 }
 
 // deskWidget is one widget: its window, once first shown, and its prefs.
@@ -113,12 +93,10 @@ type deskWidget struct {
 	set   *widgetSet
 	prefs widgetPrefs
 	w     fyne.Window // nil until first shown
-	hwnd  uintptr     // its window's, on Windows, once shown
 	shown bool
-	solid bool // drawn solid: the pointer is over it, or arranging
 
-	body    widgetBody        // nil until its window is made
-	bg      *canvas.Rectangle // the panel (key colour with none, but while arranging)
+	body    fyne.CanvasObject // what it shows; nil until its window is made
+	bg      *canvas.Rectangle // nothing, but a faint panel while arranging
 	outline *canvas.Rectangle // its edge while arranging
 	grip    *widgetGrip
 	corner  *fyne.Container // holds the grip: laid out again as it shows or hides
@@ -129,26 +107,16 @@ type deskWidget struct {
 type widgetSet struct {
 	u         *UI
 	all       []*deskWidget
-	arranging bool // each widget outlined, with a grip to resize it
-
-	// The pointer is asked about from a goroutine (Windows tells a window
-	// that isn't active nothing of the pointer coming and going), over the
-	// windows in hovered; it starts with the first widget shown.
-	mu        sync.Mutex
-	hovered   map[*deskWidget]uintptr
-	stopHover chan struct{}
+	arranging bool      // each widget outlined, with a grip to resize it
+	home      *dashPage // Home's parts made again for the widgets; nil until one is shown
 
 	// Windows' parts, replaced by tests.
-	over    func(hwnd uintptr) bool
-	opacity func(hwnd uintptr, alpha, r, g, b uint8) error
-	areas   func() []platform.Rect
-	menu    func(hwnd uintptr, items []platform.MenuItem) int
-	warned  bool // a failed opacity change is logged once
+	areas func() []platform.Rect
+	menu  func(hwnd uintptr, items []platform.MenuItem) int
 }
 
 func newWidgetSet(u *UI) *widgetSet {
-	return &widgetSet{u: u, hovered: map[*deskWidget]uintptr{},
-		over: platform.CursorOver, opacity: platform.SetOpacityKey, areas: platform.WorkAreas, menu: platform.PopupMenu}
+	return &widgetSet{u: u, areas: platform.WorkAreas, menu: platform.PopupMenu}
 }
 
 // add makes the widget spec known, with what it kept from the last run.
@@ -211,7 +179,6 @@ func (s *widgetSet) setArranging(on bool) {
 	for _, d := range s.all {
 		if d.shown {
 			d.showArranging()
-			d.setSolid(on || d.solid, "arranging")
 		}
 	}
 }
@@ -240,21 +207,45 @@ func (d *deskWidget) mode() widgetMode {
 	return widgetDefaultMode
 }
 
-// alpha is how opaque the widget is while the pointer isn't over it.
-func (d *deskWidget) alpha() uint8 {
-	if d.prefs.Alpha == 0 {
-		return widgetSolid
-	}
-	return d.prefs.Alpha
-}
-
-// wantSize is the size it was left at, or its own, never under its least.
+// wantSize is the size it was left at, or its own, never under its least
+// nor under what it shows; a widget that fits is what it shows.
 func (d *deskWidget) wantSize() fyne.Size {
+	need := fyne.Size{}
+	if d.body != nil {
+		need = d.body.MinSize()
+	}
+	if d.fit {
+		return need
+	}
 	s := d.size
 	if d.prefs.W > 0 && d.prefs.H > 0 {
 		s = fyne.NewSize(d.prefs.W, d.prefs.H)
 	}
-	return s.Max(d.minSize)
+	return s.Max(d.minSize).Max(need)
+}
+
+// leastSize is the smallest the grip can make it.
+func (d *deskWidget) leastSize() fyne.Size {
+	if d.body == nil {
+		return d.minSize
+	}
+	return d.minSize.Max(d.body.MinSize())
+}
+
+// refit grows the window if what it shows has grown past it (a task
+// added, a longer date), and keeps a widget that fits its own size.
+func (d *deskWidget) refit() {
+	if !d.shown || d.w == nil {
+		return
+	}
+	cur := d.w.Canvas().Size()
+	want := cur.Max(d.leastSize())
+	if d.fit {
+		want = d.wantSize()
+	}
+	if want != cur {
+		d.w.Resize(want)
+	}
 }
 
 // show puts the widget on the desktop: where it was left (pulled back
@@ -269,44 +260,42 @@ func (d *deskWidget) show() {
 	}
 	d.shown, d.prefs.Shown = true, true
 	d.save()
-	d.refresh()
+	d.set.refresh()
 	d.showArranging()
 	d.w.Resize(d.wantSize())
 	d.w.Show()
 	d.native(func(hwnd uintptr) {
-		d.hwnd = hwnd
 		platform.SetWidgetStyle(hwnd, !d.typing)
 		if d.prefs.Placed {
 			platform.MoveWindow(hwnd, d.prefs.X, d.prefs.Y)
 		}
 		d.keepOnScreen()
 		d.applyMode()
-		d.solid = !d.set.arranging // so setSolid draws it as it should be
-		d.setSolid(d.set.arranging, "showing")
-		d.set.watch(d, hwnd)
 	})
 }
 
-// refresh shows the service's news, if the widget is shown.
-func (d *deskWidget) refresh() {
-	if d.shown && d.body != nil {
-		d.body.refresh()
-	}
-}
-
-// refresh brings each widget shown up to date.
+// refresh brings the widgets shown up to date with the service, as Home
+// is (on its events, and each minute).
 func (s *widgetSet) refresh() {
-	for _, d := range s.all {
-		d.refresh()
+	if s.home == nil || !s.anyShown() {
+		return
 	}
+	s.home.refresh()
+	s.refit()
 }
 
-// tick moves the clocks and timers of the widgets shown on.
+// tick moves the widgets' clock and timer on, each second.
 func (s *widgetSet) tick(now time.Time) {
+	if s.home == nil || !s.anyShown() {
+		return
+	}
+	s.home.tick(now)
+	s.refit()
+}
+
+func (s *widgetSet) refit() {
 	for _, d := range s.all {
-		if d.shown && d.body != nil {
-			d.body.tick(now)
-		}
+		d.refit()
 	}
 }
 
@@ -337,11 +326,10 @@ func (d *deskWidget) hide() {
 	d.notePlace()
 	d.shown, d.prefs.Shown = false, false
 	d.save()
-	d.set.unwatch(d)
 	d.w.Hide()
 }
 
-// makeWindow makes the widget's window and lays its body on its panel.
+// makeWindow makes the widget's window, with its part of Home in it.
 func (d *deskWidget) makeWindow() {
 	u := d.set.u
 	if drv, ok := u.a.Driver().(desktop.Driver); ok {
@@ -353,50 +341,40 @@ func (d *deskWidget) makeWindow() {
 	d.w.SetCloseIntercept(d.hide) // Alt+F4, when it has the focus
 	d.w.SetFixedSize(true)        // resized by its grip, not its edges
 
-	d.bg = canvas.NewRectangle(widgetKey)
+	d.bg = canvas.NewRectangle(color.Transparent)
 	d.outline = canvas.NewRectangle(color.Transparent)
 	d.outline.StrokeWidth = 2
-	if d.panel {
-		d.bg.FillColor = widgetFill()
-		d.bg.StrokeColor, d.bg.StrokeWidth = panelStroke(), 1
-	}
-	rounded(d.bg, widgetRadius)
-	rounded(d.outline, widgetRadius)
+	rounded(d.bg, glassRadius)
+	rounded(d.outline, glassRadius)
 	d.drag = newWidgetDrag(d)
 	d.grip = newWidgetGrip(d)
-	content := fyne.CanvasObject(container.NewStack())
-	if d.make != nil {
-		d.body = d.make(d)
-		content = d.body.object()
+	d.body = container.NewStack()
+	if d.part != nil {
+		d.body = d.part(d.set.homeParts())
 	}
-	key := canvas.NewRectangle(widgetKey) // under the panel's corners
 	d.corner = container.NewBorder(nil, container.NewHBox(layout.NewSpacer(), d.grip), nil, nil)
-	d.w.SetContent(container.NewStack(key, d.bg, d.drag, content, d.outline, d.corner))
+	d.w.SetContent(container.NewStack(d.bg, d.drag, d.body, d.outline, d.corner))
 }
 
-// showArranging shows the outline and the grip while arranging, and a
-// faint panel behind the clock so there is something to take hold of.
+// showArranging shows the outline, a faint panel (something to take
+// hold of round the clock's text) and the grip while arranging; a widget
+// that fits its content has no grip.
 func (d *deskWidget) showArranging() {
 	if d.w == nil {
 		return
 	}
 	on := d.set.arranging
+	d.outline.StrokeColor, d.bg.FillColor = color.Transparent, color.Transparent
+	d.grip.Hide()
 	if on {
-		d.outline.StrokeColor = accent()
-		d.grip.Show()
-	} else {
-		d.outline.StrokeColor = color.Transparent
-		d.grip.Hide()
+		d.outline.StrokeColor, d.bg.FillColor = accent(), widgetArrangeFill
+		if !d.fit {
+			d.grip.Show()
+		}
 	}
 	d.corner.Refresh()
 	d.outline.Refresh()
-	if !d.panel {
-		d.bg.FillColor = widgetKey
-		if on {
-			d.bg.FillColor = color.NRGBA{R: 40, G: 32, B: 52, A: 0xff}
-		}
-		d.bg.Refresh()
-	}
+	d.bg.Refresh()
 }
 
 // native runs f with the widget window's HWND, on Windows (and not at all
@@ -463,43 +441,10 @@ func (d *deskWidget) setMode(m widgetMode) {
 	}
 }
 
-// setAlpha sets how opaque it is while the pointer isn't over it.
-func (d *deskWidget) setAlpha(a uint8) {
-	if a == widgetSolid {
-		a = 0
-	}
-	d.prefs.Alpha = a
-	d.save()
-	if d.shown && !d.solid {
-		d.solid = true
-		d.setSolid(false, "its opacity changed")
-	}
-}
-
-// setSolid draws the widget solid (on) or as see-through as it is set,
-// if it isn't already; arranging keeps it solid. On the UI thread.
-func (d *deskWidget) setSolid(on bool, why string) {
-	on = on || d.set.arranging
-	if on == d.solid || !d.shown {
-		return
-	}
-	d.solid = on
-	a := d.alpha()
-	if on {
-		a = widgetSolid
-	}
-	d.native(func(hwnd uintptr) {
-		if err := d.set.opacity(hwnd, a, widgetKey.R, widgetKey.G, widgetKey.B); err != nil && !d.set.warned {
-			d.set.warned = true
-			slog.Warn("widgets: opacity can't be changed", "widget", d.key, "asked by", why, "err", err)
-		}
-	})
-}
-
 // resizeBy grows (or shrinks) the window by delta, not under its least.
 func (d *deskWidget) resizeBy(delta fyne.Delta) {
 	cur := d.w.Canvas().Size()
-	to := fyne.NewSize(cur.Width+delta.DX, cur.Height+delta.DY).Max(d.minSize)
+	to := fyne.NewSize(cur.Width+delta.DX, cur.Height+delta.DY).Max(d.leastSize())
 	if to != cur {
 		d.w.Resize(to)
 	}
@@ -512,64 +457,14 @@ func (d *deskWidget) noteSize() {
 	d.save()
 }
 
-// watch has the pointer goroutine look whether the pointer is over hwnd,
-// starting it with the first widget.
-func (s *widgetSet) watch(d *deskWidget, hwnd uintptr) {
-	s.mu.Lock()
-	s.hovered[d] = hwnd
-	s.mu.Unlock()
-	if s.stopHover != nil {
-		return
-	}
-	stop := make(chan struct{})
-	s.stopHover = stop
-	over := s.over
-	go func() {
-		t := time.NewTicker(widgetHoverEvery)
-		defer t.Stop()
-		was := map[*deskWidget]bool{}
-		for {
-			select {
-			case <-stop:
-				return
-			case <-t.C:
-			}
-			s.mu.Lock()
-			now := make(map[*deskWidget]uintptr, len(s.hovered))
-			for w, h := range s.hovered {
-				now[w] = h
-			}
-			s.mu.Unlock()
-			for w, h := range now {
-				if o := over(h); o != was[w] {
-					was[w] = o
-					fyne.Do(func() { w.setSolid(o, "the pointer") })
-				}
-			}
-		}
-	}()
-}
-
-// unwatch stops looking at d, and stops the goroutine with no widget left.
-func (s *widgetSet) unwatch(d *deskWidget) {
-	s.mu.Lock()
-	delete(s.hovered, d)
-	none := len(s.hovered) == 0
-	s.mu.Unlock()
-	if none && s.stopHover != nil {
-		close(s.stopHover)
-		s.stopHover = nil
-	}
-}
-
 // menuChoice is one line of a widget's right-click menu.
 type menuChoice struct {
 	item platform.MenuItem
 	do   func()
 }
 
-// menu is what a widget's right-click menu offers: its mode, see-through,
-// arranging the widgets, the app, and hiding it.
+// menu is what a widget's right-click menu offers: its mode, arranging
+// the widgets, the app, and hiding it.
 func (d *deskWidget) menu() []menuChoice {
 	s, u := d.set, d.set.u
 	sep := menuChoice{item: platform.MenuItem{Separator: true}}
@@ -579,19 +474,11 @@ func (d *deskWidget) menu() []menuChoice {
 		c = append(c, menuChoice{item: platform.MenuItem{Label: m.name, Checked: d.mode() == m.mode},
 			do: func() { d.setMode(m.mode) }})
 	}
-	seeThrough := d.alpha() < widgetSolid
 	arrange := "Arrange widgets"
 	if s.arranging {
 		arrange = "Done arranging"
 	}
 	c = append(c, sep,
-		menuChoice{item: platform.MenuItem{Label: "See-through (80%)", Checked: seeThrough}, do: func() {
-			if seeThrough {
-				d.setAlpha(widgetSolid)
-			} else {
-				d.setAlpha(widgetSeeThrough)
-			}
-		}},
 		menuChoice{item: platform.MenuItem{Label: arrange, Checked: s.arranging}, do: func() { s.setArranging(!s.arranging) }},
 		menuChoice{item: platform.MenuItem{Label: "Open No-Game"}, do: u.Show},
 		sep,

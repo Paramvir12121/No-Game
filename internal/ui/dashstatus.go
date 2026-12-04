@@ -30,9 +30,9 @@ type guardLines struct {
 func (p *dashPage) buildGuard() fyne.CanvasObject {
 	u := p.u
 	g := &p.guard
-	g.timer = newTapText(func() { u.revealSetting(tabTimers, u.settings.timerStrip.obj) })
-	g.blocking = newTapText(func() { u.revealSetting(tabBlocking, u.settings.restrict.obj) })
-	g.waiting = newTapText(u.showWaiting)
+	g.timer = newTapText(p.inWindow(func() { u.revealSetting(tabTimers, u.settings.timerStrip.obj) }))
+	g.blocking = newTapText(p.inWindow(func() { u.revealSetting(tabBlocking, u.settings.restrict.obj) }))
+	g.waiting = newTapText(p.inWindow(u.showWaiting))
 	icon := canvas.NewImageFromResource(theme.NewColoredResource(iconLock, theme.ColorNamePlaceHolder))
 	icon.SetMinSize(fyne.NewSize(12, 12))
 	icon.FillMode = canvas.ImageFillContain

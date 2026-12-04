@@ -6,61 +6,79 @@ import (
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
 )
 
-// The clock widget shows the time and date, in 12 or 24 hours as the
-// settings say, and its text grows and shrinks with the widget.
-func TestClockWidget(t *testing.T) {
+// Each widget is Home's own part, made again: the clock with its
+// shadowed time, Today's tiles, the timer panel and the task list, with no
+// glass blur. Shown widgets keep up with the clock and the service.
+func TestWidgetsAreHomesParts(t *testing.T) {
 	u := newTestUI(t)
-	d := u.widgets.widget("clock")
-	if d == nil || d.panel {
-		t.Fatal("no clock widget, or one with a panel")
+	for _, k := range []string{"clock", "today", "timer", "tasks"} {
+		u.widgets.widget(k).show()
 	}
-	d.show()
-	c := d.body.(*clockBody)
+	h := u.widgets.home
+	if h == nil || !h.widget || h.board != nil {
+		t.Fatal("no copy of Home's parts, or one with a board")
+	}
+	if u.widgets.widget("timer").body != h.widgetParts["timer"] || h.timerFrame == nil {
+		t.Fatal("the timer widget isn't Home's timer panel")
+	}
+	for _, b := range deepFind[*canvas.Blur](u.widgets.widget("today").body) {
+		if b.Visible() {
+			t.Fatal("glass blur on a widget")
+		}
+	}
+	if got, want := u.widgets.widget("clock").w.Canvas().Size(), h.clock.MinSize(); got != want {
+		t.Fatalf("the clock widget is %v, its clock %v", got, want)
+	}
 	at := time.Date(2026, 12, 3, 14, 32, 0, 0, time.Local)
-	c.tick(at)
-	if c.timeFg.Text != "14:32" || c.ampm.Visible() || c.dateFg.Text != "Thursday December 3" {
-		t.Fatalf("24 h: %q, AM/PM shown %v, %q", c.timeFg.Text, c.ampm.Visible(), c.dateFg.Text)
+	u.widgets.tick(at)
+	if h.timeFg.Text != "14:32" || h.dateFg.Text != "Thursday December 3" {
+		t.Fatalf("clock %q %q", h.timeFg.Text, h.dateFg.Text)
 	}
-	st := u.svc.Settings()
-	st.Clock12h = true
-	if err := u.svc.SaveSettings(st, ""); err != nil {
-		t.Fatal(err)
+	// The task list has today's task (newTestUI adds one).
+	found := false
+	for _, it := range h.items {
+		found = found || strings.HasPrefix(it.Task.Title, "Read chapter 4")
 	}
-	c.tick(at)
-	if c.timeFg.Text != "2:32" || c.ampmFg.Text != "PM" || !c.ampm.Visible() {
-		t.Fatalf("12 h: %q %q", c.timeFg.Text, c.ampmFg.Text)
+	if !found {
+		t.Fatalf("the tasks widget lists %d tasks, not today's", len(h.items))
 	}
-	before := c.timeFg.TextSize
-	d.resizeBy(fyne.NewDelta(clockWidgetW, clockWidgetH)) // twice the size
-	if c.timeFg.TextSize <= before*1.5 {
-		t.Errorf("time %v at twice the size, was %v", c.timeFg.TextSize, before)
+	// The timer widget's Start starts a session, which Home's panel shows.
+	test.Tap(h.startBtn)
+	if !u.svc.Focus().Running() {
+		t.Fatal("Start in the timer widget")
+	}
+	u.widgets.tick(time.Now())
+	if !h.controls.Visible() {
+		t.Fatal("the timer widget doesn't show the running session's buttons")
 	}
 }
 
-// The Today widget shows the day's focus, sessions and blocks, and the
-// goal; it follows the service's events (the goal changed in Settings).
-func TestTodayWidget(t *testing.T) {
+// Stopping from the timer widget may ask for the unlock, which is asked
+// in the main window: the window comes up first, as from the mini timer.
+func TestWidgetStopBringsTheWindow(t *testing.T) {
 	u := newTestUI(t)
-	d := u.widgets.widget("today")
-	d.show()
-	b := d.body.(*todayBody)
-	if b.stats[0].value.Text != "0m" || b.stats[1].value.Text != "0" || b.stats[2].label.Text != "blocked" {
-		t.Fatalf("a day with nothing yet: %q %q %q", b.stats[0].value.Text, b.stats[1].value.Text, b.stats[2].label.Text)
+	u.widgets.widget("timer").show()
+	u.svc.FocusStart(0)
+	u.widgets.tick(time.Now())
+	if u.visible {
+		t.Fatal("the window is up already")
 	}
-	if !strings.HasPrefix(b.goal.Text, "goal ") || !b.bar.obj.Visible() {
-		t.Fatalf("goal %q, bar shown %v", b.goal.Text, b.bar.obj.Visible())
+	var stop *kbButton
+	for _, b := range deepFind[*kbButton](u.widgets.home.controls) {
+		if b.Text == "STOP" {
+			stop = b
+		}
 	}
-	st := u.svc.Settings()
-	st.DailyGoalMin = 0
-	if err := u.svc.SaveSettings(st, ""); err != nil {
-		t.Fatal(err)
+	if stop == nil {
+		t.Fatal("no Stop")
 	}
-	waitFor(t, "the goal gone", func() bool { return b.goal.Text == "" }) // the event reaches the UI thread
-	if b.bar.obj.Visible() {
-		t.Error("goal bar with no goal")
+	test.Tap(stop)
+	if !u.visible {
+		t.Fatal("Stop from a widget leaves the window hidden")
 	}
 }
 
@@ -94,7 +112,7 @@ func TestDockWidgetsMenu(t *testing.T) {
 		return m
 	}
 	m := menu()
-	if m["Clock"] == nil || m["Today"] == nil || m["Clock"].Checked || !m["Arrange widgets"].Disabled {
+	if m["Clock"] == nil || m["Today"] == nil || m["Timer"] == nil || m["Tasks"] == nil || m["Clock"].Checked || !m["Arrange widgets"].Disabled {
 		t.Fatalf("menu with no widget shown: %+v", m)
 	}
 	m["Clock"].Action()

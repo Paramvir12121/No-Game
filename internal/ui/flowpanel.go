@@ -87,12 +87,12 @@ func (p *dashPage) buildFlow() {
 	f.pause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	f.brk = newButtonWithIcon("BREAK", iconBreak, func() { svc.FocusTakeBreak(false) })
 	f.long = newWaitButton(p.u.tips, "LONG", iconStar, func() { svc.FocusTakeBreak(true) })
-	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.inWindow(p.u.stopFocusDialog))
 	f.focusCtl = container.NewGridWithColumns(4, f.pause, f.brk, f.long, stop)
 	f.focusCtl.Hide()
 	f.breakPause = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
 	back := newButtonWithIcon("FOCUS", theme.MediaPlayIcon(), svc.FocusEndBreak)
-	stop2 := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	stop2 := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.inWindow(p.u.stopFocusDialog))
 	f.breakCtl = container.NewGridWithColumns(3, f.breakPause, back, stop2)
 	f.breakCtl.Hide()
 }
@@ -428,6 +428,9 @@ func (b *stepBatch) ask() {
 	}
 	if len(lines) == 0 {
 		return
+	}
+	if b.p.widget && !u.visible { // asked in the main window
+		u.Show()
 	}
 	withUnlockWhat(u.w, u.svc, b.title, strings.Join(lines, "\n"), func(tok string) error {
 		st := u.svc.Settings() // as it is now

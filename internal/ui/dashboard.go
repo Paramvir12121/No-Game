@@ -47,6 +47,11 @@ type dashPage struct {
 	notesBtn  *navButton      // shows and hides the Notes panel, from More's column
 	// widgetsMenu is the Widgets button's menu, once opened (widgetbodies.go)
 	widgetsMenu *widget.PopUpMenu
+	// widget: this is the desktop widgets' copy of Home's parts
+	// (widgetbodies.go), with no board, dock or backdrop; widgetParts are
+	// its parts by widget.
+	widget      bool
+	widgetParts map[string]fyne.CanvasObject
 
 	// Pomodoro panel
 	idleView  *fyne.Container
@@ -221,6 +226,18 @@ func newDashPage(u *UI) *dashPage {
 		container.New(layout.NewCustomPaddedLayout(dashMargin, dashMargin, dashMargin, dashMargin),
 			container.NewBorder(nil, p.dockRow, nil, nil, p.board.obj)))
 	return p
+}
+
+// inWindow is f, for an action that may ask something in the main window
+// (the unlock, say): from a desktop widget, the window is brought up
+// first, as the mini timer does.
+func (p *dashPage) inWindow(f func()) func() {
+	return func() {
+		if p.widget && !p.u.visible {
+			p.u.Show()
+		}
+		f()
+	}
 }
 
 // dashMargin is Home's margin to the window edge; dockGap is the room
@@ -543,10 +560,10 @@ func (p *dashPage) buildPomodoro() fyne.CanvasObject {
 	p.countdown.TextStyle = headingStyle
 	p.countdown.Alignment = fyne.TextAlignCenter
 	p.pauseBtn = newButtonWithIcon("PAUSE", theme.MediaPauseIcon(), p.u.trayFocusAction)
-	p.skipBtn = newButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), func() {
+	p.skipBtn = newButtonWithIcon("SKIP", theme.MediaSkipNextIcon(), p.inWindow(func() {
 		withUnlock(p.u.w, p.u.svc, "Skip the focus session", p.u.svc.FocusSkip)
-	})
-	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.u.stopFocusDialog)
+	}))
+	stop := newButtonWithIcon("STOP", theme.MediaStopIcon(), p.inWindow(p.u.stopFocusDialog))
 	more := newButtonWithIcon("+5", theme.ContentAddIcon(), func() { p.u.svc.FocusExtend(5) })
 	p.workingOn = canvas.NewText("", cInk()) // empty when no task, but keeps its line so the panel doesn't grow
 	p.workingOn.TextSize = theme.TextSize()
@@ -873,7 +890,9 @@ func (p *dashPage) addTask() {
 		return
 	}
 	p.addEntry.SetText("")
-	p.u.w.Canvas().Focus(p.addEntry) // keep typing the next one
+	if c := fyne.CurrentApp().Driver().CanvasForObject(p.addEntry); c != nil {
+		c.Focus(p.addEntry) // keep typing the next one (in a widget, in its window)
+	}
 }
 
 // barLine is a thin rounded progress bar.
@@ -1115,7 +1134,9 @@ func (p *dashPage) refresh() {
 	svc, now := p.u.svc, time.Now()
 	st := svc.Settings()
 	p.applyClock(st)
-	p.sounds.refresh()
+	if p.sounds != nil { // none in the widgets' copy
+		p.sounds.refresh()
+	}
 	for _, s := range append(p.steppers, p.flow.steppers...) {
 		s.show(st)
 	}
@@ -1498,7 +1519,9 @@ func (p *dashPage) tick(now time.Time) {
 		}
 	}
 	p.tickFlow(fs, st, flow, now, at)
-	p.board.refit() // a panel's content may have grown or shrunk
+	if p.board != nil { // none in the widgets' copy
+		p.board.refit() // a panel's content may have grown or shrunk
+	}
 }
 
 // vstack stacks objects at their minimum heights with a fixed gap, each as

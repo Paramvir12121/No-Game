@@ -1088,7 +1088,13 @@ func TestFullScreenKeysWhileTyping(t *testing.T) {
 func TestAlwaysDark(t *testing.T) {
 	u := newTestUI(t)
 	for _, n := range []fyne.ThemeColorName{theme.ColorNameBackground, theme.ColorNameForeground, theme.ColorNameInputBackground} {
-		if got, want := (appTheme{}).Color(n, theme.VariantLight), theme.DefaultTheme().Color(n, theme.VariantDark); got != want {
+		got, want := (appTheme{}).Color(n, theme.VariantLight), theme.DefaultTheme().Color(n, theme.VariantDark)
+		if n == theme.ColorNameBackground { // the dark, but transparent: what windows clear to (theme.go)
+			g, w := color.NRGBAModel.Convert(got).(color.NRGBA), color.NRGBAModel.Convert(want).(color.NRGBA)
+			g.A, w.A = 0, 0
+			got, want = g, w
+		}
+		if got != want {
 			t.Errorf("%s with Windows light: %v, want the dark %v", n, got, want)
 		}
 	}

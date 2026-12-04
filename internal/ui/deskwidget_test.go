@@ -1,34 +1,29 @@
 package ui
 
 import (
+	"image/color"
 	"testing"
-	"time"
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/test"
 	"fyne.io/fyne/v2/widget"
 )
 
-// testWidget adds a widget with a plain body to u's set: the frame alone.
-func testWidget(u *UI, key string, panel bool) *deskWidget {
-	return u.widgets.add(widgetSpec{key: key, name: "Test", panel: panel,
+// testWidget adds a widget showing a label to u's set: the frame alone.
+// One that fits is the label's size.
+func testWidget(u *UI, key string, fit bool) *deskWidget {
+	l := widget.NewLabel("body")
+	return u.widgets.add(widgetSpec{key: key, name: "Test", fit: fit,
 		size: fyne.NewSize(300, 120), minSize: fyne.NewSize(200, 80),
-		make: func(*deskWidget) widgetBody { return &labelBody{widget.NewLabel("body")} }})
+		part: func(*dashPage) fyne.CanvasObject { return l }})
 }
 
-// labelBody is a widget body that shows a label and counts its updates.
-type labelBody struct{ l *widget.Label }
-
-func (b *labelBody) object() fyne.CanvasObject { return b.l }
-func (b *labelBody) refresh()                  { b.l.SetText(b.l.Text + "r") }
-func (b *labelBody) tick(time.Time)            { b.l.SetText(b.l.Text + "t") }
-
-// A widget shown stays shown the next time No-Game starts, with its mode,
-// opacity and size; one hidden stays hidden.
+// A widget shown stays shown the next time No-Game starts, with its mode
+// and size; one hidden stays hidden.
 func TestWidgetKeepsItsPrefs(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", true)
-	b := testWidget(u, "b", true)
+	d := testWidget(u, "a", false)
+	b := testWidget(u, "b", false)
 	if d.w != nil {
 		t.Fatal("a widget never shown has no window")
 	}
@@ -38,26 +33,25 @@ func TestWidgetKeepsItsPrefs(t *testing.T) {
 		t.Fatal("not shown")
 	}
 	d.setMode(widgetOnTop)
-	d.setAlpha(widgetSeeThrough)
 	d.resizeBy(fyne.NewDelta(40, 30))
 	d.noteSize()
 	b.hide()
 
 	again := newWidgetSet(u)
 	u.widgets = again
-	d2, b2 := testWidget(u, "a", true), testWidget(u, "b", true)
+	d2, b2 := testWidget(u, "a", false), testWidget(u, "b", false)
 	again.restore()
 	if !d2.shown || b2.shown {
 		t.Fatalf("after a restart: a shown %v (want true), b shown %v (want false)", d2.shown, b2.shown)
 	}
-	if d2.mode() != widgetOnTop || d2.alpha() != widgetSeeThrough {
-		t.Errorf("mode %q, opacity %d", d2.mode(), d2.alpha())
+	if d2.mode() != widgetOnTop {
+		t.Errorf("mode %q", d2.mode())
 	}
 	if got := d2.w.Canvas().Size(); got != fyne.NewSize(340, 150) {
 		t.Errorf("size %v, want 340x150", got)
 	}
-	if b2.mode() != widgetDefaultMode || b2.alpha() != widgetSolid {
-		t.Errorf("untouched widget: mode %q, opacity %d", b2.mode(), b2.alpha())
+	if b2.mode() != widgetDefaultMode {
+		t.Errorf("untouched widget: mode %q", b2.mode())
 	}
 }
 
@@ -65,7 +59,7 @@ func TestWidgetKeepsItsPrefs(t *testing.T) {
 // and places.
 func TestWidgetResize(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", true)
+	d := testWidget(u, "a", false)
 	d.show()
 	d.resizeBy(fyne.NewDelta(-500, -500))
 	if got := d.w.Canvas().Size(); got != d.minSize {
@@ -80,10 +74,10 @@ func TestWidgetResize(t *testing.T) {
 }
 
 // The right-click menu names the widget, ticks its mode, and its lines
-// do what they say: a mode, see-through, arranging, and hiding it.
+// do what they say: a mode, arranging, and hiding it.
 func TestWidgetMenu(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", true)
+	d := testWidget(u, "a", false)
 	d.show()
 	pick := func(label string) menuChoice {
 		t.Helper()
@@ -104,14 +98,6 @@ func TestWidgetMenu(t *testing.T) {
 	pick("Keep on top of windows").do()
 	if d.mode() != widgetOnTop || !pick("Keep on top of windows").item.Checked {
 		t.Errorf("mode %q after choosing Keep on top", d.mode())
-	}
-	pick("See-through (80%)").do()
-	if d.alpha() != widgetSeeThrough || !pick("See-through (80%)").item.Checked {
-		t.Errorf("opacity %d after See-through", d.alpha())
-	}
-	pick("See-through (80%)").do()
-	if d.alpha() != widgetSolid {
-		t.Errorf("opacity %d after See-through again", d.alpha())
 	}
 	pick("Arrange widgets").do()
 	if !u.widgets.arranging {
@@ -134,25 +120,27 @@ func TestWidgetMenu(t *testing.T) {
 	}
 }
 
-// Arranging outlines each widget shown and shows its resize grip; the
-// clock, with no panel, gets a faint one to take hold of.
+// Arranging outlines each widget shown on a faint panel, with a grip to
+// resize it; a widget that fits what it shows (the clock) has no grip,
+// and is always that size.
 func TestWidgetArranging(t *testing.T) {
 	u := newTestUI(t)
-	d := testWidget(u, "a", true)
-	clock := testWidget(u, "bare", false)
+	d := testWidget(u, "a", false)
+	fit := testWidget(u, "bare", true)
 	d.show()
-	clock.show()
-	if d.grip.Visible() || clock.bg.FillColor != widgetKey {
-		t.Fatal("grip or clock panel before arranging")
+	fit.show()
+	if got, want := fit.w.Canvas().Size(), fit.body.MinSize(); got != want {
+		t.Fatalf("a widget that fits: %v, what it shows %v", got, want)
+	}
+	if d.grip.Visible() || d.bg.FillColor != color.Transparent {
+		t.Fatal("grip or panel before arranging")
 	}
 	u.widgets.setArranging(true)
-	if !d.grip.Visible() || d.outline.StrokeColor == nil || clock.bg.FillColor == widgetKey {
-		t.Fatal("arranging: no grip, outline or clock panel")
+	if !d.grip.Visible() || d.outline.StrokeColor == color.Transparent || d.bg.FillColor == color.Transparent {
+		t.Fatal("arranging: no grip, outline or panel")
 	}
-	if c, ok := d.outline.StrokeColor.(interface{ RGBA() (r, g, b, a uint32) }); ok {
-		if _, _, _, a := c.RGBA(); a == 0 {
-			t.Error("outline transparent while arranging")
-		}
+	if fit.grip.Visible() || fit.bg.FillColor == color.Transparent {
+		t.Fatal("arranging a widget that fits: a grip, or no panel")
 	}
 	// Dragging the grip resizes the widget.
 	before := d.w.Canvas().Size()
@@ -162,14 +150,7 @@ func TestWidgetArranging(t *testing.T) {
 		t.Errorf("grip drag: %v → %v", before, after)
 	}
 	u.widgets.setArranging(false)
-	if d.grip.Visible() || clock.bg.FillColor != widgetKey {
+	if d.grip.Visible() || d.bg.FillColor != color.Transparent {
 		t.Error("still arranging")
-	}
-	// A panel widget's panel is solid: the window is made see-through,
-	// not the panel over the key colour.
-	if f := d.bg.FillColor.(interface{ RGBA() (r, g, b, a uint32) }); f != nil {
-		if _, _, _, a := f.RGBA(); a != 0xffff {
-			t.Errorf("panel alpha %x", a)
-		}
 	}
 }

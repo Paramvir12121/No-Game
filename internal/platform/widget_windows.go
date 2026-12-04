@@ -20,6 +20,9 @@ var (
 	procDestroyMenu         = user32.NewProc("DestroyMenu")
 	procSetForegroundWindow = user32.NewProc("SetForegroundWindow")
 	procPostMessageW        = user32.NewProc("PostMessageW")
+	procDwmBlurBehind       = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmEnableBlurBehindWindow")
+	procCreateRectRgn       = windows.NewLazySystemDLL("gdi32.dll").NewProc("CreateRectRgn")
+	procDeleteObject        = windows.NewLazySystemDLL("gdi32.dll").NewProc("DeleteObject")
 )
 
 const (
@@ -36,8 +39,10 @@ const (
 // one that clicking never activates, so it never takes the focus from
 // the window being worked in (its buttons still work). Windows only drops
 // a taskbar button as a window is shown, so a window already showing is
-// hidden and shown again, without being activated.
+// hidden and shown again, without being activated. The window is also
+// made see-through wherever it draws nothing (see seeThrough).
 func SetWidgetStyle(hwnd uintptr, noActivate bool) {
+	seeThrough(hwnd)
 	ex, _, _ := procGetWindowLongW.Call(hwnd, gwlExStyle)
 	want := (ex | wsExToolWindow) &^ wsExAppWindow
 	if noActivate {
@@ -51,6 +56,36 @@ func SetWidgetStyle(hwnd uintptr, noActivate bool) {
 	procSetWindowLongW.Call(hwnd, gwlExStyle, want)
 	procShowWindow.Call(hwnd, swHide)
 	procShowWindow.Call(hwnd, swShowNA)
+}
+
+// dwmBlurBehind is DWM_BLURBEHIND.
+type dwmBlurBehind struct {
+	flags       uint32
+	enable      int32
+	region      uintptr
+	onMaximized int32
+}
+
+const (
+	dwmBBEnable     = 0x1
+	dwmBBBlurRegion = 0x2
+)
+
+// seeThrough has Windows show the window hwnd with its own alpha: where
+// it draws nothing, the desktop shows; where it draws half see-through
+// (the app's glass), the desktop shows through. It is GLFW's way to a
+// transparent OpenGL window: blur behind it, over an empty region, so
+// nothing is blurred but the window's alpha is kept. The app's theme
+// clears every window to a transparent colour (an ordinary window, with
+// this off, ignores its alpha).
+func seeThrough(hwnd uintptr) {
+	rgn, _, _ := procCreateRectRgn.Call(0, 0, ^uintptr(0), ^uintptr(0)) // (0,0)-(-1,-1): empty
+	if rgn == 0 {
+		return
+	}
+	defer procDeleteObject.Call(rgn)
+	bb := dwmBlurBehind{flags: dwmBBEnable | dwmBBBlurRegion, enable: 1, region: rgn}
+	procDwmBlurBehind.Call(hwnd, uintptr(unsafe.Pointer(&bb)))
 }
 
 // SendToBack puts the window hwnd under every other window (and no longer
