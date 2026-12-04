@@ -125,6 +125,12 @@ func TestReadAddressBar(t *testing.T) {
 			time.Sleep(250 * time.Millisecond)
 		}
 	}
+	// On a desktop someone is using, another window (the terminal running
+	// the tests, a click elsewhere) can take the foreground while this
+	// waits; the reader then rightly says it doesn't know the tab.
+	if fg, _ := foregroundWindow(); !tab.Known && fg != w {
+		t.Skipf("the test window lost the foreground to %#x", fg)
+	}
 	if !tab.Known || tab.Address != "www.example.com/page?q=1" || tab.Private {
 		t.Fatalf("tab %+v", tab)
 	}
