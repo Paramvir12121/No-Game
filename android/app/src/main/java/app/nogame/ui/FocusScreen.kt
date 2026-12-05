@@ -69,6 +69,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.unit.sp
 import app.nogame.PhoneSettings
 import app.nogame.R
@@ -252,7 +255,8 @@ private fun RowScope.Outlined(label: String, icon: Int, enabled: Boolean = true,
 private fun fitLabel() = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = NG.body.fontSize, stepSize = 0.5.sp)
 
 /**
- * The sheet: the active task, Notes, 5 minutes more, Home. It hides
+ * The sheet: the active task (each task with its sub-tasks), Notes,
+ * 5 minutes more, Home. It hides
  * after 5 seconds untouched, but not while TalkBack or a
  * keyboard is in it.
  */
@@ -289,11 +293,19 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
     ) {
         Heading(stringResource(R.string.working_on))
         val open = tasks.filter { !it.done }.take(5)
-        Column(Modifier.padding(top = 6.dp)) {
+        // Each task's sub-tasks under it, to tick off without leaving the
+        // timer (the Tasks tab's, as loaded there).
+        val full = rememberData(repo) { repo.allTasks() }
+        val subsOf = full?.associate { it.item.id to it.subtasks } ?: emptyMap()
+        // Scrolls when there's more than fits: the timer stays in view above.
+        Column(Modifier.padding(top = 6.dp).heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
             TaskChoice(stringResource(R.string.no_task), t.taskId == 0L) { repo.command("set_task", 0) }
             for (task in open) {
                 TaskChoice(task.title, task.id == t.taskId, onDone = { repo.setTaskDone(task.id, true, task.title) }) {
                     repo.command("set_task", task.id)
+                }
+                for (st in subsOf[task.id].orEmpty()) {
+                    SubtaskTick(st.title, st.done) { done -> repo.setSubtaskDone(st.id, done, task.id, task.title) }
                 }
             }
         }
@@ -329,6 +341,32 @@ private fun TaskChoice(title: String, selected: Boolean, onDone: (() -> Unit)? =
             Spacer(Modifier.width(48.dp))
         }
         Text(title, style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+    }
+}
+
+/** A sub-task under its task in the sheet: its box ticks it. */
+@Composable
+private fun SubtaskTick(title: String, done: Boolean, onTick: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 36.dp, end = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(
+            checked = done,
+            onCheckedChange = onTick,
+            colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
+            modifier = Modifier.semantics { contentDescription = title },
+        )
+        Text(
+            title,
+            style = NG.body.copy(
+                color = if (done) NG.muted else NG.ink,
+                textDecoration = if (done) TextDecoration.LineThrough else null,
+            ),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 

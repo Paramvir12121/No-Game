@@ -173,7 +173,7 @@ data class UsageState(val totalSec: Int = 0, val days: List<DayTime> = emptyList
  */
 class Repo(private val ctx: Context, private val core: Core, private val prefs: Prefs, private val onTimer: () -> Unit) {
     /** The phone's apps' categories (productive, distracting, neutral). */
-    val categories = AppCategories(ctx, prefs)
+    val categories = AppCategories(ctx, core, prefs)
 
     /** The app's words, in the phone's language. */
     private fun words(id: Int, vararg args: Any): String = ctx.getString(id, *args)
@@ -218,7 +218,7 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
                     "notes" -> bump()
                     "settings" -> { refreshDesktop(); refreshTimer() }
                     // A sync by itself brought or sent something.
-                    "synced" -> { _syncProblem.value = null; refreshAll(); bump() }
+                    "synced" -> { _syncProblem.value = null; categories.reload(); refreshAll(); bump() }
                     else -> refreshToday()
                 }
             }

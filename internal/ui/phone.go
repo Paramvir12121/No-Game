@@ -15,6 +15,7 @@ import (
 	"rsc.io/qr"
 
 	"nogame/internal/app"
+	"nogame/internal/model"
 	"nogame/internal/store"
 )
 
@@ -36,6 +37,9 @@ type phoneCard struct {
 	pairing *modal
 	// track is Phone app tracking's summary (buildTracking).
 	track *fyne.Container
+	// apps is its list of the phones' most-used apps, each with its
+	// category.
+	apps *fyne.Container
 }
 
 // pairAnswerWait is how long the desktop waits for the user to answer
@@ -92,12 +96,18 @@ func (c *phoneCard) buildTracking() fyne.CanvasObject {
 			}
 		}, c.p.u.w)
 	})
+	c.apps = container.NewVBox()
 	peers, _ := svc.PairedDevices()
 	c.refreshTracking(peers)
 	return container.NewVBox(
 		c.p.help("No-Game for Android counts the time you spend in each app on your phone, and how often you unlock it during focus. "+
 			"It sends both to this computer when it syncs, for Stats: the phone's screen time next to this computer's."),
-		c.track, show, container.NewHBox(del))
+		c.track, show,
+		subHeading(fmt.Sprintf("Most-used phone apps (top %d)", topUsage)),
+		caption("Give each phone app a category: the phone's Stats uses it to show your productive and distracting time. "+
+			"A category chosen here or on the phone is the same on both once they sync."),
+		c.apps,
+		container.NewHBox(del))
 }
 
 // refreshTracking shows, for each paired phone, what it sent.
@@ -137,6 +147,36 @@ func (c *phoneCard) refreshTracking(peers []store.Peer) {
 	}
 	c.track.Add(caption(today))
 	c.track.Refresh()
+	c.renderApps()
+}
+
+// renderApps lists the phones' most-used apps, two to a row, each with its
+// category, saved as soon as it changes.
+func (c *phoneCard) renderApps() {
+	if c.apps == nil {
+		return
+	}
+	u := c.p.u
+	apps, err := u.svc.PhoneApps(time.Now())
+	if err != nil {
+		slog.Warn("reading the phones' apps", "err", err)
+	}
+	grid := container.NewGridWithColumns(2)
+	for _, a := range apps[:min(len(apps), topUsage)] {
+		pkg := a.App
+		dur := widget.NewLabel(fmtDur(a.Sec))
+		dur.Importance = widget.LowImportance
+		pick := categoryPicker(u.w, model.Category(a.Category), func(cat model.Category) error {
+			return u.svc.SetPhoneAppCategory(pkg, string(cat))
+		})
+		grid.Add(container.NewBorder(nil, nil, nil, container.NewHBox(dur, pick), usageName(a.Label)))
+	}
+	c.apps.RemoveAll()
+	c.apps.Add(grid)
+	if len(apps) == 0 {
+		c.apps.Add(caption("Phone apps appear here once a paired phone has sent its screen time."))
+	}
+	c.apps.Refresh()
 }
 
 func (c *phoneCard) row(d store.Peer) fyne.CanvasObject {

@@ -104,7 +104,7 @@ func (c *Core) syncOnce(limit time.Duration) (brought bool, err error) {
 	if err != nil {
 		return false, err
 	}
-	return res.Pulled+res.Pushed+res.UsagePulled+res.UsagePushed > 0, nil
+	return res.Pulled+res.Pushed+res.UsagePulled+res.UsagePushed > 0 || len(res.Tables) > 0, nil
 }
 
 // syncWhileLinked syncs each minute while the link is open, until ctx ends.

@@ -118,7 +118,7 @@ Working with tasks
 • Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size) and the clock. Changes here are saved as you make them.
 • Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait until you press Save; Revert undoes them.
 • Blocking: the blocking restriction, then focus blocking, protection (the password, pauses and Advanced options) and what keeps No-Game running. Changes wait until you press Save.
-• Tracking & data: app, website and phone app tracking, backup and restore, importing and updates.
+• Tracking & data: app, website and phone app tracking (each lists its 30 most used, with a category to give each: productive, neutral or distracting; a phone app's is the same on the phone), backup and restore, importing and updates.
 • Devices: pairing No-Game for Android with this computer, and the phones paired.
 • Instructions: these instructions and the keyboard shortcuts.
 • Attributions: credits for the sounds, fonts and libraries No-Game uses.
