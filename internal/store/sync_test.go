@@ -33,7 +33,9 @@ func undoSync(t *testing.T, db *sql.DB) {
 		}
 		return out
 	}
-	// Migrations after it first (0017: sub-tasks in the task log).
+	// Migrations after it first (0018: phone app categories; 0017:
+	// sub-tasks in the task log).
+	exec(`DROP TABLE phone_app_categories`)
 	exec(`DROP TRIGGER subtasks_log_unlink`)
 	exec(`DROP INDEX task_log_subtask`)
 	exec(`DROP INDEX task_log_once`)

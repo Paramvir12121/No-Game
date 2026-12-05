@@ -220,6 +220,13 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	if res.UsagePulled > 0 {
 		res.Tables = append(res.Tables, "device_app_usage")
 	}
+	changed, err := c.syncCategories(ctx, hc, base)
+	if err != nil {
+		return res, err
+	}
+	if changed {
+		res.Tables = append(res.Tables, tableCategories)
+	}
 	return res, nil
 }
 
@@ -337,13 +344,27 @@ func (c *Client) post(ctx context.Context, hc *http.Client, url string, body, in
 	return readReply(resp, into)
 }
 
+// replyError is a reply other than 200: its status and the server's message.
+type replyError struct {
+	status int
+	msg    string
+}
+
+func (e *replyError) Error() string { return "the desktop said: " + e.msg }
+
+// notFound reports whether err is a 404: a desktop too old to know the request.
+func notFound(err error) bool {
+	var r *replyError
+	return errors.As(err, &r) && r.status == http.StatusNotFound
+}
+
 // readReply decodes a 200's JSON into into, or makes an error of the
 // server's message.
 func readReply(resp *http.Response, into any) error {
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
-		return fmt.Errorf("the desktop said: %s", strings.TrimSpace(string(msg)))
+		return &replyError{status: resp.StatusCode, msg: strings.TrimSpace(string(msg))}
 	}
 	dec := json.NewDecoder(resp.Body)
 	dec.UseNumber()

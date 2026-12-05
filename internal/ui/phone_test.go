@@ -11,6 +11,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/test"
+	"fyne.io/fyne/v2/widget"
 
 	"nogame/internal/app"
 	"nogame/internal/store"
@@ -83,12 +84,26 @@ func TestPairAPhone(t *testing.T) {
 	today := time.Now().Format("2006-01-02")
 	pst.AddAppUsage(today, map[string]int{"com.google.android.youtube": 3600})
 	pst.SetAppLabels(map[string]string{"com.google.android.youtube": "YouTube"})
+	pst.GuessPhoneAppCategory("com.google.android.youtube", "distracting")
 	if _, err := cl.Sync(ctx); err != nil {
 		t.Fatal(err)
 	}
 	p.phone.refresh()
 	if got := labelsText(p.phone.track); !strings.Contains(got, "Today: 1h 00m on the phone") || !strings.Contains(got, "YouTube") {
 		t.Fatalf("phone tracking: %q", got)
+	}
+	// Its apps are listed with their categories (the phone's guess), and
+	// one chosen here goes to the phone with the next sync.
+	sels := deepFind[*widget.Select](p.phone.apps)
+	if got := labelsText(p.phone.apps); !strings.Contains(got, "YouTube") || len(sels) != 1 || sels[0].Selected != "Distracting" {
+		t.Fatalf("phone apps: %q, %d pickers", got, len(sels))
+	}
+	sels[0].SetSelected("Productive")
+	if _, err := cl.Sync(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if cs, _ := pst.PhoneAppCategories(); len(cs) != 1 || cs[0].Category != "productive" {
+		t.Fatalf("the phone has %+v", cs)
 	}
 	u.stats.refresh()
 	if !u.stats.phone.Visible() || !strings.Contains(u.stats.phoneT.value.Text, "1h") {

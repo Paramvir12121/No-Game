@@ -63,14 +63,11 @@ class Prefs(ctx: Context) {
         get() = sp.getBoolean("dnd_by_us", false)
         set(v) = sp.edit().putBoolean("dnd_by_us", v).apply()
 
-    /** Each app's category the user chose (package: productive, distracting or neutral). */
+    /** Each app's category the user chose, as kept before the core kept them (package: category). */
     fun categories(): Map<String, String> =
         sp.getStringSet("categories", emptySet())!!.mapNotNull { e -> e.split('=', limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }.toMap()
 
-    fun setCategory(pkg: String, category: String) {
-        val m = categories().toMutableMap().apply { put(pkg, category) }
-        sp.edit().putStringSet("categories", m.map { "${it.key}=${it.value}" }.toSet()).apply()
-    }
+    fun clearCategories() = sp.edit().remove("categories").apply()
 
     /** The reminders already shown ("task id@time"), so each shows once. */
     var reminded: Set<String>

@@ -58,7 +58,7 @@ func TestDeleteOneAppOrWebsite(t *testing.T) {
 	u.w.Resize(fyne.NewSize(1100, 760))
 	day := time.Now().Format("2006-01-02")
 	apps, sites := map[string]int{"chrome.exe": 3600, "steam.exe": 1200}, map[string]int{"youtube.com": 1800, "github.com": 600}
-	for i := 0; i < 25; i++ { // more than the cards list
+	for i := 0; i < 35; i++ { // more than the cards list
 		apps[fmt.Sprintf("tool%02d.exe", i)] = 10 + i
 		sites[fmt.Sprintf("site%02d.example", i)] = 10 + i
 	}

@@ -70,7 +70,7 @@ func (s *Service) Synced(tables []string) {
 	if has("notes") {
 		s.emit(Event{Kind: EvNotes})
 	}
-	if has("focus_sessions", "time_entries", "break_returns", "device_app_usage") {
+	if has("focus_sessions", "time_entries", "break_returns", "device_app_usage", "phone_app_categories") {
 		s.emit(Event{Kind: EvTime})
 	}
 }
