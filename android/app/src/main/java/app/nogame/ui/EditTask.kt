@@ -156,7 +156,7 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = s.done,
-                        onCheckedChange = { done -> repo.setSubtaskDone(s.id, done); reload() },
+                        onCheckedChange = { done -> repo.setSubtaskDone(s.id, done, t.id, t.title); reload() },
                         colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
                         modifier = Modifier.semantics { contentDescription = s.title },
                     )

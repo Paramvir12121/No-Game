@@ -62,7 +62,8 @@ import java.util.Locale
 fun <T> rememberData(repo: Repo, extra: Any? = null, read: () -> T): T? {
     val synced by repo.synced.collectAsState()
     val tasks by repo.tasks.collectAsState()
-    return rememberLoaded<T?>(null, synced, tasks, extra) { read() }
+    val edits by repo.edits.collectAsState()
+    return rememberLoaded<T?>(null, synced, tasks, edits, extra) { read() }
 }
 
 @Composable

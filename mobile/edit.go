@@ -109,7 +109,7 @@ func (c *Core) RestoreTask(saved string) error {
 			return err
 		}
 		if s.Done {
-			if err := c.svc.SetSubtaskDone(sub.ID, true); err != nil {
+			if _, err := c.svc.TickSubtask(sub.ID, true, false); err != nil {
 				return err
 			}
 		}

@@ -213,6 +213,10 @@ private fun PhonePanel(prefs: Prefs, refresh: Int) {
                 Text(stringResource(R.string.focus_dnd_allow), style = NG.small.copy(color = NG.accentInk))
             }
         }
+        Heading(stringResource(R.string.settings_tasks), Modifier.padding(top = 16.dp))
+        Toggle(stringResource(R.string.subtasks_complete), stringResource(R.string.subtasks_complete_what), s.subtasksComplete) { v ->
+            prefs.update { it.copy(subtasksComplete = v) }
+        }
         Heading(stringResource(R.string.reminders), Modifier.padding(top = 16.dp))
         Toggle(stringResource(R.string.remind_due), stringResource(R.string.remind_due_hint), s.remindDue) { v ->
             prefs.update { it.copy(remindDue = v) }

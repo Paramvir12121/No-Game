@@ -36,6 +36,7 @@ const (
 const historyDays = 60
 
 type tasksPage struct {
+	subs *subtaskView // the tasks' sub-tasks (subtaskui.go)
 	u    *UI
 	root fyne.CanvasObject
 
@@ -55,12 +56,13 @@ type tasksPage struct {
 	open      int              // how many of shown are open; the completed ones follow
 	doneToday map[int64]bool   // daily tasks ticked off today
 	week      map[int64][2]int // daily tasks: days done / days on, over the last 7 days
-	steps     map[int64][2]int // done/total steps per task
+	current   int64            // the timer's task, its sub-tasks open
 	panel     fyne.CanvasObject
 }
 
 func newTasksPage(u *UI) *tasksPage {
 	p := &tasksPage{u: u}
+	p.subs = newSubtaskView(u, p.refresh)
 	// Defaults are set before callbacks are attached: SetSelected fires
 	// OnChanged, and the page is not fully built yet.
 	p.view = newViewTabs([]string{viewDaily, viewTodos, viewHistory}, []fyne.Resource{theme.ViewRefreshIcon(), theme.ListIcon(), theme.HistoryIcon()})
@@ -198,7 +200,6 @@ func (p *tasksPage) refresh() {
 		titles[i] = t.Title
 	}
 	p.pick.known = tasks.Tags(titles)
-	p.steps, _ = svc.SubtaskCounts()
 	p.doneToday, _ = svc.DailyDone(now)
 	p.week = p.lastWeek(all, now)
 	p.shown = p.shown[:0]
@@ -220,6 +221,12 @@ func (p *tasksPage) refresh() {
 
 	keys := make([]int64, len(p.shown))
 	objs := make([]fyne.CanvasObject, len(p.shown))
+	ids := make([]int64, len(p.shown))
+	for i, t := range p.shown {
+		ids[i] = t.ID
+	}
+	p.current = p.u.svc.Focus().WorkTask()
+	p.subs.load(ids, p.current)
 	p.rows.begin()
 	for i, t := range p.shown {
 		t := t
@@ -228,6 +235,7 @@ func (p *tasksPage) refresh() {
 	}
 	p.rows.end()
 	p.sort.set(keys, objs)
+	p.subs.focusField()
 
 	switch p.view.Selected {
 	case viewDaily:
@@ -309,8 +317,8 @@ func (p *tasksPage) dropRange(id int64) (first, last int) {
 // due time passes.
 func (p *tasksPage) rowSig(t model.Task, now time.Time) string {
 	overdue := !t.DueAt.IsZero() && t.DueAt.Before(now)
-	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%v|%v|%v|%s|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
-		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.steps[t.ID], p.doneToday[t.ID], p.week[t.ID],
+	return fmt.Sprintf("%s|%d|%s|%v|%d|%s|%s|%v|%s|%v|%v|%s|%v", t.Title, t.Priority, t.Status, t.DueAt.Unix(), t.EstimatePomos,
+		t.Recurrence, t.Notes, t.CompletedAt.Unix(), p.subs.sig(t.ID), p.doneToday[t.ID], p.week[t.ID],
 		now.Format("2006-01-02"), overdue)
 }
 
@@ -369,9 +377,6 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	if t.EstimatePomos > 0 {
 		parts = append(parts, "~"+plural(t.EstimatePomos, "pomodoro"))
 	}
-	if c := p.steps[t.ID]; c[1] > 0 {
-		parts = append(parts, fmt.Sprintf("%d/%s", c[0], plural(c[1], "step")))
-	}
 	if t.Notes != "" {
 		parts = append(parts, strings.SplitN(t.Notes, "\n", 2)[0])
 	}
@@ -396,6 +401,13 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 		return b
 	}
 	buttons := container.NewHBox()
+	for _, o := range p.subs.controls(t.ID, p.current, done, func(name, text string, icon fyne.Resource, tap func()) fyne.CanvasObject {
+		b := btn(name+" of", icon, tap)
+		subtaskButton(&b.Button, text)
+		return b
+	}) {
+		buttons.Add(o)
+	}
 	if !done {
 		buttons.Add(btn("Focus on", theme.MediaPlayIcon(), func() { p.u.svc.FocusStartNow(t.ID); p.u.showPage(pageDash) }))
 	}
@@ -411,7 +423,11 @@ func (p *tasksPage) taskRow(t model.Task, now time.Time) fyne.CanvasObject {
 	// Room inside the outline, so it doesn't touch the details or the
 	// grip's dots; a little more below, where the details sit lowest.
 	line := container.NewBorder(nil, nil, container.NewHBox(grip, check), buttons, text)
-	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), line))
+	var content fyne.CanvasObject = line
+	if b := p.subs.block(t.ID, subtaskIndent); b != nil {
+		content = container.NewVBox(line, b)
+	}
+	return p.sort.litRow(hov, bg, held, container.New(layout.NewCustomPaddedLayout(rowPadTop, rowPadBottom, rowPadLeft, 0), content))
 }
 
 // taskTitleSize is a Tasks page row's title size: a step over the text.
@@ -578,7 +594,7 @@ func (p *tasksPage) editDialog(t model.Task) {
 	}
 	items = append(items, widget.NewFormItem("Estimate (pomodoros)", est))
 	if t.ID != 0 { // steps are saved as they are edited
-		items = append(items, widget.NewFormItem("Steps", p.stepsEditor(t.ID)))
+		items = append(items, widget.NewFormItem("Sub-tasks", p.stepsEditor(t.ID)))
 	}
 	name := "Edit to-do"
 	if t.Daily() {
@@ -638,12 +654,12 @@ func (p *tasksPage) editDialog(t model.Task) {
 func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	box := container.NewVBox()
 	entry := newEntry()
-	entry.SetPlaceHolder("Add a step and press Enter")
+	entry.SetPlaceHolder("Add a sub-task and press Enter")
 	var fill func()
 	fill = func() {
 		box.RemoveAll()
 		steps, err := p.u.svc.Subtasks(taskID)
-		showErrAt(p.u.w, "Show the steps", err)
+		showErrAt(p.u.w, "Show the sub-tasks", err)
 		for _, st := range steps {
 			st := st
 			txt := newStrikeText()
@@ -653,7 +669,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 				showErr(p.u.w, p.u.svc.SetSubtaskDone(st.ID, on))
 			})
 			c.Checked = st.Done
-			x := newIconButton("Remove step", theme.ContentClearIcon(), func() {
+			x := newIconButton("Remove sub-task", theme.ContentClearIcon(), func() {
 				showErr(p.u.w, p.u.svc.DeleteSubtask(st.ID))
 				fill()
 			})
@@ -664,7 +680,7 @@ func (p *tasksPage) stepsEditor(taskID int64) fyne.CanvasObject {
 	}
 	entry.OnSubmitted = func(s string) {
 		if _, err := p.u.svc.AddSubtask(taskID, s); err != nil {
-			showErrAt(p.u.w, "Add the step", err)
+			showErrAt(p.u.w, "Add the sub-task", err)
 			return
 		}
 		entry.SetText("")

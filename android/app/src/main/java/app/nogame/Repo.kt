@@ -321,7 +321,30 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         }
     }
 
-    fun setSubtaskDone(id: Long, done: Boolean) = attempt { core.setSubtaskDone(id, done) }
+    /**
+     * Ticks a sub-task off or unticks it. Ticking a task's last one ticks
+     * the task off too, if the phone's setting says so (title: the task's,
+     * for the notice, with Undo).
+     */
+    fun setSubtaskDone(id: Long, done: Boolean, taskId: Long = 0, title: String = "") {
+        try {
+            val completed = core.setSubtaskDone(id, done, prefs.settings.value.subtasksComplete)
+            if (completed && taskId != 0L) {
+                refreshTasks()
+                notify(words(R.string.done_task, title), words(R.string.undo)) { attempt { core.setTaskDone(taskId, false) }; refreshTasks(); edited() }
+            }
+        } catch (e: Exception) {
+            _error.value = e.message ?: e.toString()
+        }
+        edited()
+    }
+
+    /** Counts changes the task list alone doesn't show (sub-tasks), for the screens that do. */
+    private val _edits = MutableStateFlow(0)
+    val edits: StateFlow<Int> = _edits
+    private fun edited() {
+        _edits.value++
+    }
 
     fun notes(): List<NoteItem> {
         val a = JSONArray(core.notesJSON())
@@ -589,9 +612,15 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         }
     }
 
-    fun addSubtask(taskId: Long, title: String) = attempt { core.addSubtask(taskId, title.trim()) }
+    fun addSubtask(taskId: Long, title: String) = attempt {
+        core.addSubtask(taskId, title.trim())
+        edited()
+    }
 
-    fun deleteSubtask(id: Long) = attempt { core.deleteSubtask(id) }
+    fun deleteSubtask(id: Long) = attempt {
+        core.deleteSubtask(id)
+        edited()
+    }
 
     /** Moves a task to place to among the tasks shown with it (shown: their ids, in order). */
     fun moveTask(shown: List<Long>, id: Long, to: Int) = attempt { core.moveTask(shown.joinToString(","), id, to.toLong()) }

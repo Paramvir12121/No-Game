@@ -112,9 +112,10 @@ Working with tasks
 • Unlocks lists each time the timer or blocking was loosened, and the reason given.
 • The daily table and the CSV export are at the bottom.`},
 
-	{"settings", "Settings", `Settings has six tabs.
+	{"settings", "Settings", `Settings has eight tabs.
 
-• Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size), the clock and volume. Changes here are saved as you make them.
+• General: whether ticking a task's last sub-task ticks the task off, and the volume. Changes here are saved as you make them.
+• Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size) and the clock. Changes here are saved as you make them.
 • Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait until you press Save; Revert undoes them.
 • Blocking: the blocking restriction, then focus blocking, protection (the password, pauses and Advanced options) and what keeps No-Game running. Changes wait until you press Save.
 • Tracking & data: app, website and phone app tracking, backup and restore, importing and updates.

@@ -115,6 +115,7 @@ The phone keeps its own settings, never synced, and shows none of the desktop's:
 
 - **Desktop:** the paired desktop, its connection and last sync, Unpair.
 - **During focus:** Do Not Disturb while focus runs (an option, off by default): priority only while a focus phase runs, not paused, on the phone or the linked computer, then back as it was. No-Game turns it on only if it was off and back off only if it's still as it left it, so the user's own Do Not Disturb is never changed. It needs Android's Do Not Disturb access, which the setting asks for. Also: keep the screen on; vibrate when you pick up the phone; vibrate when a step ends.
+- **Tasks:** complete a task when all its sub-tasks are ticked (on unless turned off): ticking the last one ticks the task off, with a notice and Undo. The desktop has the same option in Settings › General; settings don't sync from the phone, so each keeps its own.
 - **Reminders:** a notification when a to-do is due (on unless turned off): at its time, or at 9:00 on its day when it has a date alone, with Done to tick it off. One exact alarm for the next reminder, set again when the tasks change (here or synced), at each reminder, and after the phone restarts.
 - **Stay linked:** keep the connection to the desktop open on its Wi-Fi (section 6.5).
 - **Tracking:** usage access, battery use (with the phone maker's steps), and app categories (productive, distracting, neutral) for Stats.

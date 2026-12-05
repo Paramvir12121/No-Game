@@ -18,6 +18,10 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,6 +78,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +111,9 @@ fun TasksScreen(repo: Repo) {
     var editing by rememberSaveable { mutableLongStateOf(0L) }
     val open: (Long) -> Unit = { editing = it }
     var showDone by rememberSaveable { mutableStateOf(false) }
+    // The tasks whose sub-task field is open: the Add button hides while
+    // there's one, so it doesn't cover the field.
+    val fields = remember { mutableStateListOf<Long>() }
 
     val daily = tasks.filter { it.item.daily }
     // In the order kept (the desktop's, and as dragged here).
@@ -152,7 +160,7 @@ fun TasksScreen(repo: Repo) {
                             if (daily.isNotEmpty()) {
                                 Text(stringResource(R.string.tasks_daily_done, dailyDone, daily.size), style = NG.small, modifier = Modifier.padding(bottom = 6.dp))
                                 Progress(dailyDone.toFloat() / daily.size)
-                                Reorderable(daily, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
+                                Reorderable(daily, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open, fields) }
                             } else if (loaded != null) {
                                 EmptyHint(stringResource(R.string.tasks_daily_empty), stringResource(R.string.tasks_daily_hint))
                             }
@@ -163,11 +171,11 @@ fun TasksScreen(repo: Repo) {
                                     stringResource(R.string.tasks_todos_hint),
                                 )
                             }
-                            Reorderable(todos, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open) }
+                            Reorderable(todos, { it.item.id }, repo) { t, handle -> TaskRow(t, repo, active, handle, open, fields) }
                             if (doneToday.isNotEmpty()) {
                                 DoneToggle(doneToday.size, showDone) { showDone = !showDone }
                                 AnimatedVisibility(showDone) {
-                                    Column { for (t in doneToday) TaskRow(t, repo, active, null, open) }
+                                    Column { for (t in doneToday) TaskRow(t, repo, active, null, open, fields) }
                                 }
                             }
                         }
@@ -176,14 +184,16 @@ fun TasksScreen(repo: Repo) {
                 }
             }
         }
-        ExtendedFloatingActionButton(
-            onClick = { adding = true },
-            icon = { Icon(painterResource(R.drawable.ic_add), null) },
-            text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
-            containerColor = NG.accent,
-            contentColor = NG.ink,
-            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-        )
+        AnimatedVisibility(fields.isEmpty(), Modifier.align(Alignment.BottomEnd), enter = fadeIn(), exit = fadeOut()) {
+            ExtendedFloatingActionButton(
+                onClick = { adding = true },
+                icon = { Icon(painterResource(R.drawable.ic_add), null) },
+                text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
+                containerColor = NG.accent,
+                contentColor = NG.ink,
+                modifier = Modifier.padding(16.dp),
+            )
+        }
     }
     if (adding) AddTaskSheet(repo) { adding = false }
     if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
@@ -215,13 +225,23 @@ private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
 
 /**
  * A task: its drag handle (none: it can't be moved), tick box, title, and
- * under it when it's due, its priority and its steps; on the right, the
- * button that makes it the task being worked on. A tap opens its steps.
+ * under it when it's due, its priority and its sub-tasks; on the right,
+ * the arrow that shows its sub-tasks, the small + that adds one, and the
+ * button that makes it the task being worked on. A tap opens it to edit.
  */
 @Composable
-private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, onOpen: (Long) -> Unit) {
+private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, onOpen: (Long) -> Unit, fields: MutableList<Long>) {
     val it = t.item
     var open by rememberSaveable(it.id) { mutableStateOf(false) }
+    var adding by rememberSaveable(it.id) { mutableStateOf(false) }
+    if (adding) {
+        val id = it.id
+        DisposableEffect(id) {
+            fields.add(id)
+            onDispose { fields.remove(id) }
+        }
+    }
+    var newStep by rememberSaveable(it.id) { mutableStateOf("") }
     val steps = t.subtasks
     val working = it.id == active
     Column(Modifier.fillMaxWidth()) {
@@ -286,6 +306,12 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                 }
             }
             if (!it.done) {
+                IconButton(onClick = {
+                    adding = !adding
+                    if (adding) open = true
+                }) {
+                    Icon(painterResource(R.drawable.ic_add), stringResource(R.string.add_step), tint = if (adding) NG.accentInk else NG.muted, modifier = Modifier.size(20.dp))
+                }
                 IconButton(onClick = { repo.workOn(if (working) 0 else it.id, it.title) }) {
                     Icon(
                         painterResource(R.drawable.ic_target),
@@ -296,13 +322,13 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                 }
             }
         }
-        AnimatedVisibility(open && steps.isNotEmpty()) {
+        AnimatedVisibility((open && steps.isNotEmpty()) || adding) {
             Column(Modifier.padding(start = 40.dp)) {
                 for (s in steps) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = s.done,
-                            onCheckedChange = { done -> repo.setSubtaskDone(s.id, done); repo.refreshTasks() },
+                            onCheckedChange = { done -> repo.setSubtaskDone(s.id, done, it.id, it.title) },
                             colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
                             modifier = Modifier.semantics { contentDescription = s.title },
                         )
@@ -314,6 +340,36 @@ private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, on
                             ),
                         )
                     }
+                }
+                if (adding) {
+                    // Done adds it and keeps the field for the next; Done on
+                    // an empty field closes it.
+                    val focus = remember { FocusRequester() }
+                    LaunchedEffect(Unit) { focus.requestFocus() }
+                    OutlinedTextField(
+                        value = newStep,
+                        onValueChange = { v -> newStep = v },
+                        placeholder = { Text(stringResource(R.string.new_subtask), style = NG.small) },
+                        singleLine = true,
+                        textStyle = NG.body,
+                        shape = RoundedCornerShape(NG.rControl),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done, capitalization = KeyboardCapitalization.Sentences),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = NG.accent,
+                            unfocusedBorderColor = NG.stroke,
+                            cursorColor = NG.accent,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = {
+                            if (newStep.isBlank()) {
+                                adding = false
+                            } else {
+                                repo.addSubtask(it.id, newStep)
+                                newStep = ""
+                                open = true
+                            }
+                        }),
+                        modifier = Modifier.fillMaxWidth().padding(end = 8.dp, bottom = 8.dp).focusRequester(focus),
+                    )
                 }
             }
         }

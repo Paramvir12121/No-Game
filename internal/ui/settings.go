@@ -80,6 +80,7 @@ type settingsPage struct {
 	followBg                           *kbCheck // the accent follows the background
 	clock12                            *kbCheck
 	miniStart                          *kbCheck // open as the mini timer (a preference, saved at once)
+	subtasksDone                       *kbCheck // General: the last sub-task ticks its task off (SubtasksCompleteTask)
 	clockSize                          *widget.Select
 	font, notesFont, notesSize         *widget.Select
 	fontKeys                           []string   // the app fonts p.font offers
@@ -375,6 +376,9 @@ func newSettingsPage(u *UI) *settingsPage {
 			showErr(u.w, u.svc.SavePref(miniStartPref, on))
 		}
 	})
+	p.subtasksDone = newCheck("Complete a task when all its sub-tasks are ticked", func(on bool) {
+		p.saveAppearance(func(st *model.Settings) { st.SubtasksCompleteTask = on })
+	})
 	p.clock12 = newCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
@@ -469,7 +473,11 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
-	looks := container.NewVBox(appearance, volume)
+	general := container.NewVBox(settingsCard("Tasks", form(fi("", p.subtasksDone),
+		fi("", p.help("Sub-tasks break a task into smaller parts. Add one with the small + on a task, on Home or on "+
+			"the Tasks page. With this on, ticking a task's last open sub-task ticks the task off as well; "+
+			"with it off, the task stays to do until you tick it yourself. The phone has its own setting.")))), volume)
+	looks := container.NewVBox(appearance)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
@@ -490,6 +498,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		return container.NewTabItemWithIcon(name, icon, g)
 	}
 	p.tabs = newPageTabs(
+		tab(tabGeneral, "General", theme.SettingsIcon(), general),
 		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
 		tab(tabTimers, formTitles[tabTimers], iconBreak, timers),
 		tab(tabBlocking, formTitles[tabBlocking], theme.VisibilityOffIcon(), blocking),
@@ -591,6 +600,10 @@ func (p *settingsPage) refreshAppearance() {
 	ccb := p.clock12.OnChanged
 	p.clock12.OnChanged = nil
 	p.clock12.SetChecked(st.Clock12h)
+	subCb := p.subtasksDone.OnChanged
+	p.subtasksDone.OnChanged = nil
+	p.subtasksDone.SetChecked(st.SubtasksCompleteTask)
+	p.subtasksDone.OnChanged = subCb
 	var mini bool
 	p.u.svc.LoadPref(miniStartPref, &mini)
 	p.miniStart.SetChecked(mini)
