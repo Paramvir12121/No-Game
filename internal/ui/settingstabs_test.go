@@ -79,6 +79,18 @@ func TestSettingsGeneralSubtasks(t *testing.T) {
 	if !u.svc.Settings().SubtasksCompleteTask {
 		t.Fatal("not saved on")
 	}
+	// The volume is on General, not Appearance.
+	in := func(tab int) bool {
+		for _, f := range findAll[*widget.Form](p.scrolls[tab].Content) {
+			if fyne.CanvasObject(f) == p.volume.obj {
+				return true
+			}
+		}
+		return false
+	}
+	if !in(tabGeneral) || in(tabAppearance) {
+		t.Fatalf("volume on General %v, on Appearance %v", in(tabGeneral), in(tabAppearance))
+	}
 }
 
 // A field of Timers or Blocking that differs from what is saved shows in

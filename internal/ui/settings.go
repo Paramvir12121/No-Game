@@ -476,8 +476,8 @@ func newSettingsPage(u *UI) *settingsPage {
 	general := container.NewVBox(settingsCard("Tasks", form(fi("", p.subtasksDone),
 		fi("", p.help("Sub-tasks break a task into smaller parts. Add one with the small + on a task, on Home or on "+
 			"the Tasks page. With this on, ticking a task's last open sub-task ticks the task off as well; "+
-			"with it off, the task stays to do until you tick it yourself. The phone has its own setting.")))))
-	looks := container.NewVBox(appearance, volume)
+			"with it off, the task stays to do until you tick it yourself. The phone has its own setting.")))), volume)
+	looks := container.NewVBox(appearance)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
