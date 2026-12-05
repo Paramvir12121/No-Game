@@ -510,3 +510,92 @@ func TestLastSubtaskCompletesTask(t *testing.T) {
 		t.Fatal("the daily task was ticked off twice")
 	}
 }
+
+// A sub-task counts as a task of its own: ticking it records it done in
+// the history and Stats (unticking takes that back), a daily task's start
+// each day unticked, and closing a day records those not ticked as
+// missed, unless the task itself was done. Removing one keeps its
+// history, which then belongs to no task.
+func TestSubtasksAreTasksOfTheirOwn(t *testing.T) {
+	e := newEnv(t)
+	e.s.closeDays(e.now) // the first run records nothing
+	tue := e.now
+	day := func(d time.Time) string { return d.Format("2006-01-02") }
+	langs, _ := e.s.QuickAdd("Languages *daily")
+	clz, _ := e.s.AddSubtask(langs.ID, "Clozemaster")
+	lin, _ := e.s.AddSubtask(langs.ID, "Linguno")
+	gym, _ := e.s.QuickAdd("Gym *daily")
+	stretch, _ := e.s.AddSubtask(gym.ID, "Stretch")
+	essay, _ := e.s.QuickAdd("Essay tomorrow")
+	outline, _ := e.s.AddSubtask(essay.ID, "Outline")
+	e.s.AddSubtask(essay.ID, "Draft")
+
+	report := func() (done, missed int) {
+		r, err := e.s.Report(tue.AddDate(0, 0, -1), tue.AddDate(0, 0, 7))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.TotalTasksDone, r.TotalMissed
+	}
+	// Tuesday: one sub-task of Languages, and Outline; Gym ticked itself.
+	e.s.SetSubtaskDone(clz.ID, true)
+	e.s.SetSubtaskDone(outline.ID, true)
+	e.s.CompleteTask(gym.ID)
+	if d, _ := report(); d != 3 {
+		t.Fatalf("done %d, want 3 (two sub-tasks and Gym)", d)
+	}
+	if done, _ := e.s.DailyDone(e.now); done[langs.ID] {
+		t.Fatal("a sub-task done isn't its task done")
+	}
+	// Home's count: Languages and Gym, and their three sub-tasks, to do
+	// today; two sub-tasks and Gym done.
+	if done, total, _ := e.s.TasksToday(); done != 3 || total != 5 {
+		t.Fatalf("today %d/%d, want 3/5", done, total)
+	}
+	e.s.SetSubtaskDone(outline.ID, false)
+	e.s.SetSubtaskDone(outline.ID, true)
+	if d, _ := report(); d != 3 {
+		t.Fatalf("done %d after unticking and ticking again, want 3", d)
+	}
+
+	// Wednesday: Languages' sub-tasks start unticked; the essay's stays.
+	e.now = tue.AddDate(0, 0, 1)
+	if c, _ := e.s.SubtaskCounts(); c[langs.ID] != [2]int{0, 2} || c[essay.ID] != [2]int{1, 2} {
+		t.Fatalf("counts %v", c)
+	}
+	if err := e.s.closeDays(e.now); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	h, _ := e.s.TaskHistory(5)
+	for _, x := range h {
+		got[x.Title+" "+x.Day] = x.Status
+	}
+	want := map[string]string{
+		"Languages " + day(tue):               "missed",
+		"Languages › Clozemaster " + day(tue): "done",
+		"Languages › Linguno " + day(tue):     "missed",
+		"Gym " + day(tue):                     "done", // and Stretch not missed: Gym was done
+		"Essay › Outline " + day(tue):         "done",
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("history\n got %v\nwant %v", got, want)
+	}
+	_ = stretch
+
+	// Ticking yesterday's sub-task today is today's.
+	e.s.SetSubtaskDone(lin.ID, true)
+	if subs, _ := e.s.Subtasks(langs.ID); subs[0].Done || !subs[1].Done {
+		t.Fatalf("today: %+v", subs)
+	}
+	// Removed, its history stays, belonging to no task.
+	e.s.DeleteSubtask(clz.ID)
+	for _, x := range func() []model.TaskLogEntry { h, _ := e.s.TaskHistory(5); return h }() {
+		if x.Title == "Languages › Clozemaster" && (x.TaskID != 0 || x.SubtaskID != 0) {
+			t.Fatalf("still linked: %+v", x)
+		}
+	}
+	if d, _ := report(); d != 4 {
+		t.Fatalf("done %d, want 4", d)
+	}
+}

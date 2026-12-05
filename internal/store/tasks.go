@@ -125,21 +125,41 @@ const DayLayout = "2006-01-02"
 // AddTaskLog records what happened to a task on a day. Recording the same
 // task, day and status again does nothing.
 func (s *Store) AddTaskLog(e model.TaskLogEntry) error {
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO task_log (task_id, title, daily, day, status, at) VALUES (?, ?, ?, ?, ?, ?)`,
-		nullID(e.TaskID), e.Title, b2i(e.Daily), e.Day, e.Status, e.At.Unix())
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO task_log (task_id, subtask_id, title, daily, day, status, at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		nullID(e.TaskID), nullID(e.SubtaskID), e.Title, b2i(e.Daily), e.Day, e.Status, e.At.Unix())
 	return err
 }
 
-// RemoveTaskLog deletes a task's entry with that day and status (unticking).
+// RemoveTaskLog deletes a task's own entry (not its sub-tasks') with that
+// day and status (unticking).
 func (s *Store) RemoveTaskLog(taskID int64, day, status string) error {
-	_, err := s.db.Exec(`DELETE FROM task_log WHERE task_id = ? AND day = ? AND status = ?`, taskID, day, status)
+	_, err := s.db.Exec(`DELETE FROM task_log WHERE task_id = ? AND subtask_id IS NULL AND day = ? AND status = ?`, taskID, day, status)
+	return err
+}
+
+// RelinkSubtaskLog points a sub-task's entries left by its deletion (no
+// task or sub-task any more, the same title, on day, with that status)
+// at the sub-task put back in its place; it reports how many it found.
+func (s *Store) RelinkSubtaskLog(taskID, subtaskID int64, title, day, status string) (int64, error) {
+	res, err := s.db.Exec(`UPDATE task_log SET task_id = ?, subtask_id = ?
+		WHERE task_id IS NULL AND subtask_id IS NULL AND title = ? AND day = ? AND status = ?`, taskID, subtaskID, title, day, status)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// RemoveSubtaskLog deletes a sub-task's entries with that status, on day
+// (or on any day if day is "").
+func (s *Store) RemoveSubtaskLog(subtaskID int64, day, status string) error {
+	_, err := s.db.Exec(`DELETE FROM task_log WHERE subtask_id = ? AND (? = '' OR day = ?) AND status = ?`, subtaskID, day, day, status)
 	return err
 }
 
 // TaskLog returns the entries for days in [fromDay, toDay] (inclusive,
 // YYYY-MM-DD), newest day first and in the order they happened.
 func (s *Store) TaskLog(fromDay, toDay string) ([]model.TaskLogEntry, error) {
-	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), title, daily, day, status, at FROM task_log
+	rows, err := s.db.Query(`SELECT id, COALESCE(task_id, 0), COALESCE(subtask_id, 0), title, daily, day, status, at FROM task_log
 		WHERE day >= ? AND day <= ? ORDER BY day DESC, at, id`, fromDay, toDay)
 	if err != nil {
 		return nil, err
@@ -150,7 +170,7 @@ func (s *Store) TaskLog(fromDay, toDay string) ([]model.TaskLogEntry, error) {
 		var e model.TaskLogEntry
 		var daily int
 		var at int64
-		if err := rows.Scan(&e.ID, &e.TaskID, &e.Title, &daily, &e.Day, &e.Status, &at); err != nil {
+		if err := rows.Scan(&e.ID, &e.TaskID, &e.SubtaskID, &e.Title, &daily, &e.Day, &e.Status, &at); err != nil {
 			return nil, err
 		}
 		e.Daily, e.At = daily != 0, time.Unix(at, 0)

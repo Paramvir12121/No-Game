@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,7 +61,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.R
 import app.nogame.Repo
-import app.nogame.TaskItem
 import app.nogame.TimerState
 import app.nogame.TodayState
 
@@ -69,14 +69,13 @@ import app.nogame.TodayState
 fun HomeScreen(repo: Repo) {
     val today by repo.today.collectAsState()
     val timer by repo.timer.collectAsState()
-    val tasks by repo.tasks.collectAsState()
     Column(
         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         TodayPanel(today)
         TimerPanel(timer, repo)
-        TasksPanel(tasks, timer.taskId, repo)
+        TasksPanel(timer.taskId, repo)
         Spacer(Modifier.heightIn(min = 8.dp))
     }
 }
@@ -250,51 +249,22 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
 }
 
 @Composable
-private fun TasksPanel(tasks: List<TaskItem>, activeTask: Long, repo: Repo) {
+private fun TasksPanel(activeTask: Long, repo: Repo) {
     var text by remember { mutableStateOf("") }
     var editing by rememberSaveable { mutableLongStateOf(0L) }
     if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
+    // The Tasks tab's list (the same Checklist), with each task's
+    // sub-tasks open under it.
+    val loaded = rememberData(repo) { repo.allTasks() }
+    val tasks = loaded ?: emptyList()
+    val fields = remember { mutableStateListOf<Long>() }
     // On the page itself, no card: a title, the tasks (hold one and drag
     // it to put it elsewhere), and the field to add one.
     Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
         SectionTitle(stringResource(R.string.tasks))
-        if (tasks.isEmpty()) EmptyHint(stringResource(R.string.home_empty), stringResource(R.string.home_empty_hint))
-        Reorderable(tasks, { it.id }, repo) { t, _ ->
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(onClickLabel = stringResource(R.string.edit)) { editing = t.id },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Checkbox(
-                    checked = t.done,
-                    onCheckedChange = { repo.setTaskDone(t.id, it, t.title) },
-                    colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted),
-                )
-                Text(
-                    t.title,
-                    style = NG.body.copy(
-                        color = if (t.done) NG.muted else NG.ink,
-                        textDecoration = if (t.done) TextDecoration.LineThrough else null,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
-                when {
-                    t.due.isNotEmpty() -> Text(t.due, style = NG.caption.copy(color = if (t.late) NG.emberInk else NG.muted))
-                    t.daily -> Text(stringResource(R.string.daily), style = NG.caption)
-                }
-                if (!t.done) {
-                    val working = t.id == activeTask
-                    IconButton(onClick = { repo.workOn(if (working) 0 else t.id, t.title) }) {
-                        Icon(
-                            painterResource(R.drawable.ic_target),
-                            if (working) stringResource(R.string.working_on_stop, t.title) else stringResource(R.string.work_on, t.title),
-                            tint = if (working) NG.focusInk else NG.muted,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                } else {
-                    Spacer(Modifier.width(48.dp))
-                }
-            }
+        if (loaded != null && tasks.isEmpty()) EmptyHint(stringResource(R.string.home_empty), stringResource(R.string.home_empty_hint))
+        Reorderable(tasks, { it.item.id }, repo) { t, _ ->
+            TaskRow(t, repo, activeTask, null, { editing = it }, fields, openAtFirst = true)
         }
         OutlinedTextField(
             shape = RoundedCornerShape(NG.rControl),

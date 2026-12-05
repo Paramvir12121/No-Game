@@ -194,11 +194,14 @@ const (
 type TaskLogEntry struct {
 	ID     int64
 	TaskID int64 // 0 once the task is deleted
-	Title  string
-	Daily  bool
-	Day    string // YYYY-MM-DD, local time
-	Status string // LogDone or LogMissed
-	At     time.Time
+	// SubtaskID: the entry is about one of the task's sub-tasks, counted
+	// as a task of its own (0: the task itself, or the sub-task deleted).
+	SubtaskID int64
+	Title     string // a sub-task's is "Task › Sub-task"
+	Daily     bool
+	Day       string // YYYY-MM-DD, local time
+	Status    string // LogDone or LogMissed
+	At        time.Time
 }
 
 // Subtask is one step in a task's checklist.

@@ -48,8 +48,9 @@ func (s *Service) ResolveTask(text string) (int64, error) {
 }
 
 // TasksToday counts today's tasks for Home: total is what is to do today
-// (the daily tasks on today's weekday and the to-dos due today), done what
-// was ticked off today, any to-do included, so it can be more than total.
+// (the daily tasks on today's weekday and the to-dos due today, and their
+// sub-tasks, each a task of its own), done what was ticked off today, any
+// to-do or sub-task included, so it can be more than total.
 func (s *Service) TasksToday() (done, total int, err error) {
 	all, err := s.Tasks() // not those being deleted
 	if err != nil {
@@ -60,12 +61,18 @@ func (s *Service) TasksToday() (done, total int, err error) {
 	if err != nil {
 		return 0, 0, err
 	}
+	subs, err := s.SubtaskCounts()
+	if err != nil {
+		return 0, 0, err
+	}
 	today := stats.StartOfDay(now)
 	tomorrow := stats.AddDays(today, 1)
+	shown := map[int64]bool{}
 	for _, t := range all {
+		shown[t.ID] = true
 		if t.Daily() {
 			if tasks.OnDay(t.Recurrence, now.Weekday()) {
-				total++
+				total += 1 + subs[t.ID][1]
 				if dailyDone[t.ID] {
 					done++
 				}
@@ -75,9 +82,19 @@ func (s *Service) TasksToday() (done, total int, err error) {
 		doneToday := t.Status == model.TaskDone && !t.CompletedAt.Before(today)
 		open := t.Status == model.TaskTodo || t.Status == model.TaskDoing
 		if dueToday := !t.DueAt.Before(today) && t.DueAt.Before(tomorrow); dueToday && (open || doneToday) {
-			total++
+			total += 1 + subs[t.ID][1]
 		}
 		if doneToday {
+			done++
+		}
+	}
+	// The sub-tasks ticked today, of any task shown.
+	log, err := s.st.TaskLog(dayOf(now), dayOf(now))
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, e := range log {
+		if e.SubtaskID != 0 && e.Status == model.LogDone && shown[e.TaskID] {
 			done++
 		}
 	}
