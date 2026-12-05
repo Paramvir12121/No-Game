@@ -16,6 +16,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import kotlin.math.abs
 import androidx.compose.ui.text.font.FontWeight
 import app.nogame.ui.clock
 import app.nogame.ui.currentLocale
@@ -213,8 +217,8 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
                 settings -> SettingsScreen(app.repo, app.prefs, scan, requestNotifications, resumes) { settings = false }
                 else -> Column {
                     TopBar(tab, app.repo) { settings = true }
-                    Box(Modifier.weight(1f)) {
-                        when (tab) {
+                    TabPager(tab, { tab = it }, Modifier.weight(1f)) { t ->
+                        when (t) {
                             Tab.Home -> SyncOnPull(app.repo) { HomeScreen(app.repo) }
                             Tab.Stats -> StatsScreen(app.repo)
                             Tab.Tasks -> TasksScreen(app.repo)
@@ -245,6 +249,29 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
                 }
             }
         }
+    }
+}
+
+/**
+ * The tabs side by side: a swipe left or right moves to the next or the
+ * previous one, as the bottom bar does. A swipe the page uses itself (the
+ * Tasks tab's Daily and To-dos, the idle timer's mode) is the page's first;
+ * at its edge the swipe moves the tab.
+ */
+@Composable
+private fun TabPager(tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier, page: @Composable (Tab) -> Unit) {
+    val pager = rememberPagerState(initialPage = tab.ordinal) { Tab.entries.size }
+    // A swipe that settles on a page chooses its tab.
+    LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.collect { onTab(Tab.entries[it]) } }
+    // A tab chosen elsewhere (the bar, Back, the timer's sheet) brings its
+    // page: sliding to a neighbour, jumping further.
+    LaunchedEffect(tab) {
+        val to = tab.ordinal
+        if (pager.settledPage == to && !pager.isScrollInProgress) return@LaunchedEffect
+        if (abs(pager.currentPage - to) <= 1) pager.animateScrollToPage(to) else pager.scrollToPage(to)
+    }
+    HorizontalPager(pager, modifier, verticalAlignment = Alignment.Top, key = { it }) { i ->
+        Box(Modifier.fillMaxSize()) { page(Tab.entries[i]) }
     }
 }
 
