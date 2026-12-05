@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
-	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -114,8 +113,8 @@ func (v *subtaskView) controls(id int64, current int64, done bool, mk func(name,
 	return out
 }
 
-// block is the task's sub-tasks, indented under its row with a thin line
-// on their left, and the add field while it is open; nil when closed.
+// block is the task's sub-tasks, indented under its row, and the add
+// field while it is open; nil when closed.
 func (v *subtaskView) block(id int64, indent float32) fyne.CanvasObject {
 	subs, open := v.subs[id]
 	if !open && v.adding != id {
@@ -156,11 +155,7 @@ func (v *subtaskView) block(id int64, indent float32) fyne.CanvasObject {
 			v.focus, v.toFocus = false, e
 		}
 	}
-	guide := canvas.NewRectangle(cMuted())
-	guide.SetMinSize(fyne.NewSize(2, 0))
-	guide.FillColor = withAlpha(cMuted(), 0x80)
-	return container.New(layout.NewCustomPaddedLayout(0, 4, indent, 0),
-		container.NewBorder(nil, nil, container.New(layout.NewCustomPaddedLayout(2, 2, 0, 8), guide), nil, list))
+	return container.New(layout.NewCustomPaddedLayout(0, 4, indent, 0), list)
 }
 
 // focusField gives the add field the keyboard, once the page has put the

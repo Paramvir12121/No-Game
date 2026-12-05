@@ -104,14 +104,8 @@ func (c *Core) RestoreTask(saved string) error {
 		return err
 	}
 	for _, s := range d.Subtasks {
-		sub, err := c.svc.AddSubtask(t.ID, s.Title)
-		if err != nil {
+		if err := c.svc.RestoreSubtask(t.ID, s.Title, s.Done); err != nil {
 			return err
-		}
-		if s.Done {
-			if _, err := c.svc.TickSubtask(sub.ID, true, false); err != nil {
-				return err
-			}
 		}
 	}
 	return nil

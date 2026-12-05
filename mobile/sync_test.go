@@ -122,9 +122,19 @@ func TestPhoneWithDesktop(t *testing.T) {
 	if _, err := c.SyncNow(); err != nil {
 		t.Fatal(err)
 	}
-	subs, _ := desk.Subtasks(task.ID)
+	subs, _ := desk.Subtasks(task.ID, time.Now().Format("2006-01-02"))
 	if len(subs) != 1 || !subs[0].Done {
 		t.Fatalf("the desktop's subtask: %+v", subs)
+	}
+	// And its entry in the history, still the sub-task's (Stats count it).
+	today = time.Now().Format("2006-01-02")
+	log, _ := desk.TaskLog(today, today)
+	var sub bool
+	for _, e := range log {
+		sub = sub || (e.SubtaskID == subs[0].ID && e.TaskID == task.ID && e.Status == model.LogDone)
+	}
+	if !sub {
+		t.Fatalf("the desktop's history: %+v", log)
 	}
 
 	if err := c.Unpair(); err != nil {

@@ -81,7 +81,7 @@ func (s *Service) CalendarWeek(start time.Time) (*CalWeek, error) {
 			st = CalMissed
 		}
 		w.Tasks = append(w.Tasks, CalTask{TaskID: e.TaskID, Title: e.Title, Daily: e.Daily, Day: day, At: e.At, State: st})
-		if e.TaskID != 0 {
+		if e.TaskID != 0 && e.SubtaskID == 0 {
 			logged[key{e.TaskID, e.Day}] = true
 		}
 	}

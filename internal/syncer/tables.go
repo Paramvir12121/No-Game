@@ -55,7 +55,8 @@ var tables = []table{
 	{name: "tasks", cols: cols("project_id title notes priority estimate_pomos due_at status sort_order recurrence created_at completed_at"),
 		refs: map[string]ref{"project_id": {to: "projects"}}},
 	{name: "subtasks", cols: cols("task_id title done sort_order"), refs: map[string]ref{"task_id": {to: "tasks", required: true}}},
-	{name: "task_log", cols: cols("task_id title daily day status at"), refs: map[string]ref{"task_id": {to: "tasks"}}},
+	{name: "task_log", cols: cols("task_id subtask_id title daily day status at"),
+		refs: map[string]ref{"task_id": {to: "tasks"}, "subtask_id": {to: "subtasks"}}},
 	{name: "notes", cols: cols("title body pinned created_at updated_at deleted_at"), desktopOnly: true},
 	{name: "schedules", cols: cols("title color days_mask start_min end_min valid_from valid_until block_list_id action task_id auto_start_focus strict enabled priority shown_from ended_at"),
 		// Block lists don't sync: the phone shows schedules, it doesn't run them.

@@ -33,6 +33,12 @@ func undoSync(t *testing.T, db *sql.DB) {
 		}
 		return out
 	}
+	// Migrations after it first (0017: sub-tasks in the task log).
+	exec(`DROP TRIGGER subtasks_log_unlink`)
+	exec(`DROP INDEX task_log_subtask`)
+	exec(`DROP INDEX task_log_once`)
+	exec(`ALTER TABLE task_log DROP COLUMN subtask_id`)
+	exec(`CREATE UNIQUE INDEX task_log_once ON task_log (task_id, day, status)`)
 	for _, n := range names(`SELECT name FROM sqlite_master WHERE type = 'trigger' AND name LIKE '%\_sync\_%' ESCAPE '\'`) {
 		exec(`DROP TRIGGER ` + n)
 	}

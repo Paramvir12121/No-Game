@@ -228,11 +228,22 @@ private fun DoneToggle(n: Int, open: Boolean, toggle: () -> Unit) {
  * under it when it's due, its priority and its sub-tasks; on the right,
  * the arrow that shows its sub-tasks, the small + that adds one, and the
  * button that makes it the task being worked on. A tap opens it to edit.
+ * Home shows the same rows, with their sub-tasks open (openAtFirst).
+ * fields: the tasks whose add field is open (the Tasks tab hides its Add
+ * button while there's one).
  */
 @Composable
-private fun TaskRow(t: FullTask, repo: Repo, active: Long, handle: Modifier?, onOpen: (Long) -> Unit, fields: MutableList<Long>) {
+internal fun TaskRow(
+    t: FullTask,
+    repo: Repo,
+    active: Long,
+    handle: Modifier?,
+    onOpen: (Long) -> Unit,
+    fields: MutableList<Long>,
+    openAtFirst: Boolean = false,
+) {
     val it = t.item
-    var open by rememberSaveable(it.id) { mutableStateOf(false) }
+    var open by rememberSaveable(it.id) { mutableStateOf(openAtFirst) }
     var adding by rememberSaveable(it.id) { mutableStateOf(false) }
     if (adding) {
         val id = it.id
