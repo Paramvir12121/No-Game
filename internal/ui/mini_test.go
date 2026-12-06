@@ -338,6 +338,20 @@ func TestMiniSwitchesMode(t *testing.T) {
 	}
 }
 
+// The window keeps one size: the panel grows inside it (Windows draws a
+// window resized after it shows squeezed into its old size).
+func TestMiniWindowKeepsItsSize(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	size := m.w.Canvas().Size()
+	m.openList()
+	m.closeList()
+	if m.w.Canvas().Size() != size || size != fyne.NewSize(miniWinW, miniWinH) {
+		t.Fatalf("window %v, then %v", size, m.w.Canvas().Size())
+	}
+}
+
 // The task line names the current task with its sub-tasks done; a click
 // on it (or T) drops down today's tasks: Daily and To-dos, ticked off
 // there, a target making one current (its sub-tasks then listed to tick),
@@ -356,8 +370,8 @@ func TestMiniTaskList(t *testing.T) {
 	}
 	test.Tap(m.task)
 	l := m.list
-	if !m.listOpen || m.w.Canvas().Size().Height != miniH+miniListH || !l.daily || len(l.checks) != 1 {
-		t.Fatalf("open %v, height %v, daily %v, rows %d", m.listOpen, m.w.Canvas().Size().Height, l.daily, len(l.checks))
+	if !m.listOpen || m.panel.Size().Height != miniH+miniListH || !l.daily || len(l.checks) != 1 {
+		t.Fatalf("open %v, height %v, daily %v, rows %d", m.listOpen, m.panel.Size().Height, l.daily, len(l.checks))
 	}
 	test.Tap(l.todoT)
 	// The test data has one to-do of its own, first.
@@ -385,8 +399,8 @@ func TestMiniTaskList(t *testing.T) {
 		t.Fatalf("added: rows %d, field %q", len(l.checks), l.add.Text)
 	}
 	m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyEscape})
-	if m.listOpen || m.w.Canvas().Size().Height != miniH || !m.shown {
-		t.Fatalf("Esc: open %v, height %v", m.listOpen, m.w.Canvas().Size().Height)
+	if m.listOpen || m.panel.Size().Height != miniH || !m.shown {
+		t.Fatalf("Esc: open %v, height %v", m.listOpen, m.panel.Size().Height)
 	}
 	m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyT})
 	if !m.listOpen {
@@ -458,16 +472,16 @@ func TestMiniStopAsksInPlace(t *testing.T) {
 	m.after = func(_ time.Duration, f func()) { f() }
 	test.Tap(m.toggle)
 	test.Tap(m.stop)
-	if u.visible || !m.asking || m.w.Canvas().Size().Width != miniAskW {
-		t.Fatalf("full window %v, asking %v, width %v", u.visible, m.asking, m.w.Canvas().Size().Width)
+	if u.visible || !m.asking || m.panel.Size().Width != miniAskW {
+		t.Fatalf("full window %v, asking %v, width %v", u.visible, m.asking, m.panel.Size().Width)
 	}
 	top := m.w.Canvas().Overlays().Top()
 	if top == nil {
 		t.Fatal("nothing asked in the mini timer")
 	}
 	test.Tap(findButton(t, top, "Keep going"))
-	if m.asking || m.w.Canvas().Size().Width != miniW || !u.svc.Focus().Running() {
-		t.Fatalf("after: asking %v, width %v, running %v", m.asking, m.w.Canvas().Size().Width, u.svc.Focus().Running())
+	if m.asking || m.panel.Size().Width != miniW || !u.svc.Focus().Running() {
+		t.Fatalf("after: asking %v, width %v, running %v", m.asking, m.panel.Size().Width, u.svc.Focus().Running())
 	}
 }
 

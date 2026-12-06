@@ -64,6 +64,13 @@ const (
 	miniAskW, miniAskH = 460, 400
 )
 
+// miniWinW, miniWinH are the window's size, made once: room for the timer,
+// its list and what it asks. Windows draws a window resized after it shows
+// squeezed into its old size, so the window never changes size: what the
+// panel doesn't cover is the key colour, unseen and letting clicks
+// through, and the panel grows and shrinks inside it.
+const miniWinW, miniWinH = miniAskW, max(miniAskH, miniH+miniListH)
+
 type miniTimer struct {
 	u     *UI
 	w     fyne.Window
@@ -545,11 +552,8 @@ func newMiniTimer(u *UI) *miniTimer {
 		minimize.box, back.box, m.time, m.buttons, m.task, m.prog.obj, m.line, m.list.obj)
 	m.w.SetContent(m.body)
 	m.w.SetPadded(false) // the key colour to the window's edges
-	// Not a fixed size: Fyne holds a fixed-size window at the size it has
-	// (on Windows it then can't grow for the task list, and what it shows
-	// is squeezed into it). A borderless window has no edges to resize it
-	// by anyway.
-	m.w.Resize(fyne.NewSize(miniW, miniH))
+	m.w.SetFixedSize(true)
+	m.w.Resize(fyne.NewSize(miniWinW, miniWinH))
 	return m
 }
 
@@ -562,10 +566,11 @@ func (l *miniLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	m := l.m
 	objs[0].Move(fyne.NewPos(0, 0)) // the key colour
 	objs[0].Resize(size)
-	objs[1].Move(fyne.NewPos(0, 0)) // the panel
-	objs[1].Resize(size)
-	objs[2].Move(fyne.NewPos(0, 0)) // the drag, under the rest
-	objs[2].Resize(size)
+	at, ps := m.panelRect(size)
+	objs[1].Move(at) // the panel
+	objs[1].Resize(ps)
+	objs[2].Move(at) // the drag, under the rest
+	objs[2].Resize(ps)
 	y := float32(0) // the timer's top
 	if m.listOpen && m.listUp {
 		y = miniListH
@@ -610,7 +615,7 @@ func (l *miniLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	}
 }
 
-func (l *miniLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(miniW, miniH) }
+func (l *miniLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(miniWinW, miniWinH) }
 
 // miniGapRow lays its shown objects out side by side, gap apart, each at
 // its own size, centred in height.
@@ -668,10 +673,8 @@ func (m *miniTimer) place() {
 		return // centred, as it opens
 	}
 	m.native(func(hwnd uintptr) {
-		r := platform.Rect{X: pos[0], Y: pos[1], W: 1, H: 1}
-		if now, ok := platform.WindowRect(hwnd); ok {
-			r.W, r.H = now.W, now.H
-		}
+		sc := m.scale(hwnd) // the timer kept on the screen, not the unseen rest
+		r := platform.Rect{X: pos[0], Y: pos[1], W: int(miniW * sc), H: int(miniH * sc)}
 		r = fitInto(r, platform.WorkAreas()) // a monitor gone, or a position saved off the screen
 		platform.MoveWindow(hwnd, r.X, r.Y)
 	})
@@ -684,37 +687,24 @@ func (m *miniTimer) pref(key string) bool {
 	return on
 }
 
-// size is the window's size now: the timer, with its list when open, or
-// larger while it asks something.
-func (m *miniTimer) size() fyne.Size {
-	if m.asking {
-		return fyne.NewSize(miniAskW, miniAskH)
-	}
-	if m.listOpen {
-		return fyne.NewSize(miniW, miniH+miniListH)
-	}
-	return fyne.NewSize(miniW, miniH)
-}
-
-// resize gives the window its size now: Fyne's, and on Windows also
-// the window's own (checked, as Windows may keep the old size).
+// resize shows the panel at its size now: the timer, with its list when
+// open, or all of the window while it asks something. The window itself
+// keeps its size (see miniWinW).
 func (m *miniTimer) resize() {
-	want := m.size()
-	m.w.Resize(want)
-	m.native(func(hwnd uintptr) {
-		r, ok := platform.WindowRect(hwnd)
-		if !ok {
-			return
-		}
-		s := m.w.Canvas().Scale()
-		w, h := int(want.Width*s+0.5), int(want.Height*s+0.5)
-		if abs(r.W-w) > 1 || abs(r.H-h) > 1 {
-			slog.Info("mini timer: sized by Windows", "had", fmt.Sprintf("%dx%d", r.W, r.H), "want", fmt.Sprintf("%dx%d", w, h))
-			platform.SizeWindow(hwnd, w, h)
-		}
-	})
 	m.laidOut = ""
 	m.body.Refresh()
+}
+
+// panelRect is where the panel shows in the window: the timer (and its
+// list when open), or all of it while it asks something.
+func (m *miniTimer) panelRect(size fyne.Size) (fyne.Position, fyne.Size) {
+	switch {
+	case m.asking:
+		return fyne.Position{}, size
+	case m.listOpen:
+		return fyne.Position{}, fyne.NewSize(miniW, miniH+miniListH)
+	}
+	return fyne.Position{}, fyne.NewSize(miniW, miniH)
 }
 
 // scale is the window's pixels per Fyne unit (the display's scaling).
