@@ -103,6 +103,7 @@ type miniTimer struct {
 	asking    bool // enlarged while it asks something
 	askFrom   [2]int
 	laidOut   string      // layoutKey when last laid out
+	clipped   [5]int      // the window's cut, as last set (see clip)
 	lineKey   miniLineKey // what the task line shows, to redo it on a change
 	taskGen   int         // bumped as the tasks change
 	pending   int         // the focus length being chosen with the wheel (0: none)
@@ -201,7 +202,16 @@ func (u *UI) closeMini() {
 	if m == nil || !m.shown {
 		return
 	}
-	m.closeList()     // first: a list opened upward moved the window up
+	m.closeList() // first: a list opened upward moved the window up
+	// A question still showing goes (unanswered): it would keep the mini
+	// timer asking when it opens again.
+	for top := m.w.Canvas().Overlays().Top(); top != nil; top = m.w.Canvas().Overlays().Top() {
+		m.w.Canvas().Overlays().Remove(top)
+	}
+	if m.asking {
+		m.asking = false
+		m.resize()
+	}
 	if !m.minimized { // a minimized window is off the screen
 		m.native(func(hwnd uintptr) {
 			if x, y, ok := platform.WindowPos(hwnd); ok {
@@ -527,6 +537,9 @@ func newMiniTimer(u *UI) *miniTimer {
 	// pauses, F switches Pomodoro and Flow, T shows the tasks, M plays or
 	// pauses the music, Esc closes the tasks or brings No-Game back.
 	m.w.Canvas().SetOnTypedKey(func(e *fyne.KeyEvent) {
+		if m.asking { // the keys are the dialog's meanwhile
+			return
+		}
 		switch e.Name {
 		case fyne.KeySpace:
 			m.toggle.OnTapped()
@@ -704,7 +717,12 @@ func (m *miniTimer) clip(hwnd uintptr) {
 	px := func(v float32) int { return int(v*sc + 0.5) }
 	at, size := m.panelRect(m.w.Canvas().Size())
 	// The panel's corners as drawn: at the roundness chosen in Settings.
-	platform.ClipWindow(hwnd, px(at.X), px(at.Y), px(size.Width), px(size.Height), px(roundness(widgetRadius)))
+	c := [5]int{px(at.X), px(at.Y), px(size.Width), px(size.Height), px(roundness(widgetRadius))}
+	if c == m.clipped {
+		return // set already: setting it again redraws the window
+	}
+	m.clipped = c
+	platform.ClipWindow(hwnd, c[0], c[1], c[2], c[3], c[4])
 }
 
 // panelRect is where the panel shows in the window: the timer (and its

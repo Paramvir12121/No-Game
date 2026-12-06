@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 	"time"
 
 	"fyne.io/fyne/v2"
@@ -96,7 +97,7 @@ func (l *miniList) show(daily bool) {
 
 // addTask adds what was typed to the tab shown: a daily task or a to-do.
 func (l *miniList) addTask(text string) {
-	if text == "" {
+	if text = strings.TrimSpace(text); text == "" {
 		return
 	}
 	svc := l.m.u.svc

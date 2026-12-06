@@ -533,3 +533,42 @@ func TestMiniMenu(t *testing.T) {
 		t.Fatal("no menu shown")
 	}
 }
+
+// While it asks something, its keys are the dialog's (Space doesn't pause,
+// Esc doesn't close it mid-question); closed meanwhile (from the tray, say)
+// it drops the question and opens again as it was.
+func TestMiniWhileAsking(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	m.after = func(time.Duration, func()) {} // the question stays
+	test.Tap(m.toggle)
+	test.Tap(m.stop)
+	if !m.asking {
+		t.Fatal("not asking")
+	}
+	key := func(k fyne.KeyName) { m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: k}) }
+	key(fyne.KeySpace)
+	key(fyne.KeyEscape)
+	if !u.svc.Focus().Running() || !m.shown {
+		t.Fatalf("keys acted while asking: running %v, shown %v", u.svc.Focus().Running(), m.shown)
+	}
+	u.Show() // the tray's Open No-Game
+	u.openMini()
+	if m.asking || m.w.Canvas().Overlays().Top() != nil || m.panel.Size().Width != miniW {
+		t.Fatalf("opened again: asking %v, width %v", m.asking, m.panel.Size().Width)
+	}
+}
+
+// Spaces alone add no task.
+func TestMiniAddsNoBlankTask(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	m.openList()
+	before, _ := u.svc.Checklist()
+	m.list.addTask("   ")
+	if after, _ := u.svc.Checklist(); len(after) != len(before) {
+		t.Fatal("a blank task was added")
+	}
+}
