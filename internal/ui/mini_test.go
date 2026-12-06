@@ -398,6 +398,21 @@ func TestMiniTaskList(t *testing.T) {
 	if len(l.checks) != 4 || l.add.Text != "" {
 		t.Fatalf("added: rows %d, field %q", len(l.checks), l.add.Text)
 	}
+	// Any task's sub-tasks show with its arrow, the current one's at once.
+	other, _ := u.svc.QuickAdd("Plan the trip")
+	u.svc.AddSubtask(other.ID, "Book the train")
+	l.refresh()
+	if len(l.subs) != 2 || l.toggles[other.ID] == nil {
+		t.Fatalf("before: %d sub-tasks shown", len(l.subs))
+	}
+	test.Tap(l.toggles[other.ID])
+	if len(l.subs) != 3 {
+		t.Fatalf("shown: %d sub-tasks", len(l.subs))
+	}
+	test.Tap(l.toggles[report.ID]) // the current task's, hidden
+	if len(l.subs) != 1 {
+		t.Fatalf("hidden: %d sub-tasks", len(l.subs))
+	}
 	m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyEscape})
 	if m.listOpen || m.panel.Size().Height != miniH || !m.shown {
 		t.Fatalf("Esc: open %v, height %v", m.listOpen, m.panel.Size().Height)

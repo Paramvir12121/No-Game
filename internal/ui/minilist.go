@@ -38,10 +38,14 @@ type miniList struct {
 	checks  []*kbCheck // the rows' ticks, for tests
 	targets []*miniButton
 	subs    []*kbCheck
+	toggles map[int64]*miniButton // each task's show-or-hide of its sub-tasks, for tests
+	// Which tasks show their sub-tasks: those opened, and the current task
+	// unless closed.
+	opened, closed map[int64]bool
 }
 
 func newMiniList(m *miniTimer) *miniList {
-	l := &miniList{m: m, daily: true}
+	l := &miniList{m: m, daily: true, opened: map[int64]bool{}, closed: map[int64]bool{}}
 	tabOn := color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x1f}
 	l.dailyT = newMiniChip(m, "Daily", tabOn, func() { l.show(true) })
 	l.todoT = newMiniChip(m, "To-dos", tabOn, func() { l.show(false) })
@@ -143,6 +147,7 @@ func (l *miniList) refresh() {
 	}
 
 	l.checks, l.targets, l.subs = nil, nil, nil
+	l.toggles = map[int64]*miniButton{}
 	var objs []fyne.CanvasObject
 	done, n := 0, 0
 	for _, it := range items {
@@ -156,16 +161,19 @@ func (l *miniList) refresh() {
 			done++
 		}
 		subs, _ := svc.Subtasks(t.ID)
+		subsDone := 0
 		for _, s := range subs {
 			n++
 			if s.Done || it.Done {
 				done++
+				subsDone++
 			}
 		}
-		objs = append(objs, l.taskRow(t, it.Done, t.ID == current, now))
-		if t.ID == current && !it.Done {
+		open := l.opened[t.ID] || (t.ID == current && !l.closed[t.ID])
+		objs = append(objs, l.taskRow(t, it.Done, t.ID == current, now, len(subs), subsDone, open))
+		if open {
 			for _, s := range subs {
-				objs = append(objs, l.subRow(s))
+				objs = append(objs, l.subRow(s, it.Done))
 			}
 		}
 	}
@@ -205,7 +213,7 @@ const (
 // taskRow is one task: its tick, its title (struck through once done),
 // when it's due (in red once late), and the target that makes it
 // current (lit on the current one, whose row is highlighted).
-func (l *miniList) taskRow(t model.Task, done, current bool, now time.Time) fyne.CanvasObject {
+func (l *miniList) taskRow(t model.Task, done, current bool, now time.Time, nSubs, subsDone int, open bool) fyne.CanvasObject {
 	m := l.m
 	u := m.u
 	check := newCheck("", nil)
@@ -224,6 +232,27 @@ func (l *miniList) taskRow(t model.Task, done, current bool, now time.Time) fyne
 	title.set(t.Title, done)
 
 	var right []fyne.CanvasObject
+	if nSubs > 0 { // its sub-tasks done, and an arrow to show or hide them
+		note := canvas.NewText(itoa(subsDone)+"/"+itoa(nSubs), cMuted())
+		note.TextSize = theme.CaptionTextSize()
+		icon, name := iconChevDown, "Show sub-tasks"
+		if open {
+			icon, name = iconChevUp, "Hide sub-tasks"
+		}
+		toggle := newMiniButton(m, name, icon, func() {
+			if open {
+				l.opened[t.ID], l.closed[t.ID] = false, true
+			} else {
+				l.opened[t.ID], l.closed[t.ID] = true, false
+			}
+			l.refresh()
+		})
+		toggle.small = true
+		toggle.ring.Hide()
+		rounded(toggle.glow, 6)
+		l.toggles[t.ID] = toggle
+		right = append(right, container.NewCenter(note), container.NewCenter(toggle.box))
+	}
 	if !t.DueAt.IsZero() && !done {
 		due := canvas.NewText(dueText(t.DueAt, now), cMuted())
 		due.TextSize = theme.CaptionTextSize()
@@ -256,10 +285,10 @@ func (l *miniList) taskRow(t model.Task, done, current bool, now time.Time) fyne
 }
 
 // subRow is one of the current task's sub-tasks, indented, to tick.
-func (l *miniList) subRow(s model.Subtask) fyne.CanvasObject {
+func (l *miniList) subRow(s model.Subtask, taskDone bool) fyne.CanvasObject {
 	m := l.m
 	check := newCheck("", nil)
-	check.Checked = s.Done
+	check.Checked = s.Done || taskDone // a done task's are all done
 	check.OnChanged = func(on bool) {
 		m.showErr(m.u.svc.SetSubtaskDone(s.ID, on))
 		m.refresh()
@@ -267,7 +296,7 @@ func (l *miniList) subRow(s model.Subtask) fyne.CanvasObject {
 	l.subs = append(l.subs, check)
 	title := newStrikeText()
 	title.size = theme.TextSize() - 1
-	title.set(s.Title, s.Done)
+	title.set(s.Title, s.Done || taskDone)
 	row := container.NewBorder(nil, nil, container.NewCenter(check), nil, title)
 	return container.New(&miniFixedH{h: miniSubH}, container.New(layout.NewCustomPaddedLayout(0, 0, 22, 2), row))
 }
