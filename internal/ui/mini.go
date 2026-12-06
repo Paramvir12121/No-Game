@@ -90,7 +90,8 @@ type miniTimer struct {
 	music  *miniButton   // during focus with music: plays and pauses it
 	small  []*miniButton // minimize and back, at the top right
 	task   *miniTaskLine
-	prog   *miniBar
+	prog   *miniEdgeBar
+	edge   *canvas.Rectangle // the panel's edge line, over the rest
 	line   *canvas.Rectangle // between the timer and its open list
 	list   *miniList
 	body   *fyne.Container
@@ -477,8 +478,12 @@ func newMiniTimer(u *UI) *miniTimer {
 	// shows that, not black.
 	key := canvas.NewRectangle(widgetFill())
 	m.panel = canvas.NewRectangle(widgetFill())
-	m.panel.StrokeColor, m.panel.StrokeWidth = panelStroke(), 1
 	rounded(m.panel, widgetRadius)
+	// Its edge line, over all the rest: over the progress strip along the
+	// foot too, so the line runs unbroken round the corners.
+	m.edge = canvas.NewRectangle(color.Transparent)
+	m.edge.StrokeColor, m.edge.StrokeWidth = panelStroke(), 1
+	rounded(m.edge, widgetRadius)
 
 	m.phase = canvas.NewText("", cMuted())
 	m.phase.TextSize, m.phase.TextStyle = theme.CaptionTextSize(), fyne.TextStyle{Bold: true}
@@ -527,11 +532,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.small = []*miniButton{minimize, back}
 
 	m.task = newMiniTaskLine(m, m.toggleList)
-	// The bar runs edge to edge along the very bottom, square, so it reads
-	// as the panel's lower edge filling up: the window's rounded corners
-	// (clip) trim its ends.
-	m.prog = newMiniBar(3, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c})
-	m.prog.flat()
+	m.prog = newMiniEdgeBar()
 	m.line = canvas.NewRectangle(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
 	m.list = newMiniList(m)
 	m.line.Hide()
@@ -566,8 +567,8 @@ func newMiniTimer(u *UI) *miniTimer {
 	})
 
 	drag := newMiniDrag(m)
-	m.body = container.New(&miniLayout{m: m}, key, m.panel, drag, m.phase, m.modes, m.hint,
-		minimize.box, back.box, m.time, m.buttons, m.task, m.prog.obj, m.line, m.list.obj)
+	m.body = container.New(&miniLayout{m: m}, key, m.panel, drag, m.prog.obj, m.phase, m.modes, m.hint,
+		minimize.box, back.box, m.time, m.buttons, m.task, m.line, m.list.obj, m.edge)
 	m.w.SetContent(m.body)
 	m.w.SetPadded(false) // the key colour to the window's edges
 	m.w.SetFixedSize(true)
@@ -615,7 +616,16 @@ func (l *miniLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	mid(m.time, 14, 28, 44)
 	// The task line, 22 high, 9 above the bottom; the bar along the bottom.
 	put(m.task, 8, miniH-9-22, miniW-16, 22)
-	put(m.prog.obj, 0, miniH-3, miniW, 3)
+	// Its corners round as the panel's where the timer's foot is the
+	// panel's (not over a list below it, nor while asking).
+	m.prog.r = 0
+	if !m.asking && !(m.listOpen && !m.listUp) {
+		m.prog.r = m.panel.CornerRadius
+	}
+	eh := m.prog.height(m.prog.r)
+	put(m.prog.obj, 0, miniH-eh, miniW, eh)
+	m.edge.Move(at)
+	m.edge.Resize(ps)
 	// The list.
 	if m.listOpen {
 		top := float32(miniH)
