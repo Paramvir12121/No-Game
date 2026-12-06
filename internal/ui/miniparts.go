@@ -433,3 +433,96 @@ func (l *miniBarLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 }
 
 func (l *miniBarLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(20, l.h) }
+
+// miniEdgeBar is the step's progress along the mini timer's lower edge: a
+// strip 3 high that runs into the panel's rounded corners and thins out
+// up them, its curves drawn smooth (not left to the window's cut). Made
+// of rounded corner pieces, a straight middle and its fill, under a cover
+// in the panel's colour that leaves only the strip showing. Its height is
+// 2·r + 4 (Fyne rounds a corner by at most half a side); the pieces
+// start miniEdgeTuck below the cover's top, so its soft top edge never
+// lets them show through as a line.
+type miniEdgeBar struct {
+	left, right, mid, fill, cover *canvas.Rectangle
+	frac                          float32
+	ink                           color.Color
+	r                             float32 // the corners' radius: the panel's, or 0 where the strip isn't at its foot
+	obj                           *fyne.Container
+}
+
+// miniEdgeH is the strip's height; miniEdgeTuck how far under the cover
+// the pieces start.
+const (
+	miniEdgeH    = 3
+	miniEdgeTuck = 2
+)
+
+func newMiniEdgeBar() *miniEdgeBar {
+	track := edgeTrack()
+	b := &miniEdgeBar{left: canvas.NewRectangle(track), right: canvas.NewRectangle(track), mid: canvas.NewRectangle(track),
+		fill: canvas.NewRectangle(color.Transparent), cover: canvas.NewRectangle(widgetFill()), ink: color.Transparent}
+	b.obj = container.New(&miniEdgeLayout{b: b}, b.left, b.right, b.mid, b.fill, b.cover)
+	return b
+}
+
+// edgeTrack is the strip where it isn't filled: the panel's colour, a
+// little lighter, as its edge line is.
+func edgeTrack() color.Color {
+	c := color.NRGBAModel.Convert(widgetFill()).(color.NRGBA)
+	lift := func(v uint8) uint8 { return uint8(int(v) + (255-int(v))*0x16/0xff) }
+	return color.NRGBA{R: lift(c.R), G: lift(c.G), B: lift(c.B), A: 0xff}
+}
+
+// height is the bar's height for corners of radius r.
+func (b *miniEdgeBar) height(r float32) float32 { return max(2*r+2, miniEdgeH+1) + miniEdgeTuck }
+
+// set fills the bar to frac (0 to 1) in c: the left corner once it has
+// begun, the middle as it goes, the right corner once it's done.
+func (b *miniEdgeBar) set(frac float32, c color.Color) {
+	frac = min(max(frac, 0), 1)
+	if b.frac == frac && b.ink == c {
+		return
+	}
+	b.frac, b.ink = frac, c
+	track := edgeTrack()
+	b.left.FillColor, b.right.FillColor, b.fill.FillColor = track, track, c
+	if frac > 0 {
+		b.left.FillColor = c
+	}
+	if frac >= 1 {
+		b.right.FillColor = c
+	}
+	b.fill.Hidden = frac == 0
+	for _, o := range b.obj.Objects {
+		o.Refresh()
+	}
+	b.obj.Refresh()
+}
+
+type miniEdgeLayout struct{ b *miniEdgeBar }
+
+func (l *miniEdgeLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
+	b := l.b
+	w, h := size.Width, size.Height
+	top := float32(miniEdgeTuck) // the pieces' top, under the cover
+	ph := h - top
+	r := max(min(b.r, (ph-2)/2, w/4), 0)
+	place := func(o *canvas.Rectangle, x, y, ow, oh float32) {
+		o.Move(fyne.NewPos(x, y))
+		o.Resize(fyne.NewSize(max(ow, 0), max(oh, 0)))
+	}
+	place(b.left, 0, top, 2*r, ph)
+	b.left.BottomLeftCornerRadius = r
+	place(b.right, w-2*r, top, 2*r, ph)
+	b.right.BottomRightCornerRadius = r
+	place(b.mid, r, top, w-2*r, ph)
+	place(b.fill, r, top, (w-2*r)*b.frac, ph)
+	place(b.cover, 0, 0, w, h-miniEdgeH)
+	cr := max(r-miniEdgeH, 0)
+	b.cover.BottomLeftCornerRadius, b.cover.BottomRightCornerRadius = cr, cr
+	if r == 0 { // GetCornerRadius: 0 falls back on CornerRadius, which is 0
+		b.cover.BottomLeftCornerRadius, b.cover.BottomRightCornerRadius = 0, 0
+	}
+}
+
+func (l *miniEdgeLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.NewSize(20, miniEdgeH) }

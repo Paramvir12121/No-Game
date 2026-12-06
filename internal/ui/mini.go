@@ -90,7 +90,8 @@ type miniTimer struct {
 	music  *miniButton   // during focus with music: plays and pauses it
 	small  []*miniButton // minimize and back, at the top right
 	task   *miniTaskLine
-	prog   *miniBar
+	prog   *miniEdgeBar
+	edge   *canvas.Rectangle // the panel's edge line, over the rest
 	line   *canvas.Rectangle // between the timer and its open list
 	list   *miniList
 	body   *fyne.Container
@@ -123,6 +124,7 @@ type miniTimer struct {
 	stopHover chan struct{}
 	minimized bool                                  // put away with its Minimize (until brought back or closed)
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
+	overNow   func() bool                           // overWindow; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	menu      func(hwnd uintptr, items []platform.MenuItem) int
 	warned    bool // a failed opacity change is logged once
@@ -318,10 +320,21 @@ func (m *miniTimer) pointerOut() {
 		m.inside--
 	}
 	m.after(miniLeaveWait, func() {
-		if m.inside == 0 {
+		// Fyne says the pointer has left the body when it goes onto a part
+		// that takes the pointer itself (a task's tick, the add field) and
+		// isn't counted in: ask Windows whether it is still over the window.
+		if m.inside == 0 && !m.overNow() {
 			m.setSolid(false, "the pointer going out")
 		}
 	})
+}
+
+// overWindow is whether the pointer is over the mini timer's window, as
+// Windows tells it (false where it can't).
+func (m *miniTimer) overWindow() bool {
+	over := false
+	m.native(func(hwnd uintptr) { over = m.over(hwnd) })
+	return over
 }
 
 // miniButton is a mini timer button that answers the pointer at once: a
@@ -463,6 +476,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m := &miniTimer{u: u, over: platform.CursorOver, menu: platform.PopupMenu,
 		opacity: platform.SetOpacity,
 		after:   func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
+	m.overNow = m.overWindow
 	if d, ok := u.a.Driver().(desktop.Driver); ok {
 		m.w = d.CreateSplashWindow() // borderless
 	} else {
@@ -477,8 +491,12 @@ func newMiniTimer(u *UI) *miniTimer {
 	// shows that, not black.
 	key := canvas.NewRectangle(widgetFill())
 	m.panel = canvas.NewRectangle(widgetFill())
-	m.panel.StrokeColor, m.panel.StrokeWidth = panelStroke(), 1
 	rounded(m.panel, widgetRadius)
+	// Its edge line, over all the rest: over the progress strip along the
+	// foot too, so the line runs unbroken round the corners.
+	m.edge = canvas.NewRectangle(color.Transparent)
+	m.edge.StrokeColor, m.edge.StrokeWidth = panelStroke(), 1
+	rounded(m.edge, widgetRadius)
 
 	m.phase = canvas.NewText("", cMuted())
 	m.phase.TextSize, m.phase.TextStyle = theme.CaptionTextSize(), fyne.TextStyle{Bold: true}
@@ -527,7 +545,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.small = []*miniButton{minimize, back}
 
 	m.task = newMiniTaskLine(m, m.toggleList)
-	m.prog = newMiniBar(3, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})
+	m.prog = newMiniEdgeBar()
 	m.line = canvas.NewRectangle(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
 	m.list = newMiniList(m)
 	m.line.Hide()
@@ -562,8 +580,8 @@ func newMiniTimer(u *UI) *miniTimer {
 	})
 
 	drag := newMiniDrag(m)
-	m.body = container.New(&miniLayout{m: m}, key, m.panel, drag, m.phase, m.modes, m.hint,
-		minimize.box, back.box, m.time, m.buttons, m.task, m.prog.obj, m.line, m.list.obj)
+	m.body = container.New(&miniLayout{m: m}, key, m.panel, drag, m.prog.obj, m.phase, m.modes, m.hint,
+		minimize.box, back.box, m.time, m.buttons, m.task, m.line, m.list.obj, m.edge)
 	m.w.SetContent(m.body)
 	m.w.SetPadded(false) // the key colour to the window's edges
 	m.w.SetFixedSize(true)
@@ -611,7 +629,16 @@ func (l *miniLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	mid(m.time, 14, 28, 44)
 	// The task line, 22 high, 9 above the bottom; the bar along the bottom.
 	put(m.task, 8, miniH-9-22, miniW-16, 22)
-	put(m.prog.obj, 16, miniH-6, miniW-32, 3)
+	// Its corners round as the panel's where the timer's foot is the
+	// panel's (not over a list below it, nor while asking).
+	m.prog.r = 0
+	if !m.asking && !(m.listOpen && !m.listUp) {
+		m.prog.r = m.panel.CornerRadius
+	}
+	eh := m.prog.height(m.prog.r)
+	put(m.prog.obj, 0, miniH-eh, miniW, eh)
+	m.edge.Move(at)
+	m.edge.Resize(ps)
 	// The list.
 	if m.listOpen {
 		top := float32(miniH)

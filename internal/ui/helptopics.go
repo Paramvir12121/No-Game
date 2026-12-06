@@ -98,7 +98,7 @@ Working with tasks
 	{"lists", "Block lists", `A block list is a named group of programs and websites. Schedule blocks, focus sessions and Focus now each choose a list to block.
 
 • Programs: add a program by its file name (steam.exe), by its full path, or with a pattern (*launcher*.exe, or C:\Games\* for a whole folder). Installed apps… lists the programs in the Start menu so you can tick several at once; Running apps… lists what's running now. You can also browse for a program or use the quick-add buttons. Windows' own programs are never blocked.
-• Websites: type a site or paste a link. A site covers its subdomains too: youtube.com also blocks www.youtube.com and m.youtube.com. Websites are blocked in every browser that uses Windows' proxy setting, with no browser extension.
+• Websites: type a site or paste a link. A site covers its subdomains too: youtube.com also blocks www.youtube.com and m.youtube.com. Websites are blocked in every browser that uses Windows' proxy setting, with no browser extension. When you try a blocked website, No-Game opens a page in your browser saying what is blocking it and until when, with the timer and your current task (at most once every 3 minutes for a site; Settings › Blocking › Focus blocking turns it off).
 • Press Save to keep your changes. Adding items takes effect at once. Removing items from a list that a block is using may need an unlock and a wait, and isn't possible while a strict block uses the list (you can ask for it to happen once that block ends).
 • Focus now… blocks a list for a set time. Pause blocking… pauses whatever is blocking now, within the day's allowed pauses.
 • Delete list is at the bottom of the editor.`},

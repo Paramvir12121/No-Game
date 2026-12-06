@@ -8,7 +8,9 @@
 // It fails open: if the app is not running, browsers can't fetch the
 // script and connect directly, so the internet never breaks. A block
 // shows the browser's "can't connect" page for HTTPS (a page can't be
-// shown without intercepting encryption), and the app notifies why.
+// shown in that tab without intercepting encryption), so the app opens
+// the block page (PageURL) in a tab of its own and notifies why; plain
+// HTTP gets the page in place.
 package webblock
 
 import (
@@ -28,6 +30,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -82,6 +85,9 @@ type Hit struct {
 	Host    string // what the browser asked for, e.g. www.youtube.com
 	Site    string // the rule it matched, e.g. youtube.com
 	Blocked bool   // false for notify-only sites, which are let through
+	// Shown: the block page was shown in the browser's own tab (plain
+	// HTTP), so there is no need to open it in another.
+	Shown bool
 }
 
 // Status describes the blocker for the UI.
@@ -103,6 +109,7 @@ type Blocker struct {
 	onTamper func(found string)
 
 	ln  net.Listener
+	adr atomic.Value // ln's address (a string) once Start has run
 	srv *http.Server
 
 	mu        sync.Mutex
@@ -118,6 +125,40 @@ type Blocker struct {
 	told      time.Time // when onTamper was last called
 
 	transport *http.Transport // forwards notify-only sites' plain HTTP
+
+	page      func(site string) []byte // the block page; nil: the plain one
+	pageFiles map[string][]byte        // what the page loads (fonts), by name
+}
+
+// SetPage sets the block page: render makes it for a blocked site, and
+// files are what it loads, served at /page/<name>. Call it before Start.
+func (b *Blocker) SetPage(render func(site string) []byte, files map[string][]byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.page, b.pageFiles = render, files
+}
+
+// PageURL is where the block page for site is served, for the browser on
+// this computer ("" until the proxy is listening).
+func (b *Blocker) PageURL(site string) string {
+	addr := b.Addr()
+	if addr == "" {
+		return ""
+	}
+	return "http://" + addr + "/blocked?site=" + url.QueryEscape(site)
+}
+
+// blockedPage is the block page for site.
+func (b *Blocker) blockedPage(site string) []byte {
+	b.mu.Lock()
+	render := b.page
+	b.mu.Unlock()
+	if render != nil {
+		if p := render(site); len(p) > 0 {
+			return p
+		}
+	}
+	return []byte(fmt.Sprintf(blockPage, html.EscapeString(site)))
 }
 
 // New makes a Blocker; onHit is called (on a server goroutine) for every
@@ -153,6 +194,7 @@ func (b *Blocker) Start() error {
 		return err
 	}
 	b.ln = ln
+	b.adr.Store(ln.Addr().String())
 	b.srv = &http.Server{Handler: http.HandlerFunc(b.serve), ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout: 2 * time.Minute}
 	go b.srv.Serve(ln)
@@ -170,8 +212,11 @@ func (b *Blocker) OnTamper(f func(found string)) {
 	b.onTamper = f
 }
 
-// Addr is the proxy's address, e.g. 127.0.0.1:53123.
-func (b *Blocker) Addr() string { return b.ln.Addr().String() }
+// Addr is the proxy's address, e.g. 127.0.0.1:53123 ("" before Start).
+func (b *Blocker) Addr() string {
+	a, _ := b.adr.Load().(string)
+	return a
+}
 
 // Stop restores the system setting and stops the proxy.
 func (b *Blocker) Stop() {
@@ -484,21 +529,68 @@ func (b *Blocker) serve(w http.ResponseWriter, r *http.Request) {
 	case r.URL.IsAbs():
 		b.forward(w, r)
 	case r.URL.Path == "/nogame.pac":
-		// Only for the address we gave Windows. A web page can make a
-		// browser fetch this URL through a name it controls that resolves
-		// to 127.0.0.1 (DNS rebinding), and read the block list; its Host
-		// header then names that site.
-		_, port, _ := net.SplitHostPort(b.Addr())
-		if r.Host != b.Addr() && !strings.EqualFold(r.Host, "localhost:"+port) {
-			http.Error(w, "forbidden", http.StatusForbidden)
+		if !b.ownHost(w, r) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-ns-proxy-autoconfig")
 		w.Header().Set("Cache-Control", "no-store")
 		io.WriteString(w, b.PAC())
+	case r.URL.Path == "/blocked" && r.Method == http.MethodGet:
+		if !b.ownHost(w, r) {
+			return
+		}
+		site := r.URL.Query().Get("site")
+		if site == "" || len(site) > 253 {
+			http.NotFound(w, r)
+			return
+		}
+		b.pageHeaders(w)
+		w.Write(b.blockedPage(site))
+	case strings.HasPrefix(r.URL.Path, "/page/") && r.Method == http.MethodGet:
+		if !b.ownHost(w, r) {
+			return
+		}
+		b.mu.Lock()
+		f, ok := b.pageFiles[strings.TrimPrefix(r.URL.Path, "/page/")]
+		b.mu.Unlock()
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, ".ttf") {
+			w.Header().Set("Content-Type", "font/ttf")
+		}
+		// Fonts load cross-origin from the page shown in a plain-HTTP
+		// site's place; they're no secret.
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Cache-Control", "max-age=86400")
+		w.Write(f)
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+// ownHost lets through only requests for the address we serve on. A web
+// page can make a browser fetch this server through a name it controls
+// that resolves to 127.0.0.1 (DNS rebinding), and read the block list or
+// the block page (the current task); its Host header then names that site.
+func (b *Blocker) ownHost(w http.ResponseWriter, r *http.Request) bool {
+	_, port, _ := net.SplitHostPort(b.Addr())
+	if r.Host != b.Addr() && !strings.EqualFold(r.Host, "localhost:"+port) {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return false
+	}
+	return true
+}
+
+// pageHeaders are the block page's: HTML, never cached, not framed, and
+// loading nothing but its own files (from this server, also when shown in
+// a plain-HTTP site's place).
+func (b *Blocker) pageHeaders(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Frame-Options", "DENY")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; font-src 'self' http://"+b.Addr()+"; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:")
 }
 
 // notListed refuses a request for a site that isn't listed. The script
@@ -641,13 +733,12 @@ func (b *Blocker) forward(w http.ResponseWriter, r *http.Request) {
 		notListed(w, host)
 		return
 	}
-	b.onHit(Hit{Host: host, Site: site, Blocked: blocked})
+	b.onHit(Hit{Host: host, Site: site, Blocked: blocked, Shown: blocked})
 	if blocked {
 		// 200, not 403: browsers don't show the body of a proxy's error
 		// response, and this page explains why the site won't open.
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(w, blockPage, html.EscapeString(site))
+		b.pageHeaders(w)
+		w.Write(b.blockedPage(site))
 		return
 	}
 	out := r.Clone(r.Context())

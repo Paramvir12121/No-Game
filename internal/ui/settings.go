@@ -54,6 +54,7 @@ type settingsPage struct {
 	focusAction                  *widget.Select
 	breaks                       *kbCheck
 	between                      *kbCheck // block between sessions
+	blockPage                    *kbCheck // open a page for a blocked website
 	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
 	removePw                     *kbButton
@@ -175,6 +176,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = newCheck("Keep blocking during breaks", nil)
 	p.between = newCheck("Keep blocking after a break until the next session starts", nil)
+	p.blockPage = newCheck("Open a page in the browser when a blocked website is tried", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
 	p.removePw = newButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
@@ -268,7 +270,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
 		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks")),
-		fi("", mk(p.between, "block_between_sessions")),
+		fi("", mk(p.between, "block_between_sessions")), fi("", mk(p.blockPage, "block_page")),
 		fi("", p.help("With Keep blocking after a break on, the apps and websites a focus session blocked stay blocked "+
 			"after a short break until the next session starts, or until you choose Done for now (which needs the same "+
 			"unlock as stopping a session). A long break ends the set, so blocking stops after it."))))
@@ -731,6 +733,7 @@ func (p *settingsPage) fillBlocking(st model.Settings) {
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
 	p.between.SetChecked(st.BlockBetweenSessions)
+	p.blockPage.SetChecked(st.BlockPage)
 	p.password.SetText("")
 	if st.Password != "" {
 		p.password.SetPlaceHolder("Set: type a new one to change it")
@@ -833,6 +836,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusAction = actionFromLabel(p.focusAction.Selected)
 	st.BlockDuringBreaks = p.breaks.Checked
 	st.BlockBetweenSessions = p.between.Checked
+	st.BlockPage = p.blockPage.Checked
 	st.DailyGoalMin = atoi(p.goal.Text, st.DailyGoalMin)
 	st.StreakMinMin = atoi(p.streak.Text, st.StreakMinMin)
 	if p.password.Text != "" { // empty keeps it
@@ -890,7 +894,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkNumber(f)
 		}
 	}
-	for _, c := range []*kbCheck{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
+	for _, c := range []*kbCheck{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.blockPage, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged
