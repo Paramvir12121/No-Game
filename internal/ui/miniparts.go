@@ -408,6 +408,12 @@ func newMiniBar(h float32, ground color.Color) *miniBar {
 	return b
 }
 
+// flat squares the bar's ends, for one that runs into a panel's edges.
+func (b *miniBar) flat() {
+	rounded(b.ground, 0)
+	rounded(b.fill, 0)
+}
+
 // set fills the bar to frac (0 to 1) in c.
 func (b *miniBar) set(frac float32, c color.Color) {
 	frac = min(max(frac, 0), 1)

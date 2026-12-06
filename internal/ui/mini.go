@@ -527,7 +527,11 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.small = []*miniButton{minimize, back}
 
 	m.task = newMiniTaskLine(m, m.toggleList)
-	m.prog = newMiniBar(3, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x10})
+	// The bar runs edge to edge along the very bottom, square, so it reads
+	// as the panel's lower edge filling up: the window's rounded corners
+	// (clip) trim its ends.
+	m.prog = newMiniBar(3, color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x0c})
+	m.prog.flat()
 	m.line = canvas.NewRectangle(color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0x14})
 	m.list = newMiniList(m)
 	m.line.Hide()
@@ -611,7 +615,7 @@ func (l *miniLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	mid(m.time, 14, 28, 44)
 	// The task line, 22 high, 9 above the bottom; the bar along the bottom.
 	put(m.task, 8, miniH-9-22, miniW-16, 22)
-	put(m.prog.obj, 16, miniH-6, miniW-32, 3)
+	put(m.prog.obj, 0, miniH-3, miniW, 3)
 	// The list.
 	if m.listOpen {
 		top := float32(miniH)
