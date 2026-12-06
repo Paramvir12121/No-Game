@@ -301,13 +301,6 @@ func newMiniChip(m *miniTimer, text string, fillOn color.Color, tapped func()) *
 	return c
 }
 
-func (c *miniChip) setText(s string) {
-	if c.label.Text != s {
-		c.label.Text = s
-		c.Refresh()
-	}
-}
-
 func (c *miniChip) setOn(on bool) {
 	if c.on == on && c.label.Color != nil {
 		return
