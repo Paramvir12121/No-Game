@@ -151,3 +151,27 @@ func RestoreWindow(hwnd uintptr) {
 	const swRestore = 9
 	procShowWindow.Call(hwnd, swRestore)
 }
+
+// The mini timer's clip. (Names of their own: the desktop widgets' branch
+// has its own region helpers.)
+var (
+	gdi32Clip         = windows.NewLazySystemDLL("gdi32.dll")
+	procClipRoundRgn  = gdi32Clip.NewProc("CreateRoundRectRgn")
+	procClipDeleteObj = gdi32Clip.NewProc("DeleteObject")
+	procClipSetRgn    = user32.NewProc("SetWindowRgn")
+)
+
+// ClipWindow shows only the part of the window hwnd at x, y, w by h
+// pixels (in the window), its corners rounded at radius: Windows draws
+// nothing of the rest, and clicks there go to what is under it. (Windows
+// won't show an OpenGL window's own transparency, nor a colour key on it.)
+func ClipWindow(hwnd uintptr, x, y, w, h, radius int) {
+	d := uintptr(2 * max(radius, 0)) // the corners' ellipse
+	rgn, _, _ := procClipRoundRgn.Call(uintptr(int32(x)), uintptr(int32(y)), uintptr(int32(x+w+1)), uintptr(int32(y+h+1)), d, d)
+	if rgn == 0 {
+		return
+	}
+	if ok, _, _ := procClipSetRgn.Call(hwnd, rgn, 1); ok == 0 {
+		procClipDeleteObj.Call(rgn) // Windows owns it only once it is set
+	}
+}

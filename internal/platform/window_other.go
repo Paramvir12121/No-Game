@@ -25,3 +25,5 @@ func SendToBack(uintptr)                {}
 func WindowRect(uintptr) (Rect, bool)   { return Rect{}, false }
 func WorkAreas() []Rect                 { return nil }
 func PopupMenu(uintptr, []MenuItem) int { return -1 }
+
+func ClipWindow(uintptr, int, int, int, int, int) {}

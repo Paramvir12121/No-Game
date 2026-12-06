@@ -66,9 +66,9 @@ const (
 
 // miniWinW, miniWinH are the window's size, made once: room for the timer,
 // its list and what it asks. Windows draws a window resized after it shows
-// squeezed into its old size, so the window never changes size: what the
-// panel doesn't cover is the key colour, unseen and letting clicks
-// through, and the panel grows and shrinks inside it.
+// squeezed into its old size, so the window never changes size: it is cut
+// to the panel (clip), the rest neither drawn nor in the way of clicks,
+// and the panel grows and shrinks inside it.
 const miniWinW, miniWinH = miniAskW, max(miniAskH, miniH+miniListH)
 
 type miniTimer struct {
@@ -76,7 +76,7 @@ type miniTimer struct {
 	w     fyne.Window
 	shown bool
 
-	panel  *canvas.Rectangle // the panel, inside the window's see-through key colour
+	panel  *canvas.Rectangle // the panel: all of the window that shows
 	phase  *canvas.Text      // the step, while one is on
 	modes  fyne.CanvasObject // idle: Pomodoro / Flow
 	pomo   *miniChip
@@ -122,7 +122,7 @@ type miniTimer struct {
 	stopHover chan struct{}
 	minimized bool                                  // put away with its Minimize (until brought back or closed)
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
-	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacityKey with the widgets' key colour; tests replace it
+	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	menu      func(hwnd uintptr, items []platform.MenuItem) int
 	warned    bool // a failed opacity change is logged once
 	logged    int  // opacity changes logged since it opened (the first few)
@@ -156,6 +156,7 @@ func (u *UI) openMini() {
 	m.place()
 	m.native(func(hwnd uintptr) {
 		platform.KeepOnTop(hwnd, m.pref(miniTopPref))
+		m.clip(hwnd)
 		m.solid, m.logged = true, 0 // so setSolid makes it see-through
 		m.setSolid(false, "opening")
 		m.watchHover(hwnd)
@@ -450,10 +451,8 @@ func (u *UI) toggleMini() {
 
 func newMiniTimer(u *UI) *miniTimer {
 	m := &miniTimer{u: u, over: platform.CursorOver, menu: platform.PopupMenu,
-		opacity: func(hwnd uintptr, a uint8) error {
-			return platform.SetOpacityKey(hwnd, a, widgetKey.R, widgetKey.G, widgetKey.B)
-		},
-		after: func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
+		opacity: platform.SetOpacity,
+		after:   func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
 	if d, ok := u.a.Driver().(desktop.Driver); ok {
 		m.w = d.CreateSplashWindow() // borderless
 	} else {
@@ -462,8 +461,8 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.w.SetTitle("No-Game timer")
 	m.w.SetCloseIntercept(u.fromMini) // Alt+F4: back to the full window
 
-	// The window is the widgets' key colour (see-through, clicks passing)
-	// round a rounded panel.
+	// A rounded panel; round it the window is cut away (clip), and dark
+	// where it isn't (off Windows).
 	key := canvas.NewRectangle(widgetKey)
 	m.panel = canvas.NewRectangle(widgetFill())
 	m.panel.StrokeColor, m.panel.StrokeWidth = panelStroke(), 1
@@ -673,7 +672,7 @@ func (m *miniTimer) place() {
 		return // centred, as it opens
 	}
 	m.native(func(hwnd uintptr) {
-		sc := m.scale(hwnd) // the timer kept on the screen, not the unseen rest
+		sc := m.scale(hwnd) // the timer kept on the screen, not the cut-away rest
 		r := platform.Rect{X: pos[0], Y: pos[1], W: int(miniW * sc), H: int(miniH * sc)}
 		r = fitInto(r, platform.WorkAreas()) // a monitor gone, or a position saved off the screen
 		platform.MoveWindow(hwnd, r.X, r.Y)
@@ -693,6 +692,16 @@ func (m *miniTimer) pref(key string) bool {
 func (m *miniTimer) resize() {
 	m.laidOut = ""
 	m.body.Refresh()
+	m.native(m.clip)
+}
+
+// clip shows only the panel of the window (on Windows): the rest is
+// neither drawn nor in the way of clicks.
+func (m *miniTimer) clip(hwnd uintptr) {
+	sc := m.scale(hwnd)
+	px := func(v float32) int { return int(v*sc + 0.5) }
+	at, size := m.panelRect(m.w.Canvas().Size())
+	platform.ClipWindow(hwnd, px(at.X), px(at.Y), px(size.Width), px(size.Height), px(widgetRadius))
 }
 
 // panelRect is where the panel shows in the window: the timer (and its
@@ -1186,13 +1195,16 @@ func (m *miniTimer) openList() {
 		if !ok {
 			return
 		}
-		extra := int(miniListH * m.scale(hwnd))
+		// The timer's own size: the window is larger (see miniWinW).
+		sc := m.scale(hwnd)
+		tw, th, extra := int(miniW*sc), int(miniH*sc), int(miniListH*sc)
 		for _, a := range platform.WorkAreas() {
-			cx, cy := r.X+r.W/2, r.Y+r.H/2
+			cx, cy := r.X+tw/2, r.Y+th/2
 			if cx < a.X || cx >= a.X+a.W || cy < a.Y || cy >= a.Y+a.H {
 				continue
 			}
-			if r.Y+r.H+extra > a.Y+a.H && r.Y-extra >= a.Y {
+			// Upward only when the list wouldn't fit below, and would above.
+			if r.Y+th+extra > a.Y+a.H && r.Y-extra >= a.Y {
 				m.listUp, m.listShift = true, extra
 				platform.MoveWindow(hwnd, r.X, r.Y-extra)
 			}
