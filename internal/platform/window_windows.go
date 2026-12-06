@@ -151,3 +151,8 @@ func RestoreWindow(hwnd uintptr) {
 	const swRestore = 9
 	procShowWindow.Call(hwnd, swRestore)
 }
+
+// SizeWindow makes the window hwnd w by h pixels, where it is.
+func SizeWindow(hwnd uintptr, w, h int) {
+	procSetWindowPos.Call(hwnd, 0, 0, 0, uintptr(int32(w)), uintptr(int32(h)), swpNoMove|swpNoZOrder|swpNoActivate)
+}

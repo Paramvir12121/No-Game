@@ -545,7 +545,10 @@ func newMiniTimer(u *UI) *miniTimer {
 		minimize.box, back.box, m.time, m.buttons, m.task, m.prog.obj, m.line, m.list.obj)
 	m.w.SetContent(m.body)
 	m.w.SetPadded(false) // the key colour to the window's edges
-	m.w.SetFixedSize(true)
+	// Not a fixed size: Fyne holds a fixed-size window at the size it has
+	// (on Windows it then can't grow for the task list, and what it shows
+	// is squeezed into it). A borderless window has no edges to resize it
+	// by anyway.
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m
 }
@@ -693,13 +696,23 @@ func (m *miniTimer) size() fyne.Size {
 	return fyne.NewSize(miniW, miniH)
 }
 
-// resize gives the window its size now. Fyne holds a fixed-size window at
-// the size it has (on Windows, the window can't then grow or shrink, and
-// what it shows is squeezed into it), so it is unfixed while resized.
+// resize gives the window its size now: Fyne's, and on Windows also
+// the window's own (checked, as Windows may keep the old size).
 func (m *miniTimer) resize() {
-	m.w.SetFixedSize(false)
-	m.w.Resize(m.size())
-	m.w.SetFixedSize(true)
+	want := m.size()
+	m.w.Resize(want)
+	m.native(func(hwnd uintptr) {
+		r, ok := platform.WindowRect(hwnd)
+		if !ok {
+			return
+		}
+		s := m.w.Canvas().Scale()
+		w, h := int(want.Width*s+0.5), int(want.Height*s+0.5)
+		if abs(r.W-w) > 1 || abs(r.H-h) > 1 {
+			slog.Info("mini timer: sized by Windows", "had", fmt.Sprintf("%dx%d", r.W, r.H), "want", fmt.Sprintf("%dx%d", w, h))
+			platform.SizeWindow(hwnd, w, h)
+		}
+	})
 	m.laidOut = ""
 	m.body.Refresh()
 }
