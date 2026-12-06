@@ -38,7 +38,7 @@ func TestMiniFace(t *testing.T) {
 		{"after a break", focus.State{Phase: model.PhaseIdle, Wait: focus.Wait{Break: model.PhaseShortBreak, EndedAt: now.Add(-90 * time.Second)}},
 			"BREAK OVER", "01:30"},
 		{"flow focus", focus.State{Phase: model.PhaseFocus, Mode: focus.ModeFlow, StartedAt: now.Add(-12 * time.Minute), RunStart: now.Add(-12 * time.Minute),
-			EndsAt: now.Add(108 * time.Minute)}, "FOCUS", "12:00"},
+			EndsAt: now.Add(108 * time.Minute)}, "FLOW · FOCUS", "12:00"},
 	} {
 		phase, tm, _ := miniFace(c.fs, st, now)
 		if phase != c.phase || tm != c.time {
@@ -203,25 +203,23 @@ func TestMiniWatchesHoverWhileShown(t *testing.T) {
 	}
 }
 
-// The mini timer plays and pauses the music, apart from the timer, and
-// hides its music button while there is no music.
+// The mini timer plays and pauses the music, apart from the timer: its
+// button shows during focus while there is music, and not when idle.
 func TestMiniPlaysMusic(t *testing.T) {
 	u, _ := musicUI(t)
 	u.openMini()
 	m := u.mini
-	if m.music.Visible() {
-		t.Fatal("no music: no music button")
-	}
 	addSongs(t, u)
+	if m.music.Visible() {
+		t.Fatal("a music button with no focus running")
+	}
+	test.Tap(m.toggle)
 	if !m.music.Visible() || m.music.name != "Play music (Lazy Sunday)" {
 		t.Fatalf("shown %v, %q", m.music.Visible(), m.music.name)
 	}
 	test.Tap(m.music)
 	if !u.music.playing || m.music.name != "Pause music (Lazy Sunday)" {
 		t.Fatalf("playing %v, %q", u.music.playing, m.music.name)
-	}
-	if u.svc.Focus().Active() {
-		t.Fatal("the music leaves the timer alone")
 	}
 	u.music.next() // from the tray, say: the button follows
 	if m.music.name != "Pause music (rain)" {
@@ -230,6 +228,9 @@ func TestMiniPlaysMusic(t *testing.T) {
 	test.Tap(m.music)
 	if u.music.playing || m.music.name != "Play music (rain)" {
 		t.Fatalf("paused: playing %v, %q", u.music.playing, m.music.name)
+	}
+	if !u.svc.Focus().Running() {
+		t.Fatal("the music leaves the timer alone")
 	}
 }
 
@@ -256,15 +257,15 @@ func TestMiniTakesFlowBreak(t *testing.T) {
 	}
 	c.run(u, 6*time.Minute) // 10 minutes: 2 of break
 	m.update()
-	if m.brk.Disabled() || m.brk.name != "Take a break (2 min)" {
-		t.Fatalf("earned: off %v, %q", m.brk.Disabled(), m.brk.name)
+	if m.brk.Disabled() || m.brk.name != "Take a break (2 min)" || m.brk.Text != "2 min" {
+		t.Fatalf("earned: off %v, %q %q", m.brk.Disabled(), m.brk.name, m.brk.Text)
 	}
 	// Past an hour the time shrinks to fit beside the four buttons (with
 	// the music's).
 	addSongs(t, u)
 	c.run(u, 62*time.Minute)
 	m.update()
-	if room := float32(miniW - 16 - 8); m.time.MinSize().Width+m.buttons.MinSize().Width > room || m.time.TextSize >= miniTimeSize {
+	if room := float32(miniW - 14 - 12); m.time.MinSize().Width+m.buttons.MinSize().Width > room || m.time.TextSize >= miniTimeSize {
 		t.Fatalf("%q at %v: %v + %v wider than %v", m.time.Text, m.time.TextSize, m.time.MinSize().Width, m.buttons.MinSize().Width, room)
 	}
 	test.Tap(m.brk)
@@ -299,5 +300,207 @@ func TestMiniMinimize(t *testing.T) {
 	u.fromMini()
 	if m.minimized {
 		t.Fatal("still minimized after closing")
+	}
+}
+
+// Idle, the mini timer offers Pomodoro and Flow, with what each brings;
+// a tap or F switches them. Once a timer runs, the step shows instead and
+// F leaves the mode alone.
+func TestMiniSwitchesMode(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	if !m.modes.Visible() || !m.pomo.on || m.hint.Text != "then 5 min break" {
+		t.Fatalf("idle: modes %v, Pomodoro on %v, hint %q", m.modes.Visible(), m.pomo.on, m.hint.Text)
+	}
+	test.Tap(m.flow)
+	if u.svc.Focus().Mode != focus.ModeFlow || !m.flow.on || !strings.HasPrefix(m.hint.Text, "1 min break per ") {
+		t.Fatalf("Flow: mode %q, on %v, hint %q", u.svc.Focus().Mode, m.flow.on, m.hint.Text)
+	}
+	if m.time.Text != "00:00" {
+		t.Fatalf("Flow counts up from %q", m.time.Text)
+	}
+	key := func(k fyne.KeyName) { m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: k}) }
+	key(fyne.KeyF)
+	if u.svc.Focus().Mode == focus.ModeFlow || m.time.Text != "25:00" {
+		t.Fatalf("F: mode %q, %q", u.svc.Focus().Mode, m.time.Text)
+	}
+	key(fyne.KeySpace)
+	if m.modes.Visible() || !m.phase.Visible() {
+		t.Fatal("the modes show while a timer runs")
+	}
+	key(fyne.KeyF)
+	if u.svc.Focus().Mode == focus.ModeFlow {
+		t.Fatal("F switched the mode of a running timer")
+	}
+	if m.toggle.fill.FillColor != focusInk || m.prog.fill.FillColor != focusInk {
+		t.Fatal("the main button and the bar aren't in the step's colour")
+	}
+}
+
+// The task line names the current task with its sub-tasks done; a click
+// on it (or T) drops down today's tasks: Daily and To-dos, ticked off
+// there, a target making one current (its sub-tasks then listed to tick),
+// a field adding one, and Esc putting the list away.
+func TestMiniTaskList(t *testing.T) {
+	u := newTestUI(t)
+	report, _ := u.svc.QuickAdd("Write the report")
+	u.svc.QuickAdd("Call the bank")
+	u.svc.QuickAddDaily("Stretch")
+	u.svc.AddSubtask(report.ID, "Outline")
+	u.svc.AddSubtask(report.ID, "Draft")
+	u.openMini()
+	m := u.mini
+	if m.task.title.Text != "Pick a task" {
+		t.Fatalf("no task: %q", m.task.title.Text)
+	}
+	test.Tap(m.task)
+	l := m.list
+	if !m.listOpen || m.w.Canvas().Size().Height != miniH+miniListH || !l.daily || len(l.checks) != 1 {
+		t.Fatalf("open %v, height %v, daily %v, rows %d", m.listOpen, m.w.Canvas().Size().Height, l.daily, len(l.checks))
+	}
+	test.Tap(l.todoT)
+	// The test data has one to-do of its own, first.
+	if l.daily || len(l.checks) != 3 || l.count.Text != "0 of 3 done" {
+		t.Fatalf("To-dos: rows %d, %q", len(l.checks), l.count.Text)
+	}
+	test.Tap(l.targets[1]) // Write the report
+	if u.svc.Focus().TaskID != report.ID {
+		t.Fatal("the target didn't make the task current")
+	}
+	if m.task.title.Text != "Write the report" || m.task.note.Text != "0/2" || len(l.subs) != 2 {
+		t.Fatalf("task line %q %q, sub-tasks listed %d", m.task.title.Text, m.task.note.Text, len(l.subs))
+	}
+	test.Tap(l.subs[0])
+	if m.task.note.Text != "1/2" {
+		t.Fatalf("a sub-task ticked: %q", m.task.note.Text)
+	}
+	test.Tap(l.checks[2]) // Call the bank
+	if l.count.Text != "1 of 3 done" {
+		t.Fatalf("ticked: %q", l.count.Text)
+	}
+	l.add.SetText("Buy stamps")
+	l.add.OnSubmitted(l.add.Text)
+	if len(l.checks) != 4 || l.add.Text != "" {
+		t.Fatalf("added: rows %d, field %q", len(l.checks), l.add.Text)
+	}
+	m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyEscape})
+	if m.listOpen || m.w.Canvas().Size().Height != miniH || !m.shown {
+		t.Fatalf("Esc: open %v, height %v", m.listOpen, m.w.Canvas().Size().Height)
+	}
+	m.w.Canvas().OnTypedKey()(&fyne.KeyEvent{Name: fyne.KeyT})
+	if !m.listOpen {
+		t.Fatal("T didn't open the list")
+	}
+}
+
+// In Flow's break the mini timer offers Skip, back to focus; the task
+// line then says what comes next.
+func TestMiniSkipsFlowBreak(t *testing.T) {
+	u, c := newFlowUI(t)
+	task, _ := u.svc.QuickAdd("Essay")
+	u.svc.SetTimerMode(model.TimerFlow)
+	u.svc.FocusStart(task.ID)
+	u.openMini()
+	m := u.mini
+	c.run(u, 10*time.Minute)
+	m.update()
+	if m.skip.Visible() {
+		t.Fatal("Skip during focus")
+	}
+	test.Tap(m.brk)
+	m.update()
+	if !m.skip.Visible() || m.task.lead.Text != "Next" || m.task.title.Text != "Essay" {
+		t.Fatalf("break: skip %v, %q %q", m.skip.Visible(), m.task.lead.Text, m.task.title.Text)
+	}
+	test.Tap(m.skip)
+	if fs := u.svc.Focus(); fs.Phase != model.PhaseFocus {
+		t.Fatalf("after Skip: %+v", fs)
+	}
+}
+
+// The wheel over the idle Pomodoro time changes the focus length a
+// minute a notch, shown at once and saved once it rests.
+func TestMiniWheelSetsFocusLength(t *testing.T) {
+	u, db := newTestUIStore(t)
+	relaxProtection(t, db)
+	u.openMini()
+	m := u.mini
+	var waiting []func()
+	m.after = func(_ time.Duration, f func()) { waiting = append(waiting, f) }
+	over := m.time.Position().Add(fyne.NewPos(5, 5))
+	d := findAll[*miniDrag](m.w.Content())[0]
+	d.Scrolled(&fyne.ScrollEvent{PointEvent: fyne.PointEvent{Position: over}, Scrolled: fyne.Delta{DY: 10}})
+	d.Scrolled(&fyne.ScrollEvent{PointEvent: fyne.PointEvent{Position: over}, Scrolled: fyne.Delta{DY: 10}})
+	d.Scrolled(&fyne.ScrollEvent{PointEvent: fyne.PointEvent{Position: fyne.NewPos(300, 90)}, Scrolled: fyne.Delta{DY: 10}}) // off the time
+	if m.time.Text != "27:00" || m.time.Color != accent() {
+		t.Fatalf("shown %q", m.time.Text)
+	}
+	if u.svc.Settings().FocusMin != 25 {
+		t.Fatal("saved before the wheel rests")
+	}
+	for len(waiting) > 0 {
+		f := waiting[0]
+		waiting = waiting[1:]
+		f()
+	}
+	if got := u.svc.Settings().FocusMin; got != 27 || m.time.Text != "27:00" || m.time.Color == accent() {
+		t.Fatalf("saved %d, shown %q", got, m.time.Text)
+	}
+}
+
+// Stopping a Pomodoro focus asks why in the mini timer itself, enlarged
+// meanwhile; Keep going leaves the timer on and shrinks it back.
+func TestMiniStopAsksInPlace(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	m.after = func(_ time.Duration, f func()) { f() }
+	test.Tap(m.toggle)
+	test.Tap(m.stop)
+	if u.visible || !m.asking || m.w.Canvas().Size().Width != miniAskW {
+		t.Fatalf("full window %v, asking %v, width %v", u.visible, m.asking, m.w.Canvas().Size().Width)
+	}
+	top := m.w.Canvas().Overlays().Top()
+	if top == nil {
+		t.Fatal("nothing asked in the mini timer")
+	}
+	test.Tap(findButton(t, top, "Keep going"))
+	if m.asking || m.w.Canvas().Size().Width != miniW || !u.svc.Focus().Running() {
+		t.Fatalf("after: asking %v, width %v, running %v", m.asking, m.w.Canvas().Size().Width, u.svc.Focus().Running())
+	}
+}
+
+// Its right-click menu switches the mode, opens the tasks, and keeps the
+// mini timer on top and see-through, or not.
+func TestMiniMenu(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	m := u.mini
+	pick := func(label string) {
+		for _, c := range m.menuChoices() {
+			if c.item.Label == label {
+				c.do()
+				return
+			}
+		}
+		t.Fatalf("no %q in the menu", label)
+	}
+	pick("Flow")
+	if u.svc.Focus().Mode != focus.ModeFlow {
+		t.Fatal("Flow from the menu")
+	}
+	pick("Tasks")
+	if !m.listOpen {
+		t.Fatal("Tasks from the menu")
+	}
+	pick("Keep on top")
+	pick("See-through (80%)")
+	if m.pref(miniTopPref) || m.pref(miniSeePref) {
+		t.Fatal("the menu's options aren't saved")
+	}
+	m.showMenu(fyne.NewPos(10, 10)) // Fyne's menu, off Windows
+	if m.w.Canvas().Overlays().Top() == nil {
+		t.Fatal("no menu shown")
 	}
 }
