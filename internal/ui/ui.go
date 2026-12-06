@@ -218,7 +218,12 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	}
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
-	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
+	u.a.Lifecycle().SetOnExitedForeground(func() {
+		u.dash.board.clearHot()
+		if u.mini != nil { // a click off the mini timer closes its task list
+			u.mini.closeList()
+		}
+	})
 
 	u.setupTray()
 	svc.Subscribe(u.serviceEvent)
@@ -604,6 +609,12 @@ func (u *UI) onEvent(e app.Event) {
 		u.dash.notesChanged()
 	}
 	u.updateTray()
+	if m := u.mini; m != nil && m.shown { // the mini timer follows the timer, tasks and settings
+		switch e.Kind {
+		case app.EvFocus, app.EvTasks, app.EvTime, app.EvSettings:
+			m.refresh()
+		}
+	}
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
 		u.applyAppearance()

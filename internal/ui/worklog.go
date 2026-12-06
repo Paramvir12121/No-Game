@@ -172,10 +172,15 @@ var interruptReasons = []string{"Phone", "Got distracted", "Someone interrupted"
 
 // stopFocusDialog stops the timer, asking why when a focus session is cut
 // short (shown in Stats).
-func (u *UI) stopFocusDialog() {
+func (u *UI) stopFocusDialog() { u.stopFocusIn(u.w, func() {}) }
+
+// stopFocusIn is stopFocusDialog asking in the window w (the mini timer
+// asks in its own), calling after once it is over: stopped, kept going, or
+// the unlock not given.
+func (u *UI) stopFocusIn(w fyne.Window, after func()) {
 	fs := u.svc.Focus()
 	stop := func(reason string) {
-		withUnlock(u.w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) })
+		withUnlockThen(w, u.svc, "Stop the focus session", func(pw string) error { return u.svc.FocusStop(reason, pw) }, after)
 	}
 	if fs.Phase != model.PhaseFocus || fs.Mode == focus.ModeFlow { // Flow focus has no set end to stop short of
 		stop("")
@@ -186,12 +191,14 @@ func (u *UI) stopFocusDialog() {
 	showForm("Stop focus session", "Stop", "Keep going", []*widget.FormItem{
 		widget.NewFormItem("Why did you stop?", reason),
 	}, func(ok bool) {
-		if ok {
-			r := reason.Text
-			if r == "" {
-				r = "stopped"
-			}
-			stop(r)
+		if !ok {
+			after()
+			return
 		}
-	}, u.w)
+		r := reason.Text
+		if r == "" {
+			r = "stopped"
+		}
+		stop(r)
+	}, w)
 }
