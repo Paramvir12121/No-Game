@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"image/color"
 	"log/slog"
 	"runtime"
@@ -94,6 +95,7 @@ type miniTimer struct {
 	listShift int  // the pixels the window moved up for it, to move back
 	asking    bool // enlarged while it asks something
 	askFrom   [2]int
+	laidOut   string      // layoutKey when last laid out
 	lineKey   miniLineKey // what the task line shows, to redo it on a change
 	taskGen   int         // bumped as the tasks change
 	pending   int         // the focus length being chosen with the wheel (0: none)
@@ -191,12 +193,14 @@ func (u *UI) closeMini() {
 	if m == nil || !m.shown {
 		return
 	}
-	m.native(func(hwnd uintptr) {
-		if x, y, ok := platform.WindowPos(hwnd); ok {
-			u.svc.SavePref(miniPosPref, [2]int{x, y})
-		}
-	})
-	m.closeList()
+	m.closeList()     // first: a list opened upward moved the window up
+	if !m.minimized { // a minimized window is off the screen
+		m.native(func(hwnd uintptr) {
+			if x, y, ok := platform.WindowPos(hwnd); ok {
+				u.svc.SavePref(miniPosPref, [2]int{x, y})
+			}
+		})
+	}
 	m.shown, m.minimized, m.pending = false, false, 0
 	if m.stopHover != nil {
 		close(m.stopHover)
@@ -540,6 +544,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m.body = container.New(&miniLayout{m: m}, key, m.panel, drag, m.phase, m.modes, m.hint,
 		minimize.box, back.box, m.time, m.buttons, m.task, m.prog.obj, m.line, m.list.obj)
 	m.w.SetContent(m.body)
+	m.w.SetPadded(false) // the key colour to the window's edges
 	m.w.SetFixedSize(true)
 	m.w.Resize(fyne.NewSize(miniW, miniH))
 	return m
@@ -659,7 +664,14 @@ func (m *miniTimer) place() {
 	if !m.u.svc.LoadPref(miniPosPref, &pos) {
 		return // centred, as it opens
 	}
-	m.native(func(hwnd uintptr) { platform.MoveWindow(hwnd, pos[0], pos[1]) })
+	m.native(func(hwnd uintptr) {
+		r := platform.Rect{X: pos[0], Y: pos[1], W: 1, H: 1}
+		if now, ok := platform.WindowRect(hwnd); ok {
+			r.W, r.H = now.W, now.H
+		}
+		r = fitInto(r, platform.WorkAreas()) // a monitor gone, or a position saved off the screen
+		platform.MoveWindow(hwnd, r.X, r.Y)
+	})
 }
 
 // pref is a yes-or-no preference of the mini timer's, on unless set off.
@@ -681,8 +693,14 @@ func (m *miniTimer) size() fyne.Size {
 	return fyne.NewSize(miniW, miniH)
 }
 
+// resize gives the window its size now. Fyne holds a fixed-size window at
+// the size it has (on Windows, the window can't then grow or shrink, and
+// what it shows is squeezed into it), so it is unfixed while resized.
 func (m *miniTimer) resize() {
+	m.w.SetFixedSize(false)
 	m.w.Resize(m.size())
+	m.w.SetFixedSize(true)
+	m.laidOut = ""
 	m.body.Refresh()
 }
 
@@ -820,7 +838,24 @@ func (m *miniTimer) fitTime() {
 		m.time.TextSize = size
 		m.time.Refresh()
 	}
-	m.relayout()
+	// Laid out again only when what decides the layout changed (each
+	// text is laid out at its width), not every second.
+	if k := m.layoutKey(); k != m.laidOut {
+		m.laidOut = k
+		m.relayout()
+	}
+}
+
+// layoutKey is what the layout depends on beyond the window's size: the
+// texts' widths, what shows, and the buttons' row.
+func (m *miniTimer) layoutKey() string {
+	w := func(t *canvas.Text) int {
+		if !t.Visible() {
+			return -1
+		}
+		return int(t.MinSize().Width)
+	}
+	return fmt.Sprint(w(m.phase), w(m.hint), w(m.time), m.modes.Visible(), m.buttons.MinSize())
 }
 
 // updateBreak shows Flow's break button during its focus: on once a
@@ -1095,6 +1130,15 @@ func (m *miniTimer) ask(f func(w fyne.Window, done func())) {
 		m.update()
 	}
 	f(m.w, func() { m.after(0, back) })
+}
+
+// showErr says what went wrong, if anything, in the mini timer (the full
+// window is hidden).
+func (m *miniTimer) showErr(err error) {
+	if err == nil {
+		return
+	}
+	m.ask(func(w fyne.Window, done func()) { showErr(w, err); done() })
 }
 
 // fitInto moves r wholly into the work area it is most on (as far as it

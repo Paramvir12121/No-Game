@@ -103,7 +103,7 @@ func (l *miniList) addTask(text string) {
 		_, err = svc.QuickAdd(text)
 	}
 	if err != nil {
-		l.m.ask(func(w fyne.Window, done func()) { showErr(w, err); done() })
+		l.m.showErr(err)
 		return
 	}
 	l.add.SetText("")
@@ -205,9 +205,9 @@ func (l *miniList) taskRow(t model.Task, done, current bool, now time.Time) fyne
 	check.Checked = done
 	check.OnChanged = func(on bool) {
 		if on {
-			u.completeTask(t)
+			m.showErr(u.svc.CompleteTask(t.ID))
 		} else {
-			u.reopenTask(t.ID)
+			m.showErr(u.svc.ReopenTask(t.ID))
 		}
 		m.refresh()
 	}
@@ -254,7 +254,7 @@ func (l *miniList) subRow(s model.Subtask) fyne.CanvasObject {
 	check := newCheck("", nil)
 	check.Checked = s.Done
 	check.OnChanged = func(on bool) {
-		showErr(m.u.w, m.u.svc.SetSubtaskDone(s.ID, on))
+		m.showErr(m.u.svc.SetSubtaskDone(s.ID, on))
 		m.refresh()
 	}
 	l.subs = append(l.subs, check)
