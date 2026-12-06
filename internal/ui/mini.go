@@ -124,6 +124,7 @@ type miniTimer struct {
 	stopHover chan struct{}
 	minimized bool                                  // put away with its Minimize (until brought back or closed)
 	over      func(hwnd uintptr) bool               // platform.CursorOver; tests replace it
+	overNow   func() bool                           // overWindow; tests replace it
 	opacity   func(hwnd uintptr, alpha uint8) error // platform.SetOpacity; tests replace it
 	menu      func(hwnd uintptr, items []platform.MenuItem) int
 	warned    bool // a failed opacity change is logged once
@@ -319,10 +320,21 @@ func (m *miniTimer) pointerOut() {
 		m.inside--
 	}
 	m.after(miniLeaveWait, func() {
-		if m.inside == 0 {
+		// Fyne says the pointer has left the body when it goes onto a part
+		// that takes the pointer itself (a task's tick, the add field) and
+		// isn't counted in: ask Windows whether it is still over the window.
+		if m.inside == 0 && !m.overNow() {
 			m.setSolid(false, "the pointer going out")
 		}
 	})
+}
+
+// overWindow is whether the pointer is over the mini timer's window, as
+// Windows tells it (false where it can't).
+func (m *miniTimer) overWindow() bool {
+	over := false
+	m.native(func(hwnd uintptr) { over = m.over(hwnd) })
+	return over
 }
 
 // miniButton is a mini timer button that answers the pointer at once: a
@@ -464,6 +476,7 @@ func newMiniTimer(u *UI) *miniTimer {
 	m := &miniTimer{u: u, over: platform.CursorOver, menu: platform.PopupMenu,
 		opacity: platform.SetOpacity,
 		after:   func(d time.Duration, f func()) { time.AfterFunc(d, func() { fyne.Do(f) }) }}
+	m.overNow = m.overWindow
 	if d, ok := u.a.Driver().(desktop.Driver); ok {
 		m.w = d.CreateSplashWindow() // borderless
 	} else {
