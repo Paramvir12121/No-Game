@@ -47,6 +47,9 @@ func (s *Service) onWebHit(h webblock.Hit) {
 	f.Write([]byte(h.Site))
 	ev := model.BlockEvent{At: now, Exe: h.Site, PID: f.Sum32(), ProcCreatedAt: now.Truncate(time.Minute),
 		Action: dec.Action, Source: dec.Source.Kind, SourceID: dec.Source.ID, OK: true}
+	if h.Blocked && !h.Shown {
+		s.maybeOpenBlockPage(h.Site, now)
+	}
 	inserted, err := s.st.RecordBlockEvent(ev)
 	if err != nil {
 		s.log.Error("record website block", "err", err)

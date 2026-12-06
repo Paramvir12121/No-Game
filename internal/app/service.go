@@ -89,6 +89,8 @@ type Service struct {
 	enf   *enforcer.Enforcer
 	trk   *tracker.Tracker
 	web   *webblock.Blocker
+	// openURL opens a page in the browser (Options.OpenURL); nil: none.
+	openURL func(string) error
 
 	mu         sync.RWMutex
 	settings   model.Settings
@@ -166,6 +168,11 @@ type Options struct {
 	// DeviceName names this device to the others it syncs with ("Home
 	// PC", "Pixel 8") until the user names it; empty: the computer's name.
 	DeviceName string
+	// OpenURL opens a web page in the default browser: the block page,
+	// when a blocked website is tried. Nil: it isn't opened.
+	OpenURL func(string) error
+	// PageFonts are the block page's fonts by file name (blockPageFonts).
+	PageFonts map[string][]byte
 }
 
 type nopNotifier struct{}
@@ -190,7 +197,7 @@ func New(o Options) (*Service, error) {
 		o.DataDir, _ = system.DataDir()
 	}
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
-		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock, companion: o.Companion}
+		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock, companion: o.Companion, openURL: o.OpenURL}
 
 	kind := runtime.GOOS
 	if o.Companion {
@@ -270,6 +277,7 @@ func New(o Options) (*Service, error) {
 		sys = webOff{}
 	}
 	s.web = webblock.New(sys, s.log, s.onWebHit)
+	s.web.SetPage(s.renderBlockPage, o.PageFonts)
 	s.web.OnTamper(func(string) {
 		s.notifier.Notify("Website blocking", "Something changed the proxy setting, so No-Game has turned website blocking back on.")
 	})
