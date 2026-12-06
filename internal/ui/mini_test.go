@@ -572,3 +572,44 @@ func TestMiniAddsNoBlankTask(t *testing.T) {
 		t.Fatal("a blank task was added")
 	}
 }
+
+// Over a task's tick the mini timer stays solid: Fyne says the pointer has
+// left the body for it, but it is still over the window.
+func TestMiniSolidOverTaskTick(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.svc.QuickAddDaily("Stretch")
+	u.openMini()
+	m := u.mini
+	m.toggleList()
+	var waiting []func()
+	m.after = func(_ time.Duration, f func()) { waiting = append(waiting, f) }
+	wait := func() {
+		for len(waiting) > 0 {
+			f := waiting[0]
+			waiting = waiting[1:]
+			f()
+		}
+	}
+	inWindow := true
+	m.overNow = func() bool { return inWindow }
+	m.solid = false
+	c := m.w.Canvas()
+	test.MoveMouse(c, fyne.NewPos(20, 20)) // the body
+	if !m.solid || len(m.list.checks) == 0 {
+		t.Fatalf("solid %v, ticks %d", m.solid, len(m.list.checks))
+	}
+	at := fyne.CurrentApp().Driver().AbsolutePositionForObject(m.list.checks[0]).Add(fyne.NewPos(8, 8))
+	test.MoveMouse(c, at) // onto the tick
+	wait()
+	if !m.solid {
+		t.Fatal("see-through with the pointer over a task's tick")
+	}
+	inWindow = false
+	test.MoveMouse(c, fyne.NewPos(-10, -10)) // gone
+	m.pointerOut()                           // as the watch would see it go
+	wait()
+	if m.solid {
+		t.Fatal("still solid after the pointer left")
+	}
+}

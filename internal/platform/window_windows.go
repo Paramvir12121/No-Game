@@ -156,7 +156,8 @@ func RestoreWindow(hwnd uintptr) {
 // has its own region helpers.)
 var (
 	gdi32Clip         = windows.NewLazySystemDLL("gdi32.dll")
-	procClipRoundRgn  = gdi32Clip.NewProc("CreateRoundRectRgn")
+	procClipRectRgn   = gdi32Clip.NewProc("CreateRectRgn")
+	procClipCombine   = gdi32Clip.NewProc("CombineRgn")
 	procClipDeleteObj = gdi32Clip.NewProc("DeleteObject")
 	procClipSetRgn    = user32.NewProc("SetWindowRgn")
 )
@@ -165,9 +166,27 @@ var (
 // pixels (in the window), its corners rounded at radius: Windows draws
 // nothing of the rest, and clicks there go to what is under it. (Windows
 // won't show an OpenGL window's own transparency, nor a colour key on it.)
+// A region has no soft edge, so its corners are made from the circle
+// itself, row by row (roundRows), to fall on the drawn edge.
 func ClipWindow(hwnd uintptr, x, y, w, h, radius int) {
-	d := uintptr(2 * max(radius, 0)) // the corners' ellipse
-	rgn, _, _ := procClipRoundRgn.Call(uintptr(int32(x)), uintptr(int32(y)), uintptr(int32(x+w+1)), uintptr(int32(y+h+1)), d, d)
+	const rgnOr = 2
+	rect := func(r RgnRect) uintptr {
+		h, _, _ := procClipRectRgn.Call(uintptr(int32(x+r.X0)), uintptr(int32(y+r.Y0)), uintptr(int32(x+r.X1)), uintptr(int32(y+r.Y1)))
+		return h
+	}
+	var rgn uintptr
+	for _, r := range roundRows(w, h, float64(radius)) {
+		part := rect(r)
+		if part == 0 {
+			continue
+		}
+		if rgn == 0 {
+			rgn = part
+			continue
+		}
+		procClipCombine.Call(rgn, rgn, part, rgnOr)
+		procClipDeleteObj.Call(part)
+	}
 	if rgn == 0 {
 		return
 	}

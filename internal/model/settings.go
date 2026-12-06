@@ -33,6 +33,9 @@ type Settings struct {
 	// set), focus blocking carries on until the next focus session starts
 	// or the user chooses Done for now.
 	BlockBetweenSessions bool `json:"block_between_sessions"`
+	// BlockPage: when a blocked website is tried, a page saying why opens
+	// in the browser (a blocked HTTPS site can't show one in its own tab).
+	BlockPage bool `json:"block_page"`
 
 	// The timer's notifications: the name they call the user by ("" for
 	// none) and their tone (ToneCalm, ToneEncouraging or ToneMinimal).
@@ -315,6 +318,7 @@ func DefaultSettings() Settings {
 		AutoStartBreaks:      true,
 		AutoStartFocus:       false,
 		BlockBetweenSessions: true,
+		BlockPage:            true,
 		NotifyTone:           ToneCalm,
 		Font:                 FontPlex,
 		NotesTextSize:        NotesTextStd,
