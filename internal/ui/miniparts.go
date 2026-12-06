@@ -439,7 +439,9 @@ func (l *miniBarLayout) MinSize([]fyne.CanvasObject) fyne.Size { return fyne.New
 // up them, its curves drawn smooth (not left to the window's cut). Made
 // of rounded corner pieces, a straight middle and its fill, under a cover
 // in the panel's colour that leaves only the strip showing. Its height is
-// 2·r + 2 (Fyne rounds a corner by at most half a side).
+// 2·r + 4 (Fyne rounds a corner by at most half a side); the pieces
+// start miniEdgeTuck below the cover's top, so its soft top edge never
+// lets them show through as a line.
 type miniEdgeBar struct {
 	left, right, mid, fill, cover *canvas.Rectangle
 	frac                          float32
@@ -448,8 +450,12 @@ type miniEdgeBar struct {
 	obj                           *fyne.Container
 }
 
-// miniEdgeH is the strip's height.
-const miniEdgeH = 3
+// miniEdgeH is the strip's height; miniEdgeTuck how far under the cover
+// the pieces start.
+const (
+	miniEdgeH    = 3
+	miniEdgeTuck = 2
+)
 
 func newMiniEdgeBar() *miniEdgeBar {
 	track := edgeTrack()
@@ -468,7 +474,7 @@ func edgeTrack() color.Color {
 }
 
 // height is the bar's height for corners of radius r.
-func (b *miniEdgeBar) height(r float32) float32 { return max(2*r+2, miniEdgeH+1) }
+func (b *miniEdgeBar) height(r float32) float32 { return max(2*r+2, miniEdgeH+1) + miniEdgeTuck }
 
 // set fills the bar to frac (0 to 1) in c: the left corner once it has
 // begun, the middle as it goes, the right corner once it's done.
@@ -498,17 +504,19 @@ type miniEdgeLayout struct{ b *miniEdgeBar }
 func (l *miniEdgeLayout) Layout(_ []fyne.CanvasObject, size fyne.Size) {
 	b := l.b
 	w, h := size.Width, size.Height
-	r := max(min(b.r, (h-2)/2, w/4), 0)
+	top := float32(miniEdgeTuck) // the pieces' top, under the cover
+	ph := h - top
+	r := max(min(b.r, (ph-2)/2, w/4), 0)
 	place := func(o *canvas.Rectangle, x, y, ow, oh float32) {
 		o.Move(fyne.NewPos(x, y))
 		o.Resize(fyne.NewSize(max(ow, 0), max(oh, 0)))
 	}
-	place(b.left, 0, 0, 2*r, h)
+	place(b.left, 0, top, 2*r, ph)
 	b.left.BottomLeftCornerRadius = r
-	place(b.right, w-2*r, 0, 2*r, h)
+	place(b.right, w-2*r, top, 2*r, ph)
 	b.right.BottomRightCornerRadius = r
-	place(b.mid, r, 0, w-2*r, h)
-	place(b.fill, r, 0, (w-2*r)*b.frac, h)
+	place(b.mid, r, top, w-2*r, ph)
+	place(b.fill, r, top, (w-2*r)*b.frac, ph)
 	place(b.cover, 0, 0, w, h-miniEdgeH)
 	cr := max(r-miniEdgeH, 0)
 	b.cover.BottomLeftCornerRadius, b.cover.BottomRightCornerRadius = cr, cr
