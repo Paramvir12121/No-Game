@@ -150,13 +150,20 @@ func (l *miniList) refresh() {
 		if t.Daily() != l.daily {
 			continue
 		}
+		// The count takes in sub-tasks: each is done, or not, as a task is.
 		n++
 		if it.Done {
 			done++
 		}
+		subs, _ := svc.Subtasks(t.ID)
+		for _, s := range subs {
+			n++
+			if s.Done || it.Done {
+				done++
+			}
+		}
 		objs = append(objs, l.taskRow(t, it.Done, t.ID == current, now))
 		if t.ID == current && !it.Done {
-			subs, _ := svc.Subtasks(t.ID)
 			for _, s := range subs {
 				objs = append(objs, l.subRow(s))
 			}

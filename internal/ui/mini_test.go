@@ -375,8 +375,8 @@ func TestMiniTaskList(t *testing.T) {
 	}
 	test.Tap(l.todoT)
 	// The test data has one to-do of its own, first.
-	if l.daily || len(l.checks) != 3 || l.count.Text != "0 of 3 done" {
-		t.Fatalf("To-dos: rows %d, %q", len(l.checks), l.count.Text)
+	if l.daily || len(l.checks) != 3 || l.count.Text != "0 of 5 done" {
+		t.Fatalf("To-dos (2 sub-tasks counted): rows %d, %q", len(l.checks), l.count.Text)
 	}
 	test.Tap(l.targets[1]) // Write the report
 	if u.svc.Focus().TaskID != report.ID {
@@ -389,8 +389,8 @@ func TestMiniTaskList(t *testing.T) {
 	if m.task.note.Text != "1/2" {
 		t.Fatalf("a sub-task ticked: %q", m.task.note.Text)
 	}
-	test.Tap(l.checks[2]) // Call the bank
-	if l.count.Text != "1 of 3 done" {
+	test.Tap(l.checks[2])              // Call the bank
+	if l.count.Text != "2 of 5 done" { // a sub-task and a task
 		t.Fatalf("ticked: %q", l.count.Text)
 	}
 	l.add.SetText("Buy stamps")

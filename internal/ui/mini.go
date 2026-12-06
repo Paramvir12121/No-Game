@@ -463,7 +463,9 @@ func newMiniTimer(u *UI) *miniTimer {
 
 	// A rounded panel; round it the window is cut away (clip), and dark
 	// where it isn't (off Windows).
-	key := canvas.NewRectangle(widgetKey)
+	// Under the panel, its own colour: a pixel the cut leaves at a corner
+	// shows that, not black.
+	key := canvas.NewRectangle(widgetFill())
 	m.panel = canvas.NewRectangle(widgetFill())
 	m.panel.StrokeColor, m.panel.StrokeWidth = panelStroke(), 1
 	rounded(m.panel, widgetRadius)
@@ -701,7 +703,8 @@ func (m *miniTimer) clip(hwnd uintptr) {
 	sc := m.scale(hwnd)
 	px := func(v float32) int { return int(v*sc + 0.5) }
 	at, size := m.panelRect(m.w.Canvas().Size())
-	platform.ClipWindow(hwnd, px(at.X), px(at.Y), px(size.Width), px(size.Height), px(widgetRadius))
+	// The panel's corners as drawn: at the roundness chosen in Settings.
+	platform.ClipWindow(hwnd, px(at.X), px(at.Y), px(size.Width), px(size.Height), px(roundness(widgetRadius)))
 }
 
 // panelRect is where the panel shows in the window: the timer (and its
@@ -736,6 +739,7 @@ func (m *miniTimer) refresh() {
 	}
 	m.taskGen++
 	m.update()
+	m.native(m.clip) // the corners' roundness may have changed
 	if m.listOpen {
 		m.list.refresh()
 	}
