@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nogame/internal/enforcer"
@@ -77,6 +78,12 @@ const (
 
 // Service is the application core.
 type Service struct {
+	// The shared timer (shared.go): the revision No-Game last saved or
+	// took up, when the heartbeat was last written, and when No-Game started.
+	timerRev  atomic.Int64
+	lastShare time.Time
+	startedAt time.Time
+
 	st       *store.Store
 	ctl      platform.Controller
 	now      func() time.Time
@@ -204,7 +211,7 @@ func New(o Options) (*Service, error) {
 		s.log.Info("closed dangling time entries", "count", n)
 	}
 	var fs focus.State
-	hasState, _ := s.st.GetJSON(kvFocusState, &fs)
+	hasState := s.loadFocusState(&fs)
 	open, err := s.st.OpenFocusSessions()
 	if err != nil {
 		return nil, err
@@ -224,10 +231,11 @@ func New(o Options) (*Service, error) {
 		fs = focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus, Cycle: fs.Cycle, TaskID: fs.TaskID}
 	}
 
-	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st}, s.now, s.onFocus)
+	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st, s}, s.now, s.onFocus)
 	if hasState {
 		s.timer.Restore(fs, lastBeat)
 	}
+	s.publishTimerSettings(s.settings)
 	s.enf = enforcer.New(enforcer.Options{
 		Controller: s.ctl,
 		Resolve:    s.resolve,
@@ -477,6 +485,7 @@ func (s *Service) loop(ctx context.Context) {
 			lastDay = d
 		}
 		s.timer.Tick()
+		s.shareTimer(now)
 		s.watchAway(now)
 		s.syncSchedules(now)
 		s.syncWeb(now)
@@ -735,9 +744,21 @@ func (s *Service) onBlock(ev enforcer.Event) {
 }
 
 // focusStore adapts the store to focus.Store.
-type focusStore struct{ *store.Store }
+type focusStore struct {
+	*store.Store
+	s *Service
+}
 
-func (f focusStore) SaveFocusState(st focus.State) error { return f.SetJSON(kvFocusState, st) }
+// SaveFocusState saves the timer to the shared timer (shared.go), and to the
+// setting No-Game used before, so an older No-Game finds it too.
+func (f focusStore) SaveFocusState(st focus.State) error {
+	rev, err := f.SaveSharedTimer(st, store.AppNoGame, f.s.now())
+	if err != nil {
+		return err
+	}
+	f.s.timerRev.Store(rev)
+	return f.SetJSON(kvFocusState, st)
+}
 
 // ---------------------------------------------------------------- settings
 
@@ -971,6 +992,7 @@ func (s *Service) applySettings(st model.Settings) error {
 	s.settings = st
 	s.mu.Unlock()
 	s.timer.SetConfig(focus.ConfigFrom(st))
+	s.publishTimerSettings(st)
 	s.trk.Configure(st.TrackActivity, time.Duration(st.IdleMin)*time.Minute)
 	s.configureSites(st)
 	s.enf.SetInterval(time.Duration(st.PollSeconds) * time.Second)

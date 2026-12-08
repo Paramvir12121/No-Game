@@ -28,6 +28,8 @@ Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 No-Game's database is also used by [Voxel Study](https://github.com/Paramvir12121/Voxel_Study_2), so the two can share one timer, one task list and one history (the plan is in that repository's `docs/shared-database.md`). `nogame.db` stays where it is; Voxel Study opens it there.
 
+The timer is shared too. While No-Game is open it alone runs the timer: Voxel Study's Start, Pause, Stop and so on are sent to No-Game, which carries them out as if they were pressed here, so the same unlock rules apply (stopping a protected session from Voxel Study is refused). The timer's lengths are changed in No-Game only. While No-Game is closed, Voxel Study runs the timer, and No-Game carries on from where it is when it opens.
+
 Your data is never moved, rewritten or removed for this:
 
 - The changes for sharing only **add**: new tables, and new columns with defaults. No-Game refuses to run one that would drop, rename, delete or update anything.

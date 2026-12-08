@@ -159,8 +159,28 @@ func (s *Store) migrateShared(path string, now time.Time) error {
 			return err
 		}
 		if has {
-			if _, err := s.safetyCopy(path, now); err != nil {
-				return fmt.Errorf("nothing was changed: a safe copy of the database couldn't be made first (%w)", err)
+			// The other app may be bringing the file up to date at the same
+			// moment: its change lands between the copy and the check, and the
+			// check (rightly) refuses the copy. Look again: if it has applied
+			// them all, nothing is left to do here (it made its own copy
+			// first); otherwise try the copy again, a few times.
+			for try := 1; ; try++ {
+				_, err := s.safetyCopy(path, now)
+				if err == nil {
+					break
+				}
+				left, lerr := s.pendingShared(list)
+				if lerr != nil {
+					return lerr
+				}
+				if len(left) == 0 {
+					return nil
+				}
+				if try == 3 {
+					return fmt.Errorf("nothing was changed: a safe copy of the database couldn't be made first (%w)", err)
+				}
+				pending = left
+				time.Sleep(200 * time.Millisecond)
 			}
 		}
 	}
@@ -170,6 +190,34 @@ func (s *Store) migrateShared(path string, now time.Time) error {
 		}
 	}
 	return nil
+}
+
+// pendingShared returns the migrations of list not yet recorded.
+func (s *Store) pendingShared(list []sharedMigration) ([]sharedMigration, error) {
+	rows, err := s.db.Query(`SELECT id FROM schema_migrations`)
+	if err != nil {
+		return nil, err
+	}
+	done := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		done[id] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var out []sharedMigration
+	for _, m := range list {
+		if !done[m.id] {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 // applyShared runs one migration with its record, in one transaction that
