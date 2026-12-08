@@ -30,7 +30,15 @@ type syncState struct {
 	mdns   *syncer.Announcer // the desktop announced on the network while it serves
 	// stopWatch ends the watch on this computer's addresses.
 	stopWatch chan struct{}
+	// gen counts the server's starts and stops: a server that stopped
+	// with gen unchanged stopped by itself, and is started again.
+	gen   int
+	retry time.Duration // the last pause before starting it again
 }
+
+// syncRetry is the first pause before the server, stopped by itself, is
+// started again; it doubles up to a minute while it keeps stopping.
+var syncRetry = time.Second
 
 // addrsEvery is how often the desktop looks whether its addresses
 // changed (another Wi-Fi, a new lease), to announce the new ones.
@@ -114,11 +122,8 @@ func (s *Service) startSyncServer(always bool) error {
 	// read the variable again (a test swaps it, and back).
 	addrsOf := SyncAddrs
 	srv.Addrs = func() []string { return addrsOf(port) }
-	go func() {
-		if err := srv.Serve(ln); err != nil {
-			s.log.Warn("sync server stopped", "err", err)
-		}
-	}()
+	s.sync.gen++
+	go s.serveSync(srv, ln, s.sync.gen)
 	// Announced on the network, so the phone finds a new address. Sync
 	// works without it (the addresses the phone knows), so a failure is
 	// only logged.
@@ -211,9 +216,47 @@ func (s *Service) listenSync() (net.Listener, error) {
 	return nil, fmt.Errorf("listening for the phone on port %d: %w", SyncPort, first)
 }
 
+// serveSync serves the phone on ln until the server is stopped. Should it
+// stop by itself (Windows can fail the listening socket, after a sleep or
+// a network change), it is started again: else the desktop stayed silent
+// until the phone was unpaired, which stopped the server, and paired
+// again, which started it.
+func (s *Service) serveSync(srv *syncer.Server, ln net.Listener, gen int) {
+	began := time.Now()
+	err := srv.Serve(ln)
+	s.sync.mu.Lock()
+	if s.sync.gen != gen { // stopped on purpose
+		s.sync.mu.Unlock()
+		return
+	}
+	s.log.Warn("the sync server stopped by itself: starting it again", "err", err)
+	ln.Close()
+	s.stopSyncLocked()
+	if time.Since(began) > time.Minute { // it served a while: start soon
+		s.sync.retry = 0
+	}
+	s.sync.retry = min(max(2*s.sync.retry, syncRetry), time.Minute)
+	wait, gen := s.sync.retry, s.sync.gen
+	s.sync.mu.Unlock()
+	time.Sleep(wait)
+	s.sync.mu.Lock()
+	again := s.sync.gen == gen // not started or stopped meanwhile
+	s.sync.mu.Unlock()
+	if again {
+		s.logged("starting the sync server again", s.startSyncServer(false))
+	}
+}
+
 func (s *Service) stopSyncServer() {
 	s.sync.mu.Lock()
 	defer s.sync.mu.Unlock()
+	s.sync.retry = 0
+	s.stopSyncLocked()
+}
+
+// stopSyncLocked stops serving the phone; s.sync.mu is held.
+func (s *Service) stopSyncLocked() {
+	s.sync.gen++
 	if s.sync.server != nil {
 		s.logged("stopping the sync server", s.sync.server.Close())
 	}

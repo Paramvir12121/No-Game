@@ -613,3 +613,27 @@ func TestMiniSolidOverTaskTick(t *testing.T) {
 		t.Fatal("still solid after the pointer left")
 	}
 }
+
+// Each opening of the mini timer is a new window, showing the present: one
+// kept hidden between openings came back showing "Break over" over a
+// focus started meanwhile in the full window.
+func TestMiniOpensAnew(t *testing.T) {
+	u := newTestUI(t)
+	u.openMini()
+	first := u.mini.w
+	u.Show() // the full window takes its place
+	if u.mini.shown {
+		t.Fatal("the mini timer still shown with the full window")
+	}
+	u.svc.FocusStartNow(0)
+	u.openMini()
+	if u.mini.w == first {
+		t.Fatal("the mini timer opened in the window it had before")
+	}
+	if !u.mini.shown || u.mini.time.Text == "" {
+		t.Fatal("the new mini timer isn't showing")
+	}
+	if got := u.mini.phase.Text; !strings.Contains(strings.ToUpper(got), "FOCUS") {
+		t.Fatalf("the mini timer says %q, want the focus started", got)
+	}
+}

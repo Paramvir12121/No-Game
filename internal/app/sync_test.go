@@ -246,3 +246,49 @@ func TestSyncPortKept(t *testing.T) {
 	}
 	e.s.stopSyncServer()
 }
+
+// A sync server that stops by itself (its listening socket failed) is
+// started again: the phone, paired, reaches it without pairing again.
+func TestSyncServerRestarts(t *testing.T) {
+	old := syncRetry
+	syncRetry = 10 * time.Millisecond
+	t.Cleanup(func() { syncRetry = old })
+	e := newEnv(t)
+	if _, err := e.st.DB().Exec(`INSERT INTO devices (id, name, kind, cert_sha256, paired_at) VALUES ('p1', 'Pixel', 'android', 'ab', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.startSyncServer(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.s.stopSyncServer)
+	e.s.sync.mu.Lock()
+	ln := e.s.sync.ln
+	e.s.sync.mu.Unlock()
+	ln.Close() // as Windows may fail it
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.s.sync.mu.Lock()
+		now, port := e.s.sync.ln, e.s.sync.port
+		e.s.sync.mu.Unlock()
+		if now != nil && now != ln {
+			c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+			if err != nil {
+				t.Fatalf("serving again, but not reachable: %v", err)
+			}
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sync server wasn't started again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Stopped on purpose, it stays stopped.
+	e.s.stopSyncServer()
+	time.Sleep(100 * time.Millisecond)
+	e.s.sync.mu.Lock()
+	defer e.s.sync.mu.Unlock()
+	if e.s.sync.ln != nil {
+		t.Fatal("the sync server started again after being stopped")
+	}
+}
