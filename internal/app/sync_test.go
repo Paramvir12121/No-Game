@@ -190,9 +190,9 @@ func TestSyncPortTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer taken.Close()
-	old := SyncPort
-	SyncPort = taken.Addr().(*net.TCPAddr).Port
-	t.Cleanup(func() { SyncPort = old })
+	old, oldPorts := SyncPort, syncer.Ports
+	SyncPort, syncer.Ports = taken.Addr().(*net.TCPAddr).Port, nil // none of its others: any free port
+	t.Cleanup(func() { SyncPort, syncer.Ports = old, oldPorts })
 	e := newEnv(t)
 	if err := e.s.startSyncServer(true); err != nil {
 		t.Fatal(err)
@@ -204,4 +204,45 @@ func TestSyncPortTaken(t *testing.T) {
 	if port == 0 || port == SyncPort {
 		t.Fatalf("serving on %d (the taken one is %d)", port, SyncPort)
 	}
+}
+
+// The desktop keeps the port it served on: its own taken, it serves on
+// the first free of syncer.Ports, and after a restart on that one again,
+// even with its own free by then, so the paired phone finds it where it
+// was.
+func TestSyncPortKept(t *testing.T) {
+	free := func() int {
+		l, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		return l.Addr().(*net.TCPAddr).Port
+	}
+	taken, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := free()
+	oldPort, oldPorts := SyncPort, syncer.Ports
+	SyncPort, syncer.Ports = taken.Addr().(*net.TCPAddr).Port, []int{other}
+	t.Cleanup(func() { SyncPort, syncer.Ports = oldPort, oldPorts })
+	e := newEnv(t)
+	port := func() int {
+		if err := e.s.startSyncServer(true); err != nil {
+			t.Fatal(err)
+		}
+		e.s.sync.mu.Lock()
+		defer e.s.sync.mu.Unlock()
+		return e.s.sync.port
+	}
+	if p := port(); p != other {
+		t.Fatalf("serving on %d, want %d (the first free of the ports)", p, other)
+	}
+	e.s.stopSyncServer()
+	taken.Close() // its own port free again
+	if p := port(); p != other {
+		t.Fatalf("after a restart serving on %d, want %d as before", p, other)
+	}
+	e.s.stopSyncServer()
 }

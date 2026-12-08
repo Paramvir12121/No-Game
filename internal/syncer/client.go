@@ -230,16 +230,52 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
-// reach finds an address the desktop answers on, the last that worked
-// first, and remembers it first for next time.
 // reach finds the address the desktop answers at: all it is known at are
 // tried at once (an old one that no longer answers can't hold up the
-// others), the first to answer wins. The desktop's reply says where it is
+// others), the first to answer wins. If none answers, the same hosts are
+// tried on each of the ports the desktop may serve on (Ports): it moves
+// to another when its own is taken at start-up, and the phone, finding
+// it there, needn't be paired again. The desktop's reply says where it is
 // now: those become the addresses known, the one that answered first.
 func (c *Client) reach(ctx context.Context, hc *http.Client, p peer) (string, error) {
 	if len(p.addrs) == 0 {
 		return "", ErrUnreachable
 	}
+	addr, err := c.probe(ctx, hc, p, p.addrs)
+	if err == nil || !errors.Is(err, ErrUnreachable) {
+		return addr, err
+	}
+	if more := otherPorts(p.addrs); len(more) > 0 {
+		if addr, err2 := c.probe(ctx, hc, p, more); err2 == nil {
+			c.log.Info("sync: the desktop answered on another port", "addr", addr)
+			return addr, nil
+		}
+	}
+	return "", err
+}
+
+// otherPorts is each host of addrs on each of Ports, but for the
+// addresses already in addrs.
+func otherPorts(addrs []string) []string {
+	var out []string
+	for _, a := range addrs {
+		host, _, err := net.SplitHostPort(a)
+		if err != nil {
+			continue
+		}
+		for _, port := range Ports {
+			hp := net.JoinHostPort(host, strconv.Itoa(port))
+			if !slices.Contains(addrs, hp) && !slices.Contains(out, hp) {
+				out = append(out, hp)
+			}
+		}
+	}
+	return out
+}
+
+// probe asks each of addrs at once whether the desktop is there; the
+// first to answer wins, and is kept, with where the desktop says it is.
+func (c *Client) probe(ctx context.Context, hc *http.Client, p peer, addrs []string) (string, error) {
 	type answer struct {
 		addr string
 		now  []string // where the desktop says it is
@@ -247,8 +283,8 @@ func (c *Client) reach(ctx context.Context, hc *http.Client, p peer) (string, er
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	answers := make(chan answer, len(p.addrs))
-	for _, addr := range p.addrs {
+	answers := make(chan answer, len(addrs))
+	for _, addr := range addrs {
 		go func() {
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/changes?since="+strconv.FormatInt(1<<62, 10), nil)
 			resp, err := hc.Do(req)
@@ -261,7 +297,7 @@ func (c *Client) reach(ctx context.Context, hc *http.Client, p peer) (string, er
 		}()
 	}
 	err := ErrUnreachable
-	for range p.addrs {
+	for range addrs {
 		a := <-answers
 		if a.err == nil {
 			c.keepAddrs(p, append([]string{a.addr}, a.now...))

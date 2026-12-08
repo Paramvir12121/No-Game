@@ -103,16 +103,9 @@ func (s *Service) startSyncServer(always bool) error {
 		srv.Timer = timerHost{s}
 		s.sync.server = srv
 	}
-	ln, err := net.Listen("tcp", ":"+strconv.Itoa(SyncPort))
-	if err != nil && SyncPort != 0 {
-		// The port is taken (another program): any free one. A paired
-		// phone finds it by the desktop's announcement on the network
-		// (with its port), and is told it with each reply from then on.
-		s.log.Warn("the sync port is taken: using another", "port", SyncPort, "err", err)
-		ln, err = net.Listen("tcp", ":0")
-	}
+	ln, err := s.listenSync()
 	if err != nil {
-		return fmt.Errorf("listening for the phone on port %d: %w", SyncPort, err)
+		return err
 	}
 	s.sync.ln, s.sync.port = ln, ln.Addr().(*net.TCPAddr).Port
 	srv := s.sync.server
@@ -168,6 +161,54 @@ func (s *Service) watchAddrs(self store.Device, port int, addrsOf func(int) []st
 		}
 		s.sync.mu.Unlock()
 	}
+}
+
+// kvSyncPort is the port the desktop last served its phone on.
+const kvSyncPort = "sync.port"
+
+// listenSync listens for the phone on the port it knows the desktop by:
+// the one served on last time, else SyncPort, else the first free of
+// syncer.Ports (Windows may have set the port aside since, or another
+// program taken it), else any. The paired phone tries the known hosts on
+// each of syncer.Ports when its addresses don't answer, and finds any
+// other by the desktop's announcement on the network; the port taken is
+// kept, to be the same after a restart.
+func (s *Service) listenSync() (net.Listener, error) {
+	var tries []int
+	if SyncPort == 0 {
+		tries = []int{0} // a test's: any free port
+	} else {
+		if v, ok, _ := s.st.GetKV(kvSyncPort); ok {
+			if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+				tries = append(tries, p)
+			}
+		}
+		tries = append(tries, SyncPort)
+		tries = append(tries, syncer.Ports...)
+		tries = append(tries, 0)
+	}
+	var first error
+	for i, port := range tries {
+		if slices.Contains(tries[:i], port) {
+			continue
+		}
+		ln, err := net.Listen("tcp", ":"+strconv.Itoa(port))
+		if err != nil {
+			s.log.Warn("the sync port is taken: trying another", "port", port, "err", err)
+			if first == nil {
+				first = err
+			}
+			continue
+		}
+		got := ln.Addr().(*net.TCPAddr).Port
+		if SyncPort != 0 {
+			if v, _, _ := s.st.GetKV(kvSyncPort); v != strconv.Itoa(got) {
+				s.logged("remembering the sync port", s.st.SetKV(kvSyncPort, strconv.Itoa(got)))
+			}
+		}
+		return ln, nil
+	}
+	return nil, fmt.Errorf("listening for the phone on port %d: %w", SyncPort, first)
 }
 
 func (s *Service) stopSyncServer() {

@@ -196,7 +196,7 @@ After this, each side accepts only the other's pinned certificate (mutual TLS), 
 - The desktop announces itself over mDNS as `_nogame._tcp` while it serves, the instance named by its device ID (`hashicorp/mdns`). The phone looks for it with Android's `NsdManager` for 10 seconds when the app opens; the paired desktop's address goes first in its list. (Built in step 4.)
 - The addresses from the QR code (the computer's private-network addresses), tried in turn; the one that answers is kept first for next time. (Step 2.)
 - App use, which has no uids, syncs on its own endpoint (`/v1/usage`): each device sends its own days whole, from the last day it sent; the other keeps them per device.
-- The desktop is the server (one fixed port, for example 47613, configurable). The phone connects. Windows asks once, the first time, to let No-Game through the firewall on private networks; public networks stay closed.
+- The desktop is the server, on port 47613; if that is taken as it starts (Windows sets ranges of ports aside for Hyper-V, WSL and Docker at each start), on the first free of 37613, 27613 and 17613, else any, and it keeps the port it got for its next start. A phone that can't reach it where it was tries its hosts on each of those ports, then looks for it on the network (mDNS) and tries again. The phone connects. Windows asks once, the first time, to let No-Game through the firewall on private networks; public networks stay closed.
 
 ### 6.3 The protocol
 

@@ -21,6 +21,14 @@ import (
 // DefaultPort is the port the desktop listens on for its phone.
 const DefaultPort = 47613
 
+// Ports are the ports the desktop may serve on: DefaultPort, or, when that
+// is taken as it starts (Windows sets ranges of ports aside for Hyper-V,
+// WSL and Docker at each start, and another program may hold it), the
+// first of the others that is free. They are far apart, so one range set
+// aside doesn't take them all. A phone that can't reach the desktop where
+// it was tries its hosts on each.
+var Ports = []int{DefaultPort, 37613, 27613, 17613}
+
 // Server is the desktop's side: it pairs a phone (a one-time code, and
 // the user's yes), then serves its change log to the paired phone and
 // applies the phone's changes. Only a paired device's certificate is let

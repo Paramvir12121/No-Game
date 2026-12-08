@@ -15,6 +15,9 @@ object Discovery {
     private const val TYPE = "_nogame._tcp"
     private const val LOOK_MS = 10_000L
 
+    /** Long enough for the desktop to be found, most times, after look. */
+    const val FIND_MS = 4_000L
+
     @Volatile private var looking = false
 
     fun look(app: NoGameApp) {

@@ -265,7 +265,16 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         // One sync at a time, whoever asks (the app, the workers, the Wi-Fi watch).
         if (!_desktop.value.paired || !_syncing.compareAndSet(false, true)) return
         try {
-            core.syncNow()
+            try {
+                core.syncNow()
+            } catch (e: Exception) {
+                if (!unreachable(e)) throw e
+                // Not where it was (a new address from the router, or
+                // another port): look for it on the Wi-Fi, then once more.
+                (ctx.applicationContext as? NoGameApp)?.let { Discovery.look(it) }
+                Thread.sleep(Discovery.FIND_MS)
+                core.syncNow()
+            }
             _syncProblem.value = null
             if (!quiet) notify(words(R.string.synced_with, computerName))
         } catch (e: Exception) {
@@ -279,13 +288,19 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
         }
     }
 
+    /** The desktop didn't answer: off, on another Wi-Fi, or not where it was. */
+    private fun unreachable(e: Exception): Boolean {
+        val msg = e.message ?: ""
+        return msg.contains("unreachable", ignoreCase = true) || msg.contains("can't reach", ignoreCase = true) ||
+            msg.contains("timeout", ignoreCase = true)
+    }
+
     /** A sync's failure in words: what happened and what to do. */
     private fun syncFailure(e: Exception): String {
         val msg = e.message ?: ""
         val name = computerName
         return when {
-            msg.contains("unreachable", ignoreCase = true) || msg.contains("timeout", ignoreCase = true) ->
-                words(R.string.sync_unreachable, name)
+            unreachable(e) -> words(R.string.sync_unreachable, name)
             msg.contains("not paired", ignoreCase = true) -> words(R.string.sync_unpaired, name)
             else -> words(R.string.sync_failed, msg)
         }
