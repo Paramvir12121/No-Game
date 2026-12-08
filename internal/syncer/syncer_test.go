@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -687,5 +688,29 @@ func TestGuardLimitsConnections(t *testing.T) {
 		c.Close()
 	case <-time.After(2 * time.Second):
 		t.Fatal("the slot wasn't given back")
+	}
+}
+
+// The desktop on another of its ports (its own was taken as it started):
+// the phone, finding nothing where it was, tries the host on each, syncs,
+// and keeps where it found it. Paired still: nothing to do again.
+func TestDesktopOnAnotherPort(t *testing.T) {
+	r := paired(t)
+	_, port, _ := net.SplitHostPort(r.addr)
+	p, _ := strconv.Atoi(port)
+	old := Ports
+	Ports = []int{1, p} // the desktop's ports: the first answers nothing
+	t.Cleanup(func() { Ports = old })
+	r.phone.DB().Exec(`UPDATE devices SET addrs = '127.0.0.1:2' WHERE self = 0`) // its old port
+	r.sync(t)
+	var addrs string
+	r.phone.DB().QueryRow(`SELECT addrs FROM devices WHERE self = 0`).Scan(&addrs)
+	if !strings.HasPrefix(addrs, r.addr) {
+		t.Fatalf("kept %q, want %s first", addrs, r.addr)
+	}
+	// Nowhere at all: unreachable, as before.
+	r.srv.Close()
+	if _, err := r.cl.Sync(context.Background()); !errors.Is(err, ErrUnreachable) {
+		t.Fatalf("err %v", err)
 	}
 }

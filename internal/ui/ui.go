@@ -749,6 +749,10 @@ func sleptBetween(prev, now time.Time) (time.Duration, bool) {
 func (u *UI) woke(slept time.Duration) {
 	slog.Info("the computer woke", "after", slept.Round(time.Second), "window shown", u.visible)
 	u.a.Settings().SetTheme(appTheme{})
+	if u.mini != nil && u.mini.shown && !u.mini.minimized {
+		u.closeMini() // a new window, drawn afresh, where it was
+		u.openMini()
+	}
 }
 
 // restartFresh starts No-Game again: the way out should its window stop

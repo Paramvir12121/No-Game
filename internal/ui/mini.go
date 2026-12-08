@@ -141,15 +141,19 @@ type miniLineKey struct {
 
 // openMini shows the mini timer in place of the main window, or brings
 // it back if it was minimized.
+//
+// Each opening builds a new window. One kept hidden between openings
+// could come back showing what it last drew (a graphics driver can lose a
+// window's surface while it is hidden or the screen is off), and while
+// shut it took no updates: the mini timer stayed on "Break over" over a
+// focus started in the full window. A new window draws the present.
 func (u *UI) openMini() {
-	if u.mini == nil {
-		u.mini = newMiniTimer(u)
-	}
-	m := u.mini
-	if m.shown {
-		m.restore()
+	if u.mini != nil && u.mini.shown {
+		u.mini.restore()
 		return
 	}
+	u.mini = newMiniTimer(u)
+	m := u.mini
 	if u.visible {
 		u.hide()
 	}
@@ -226,7 +230,7 @@ func (u *UI) closeMini() {
 		close(m.stopHover)
 		m.stopHover = nil
 	}
-	m.w.Hide()
+	m.w.Close() // not hidden: the next opening builds it anew (openMini)
 }
 
 // setSolid makes the mini timer solid (on) or see-through, if it isn't

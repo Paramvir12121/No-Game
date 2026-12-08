@@ -190,9 +190,9 @@ func TestSyncPortTaken(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer taken.Close()
-	old := SyncPort
-	SyncPort = taken.Addr().(*net.TCPAddr).Port
-	t.Cleanup(func() { SyncPort = old })
+	old, oldPorts := SyncPort, syncer.Ports
+	SyncPort, syncer.Ports = taken.Addr().(*net.TCPAddr).Port, nil // none of its others: any free port
+	t.Cleanup(func() { SyncPort, syncer.Ports = old, oldPorts })
 	e := newEnv(t)
 	if err := e.s.startSyncServer(true); err != nil {
 		t.Fatal(err)
@@ -203,5 +203,92 @@ func TestSyncPortTaken(t *testing.T) {
 	e.s.sync.mu.Unlock()
 	if port == 0 || port == SyncPort {
 		t.Fatalf("serving on %d (the taken one is %d)", port, SyncPort)
+	}
+}
+
+// The desktop keeps the port it served on: its own taken, it serves on
+// the first free of syncer.Ports, and after a restart on that one again,
+// even with its own free by then, so the paired phone finds it where it
+// was.
+func TestSyncPortKept(t *testing.T) {
+	free := func() int {
+		l, err := net.Listen("tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		return l.Addr().(*net.TCPAddr).Port
+	}
+	taken, err := net.Listen("tcp", ":0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := free()
+	oldPort, oldPorts := SyncPort, syncer.Ports
+	SyncPort, syncer.Ports = taken.Addr().(*net.TCPAddr).Port, []int{other}
+	t.Cleanup(func() { SyncPort, syncer.Ports = oldPort, oldPorts })
+	e := newEnv(t)
+	port := func() int {
+		if err := e.s.startSyncServer(true); err != nil {
+			t.Fatal(err)
+		}
+		e.s.sync.mu.Lock()
+		defer e.s.sync.mu.Unlock()
+		return e.s.sync.port
+	}
+	if p := port(); p != other {
+		t.Fatalf("serving on %d, want %d (the first free of the ports)", p, other)
+	}
+	e.s.stopSyncServer()
+	taken.Close() // its own port free again
+	if p := port(); p != other {
+		t.Fatalf("after a restart serving on %d, want %d as before", p, other)
+	}
+	e.s.stopSyncServer()
+}
+
+// A sync server that stops by itself (its listening socket failed) is
+// started again: the phone, paired, reaches it without pairing again.
+func TestSyncServerRestarts(t *testing.T) {
+	old := syncRetry
+	syncRetry = 10 * time.Millisecond
+	t.Cleanup(func() { syncRetry = old })
+	e := newEnv(t)
+	if _, err := e.st.DB().Exec(`INSERT INTO devices (id, name, kind, cert_sha256, paired_at) VALUES ('p1', 'Pixel', 'android', 'ab', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.startSyncServer(false); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(e.s.stopSyncServer)
+	e.s.sync.mu.Lock()
+	ln := e.s.sync.ln
+	e.s.sync.mu.Unlock()
+	ln.Close() // as Windows may fail it
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		e.s.sync.mu.Lock()
+		now, port := e.s.sync.ln, e.s.sync.port
+		e.s.sync.mu.Unlock()
+		if now != nil && now != ln {
+			c, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+			if err != nil {
+				t.Fatalf("serving again, but not reachable: %v", err)
+			}
+			c.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the sync server wasn't started again")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Stopped on purpose, it stays stopped.
+	e.s.stopSyncServer()
+	time.Sleep(100 * time.Millisecond)
+	e.s.sync.mu.Lock()
+	defer e.s.sync.mu.Unlock()
+	if e.s.sync.ln != nil {
+		t.Fatal("the sync server started again after being stopped")
 	}
 }
