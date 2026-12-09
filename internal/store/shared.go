@@ -41,6 +41,12 @@ import (
 //go:embed shared/*.sql
 var sharedMigrations embed.FS
 
+// sharedSums lists each shared migration's SHA-256. Voxel Study keeps the same files and the
+// same list; a test in each repository checks the files against it, so the two can't drift.
+//
+//go:embed shared/SUMS
+var sharedSums string
+
 // ErrNewerShared means the file has a shared migration this build doesn't
 // know and that isn't marked compatible: the other app is newer, and
 // writing could damage what it changed. Update No-Game.

@@ -1,9 +1,12 @@
 package store
 
 import (
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -351,6 +354,28 @@ func TestCheckSharedLeavesTheDatabaseAlone(t *testing.T) {
 	db := readOnly(t, path)
 	if c := columns(t, db); contains(c["focus_sessions"], "intent") {
 		t.Fatal("the check migrated the real database")
+	}
+}
+
+// The shared migrations match the sums Voxel Study keeps too (schema/shared/SUMS there).
+func TestSharedMigrationsMatchTheirSums(t *testing.T) {
+	names, _ := fs.Glob(sharedMigrations, "shared/*.sql")
+	want := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(sharedSums), "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			want[f[1]] = f[0]
+		}
+	}
+	if len(want) != len(names) {
+		t.Fatalf("SUMS lists %d files, there are %d: update SUMS here and in Voxel Study", len(want), len(names))
+	}
+	for _, name := range names {
+		body, _ := sharedMigrations.ReadFile(name)
+		sum := sha256.Sum256(body)
+		if got := hex.EncodeToString(sum[:]); got != want[filepath.Base(name)] {
+			t.Errorf("%s: sum %s, SUMS says %s: a shared migration must change in both apps", filepath.Base(name), got, want[filepath.Base(name)])
+		}
 	}
 }
 
