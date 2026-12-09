@@ -2,3 +2,7 @@
 # shell one breaks with CRLF, and cmd.exe needs CRLF in the batch one.
 .claude/skills/impeccable/scripts/impeccable text eol=lf
 .claude/skills/impeccable/scripts/*.cmd text eol=crlf
+
+# The shared migrations (and their sums) stay byte for byte as written, with plain line
+# ends, on every system: Voxel Study keeps the same files, checked against the same sums.
+internal/store/shared/* text eol=lf

@@ -372,7 +372,8 @@ func TestSharedMigrationsMatchTheirSums(t *testing.T) {
 	}
 	for _, name := range names {
 		body, _ := sharedMigrations.ReadFile(name)
-		sum := sha256.Sum256(body)
+		// Over the text with plain line ends: Git on Windows may check the files out with CRLF.
+		sum := sha256.Sum256([]byte(strings.ReplaceAll(string(body), "\r\n", "\n")))
 		if got := hex.EncodeToString(sum[:]); got != want[filepath.Base(name)] {
 			t.Errorf("%s: sum %s, SUMS says %s: a shared migration must change in both apps", filepath.Base(name), got, want[filepath.Base(name)])
 		}
