@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -185,5 +186,105 @@ func TestTimerCarriesOverFromTheOldSetting(t *testing.T) {
 	}
 	if !s2.Focus().Active() {
 		t.Fatal("a restart didn't read the timer back from the shared row")
+	}
+}
+
+func taskReq(t *testing.T, e *env, kind string, p TaskPayload) int64 {
+	t.Helper()
+	b, _ := json.Marshal(p)
+	id, err := e.st.SendTaskRequest(kind, string(b), store.AppVoxel, e.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Voxel Study's task changes are made with No-Game's own task code: added,
+// ticked off (with its history), unticked, reordered and deleted.
+func TestTaskRequestsAreCarriedOut(t *testing.T) {
+	e := newEnv(t)
+	due := time.Date(2026, 10, 7, 23, 59, 0, 0, time.Local).Unix()
+	add := taskReq(t, e, TaskReqAdd, TaskPayload{Title: "Read ch.4", Priority: 2, Estimate: 3, Due: due, Activity: "mining"})
+	daily := taskReq(t, e, TaskReqAdd, TaskPayload{Title: "Flashcards", Recurrence: "weekly:1,3,5"})
+	e.s.shareTimer(e.now)
+	r, _ := e.st.TaskRequest(add)
+	rd, _ := e.st.TaskRequest(daily)
+	if r.Result != "ok" || r.TaskID == 0 || rd.Result != "ok" {
+		t.Fatalf("add: %+v %+v", r, rd)
+	}
+	task, err := e.st.Task(r.TaskID)
+	if err != nil || task.Title != "Read ch.4" || task.Priority != 2 || task.EstimatePomos != 3 || task.DueAt.Unix() != due {
+		t.Fatalf("added: %+v %v", task, err)
+	}
+	var act string
+	e.st.DB().QueryRow(`SELECT activity FROM tasks WHERE id = ?`, r.TaskID).Scan(&act)
+	if act != "mining" {
+		t.Fatalf("activity %q", act)
+	}
+	// Ticked off: done, with its history entry, as in No-Game.
+	taskReq(t, e, TaskReqTick, TaskPayload{ID: r.TaskID})
+	e.s.shareTimer(e.now)
+	if task, _ = e.st.Task(r.TaskID); task.Status != model.TaskDone {
+		t.Fatalf("ticked: %s", task.Status)
+	}
+	day := e.now.Format("2006-01-02")
+	if log, _ := e.st.TaskLog(day, day); len(log) != 1 || log[0].Title != "Read ch.4" {
+		t.Fatalf("history: %+v", log)
+	}
+	taskReq(t, e, TaskReqUntick, TaskPayload{ID: r.TaskID})
+	e.s.shareTimer(e.now)
+	if task, _ = e.st.Task(r.TaskID); task.Status != model.TaskTodo {
+		t.Fatalf("unticked: %s", task.Status)
+	}
+	if log, _ := e.st.TaskLog(day, day); len(log) != 0 {
+		t.Fatalf("history after unticking: %+v", log)
+	}
+	// Reordered, then deleted.
+	taskReq(t, e, TaskReqOrder, TaskPayload{IDs: []int64{rd.TaskID, r.TaskID}})
+	e.s.shareTimer(e.now)
+	if all, _ := e.st.Tasks(); len(all) < 2 || all[0].ID != rd.TaskID {
+		t.Fatalf("order: %+v", all)
+	}
+	taskReq(t, e, TaskReqDelete, TaskPayload{ID: r.TaskID})
+	e.s.shareTimer(e.now)
+	if _, err := e.st.Task(r.TaskID); err == nil {
+		t.Fatal("not deleted")
+	}
+	// A bad one is closed with why; nothing is left open.
+	bad := taskReq(t, e, TaskReqAdd, TaskPayload{Title: "  "})
+	e.s.shareTimer(e.now)
+	if r, _ := e.st.TaskRequest(bad); r.Result == "ok" || r.DoneAt.IsZero() {
+		t.Fatalf("an empty title should be refused: %+v", r)
+	}
+	if open, _ := e.st.OpenTaskRequests(); len(open) != 0 {
+		t.Fatalf("open: %+v", open)
+	}
+}
+
+// A request taken back by the sender (No-Game was slow) is never carried
+// out; one No-Game has claimed can't be taken back. Old ones are dropped.
+func TestTaskRequestsAreDoneOnce(t *testing.T) {
+	e := newEnv(t)
+	id := taskReq(t, e, TaskReqAdd, TaskPayload{Title: "Taken back"})
+	// The sender takes it back: the same claim No-Game makes.
+	if mine, _ := e.st.ClaimTaskRequest(id, e.now); !mine {
+		t.Fatal("the sender should get it")
+	}
+	e.s.shareTimer(e.now)
+	if all, _ := e.st.Tasks(); len(all) != 0 {
+		t.Fatalf("a request taken back was carried out: %+v", all)
+	}
+	id = taskReq(t, e, TaskReqAdd, TaskPayload{Title: "Done by No-Game"})
+	e.s.shareTimer(e.now)
+	if mine, _ := e.st.ClaimTaskRequest(id, e.now); mine {
+		t.Fatal("a request No-Game carried out can't be taken back")
+	}
+	old, _ := e.st.SendTaskRequest(TaskReqAdd, `{"title":"Old"}`, store.AppVoxel, e.now.Add(-time.Hour))
+	e.s.shareTimer(e.now)
+	if r, _ := e.st.TaskRequest(old); !strings.HasPrefix(r.Result, "too old") {
+		t.Fatalf("old: %q", r.Result)
+	}
+	if all, _ := e.st.Tasks(); len(all) != 1 {
+		t.Fatalf("tasks: %+v", all)
 	}
 }

@@ -30,6 +30,8 @@ No-Game's database is also used by [Voxel Study](https://github.com/Paramvir1212
 
 The timer is shared too. While No-Game is open it alone runs the timer: Voxel Study's Start, Pause, Stop and so on are sent to No-Game, which carries them out as if they were pressed here, so the same unlock rules apply (stopping a protected session from Voxel Study is refused). The timer's lengths are changed in No-Game only. While No-Game is closed, Voxel Study runs the timer, and No-Game carries on from where it is when it opens.
 
+The task list is shared too: Voxel Study shows No-Game's tasks, and a task added, ticked off, unticked, deleted or moved there is changed here. While No-Game is open, Voxel Study asks No-Game to make the change, and No-Game makes it as if it were done here (the history, the timer's task, the phone's sync). While No-Game is closed, Voxel Study makes it in the same way.
+
 Your data is never moved, rewritten or removed for this:
 
 - The changes for sharing only **add**: new tables, and new columns with defaults. No-Game refuses to run one that would drop, rename, delete or update anything.

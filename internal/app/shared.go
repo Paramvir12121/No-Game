@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"time"
@@ -98,6 +99,7 @@ const beatEvery = 5 * time.Second
 // did, its change is kept rather than overwritten), and say No-Game is open.
 func (s *Service) shareTimer(now time.Time) {
 	s.runRequests(now)
+	s.runTaskRequests(now)
 	if rev, by, err := s.st.SharedTimerRev(); err == nil && by != "" && by != store.AppNoGame && rev != s.timerRev.Load() {
 		var fs focus.State
 		if _, _, ok, err := s.st.SharedTimer(&fs); err == nil && ok {
@@ -177,5 +179,100 @@ func (s *Service) carryOut(r store.TimerRequest) error {
 	default:
 		return fmt.Errorf("unknown request %q", r.Kind)
 	}
+	return nil
+}
+
+// Task requests the other app may send (docs/shared-database.md in Voxel Study). The
+// payload is JSON: a task's fields to add one, its id to tick, untick or delete it, the
+// ids in their new order to reorder.
+const (
+	TaskReqAdd    = "add"
+	TaskReqTick   = "tick"
+	TaskReqUntick = "untick"
+	TaskReqDelete = "delete"
+	TaskReqOrder  = "order"
+)
+
+// TaskPayload is a task request's payload.
+type TaskPayload struct {
+	ID         int64   `json:"id,omitempty"`
+	IDs        []int64 `json:"ids,omitempty"`
+	Title      string  `json:"title,omitempty"`
+	Recurrence string  `json:"recurrence,omitempty"`
+	Due        int64   `json:"due,omitempty"` // unix seconds; 0 for none
+	Priority   int     `json:"priority,omitempty"`
+	Estimate   int     `json:"estimate,omitempty"`
+	Activity   string  `json:"activity,omitempty"`
+}
+
+// runTaskRequests carries out the task requests waiting, oldest first, each
+// as if it were done in No-Game, and records each one's result. A request is
+// claimed first: the sender may take back one No-Game is slow to answer, and
+// then makes the change itself, so only one of the two ever does.
+func (s *Service) runTaskRequests(now time.Time) {
+	reqs, err := s.st.OpenTaskRequests()
+	if err != nil {
+		s.log.Warn("task requests", "err", err)
+		return
+	}
+	for _, r := range reqs {
+		mine, err := s.st.ClaimTaskRequest(r.ID, now)
+		if err != nil || !mine {
+			continue
+		}
+		result, id := "ok", int64(0)
+		if age := now.Sub(r.SentAt); age > requestMaxAge || age < -requestMaxAge {
+			result = "too old: No-Game wasn't running when it was sent"
+		} else if id, err = s.carryOutTask(r); err != nil {
+			result = err.Error()
+		}
+		s.log.Info("task request", "kind", r.Kind, "by", r.SentBy, "result", result)
+		if err := s.st.FinishTaskRequest(r.ID, result, id, now); err != nil {
+			s.log.Warn("task request", "err", err)
+		}
+	}
+}
+
+// carryOutTask does one task request with No-Game's own task code, and
+// returns the id of a task it added.
+func (s *Service) carryOutTask(r store.TaskRequest) (int64, error) {
+	var p TaskPayload
+	if err := json.Unmarshal([]byte(r.Payload), &p); err != nil {
+		return 0, fmt.Errorf("a request No-Game can't read")
+	}
+	switch r.Kind {
+	case TaskReqAdd:
+		t := model.Task{Title: p.Title, Recurrence: p.Recurrence, Priority: min(max(p.Priority, 0), 3), EstimatePomos: min(max(p.Estimate, 0), 99)}
+		if p.Due > 0 {
+			t.DueAt = time.Unix(p.Due, 0)
+		}
+		t, err := s.SaveTask(t)
+		if err != nil {
+			return 0, err
+		}
+		if p.Activity != "" {
+			if err := s.st.SetTaskActivity(t.ID, p.Activity); err != nil {
+				return t.ID, err
+			}
+		}
+		return t.ID, nil
+	case TaskReqTick:
+		return p.ID, s.CompleteTask(p.ID)
+	case TaskReqUntick:
+		return p.ID, s.ReopenTask(p.ID)
+	case TaskReqDelete:
+		return p.ID, s.DeleteTask(p.ID)
+	case TaskReqOrder:
+		return 0, s.ReorderTasks(p.IDs)
+	}
+	return 0, fmt.Errorf("unknown request %q", r.Kind)
+}
+
+// ReorderTasks puts the given tasks first, in this order (the other app's list).
+func (s *Service) ReorderTasks(ids []int64) error {
+	if err := s.st.SetTaskOrder(ids); err != nil {
+		return err
+	}
+	s.emit(Event{Kind: EvTasks})
 	return nil
 }

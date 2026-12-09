@@ -191,3 +191,88 @@ func (s *Store) AppOpen(app string, within time.Duration, now time.Time) (bool, 
 	}
 	return now.Sub(time.Unix(beat, 0)) <= within, nil
 }
+
+// TaskRequest is a request to change the task list, from the other app.
+type TaskRequest struct {
+	ID      int64
+	Kind    string
+	Payload string
+	SentBy  string
+	SentAt  time.Time
+	DoneAt  time.Time
+	Result  string
+	TaskID  int64
+}
+
+// SendTaskRequest records a request to change the task list (what the other app does).
+func (s *Store) SendTaskRequest(kind, payload, by string, now time.Time) (int64, error) {
+	res, err := s.db.Exec(`INSERT INTO task_requests (kind, payload, sent_by, sent_at) VALUES (?, ?, ?, ?)`, kind, payload, by, now.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
+}
+
+// OpenTaskRequests returns the task requests not yet carried out, oldest first.
+func (s *Store) OpenTaskRequests() ([]TaskRequest, error) {
+	rows, err := s.db.Query(`SELECT id, kind, payload, sent_by, sent_at FROM task_requests WHERE done_at IS NULL ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []TaskRequest
+	for rows.Next() {
+		var r TaskRequest
+		var at int64
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Payload, &r.SentBy, &at); err != nil {
+			return nil, err
+		}
+		r.SentAt = time.Unix(at, 0)
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ClaimTaskRequest marks a request as being carried out now, unless the
+// sender took it back first (it does, when No-Game is slow to answer, to
+// make the change itself): only one of the two ever makes it. It reports
+// whether No-Game has it.
+func (s *Store) ClaimTaskRequest(id int64, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE task_requests SET done_at = ?, result = 'working' WHERE id = ? AND done_at IS NULL`, now.Unix(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// FinishTaskRequest records how a claimed request went ("ok", or why not)
+// and, for one that added a task, the task's id.
+func (s *Store) FinishTaskRequest(id int64, result string, taskID int64, now time.Time) error {
+	_, err := s.db.Exec(`UPDATE task_requests SET done_at = ?, result = ?, task_id = ? WHERE id = ?`, now.Unix(), result, nullID(taskID), id)
+	return err
+}
+
+// TaskRequest reads one task request.
+func (s *Store) TaskRequest(id int64) (TaskRequest, error) {
+	var r TaskRequest
+	var at int64
+	var done, task sql.NullInt64
+	err := s.db.QueryRow(`SELECT id, kind, payload, sent_by, sent_at, done_at, result, task_id FROM task_requests WHERE id = ?`, id).
+		Scan(&r.ID, &r.Kind, &r.Payload, &r.SentBy, &at, &done, &r.Result, &task)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, ErrNotFound
+	}
+	r.SentAt = time.Unix(at, 0)
+	if done.Valid {
+		r.DoneAt = time.Unix(done.Int64, 0)
+	}
+	r.TaskID = task.Int64
+	return r, err
+}
+
+// SetTaskActivity sets the villager's activity for a task (Voxel Study's; No-Game keeps it as it is).
+func (s *Store) SetTaskActivity(id int64, activity string) error {
+	_, err := s.db.Exec(`UPDATE tasks SET activity = ? WHERE id = ?`, activity, id)
+	return err
+}
