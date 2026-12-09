@@ -676,3 +676,92 @@ func TestFailedUpdateStillUninstalls(t *testing.T) {
 		t.Fatal("the earlier script is left in the setting after quitting")
 	}
 }
+
+// The block page the app opens for a blocked HTTPS site, its fonts, and
+// the page shown in a plain-HTTP site's place.
+func TestBlockPage(t *testing.T) {
+	fp := &fakeProxy{}
+	var mu sync.Mutex
+	var hits []Hit
+	b := New(fp, nil, func(h Hit) { mu.Lock(); hits = append(hits, h); mu.Unlock() })
+	if b.PageURL("x.com") != "" {
+		t.Fatal("no page URL before the proxy listens")
+	}
+	b.SetPage(func(site string) []byte { return []byte("<p>page for " + site + "</p>") }, map[string][]byte{"F.ttf": []byte("font")})
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer b.Stop()
+	b.Update(map[string]bool{"youtube.com": true})
+
+	get := func(path, host string) (*http.Response, string) {
+		t.Helper()
+		c, err := net.Dial("tcp", b.Addr())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer c.Close()
+		io.WriteString(c, "GET "+path+" HTTP/1.1\r\nHost: "+host+"\r\n\r\n")
+		resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		return resp, string(body)
+	}
+	u := b.PageURL("you tube.com")
+	if want := "http://" + b.Addr() + "/blocked?site=you+tube.com"; u != want {
+		t.Fatalf("page URL %q, want %q", u, want)
+	}
+	resp, body := get(strings.TrimPrefix(u, "http://"+b.Addr()), b.Addr())
+	if resp.StatusCode != http.StatusOK || body != "<p>page for you tube.com</p>" {
+		t.Fatalf("page: %s %q", resp.Status, body)
+	}
+	if csp := resp.Header.Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") || resp.Header.Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("headers %v", resp.Header)
+	}
+	if resp, _ := get("/blocked?site=youtube.com", "attacker.example"); resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("page through another name: %s", resp.Status)
+	}
+	if resp, _ := get("/blocked", b.Addr()); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("page with no site: %s", resp.Status)
+	}
+	resp, body = get("/page/F.ttf", b.Addr())
+	if resp.StatusCode != http.StatusOK || body != "font" || resp.Header.Get("Content-Type") != "font/ttf" {
+		t.Fatalf("font: %s %q %v", resp.Status, body, resp.Header)
+	}
+	if resp, _ := get("/page/G.ttf", b.Addr()); resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("unknown file: %s", resp.Status)
+	}
+
+	// Plain HTTP: the page in place, and the hit says so.
+	proxyURL, _ := url.Parse("http://" + b.Addr())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL)}}
+	r, err := client.Get("http://www.youtube.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, _ := io.ReadAll(r.Body)
+	r.Body.Close()
+	if string(page) != "<p>page for youtube.com</p>" {
+		t.Fatalf("in place: %q", page)
+	}
+	// HTTPS: no page in place.
+	_, c := connect(t, b, "youtube.com:443")
+	c.Close()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		mu.Lock()
+		n := len(hits)
+		mu.Unlock()
+		if n == 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hits) != 2 || !hits[0].Shown || hits[1].Shown {
+		t.Fatalf("hits %+v", hits)
+	}
+}

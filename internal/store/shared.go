@@ -272,7 +272,12 @@ func (s *Store) hasData() (bool, error) {
 		return false, err
 	}
 	for name, n := range counts {
-		if name != "schema_version" && name != "schema_migrations" && n > 0 {
+		switch name {
+		case "schema_version", "schema_migrations", "devices", "sync_clock", "sync_schema":
+			// Bookkeeping every new database has (its own device id, the sync clock): not data.
+			continue
+		}
+		if n > 0 {
 			return true, nil
 		}
 	}
@@ -305,7 +310,7 @@ var checkCopy = verifyCopy
 // integrity check and has the same tables, with the same number of rows
 // each, as live.
 func verifyCopy(live *sql.DB, copyPath string) error {
-	cp, err := sql.Open("sqlite", "file:"+uriPath(copyPath)+"?mode=ro")
+	cp, err := sql.Open(driverName, "file:"+uriPath(copyPath)+"?mode=ro")
 	if err != nil {
 		return err
 	}
@@ -381,7 +386,7 @@ func CheckShared(path, tmp string) (string, error) {
 		return "", err
 	}
 	defer os.RemoveAll(dir)
-	live, err := sql.Open("sqlite", "file:"+uriPath(path)+"?mode=ro")
+	live, err := sql.Open(driverName, "file:"+uriPath(path)+"?mode=ro")
 	if err != nil {
 		return "", err
 	}
@@ -391,7 +396,7 @@ func CheckShared(path, tmp string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("copying the database: %w", err)
 	}
-	db, err := sql.Open("sqlite", "file:"+uriPath(trial)+"?mode=ro")
+	db, err := sql.Open(driverName, "file:"+uriPath(trial)+"?mode=ro")
 	if err != nil {
 		return "", err
 	}

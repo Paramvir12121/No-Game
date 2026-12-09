@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- "Work on this": a target, the task the timer counts for. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M12,2A10,10 0,1 1,2 12A10,10 0,0 1,12 2ZM12,4A8,8 0,1 0,20 12A8,8 0,0 0,12 4ZM12,7A5,5 0,1 1,7 12A5,5 0,0 1,12 7ZM12,9A3,3 0,1 0,15 12A3,3 0,0 0,12 9ZM12,11A1,1 0,1 1,11 12A1,1 0,0 1,12 11Z" />
+</vector>

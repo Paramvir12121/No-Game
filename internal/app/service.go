@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"runtime"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -95,6 +96,8 @@ type Service struct {
 	enf   *enforcer.Enforcer
 	trk   *tracker.Tracker
 	web   *webblock.Blocker
+	// openURL opens a page in the browser (Options.OpenURL); nil: none.
+	openURL func(string) error
 
 	mu         sync.RWMutex
 	settings   model.Settings
@@ -139,6 +142,11 @@ type Service struct {
 	// a newer edit. Taken before setMu when both are.
 	changeMu sync.Mutex
 
+	// companion: the phone's core (see Options.Companion).
+	companion bool
+	sync      syncState
+	started   startedBy // the device that started the session, if another
+
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
@@ -156,6 +164,22 @@ type Options struct {
 	// SystemProxy changes the OS proxy setting for website blocking
 	// (webblock.NewSystemProxy()); nil leaves website blocking off.
 	SystemProxy webblock.SystemProxy
+	// Companion runs the service as the phone's core (package mobile):
+	// the timer, tasks, notes and stats, without the desktop's own
+	// machinery. Start runs neither the process blocker, the window
+	// tracker nor the website proxy; the loop leaves out the away check
+	// (the desktop's input), blocking schedules' time (the desktop
+	// records it) and website rules; the built-in background photos
+	// aren't offered.
+	Companion bool
+	// DeviceName names this device to the others it syncs with ("Home
+	// PC", "Pixel 8") until the user names it; empty: the computer's name.
+	DeviceName string
+	// OpenURL opens a web page in the default browser: the block page,
+	// when a blocked website is tried. Nil: it isn't opened.
+	OpenURL func(string) error
+	// PageFonts are the block page's fonts by file name (blockPageFonts).
+	PageFonts map[string][]byte
 }
 
 type nopNotifier struct{}
@@ -180,7 +204,18 @@ func New(o Options) (*Service, error) {
 		o.DataDir, _ = system.DataDir()
 	}
 	s := &Service{st: o.Store, ctl: o.Controller, now: o.Now, log: o.Logger, notifier: o.Notifier, dataDir: o.DataDir,
-		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock}
+		schedEntry: map[int64]*schedRun{}, cooldown: map[string]time.Time{}, clock: clock, companion: o.Companion, openURL: o.OpenURL}
+
+	kind := runtime.GOOS
+	if o.Companion {
+		kind = store.DeviceAndroid
+	}
+	if o.DeviceName == "" {
+		o.DeviceName, _ = os.Hostname()
+	}
+	if err := s.st.SetSelf(o.DeviceName, kind); err != nil {
+		return nil, fmt.Errorf("naming this device: %w", err)
+	}
 
 	fresh, err := s.seed()
 	if err != nil {
@@ -250,6 +285,7 @@ func New(o Options) (*Service, error) {
 		sys = webOff{}
 	}
 	s.web = webblock.New(sys, s.log, s.onWebHit)
+	s.web.SetPage(s.renderBlockPage, o.PageFonts)
 	s.web.OnTamper(func(string) {
 		s.notifier.Notify("Website blocking", "Something changed the proxy setting, so No-Game has turned website blocking back on.")
 	})
@@ -257,6 +293,9 @@ func New(o Options) (*Service, error) {
 	s.trk.Configure(s.settings.TrackActivity, time.Duration(s.settings.IdleMin)*time.Minute)
 	s.configureSites(s.settings)
 	// After the timer: saving the settings asks the blocking policy.
+	if s.companion {
+		return s, nil
+	}
 	if err := s.offerBuiltinBackgrounds(fresh); err != nil {
 		s.log.Warn("offering the built-in backgrounds", "err", err)
 	}
@@ -303,6 +342,12 @@ func (s *Service) closeOrphanSession(f model.FocusSession) {
 func (s *Service) seed() (bool, error) {
 	if _, ok, err := s.st.GetKV(kvSeeded); err != nil || ok {
 		return false, err
+	}
+	if s.companion {
+		// The phone blocks nothing: its lists and protection are the
+		// desktop's, by sync. A list of its own would make its focus
+		// "blocking", and stopping it ask for an unlock for nothing.
+		return true, s.st.SetKV(kvSeeded, "1")
 	}
 	l, err := s.st.SaveBlockList(importer.DefaultGames())
 	if err != nil {
@@ -365,12 +410,17 @@ func (s *Service) reload() error {
 func (s *Service) Start() {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
-	if err := s.web.Start(); err != nil {
-		s.log.Error("website blocking", "err", err)
+	if !s.companion {
+		if err := s.web.Start(); err != nil {
+			s.log.Error("website blocking", "err", err)
+		}
+		s.wg.Add(2)
+		go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
+		go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	}
-	s.wg.Add(4)
-	go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
-	go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
+	// The desktop serves its paired phone, if it has one.
+	s.logged("starting the sync server", s.startSyncServer(false))
+	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
 	go func() { defer s.wg.Done(); s.purgeOldNotes(); s.cleanLeftovers(ctx) }()
 }
@@ -394,6 +444,7 @@ func (s *Service) Shutdown() {
 	// goroutine is stuck (e.g. in a call to a hung program); Update does
 	// nothing after Stop.
 	s.web.Stop()
+	s.stopSyncServer()
 	if s.cancel != nil {
 		done := make(chan struct{})
 		go func() { s.wg.Wait(); close(done) }()
@@ -436,6 +487,13 @@ func (s *Service) logged(what string, err error) {
 }
 
 func (s *Service) emit(e Event) {
+	if e.Kind == EvFocus || e.Kind == EvSettings { // the timer, or its lengths
+		s.timerChanged()
+	}
+	switch e.Kind {
+	case EvFocus, EvSettings, EvTasks, EvNotes, EvTime: // records a phone has
+		s.dataChanged()
+	}
 	s.subMu.Lock()
 	subs := append([]func(Event){}, s.subs...)
 	s.subMu.Unlock()
@@ -476,8 +534,12 @@ func (s *Service) loop(ctx context.Context) {
 		// When a day ends, record what wasn't done and let the UI start
 		// the new day (daily tasks unticked again).
 		if d := dayOf(now); d != lastDay {
-			if err := s.closeDays(now); err != nil {
-				slog.Warn("record task history", "err", err)
+			// The desktop closes days (task history, daily tasks unticked);
+			// the phone gets the result by sync, so nothing is counted twice.
+			if !s.companion {
+				if err := s.closeDays(now); err != nil {
+					slog.Warn("record task history", "err", err)
+				}
 			}
 			if lastDay != "" {
 				s.emit(Event{Kind: EvTasks})
@@ -485,10 +547,13 @@ func (s *Service) loop(ctx context.Context) {
 			lastDay = d
 		}
 		s.timer.Tick()
-		s.shareTimer(now)
-		s.watchAway(now)
-		s.syncSchedules(now)
-		s.syncWeb(now)
+		if !s.companion {
+			// Shared with Voxel Study on the desktop (shared.go); the phone has no Voxel Study.
+			s.shareTimer(now)
+			s.watchAway(now)
+			s.syncSchedules(now)
+			s.syncWeb(now)
+		}
 		if now.Sub(lastBeat) >= time.Minute {
 			lastBeat = now
 			s.heartbeat(now)

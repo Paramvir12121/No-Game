@@ -21,8 +21,8 @@ If the window ever stops updating (some graphics drivers do this after the compu
 	{"home", "Home", `Home is your dashboard. It's made of panels: the timer, your tasks, Today, a note, ambient sounds, the clock and the music player.
 
 Arranging Home
-• The round buttons along the bottom show and hide each panel. More holds Lock (keeps the panels where they are), Full screen (F11), Mini timer (Ctrl+M), Reset (puts every panel back where it started) and Help.
-• The mini timer is a small window with only the timer, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. Its note button plays and pauses your music (crossed out while the music is paused). Its last button brings No-Game back. With the keyboard: Space starts or pauses, M plays or pauses the music, Esc brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
+• The round buttons along the bottom show and hide each panel; Mini timer, beside Notes, swaps the window for the timer alone (Ctrl+M). More holds Lock (keeps the panels where they are), Full screen (F11), Reset (puts every panel back where it started) and Help.
+• The mini timer is a small window with the timer and your current task, kept on top of your other windows. It's slightly see-through, and solid while your mouse is over it: drag it anywhere while you work. When no timer runs, it switches between Pomodoro and Flow (or press F), and the mouse wheel over the time changes the focus length a minute a notch. The round button starts, pauses and resumes; beside it are Stop, Skip during a break, Flow's break (with the break you've earned) and, during focus, your music. Click the task line (or press T) for today's tasks: tick them, and their sub-tasks (a task's arrow shows them; the current task's show at once), make a task current with its target, or add one. Stopping, and anything else that needs the unlock, is asked in the mini timer itself. Right-click it to switch the mode, show the tasks, play the music, keep it on top or see-through, or open No-Game. At its top right, one button minimizes it (the tray icon's Mini timer brings it back) and one brings No-Game back. With the keyboard: Space starts or pauses, F switches Pomodoro and Flow, T shows the tasks, M plays or pauses the music, Esc closes the tasks or brings No-Game back. Settings → Appearance can make No-Game open as the mini timer.
 • Move a panel by dragging its background or the dots along its top. Resize it from any corner, or click it and nudge it with the arrow keys. Panels never overlap.
 
 What the colours mean
@@ -86,7 +86,7 @@ Working with tasks
 • Pin a note to keep it at the top of the list. Search finds notes by title or text.
 • The bin moves a note to the trash, with Undo for a few seconds. The trash keeps notes for 30 days, so you can restore them or delete them for good.
 • The note panel on Home shows one note. Click its name to switch to another.
-• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or JetBrains Mono) and their text size.`},
+• Settings → Appearance → Notes sets the font of your notes (the app's font, Atkinson Hyperlegible, PT Serif or IBM Plex Mono) and their text size.`},
 
 	{"calendar", "Calendar", `The calendar shows one week at a time.
 
@@ -98,7 +98,7 @@ Working with tasks
 	{"lists", "Block lists", `A block list is a named group of programs and websites. Schedule blocks, focus sessions and Focus now each choose a list to block.
 
 • Programs: add a program by its file name (steam.exe), by its full path, or with a pattern (*launcher*.exe, or C:\Games\* for a whole folder). Installed apps… lists the programs in the Start menu so you can tick several at once; Running apps… lists what's running now. You can also browse for a program or use the quick-add buttons. Windows' own programs are never blocked.
-• Websites: type a site or paste a link. A site covers its subdomains too: youtube.com also blocks www.youtube.com and m.youtube.com. Websites are blocked in every browser that uses Windows' proxy setting, with no browser extension.
+• Websites: type a site or paste a link. A site covers its subdomains too: youtube.com also blocks www.youtube.com and m.youtube.com. Websites are blocked in every browser that uses Windows' proxy setting, with no browser extension. When you try a blocked website, No-Game opens a page in your browser saying what is blocking it and until when, with the timer and your current task (at most once every 3 minutes for a site; Settings › Blocking › Focus blocking turns it off).
 • Press Save to keep your changes. Adding items takes effect at once. Removing items from a list that a block is using may need an unlock and a wait, and isn't possible while a strict block uses the list (you can ask for it to happen once that block ends).
 • Focus now… blocks a list for a set time. Pause blocking… pauses whatever is blocking now, within the day's allowed pauses.
 • Delete list is at the bottom of the editor.`},
@@ -112,12 +112,14 @@ Working with tasks
 • Unlocks lists each time the timer or blocking was loosened, and the reason given.
 • The daily table and the CSV export are at the bottom.`},
 
-	{"settings", "Settings", `Settings has six tabs.
+	{"settings", "Settings", `Settings has eight tabs.
 
-• Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size), the clock and volume. Changes here are saved as you make them.
+• General: whether ticking a task's last sub-task ticks the task off, and the volume. Changes here are saved as you make them.
+• Appearance: colours, the background image or video, Scale (how big everything is, from 50% to 200%; 150% is the standard size) and the clock. Changes here are saved as you make them.
 • Timers: the timer restriction, then Pomodoro, Flow, the current task and your goals. Changes wait until you press Save; Revert undoes them.
 • Blocking: the blocking restriction, then focus blocking, protection (the password, pauses and Advanced options) and what keeps No-Game running. Changes wait until you press Save.
-• Tracking & data: app and website tracking, backup and restore, importing and updates.
+• Tracking & data: app, website and phone app tracking (each lists its 30 most used, with a category to give each: productive, neutral or distracting; a phone app's is the same on the phone), backup and restore, importing and updates.
+• Devices: pairing No-Game for Android with this computer, and the phones paired.
 • Instructions: these instructions and the keyboard shortcuts.
 • Attributions: credits for the sounds, fonts and libraries No-Game uses.
 

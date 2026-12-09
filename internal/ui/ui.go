@@ -49,7 +49,8 @@ type UI struct {
 	background func(func()) // runs slow work off the UI thread
 	bgShown    string       // what the background shows (shownBackground), to tell when it changes
 
-	mini *miniTimer // the small always-on-top timer window, once opened (mini.go)
+	mini    *miniTimer // the small always-on-top timer window, once opened (mini.go)
+	widgets *widgetSet // the desktop widgets (deskwidget.go)
 
 	relaunch func() error // starts No-Game again once this instance exits; nil: can't
 	restart  func()       // quits to finish a restore (tests replace it)
@@ -127,6 +128,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	u.background = func(f func()) { go f() }
 	u.restart = u.restartApp
 	u.music = newMusicCtl(u)
+	u.widgets = newWidgetSet(u)
 	u.music.setPlayer(player)
 	a.SetIcon(icon)
 	f := u.startScale(svc.Settings().UIScale) // before the window, so it opens at it
@@ -216,7 +218,12 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	}
 	// The pointer can leave the window without any panel hearing it; hide
 	// the drag grips when the window loses focus.
-	u.a.Lifecycle().SetOnExitedForeground(func() { u.dash.board.clearHot() })
+	u.a.Lifecycle().SetOnExitedForeground(func() {
+		u.dash.board.clearHot()
+		if u.mini != nil { // a click off the mini timer closes its task list
+			u.mini.closeList()
+		}
+	})
 
 	u.setupTray()
 	svc.Subscribe(u.serviceEvent)
@@ -516,6 +523,7 @@ func (u *UI) Run(startHidden bool) {
 	default:
 		u.Show()
 	}
+	u.widgets.restore() // those left on the desktop, whatever the window does
 	u.updateTray()
 	go u.clock()
 	u.a.Run()
@@ -601,6 +609,12 @@ func (u *UI) onEvent(e app.Event) {
 		u.dash.notesChanged()
 	}
 	u.updateTray()
+	if m := u.mini; m != nil && m.shown { // the mini timer follows the timer, tasks and settings
+		switch e.Kind {
+		case app.EvFocus, app.EvTasks, app.EvTime, app.EvSettings:
+			m.refresh()
+		}
+	}
 	if e.Kind == app.EvSettings {
 		u.applyTheme()
 		u.applyAppearance()
@@ -735,6 +749,10 @@ func sleptBetween(prev, now time.Time) (time.Duration, bool) {
 func (u *UI) woke(slept time.Duration) {
 	slog.Info("the computer woke", "after", slept.Round(time.Second), "window shown", u.visible)
 	u.a.Settings().SetTheme(appTheme{})
+	if u.mini != nil && u.mini.shown && !u.mini.minimized {
+		u.closeMini() // a new window, drawn afresh, where it was
+		u.openMini()
+	}
 }
 
 // restartFresh starts No-Game again: the way out should its window stop
@@ -1000,6 +1018,7 @@ func (u *UI) quit() {
 	u.flushNotes()
 	u.toast.flush() // a delete waiting for Undo becomes final
 	u.music.save()  // where the song was
+	u.widgets.saveAll()
 	if u.onQuit != nil {
 		u.onQuit()
 	}

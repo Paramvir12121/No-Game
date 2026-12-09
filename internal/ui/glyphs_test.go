@@ -59,7 +59,7 @@ func TestAppFontsHaveEveryCharacterTheTextUses(t *testing.T) {
 	if len(runes) == 0 {
 		t.Fatal("no characters found")
 	}
-	for name, set := range map[string]fontSet{"Inter": interFonts, "Atkinson Hyperlegible": atkinsonFonts} {
+	for name, set := range map[string]fontSet{"IBM Plex Sans": sansFonts, "Atkinson Hyperlegible": atkinsonFonts} {
 		for style, res := range map[string]fyne.Resource{"regular": set.regular, "bold": set.bold, "italic": set.italic, "bold italic": set.boldItalic} {
 			f, err := sfnt.Parse(res.Content())
 			if err != nil {

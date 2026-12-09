@@ -23,14 +23,14 @@ import (
 // Two Settings cards: App tracking (the app in the foreground, its
 // category in Stats, its history) and, below it, Website tracking (the site
 // in the browser's address bar only, private windows, sites never recorded,
-// checking a browser, and the history). Each lists its top 20 by time, with
+// checking a browser, and the history). Each lists its top 30 by time, with
 // a button to delete one's history.
 
 // browserCheckDelay is the time to switch to the browser window to check.
 const browserCheckDelay = 5 * time.Second
 
 // topUsage is how many apps, and websites, the cards list.
-const topUsage = 20
+const topUsage = 30
 
 func activityForm(items ...*widget.FormItem) fyne.CanvasObject { return widget.NewForm(items...) }
 
@@ -270,29 +270,10 @@ func (p *settingsPage) renderUsage() {
 		return t
 	}
 
-	// category is a Productive / Neutral / Distracting picker saved as soon
-	// as it changes.
-	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
 	category := func(c model.Category, save func(model.Category) error) fyne.CanvasObject {
-		sel := widget.NewSelect(opts, nil)
-		sel.SetSelected(categoryLabels[c])
-		if sel.Selected == "" {
-			sel.SetSelected(categoryLabels[model.CategoryNeutral])
-		}
-		sel.OnChanged = func(s string) {
-			for c, l := range categoryLabels {
-				if l == s {
-					showErr(u.w, save(c))
-				}
-			}
-		}
-		return container.NewGridWrap(fyne.NewSize(124, 36), sel)
+		return categoryPicker(u.w, c, save)
 	}
-	name := func(s string) fyne.CanvasObject {
-		l := widget.NewLabel(s)
-		l.Truncation = fyne.TextTruncateEllipsis
-		return l
-	}
+	name := usageName
 
 	// Two to a row.
 	appGrid := container.NewGridWithColumns(2)
@@ -334,6 +315,32 @@ func (p *settingsPage) renderUsage() {
 	if len(sites) == 0 {
 		p.siteRows.Add(caption("Websites appear here once website tracking has recorded some use."))
 	}
+}
+
+// categoryPicker is a Productive / Neutral / Distracting picker saved as
+// soon as it changes.
+func categoryPicker(w fyne.Window, c model.Category, save func(model.Category) error) fyne.CanvasObject {
+	opts := []string{categoryLabels[model.CategoryProductive], categoryLabels[model.CategoryNeutral], categoryLabels[model.CategoryDistracting]}
+	sel := widget.NewSelect(opts, nil)
+	sel.SetSelected(categoryLabels[c])
+	if sel.Selected == "" {
+		sel.SetSelected(categoryLabels[model.CategoryNeutral])
+	}
+	sel.OnChanged = func(s string) {
+		for c, l := range categoryLabels {
+			if l == s {
+				showErr(w, save(c))
+			}
+		}
+	}
+	return container.NewGridWrap(fyne.NewSize(124, 36), sel)
+}
+
+// usageName is an app's or a website's name in the most-used lists.
+func usageName(s string) fyne.CanvasObject {
+	l := widget.NewLabel(s)
+	l.Truncation = fyne.TextTruncateEllipsis
+	return l
 }
 
 // checkBrowser saves what the address bar reader sees in a browser window,

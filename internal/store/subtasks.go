@@ -6,9 +6,17 @@ import (
 	"nogame/internal/model"
 )
 
-// Subtasks returns a task's steps in order.
-func (s *Store) Subtasks(taskID int64) ([]model.Subtask, error) {
-	rows, err := s.db.Query(`SELECT id, task_id, title, done, sort_order FROM subtasks WHERE task_id = ? ORDER BY sort_order, id`, taskID)
+// subtaskDone is whether a sub-task is done on day: a daily task's if it
+// was ticked that day (the task log), a to-do's if it is ticked.
+const subtaskDone = `CASE WHEN coalesce(t.recurrence, '') <> ''
+	THEN EXISTS (SELECT 1 FROM task_log l WHERE l.subtask_id = s.id AND l.day = ? AND l.status = 'done')
+	ELSE s.done END`
+
+// Subtasks returns a task's steps in order, done or not on day
+// (YYYY-MM-DD): a daily task's start each day unticked.
+func (s *Store) Subtasks(taskID int64, day string) ([]model.Subtask, error) {
+	rows, err := s.db.Query(`SELECT s.id, s.task_id, s.title, `+subtaskDone+`, s.sort_order
+		FROM subtasks s JOIN tasks t ON t.id = s.task_id WHERE s.task_id = ? ORDER BY s.sort_order, s.id`, day, taskID)
 	if err != nil {
 		return nil, err
 	}
@@ -26,10 +34,11 @@ func (s *Store) Subtasks(taskID int64) ([]model.Subtask, error) {
 	return out, rows.Err()
 }
 
-// SubtaskCounts returns, per task with steps, how many are done and how
-// many there are.
-func (s *Store) SubtaskCounts() (map[int64][2]int, error) {
-	rows, err := s.db.Query(`SELECT task_id, SUM(done), COUNT(*) FROM subtasks GROUP BY task_id`)
+// SubtaskCounts returns, per task with steps, how many are done on day
+// (as Subtasks) and how many there are.
+func (s *Store) SubtaskCounts(day string) (map[int64][2]int, error) {
+	rows, err := s.db.Query(`SELECT s.task_id, SUM(`+subtaskDone+`), COUNT(*)
+		FROM subtasks s JOIN tasks t ON t.id = s.task_id GROUP BY s.task_id`, day)
 	if err != nil {
 		return nil, err
 	}

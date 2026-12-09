@@ -15,28 +15,34 @@ const DefaultAccent = "#7653bf"
 // so fields added later fall back to the defaults below.
 type Settings struct {
 	// Pomodoro
-	FocusMin          int    `json:"focus_min"`
-	ShortBreakMin     int    `json:"short_break_min"`
-	LongBreakMin      int    `json:"long_break_min"`
-	LongBreakEvery    int    `json:"long_break_every"`
-	AutoStartBreaks   bool   `json:"auto_start_breaks"`
-	AutoStartFocus    bool   `json:"auto_start_focus"`
-	FocusTakesTopTask bool   `json:"focus_takes_top_task"` // focus started with no task works on the top one of Home's list
-	NextTaskOnDone    bool   `json:"next_task_on_done"`    // ticking off the timer's task moves it on to the next one
-	FocusBlockListID  int64  `json:"focus_block_list_id"`  // 0 = no blocking during focus
-	FocusAction       Action `json:"focus_action"`
-	BlockDuringBreaks bool   `json:"block_during_breaks"`
+	FocusMin          int  `json:"focus_min"`
+	ShortBreakMin     int  `json:"short_break_min"`
+	LongBreakMin      int  `json:"long_break_min"`
+	LongBreakEvery    int  `json:"long_break_every"`
+	AutoStartBreaks   bool `json:"auto_start_breaks"`
+	AutoStartFocus    bool `json:"auto_start_focus"`
+	FocusTakesTopTask bool `json:"focus_takes_top_task"` // focus started with no task works on the top one of Home's list
+	NextTaskOnDone    bool `json:"next_task_on_done"`    // ticking off the timer's task moves it on to the next one
+	// SubtasksCompleteTask: ticking a task's last open sub-task ticks the
+	// task off too.
+	SubtasksCompleteTask bool   `json:"subtasks_complete_task"`
+	FocusBlockListID     int64  `json:"focus_block_list_id"` // 0 = no blocking during focus
+	FocusAction          Action `json:"focus_action"`
+	BlockDuringBreaks    bool   `json:"block_during_breaks"`
 	// BlockBetweenSessions: after a break (not the long one, which ends a
 	// set), focus blocking carries on until the next focus session starts
 	// or the user chooses Done for now.
 	BlockBetweenSessions bool `json:"block_between_sessions"`
+	// BlockPage: when a blocked website is tried, a page saying why opens
+	// in the browser (a blocked HTTPS site can't show one in its own tab).
+	BlockPage bool `json:"block_page"`
 
 	// The timer's notifications: the name they call the user by ("" for
 	// none) and their tone (ToneCalm, ToneEncouraging or ToneMinimal).
 	UserName   string `json:"user_name"`
 	NotifyTone string `json:"notify_tone"`
 
-	// Fonts: the app's text (FontInter, FontAtkinson or FontSystem), and
+	// Fonts: the app's text (FontPlex, FontAtkinson or FontSystem), and
 	// the Notes' text ("" for the app's, FontAtkinson, FontSerif or
 	// FontMono) at NotesTextSize points.
 	Font          string `json:"font"`
@@ -255,17 +261,17 @@ var Tones = []string{ToneCalm, ToneEncouraging, ToneMinimal}
 
 // Fonts (Settings: Font, NotesFont).
 const (
-	FontInter    = "inter"    // the app's own
+	FontPlex     = "plex"     // IBM Plex Sans, the app's own (before it, Inter: "inter", read as this)
 	FontAtkinson = "atkinson" // Atkinson Hyperlegible: letters told apart easily
 	FontSystem   = "system"   // Windows' own, Segoe UI
 	FontSerif    = "serif"    // PT Serif, for Notes
-	FontMono     = "mono"     // JetBrains Mono, for Notes
+	FontMono     = "mono"     // IBM Plex Mono, for Notes
 )
 
 // AppFonts and NotesFonts are the fonts offered, in order ("" for Notes:
 // the app's).
 var (
-	AppFonts   = []string{FontInter, FontAtkinson, FontSystem}
+	AppFonts   = []string{FontPlex, FontAtkinson, FontSystem}
 	NotesFonts = []string{"", FontAtkinson, FontSerif, FontMono}
 )
 
@@ -312,8 +318,9 @@ func DefaultSettings() Settings {
 		AutoStartBreaks:      true,
 		AutoStartFocus:       false,
 		BlockBetweenSessions: true,
+		BlockPage:            true,
 		NotifyTone:           ToneCalm,
-		Font:                 FontInter,
+		Font:                 FontPlex,
 		NotesTextSize:        NotesTextStd,
 		FocusAction:          ActionTerminate,
 		Sound:                true,
@@ -375,6 +382,7 @@ func DefaultSettings() Settings {
 		VideoHardware:           true,
 		FocusTakesTopTask:       true,
 		NextTaskOnDone:          true,
+		SubtasksCompleteTask:    true,
 	}
 }
 
@@ -388,7 +396,7 @@ func (s *Settings) Sanitize() {
 		s.NotifyTone = ToneCalm
 	}
 	if !slices.Contains(AppFonts, s.Font) {
-		s.Font = FontInter
+		s.Font = FontPlex
 	}
 	if !slices.Contains(NotesFonts, s.NotesFont) {
 		s.NotesFont = ""

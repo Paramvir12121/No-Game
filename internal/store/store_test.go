@@ -246,6 +246,7 @@ func TestWebsiteRulesMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Turn the database back into the old shape.
+	undoSync(t, s.DB())
 	for _, q := range []string{
 		`DELETE FROM schema_version WHERE version >= 3`,
 		`DROP TABLE task_log`, // made again by the next migrations
@@ -620,5 +621,22 @@ func TestMusicPlaylists(t *testing.T) {
 	}
 	if id, err := s.MusicTrackIDByHash("b"); err != nil || id != b {
 		t.Fatalf("by hash: %d %v", id, err)
+	}
+}
+
+// SQLite keeps its temporary data in memory: an Android app has no folder
+// for temporary files, and writing one failed with "disk I/O error
+// (6410)", which stopped the phone syncing.
+func TestTempDataInMemory(t *testing.T) {
+	for _, path := range []string{":memory:", t.TempDir() + "/nogame.db"} {
+		st, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var mode int
+		if err := st.DB().QueryRow(`PRAGMA temp_store`).Scan(&mode); err != nil || mode != 2 {
+			t.Errorf("%s: temp_store %d %v, want 2 (memory)", path, mode, err)
+		}
+		st.Close()
 	}
 }

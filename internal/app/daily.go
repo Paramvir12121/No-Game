@@ -21,7 +21,7 @@ func (s *Service) DailyDone(t time.Time) (map[int64]bool, error) {
 	}
 	out := map[int64]bool{}
 	for _, e := range log {
-		if e.Daily && e.Status == model.LogDone && e.TaskID != 0 {
+		if e.Daily && e.Status == model.LogDone && e.TaskID != 0 && e.SubtaskID == 0 {
 			out[e.TaskID] = true
 		}
 	}
@@ -69,8 +69,13 @@ func (s *Service) closeDays(now time.Time) error {
 			if !t.Daily() || !t.CreatedAt.Before(end) || !tasks.OnDay(t.Recurrence, d.Weekday()) || done[t.ID] {
 				continue
 			}
+			at := end.Add(-time.Second)
 			if err := s.st.AddTaskLog(model.TaskLogEntry{TaskID: t.ID, Title: t.Title, Daily: true, Day: day,
-				Status: model.LogMissed, At: end.Add(-time.Second)}); err != nil {
+				Status: model.LogMissed, At: at}); err != nil {
+				return err
+			}
+			// Its sub-tasks not ticked that day are missed too.
+			if err := s.subtasksMissed(t, day, at); err != nil {
 				return err
 			}
 		}
@@ -84,6 +89,28 @@ func (s *Service) closeDays(now time.Time) error {
 			Status: model.LogMissed, At: t.DueAt}); err != nil {
 			return err
 		}
+		if err := s.subtasksMissed(t, dayOf(t.DueAt), t.DueAt); err != nil {
+			return err
+		}
 	}
 	return s.st.SetJSON(kvClosed, dayOf(yesterday))
+}
+
+// subtasksMissed records the task's sub-tasks not done on day as missed:
+// a sub-task counts as a task of its own.
+func (s *Service) subtasksMissed(t model.Task, day string, at time.Time) error {
+	subs, err := s.st.Subtasks(t.ID, day)
+	if err != nil {
+		return err
+	}
+	for _, st := range subs {
+		if st.Done {
+			continue
+		}
+		if err := s.st.AddTaskLog(model.TaskLogEntry{TaskID: t.ID, SubtaskID: st.ID, Title: subtaskTitle(t, st),
+			Daily: t.Daily(), Day: day, Status: model.LogMissed, At: at}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

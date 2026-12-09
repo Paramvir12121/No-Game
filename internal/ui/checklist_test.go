@@ -58,13 +58,19 @@ func findAll[T any](o fyne.CanvasObject) []T {
 }
 
 // rowCurrent returns a Home task row's one button: make it the current task.
+// rowCurrent is row i's current-task button: its last one, after the
+// sub-tasks' + (an open task's only other button, without sub-tasks).
 func rowCurrent(t *testing.T, d *dashPage, i int) *widget.Button {
 	t.Helper()
 	b := findAll[*widget.Button](d.sort.rows.Objects[i])
-	if len(b) != 1 {
-		t.Fatalf("row %d has %d buttons, want just the current-task one", i, len(b))
+	want := 2
+	if d.items[i].Done {
+		want = 1
 	}
-	return b[0]
+	if len(b) != want {
+		t.Fatalf("row %d has %d buttons, want %d: the sub-tasks' + and the current-task one", i, len(b), want)
+	}
+	return b[len(b)-1]
 }
 
 func titles(d *dashPage) string {
@@ -361,8 +367,8 @@ func TestTasksPageStepsAndUndo(t *testing.T) {
 		t.Fatalf("editor shows %d steps", n)
 	}
 	u.tasks.refresh()
-	if u.tasks.steps[alpha.ID] != [2]int{0, 2} {
-		t.Fatalf("step counts %v", u.tasks.steps[alpha.ID])
+	if u.tasks.subs.counts[alpha.ID] != [2]int{0, 2} {
+		t.Fatalf("sub-task counts %v", u.tasks.subs.counts[alpha.ID])
 	}
 	// Deleting from the Tasks page hides the task there too, with Undo.
 	u.toast.after = func(time.Duration, func()) {}
@@ -394,8 +400,8 @@ func TestTasksPageDragReorder(t *testing.T) {
 		t.Fatalf("start %s", order())
 	}
 	rows := p.sort.rows.Objects
-	if len(findAll[*hoverButton](rows[0])) != 3 {
-		t.Fatal("rows have focus, edit and delete buttons (no up/down any more)")
+	if len(findAll[*hoverButton](rows[0])) != 4 {
+		t.Fatal("rows have add sub-task, focus, edit and delete buttons (no up/down any more)")
 	}
 	charlie := rowSurface(rows[2])
 	if charlie.Cursor() != grabCursor {

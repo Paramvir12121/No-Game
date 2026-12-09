@@ -58,6 +58,12 @@ func fill(t *testing.T, path string) {
 		`INSERT INTO unlocks (at, action, label, reason) VALUES (1700000000, 'password', 'Unlocked settings', 'changing a schedule')`,
 		`INSERT INTO notes (title, body, pinned, created_at, updated_at, deleted_at) VALUES ('Notes', 'remember: chapter 4', 1, 1700000000, 1700000300, NULL), ('Old', 'gone', 0, 1, 2, 3)`,
 		`INSERT INTO break_returns (break_kind, mode, ended_at, closed_at, outcome) VALUES ('short', '', 1700001800, 1700001900, 'started')`,
+		// The phone's (sync, migrations 16 to 18).
+		`INSERT INTO devices (id, name, kind, self, cert_sha256, addrs, pulled_seq, pushed_seq, paired_at, last_sync_at) VALUES ('phone1', 'Pixel', 'android', 0, 'ab12', '192.168.1.5:7777', 12, 34, 1700000000, 1700005000)`,
+		`INSERT INTO pickups (at) VALUES (1700000500)`,
+		`INSERT INTO app_labels (app, label) VALUES ('com.google.android.youtube', 'YouTube')`,
+		`INSERT INTO device_app_usage (device_id, day, app, label, seconds) VALUES ('phone1', '2026-11-01', 'com.google.android.youtube', 'YouTube', 900)`,
+		`INSERT INTO phone_app_categories (app, category, at) VALUES ('com.google.android.youtube', 'distracting', 1700000000)`,
 	}
 	for _, q := range stmts {
 		if _, err := s.db.Exec(q); err != nil {

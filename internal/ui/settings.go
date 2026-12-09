@@ -28,8 +28,9 @@ import (
 )
 
 type settingsPage struct {
-	u    *UI
-	root fyne.CanvasObject
+	phone *phoneCard // Tracking & data: the paired phones (phone.go)
+	u     *UI
+	root  fyne.CanvasObject
 
 	focus, short, long, every    *keyEntry
 	flowMaxFocus, flowMaxBreak   *keyEntry
@@ -53,6 +54,7 @@ type settingsPage struct {
 	focusAction                  *widget.Select
 	breaks                       *kbCheck
 	between                      *kbCheck // block between sessions
+	blockPage                    *kbCheck // open a page for a blocked website
 	goal, streak                 *keyEntry
 	password                     *noPasteEntry // empty: the password stays as it is
 	removePw                     *kbButton
@@ -79,6 +81,7 @@ type settingsPage struct {
 	followBg                           *kbCheck // the accent follows the background
 	clock12                            *kbCheck
 	miniStart                          *kbCheck // open as the mini timer (a preference, saved at once)
+	subtasksDone                       *kbCheck // General: the last sub-task ticks its task off (SubtasksCompleteTask)
 	clockSize                          *widget.Select
 	font, notesFont, notesSize         *widget.Select
 	fontKeys                           []string   // the app fonts p.font offers
@@ -173,6 +176,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.focusAction = widget.NewSelect(actionOptions(), nil)
 	p.breaks = newCheck("Keep blocking during breaks", nil)
 	p.between = newCheck("Keep blocking after a break until the next session starts", nil)
+	p.blockPage = newCheck("Open a page in the browser when a blocked website is tried", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
 	p.removePw = newButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
@@ -266,7 +270,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", mk(p.nextTask, "next_task_on_done")), fi("", taskHelp)))
 	focusBlock := settingsCard("Focus blocking", form(fi("Block list", shortSelect(mk(p.focusList.sel, "focus_block_list_id"))),
 		fi("When opened", shortSelect(mk(p.focusAction, "focus_action"))), fi("", mk(p.breaks, "block_during_breaks")),
-		fi("", mk(p.between, "block_between_sessions")),
+		fi("", mk(p.between, "block_between_sessions")), fi("", mk(p.blockPage, "block_page")),
 		fi("", p.help("With Keep blocking after a break on, the apps and websites a focus session blocked stay blocked "+
 			"after a short break until the next session starts, or until you choose Done for now (which needs the same "+
 			"unlock as stopping a session). A long break ends the set, so blocking stops after it."))))
@@ -374,6 +378,9 @@ func newSettingsPage(u *UI) *settingsPage {
 			showErr(u.w, u.svc.SavePref(miniStartPref, on))
 		}
 	})
+	p.subtasksDone = newCheck("Complete a task when all its sub-tasks are ticked", func(on bool) {
+		p.saveAppearance(func(st *model.Settings) { st.SubtasksCompleteTask = on })
+	})
 	p.clock12 = newCheck("12-hour clock", func(on bool) {
 		p.saveAppearance(func(st *model.Settings) { st.Clock12h = on })
 	})
@@ -444,7 +451,7 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)),
 		fi("Mini timer", container.NewVBox(p.miniStart, p.help("The mini timer is a small window with only the timer: "+
-			"what it's doing, the time, and Start or Pause, Stop, a button that plays and pauses your music (once you've added some), and a button back to No-Game. It's slightly see-through "+
+			"what it's doing, the time, and Start or Pause, Stop, in Flow a button that takes a break once you've earned one and a button that plays and pauses your music (once you've added some). At its top right, one button minimizes it (bring it back from the taskbar or the tray icon's Mini timer) and one goes back to No-Game. It's slightly see-through "+
 			"(solid while your mouse is over it) and stays on top of other windows, so you can drag it to a corner while you work, and it opens where you last left it. When it has the keyboard, Space starts or pauses the timer, M plays or pauses the music and Esc brings No-Game back. Open it from "+
 			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer."))))...)...)
 	p.bgs.attach(appearanceForm)
@@ -453,6 +460,8 @@ func newSettingsPage(u *UI) *settingsPage {
 
 	appTrack := settingsCard("App tracking", p.buildAppTracking())
 	webTrack := settingsCard("Website tracking", p.buildWebTracking())
+	devices := settingsCard("Phones", p.buildPhone())
+	phoneTrack := settingsCard("Phone app tracking", p.phone.buildTracking())
 
 	dir, _ := system.DataDir()
 	importBtn := newButtonWithIcon("Import from No-Game-Python…", theme.UploadIcon(), p.importPython)
@@ -466,7 +475,11 @@ func newSettingsPage(u *UI) *settingsPage {
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
 		container.NewHBox(importBtn, updBtn), p.checkU, ver))
 
-	looks := container.NewVBox(appearance, volume)
+	general := container.NewVBox(settingsCard("Tasks", form(fi("", p.subtasksDone),
+		fi("", p.help("Sub-tasks break a task into smaller parts. Add one with the small + on a task, on Home or on "+
+			"the Tasks page. With this on, ticking a task's last open sub-task ticks the task off as well; "+
+			"with it off, the task stays to do until you tick it yourself. The phone has its own setting.")))), volume)
+	looks := container.NewVBox(appearance)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
@@ -487,10 +500,12 @@ func newSettingsPage(u *UI) *settingsPage {
 		return container.NewTabItemWithIcon(name, icon, g)
 	}
 	p.tabs = newPageTabs(
+		tab(tabGeneral, "General", theme.SettingsIcon(), general),
 		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
 		tab(tabTimers, formTitles[tabTimers], iconBreak, timers),
 		tab(tabBlocking, formTitles[tabBlocking], theme.VisibilityOffIcon(), blocking),
-		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, data)),
+		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phoneTrack, data)),
+		tab(tabDevices, "Devices", iconDevices, container.NewVBox(devices)),
 		tab(tabInstructions, "Instructions", theme.HelpIcon(), u.buildInstructions()),
 		tab(tabAttributions, "Attributions", theme.InfoIcon(), buildAttributions()),
 	)
@@ -587,6 +602,10 @@ func (p *settingsPage) refreshAppearance() {
 	ccb := p.clock12.OnChanged
 	p.clock12.OnChanged = nil
 	p.clock12.SetChecked(st.Clock12h)
+	subCb := p.subtasksDone.OnChanged
+	p.subtasksDone.OnChanged = nil
+	p.subtasksDone.SetChecked(st.SubtasksCompleteTask)
+	p.subtasksDone.OnChanged = subCb
 	var mini bool
 	p.u.svc.LoadPref(miniStartPref, &mini)
 	p.miniStart.SetChecked(mini)
@@ -616,6 +635,9 @@ func (p *settingsPage) refreshAppearance() {
 // elsewhere must not throw them away. Appearance (saved as it changes)
 // and the recorded apps and websites are shown either way.
 func (p *settingsPage) refresh() {
+	if p.phone != nil {
+		p.phone.refresh()
+	}
 	if !p.unsaved() {
 		p.reload()
 		return
@@ -711,6 +733,7 @@ func (p *settingsPage) fillBlocking(st model.Settings) {
 	p.focusAction.SetSelected(actionLabels[st.FocusAction])
 	p.breaks.SetChecked(st.BlockDuringBreaks)
 	p.between.SetChecked(st.BlockBetweenSessions)
+	p.blockPage.SetChecked(st.BlockPage)
 	p.password.SetText("")
 	if st.Password != "" {
 		p.password.SetPlaceHolder("Set: type a new one to change it")
@@ -813,6 +836,7 @@ func (p *settingsPage) formOnto(st model.Settings) model.Settings {
 	st.FocusAction = actionFromLabel(p.focusAction.Selected)
 	st.BlockDuringBreaks = p.breaks.Checked
 	st.BlockBetweenSessions = p.between.Checked
+	st.BlockPage = p.blockPage.Checked
 	st.DailyGoalMin = atoi(p.goal.Text, st.DailyGoalMin)
 	st.StreakMinMin = atoi(p.streak.Text, st.StreakMinMin)
 	if p.password.Text != "" { // empty keeps it
@@ -870,7 +894,7 @@ func (p *settingsPage) watchForChanges() {
 			p.checkNumber(f)
 		}
 	}
-	for _, c := range []*kbCheck{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.requirePw, p.allowOv,
+	for _, c := range []*kbCheck{p.autoBreaks, p.autoFocus, p.topTask, p.nextTask, p.sound, p.musicTimer, p.videoTimer, p.breaks, p.between, p.blockPage, p.requirePw, p.allowOv,
 		p.autostart, p.watchdog, p.reason, p.nextDay, p.clockGuard} {
 		c := c
 		prev := c.OnChanged

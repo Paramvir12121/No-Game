@@ -144,6 +144,11 @@ func (p *dashPage) refreshChecklist() {
 	now := svc.Now()
 	p.items = append(p.items[:0], all...)
 	current := svc.Focus().WorkTask() // not one ticked off
+	ids := make([]int64, len(p.items))
+	for i, it := range p.items {
+		ids[i] = it.Task.ID
+	}
+	p.subs.load(ids, current)
 	keys := make([]int64, 0, len(p.items))
 	objs := make([]fyne.CanvasObject, 0, len(p.items)+1)
 	done := 0
@@ -154,7 +159,7 @@ func (p *dashPage) refreshChecklist() {
 			done++
 		}
 		left := p.leftLabel(it, now)
-		sig := fmt.Sprintf("%s|%v|%s|%v", it.Task.Title, it.Done, left, cur)
+		sig := fmt.Sprintf("%s|%v|%s|%v|%s", it.Task.Title, it.Done, left, cur, p.subs.sig(it.Task.ID))
 		keys = append(keys, it.Task.ID)
 		objs = append(objs, p.rowCache.get(it.Task.ID, sig, func() fyne.CanvasObject { return p.taskRow(it, left, cur) }))
 	}
@@ -165,6 +170,7 @@ func (p *dashPage) refreshChecklist() {
 		objs = append(objs, l)
 	}
 	p.sort.set(keys, objs)
+	p.subs.focusField()
 
 	// With nothing on the list there is no progress to show.
 	if len(p.items) == 0 {
@@ -203,6 +209,17 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 	txt.set(t.Title, it.Done)
 
 	right := container.NewHBox()
+	current64 := int64(0)
+	if current {
+		current64 = t.ID
+	}
+	for _, o := range p.subs.controls(t.ID, current64, it.Done, func(name, text string, icon fyne.Resource, tap func()) fyne.CanvasObject {
+		b := newIconButton(name+" of "+t.Title, icon, tap)
+		subtaskButton(&b.Button, text)
+		return b
+	}) {
+		right.Add(o)
+	}
 	if left != "" {
 		l := canvas.NewText(left, cMuted())
 		if strings.HasSuffix(left, "late") {
@@ -236,8 +253,16 @@ func (p *dashPage) taskRow(it app.ChecklistItem, left string, current bool) fyne
 		styleRow(bg, current, on)
 		grip.setHeld(on)
 	}
-	return p.sort.row(t.ID, bg, held, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), line))
+	var content fyne.CanvasObject = line
+	if b := p.subs.block(t.ID, subtaskIndent); b != nil {
+		content = container.NewVBox(line, b)
+	}
+	return p.sort.row(t.ID, bg, held, container.New(layout.NewCustomPaddedLayout(1, 1, 2, 2), content))
 }
+
+// subtaskIndent: a row's sub-tasks start under its title, past the grip
+// and the tick box.
+const subtaskIndent = 44
 
 // styleRow colours a row's background: the current task is tinted, a
 // task being held is lifted with a stronger outline.

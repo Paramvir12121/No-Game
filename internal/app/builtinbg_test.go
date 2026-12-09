@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"nogame/assets"
+	"nogame/assets/backgrounds"
 	"nogame/internal/model"
 	"nogame/internal/platform"
 	"nogame/internal/store"
@@ -28,7 +28,7 @@ func TestBuiltinBackgroundsForANewUser(t *testing.T) {
 	for _, b := range BuiltinBackgrounds {
 		p := filepath.Join(dir, "backgrounds", b.Copy)
 		got, err := os.ReadFile(p)
-		want, _ := assets.Backgrounds.ReadFile("backgrounds/" + b.File)
+		want, _ := backgrounds.FS.ReadFile(b.File)
 		if err != nil || len(want) == 0 || !bytes.Equal(got, want) {
 			t.Fatalf("%s: copy %v", b.File, err)
 		}

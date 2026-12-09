@@ -208,7 +208,7 @@ const (
 	musicBtnD     = 30
 	musicPlayD    = 38
 	musicSliderW  = 96
-	musicTextMinW = 90
+	musicTextMinW = 78 // the name, shortened with "…" to fit; less, and shuffle and repeat go first
 	musicGap      = 6
 )
 

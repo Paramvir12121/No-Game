@@ -25,6 +25,7 @@ import (
 // the right, today's status top-left and a big clock bottom-left.
 
 type dashPage struct {
+	subs   *subtaskView // the tasks' sub-tasks (subtaskui.go)
 	u      *UI
 	root   *fyne.Container
 	board  *board
@@ -112,6 +113,7 @@ const (
 
 func newDashPage(u *UI) *dashPage {
 	p := &dashPage{u: u}
+	p.subs = newSubtaskView(u, p.refreshChecklist)
 	p.board = newBoard()
 	p.board.place = dashPlace
 	p.board.minSize = p.minBoardSize
@@ -168,6 +170,14 @@ func newDashPage(u *UI) *dashPage {
 			leftDock.Add(dp.btn)
 		} else {
 			dock.Add(dp.btn)
+		}
+		if dp.key == "notes" {
+			// The mini timer, beside Notes: not a panel, it swaps the
+			// window for the timer alone.
+			mini := newNavButton(theme.ViewRestoreIcon(), "Mini timer", u.openMini)
+			mini.d, mini.fit = 48, true
+			mini.onHover = func() { p.board.clearHot() }
+			dock.Add(mini)
 		}
 	}
 
@@ -493,7 +503,7 @@ func (p *dashPage) newStepper(label, unit string, step, lo, hi int, get func(mod
 	room := canvas.NewRectangle(color.Transparent)
 	room.SetMinSize(fyne.NewSize(1, fyne.MeasureText("0", stepperLeadSize, headingStyle).Height))
 	value := container.NewStack(room, container.NewCenter(s.value))
-	s.obj = container.New(vstack{gap: 3}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
+	s.obj = container.New(vstack{gap: 2}, cap(label), tile(container.New(vstack{gap: 1}, s.up, value, cap(unit), s.down)))
 	return s
 }
 
@@ -1434,6 +1444,14 @@ func (p *dashPage) tick(now time.Time) {
 			line = "Breathe. Stretch. Drink water."
 		case task != "":
 			line = "Working on: " + task
+		}
+		// A session the phone started runs here too: say so.
+		if by := p.u.svc.StartedBy(); by != "" {
+			if line == "" || fs.Phase.IsBreak() {
+				line = "Started on " + by
+			} else {
+				line += " · started on " + by
+			}
 		}
 		if w := p.runView.Size().Width; w > 0 {
 			line = fitText(line, p.workingOn.TextSize, true, w)

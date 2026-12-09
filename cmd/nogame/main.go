@@ -8,6 +8,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -212,7 +213,23 @@ func run(minimized bool, restartAfter int) error {
 
 	a := fyneapp.NewWithID("io.github.paramvir12121.nogame")
 	svc, err := app.New(app.Options{Store: st, Controller: platform.New(), Notifier: ui.Notifier{App: a},
-		SystemProxy: webblock.NewSystemProxy()})
+		SystemProxy: webblock.NewSystemProxy(),
+		OpenURL: func(s string) error {
+			u, err := url.Parse(s)
+			if err != nil {
+				return err
+			}
+			fyne.Do(func() {
+				if err := a.OpenURL(u); err != nil {
+					slog.Warn("open url", "err", err)
+				}
+			})
+			return nil
+		},
+		PageFonts: map[string][]byte{
+			assets.SansRegular.Name(): assets.SansRegular.Content(), assets.SansSemiBold.Name(): assets.SansSemiBold.Content(),
+			assets.MonoBold.Name(): assets.MonoBold.Content(), assets.MonoSemiBold.Name(): assets.MonoSemiBold.Content(),
+		}})
 	if err != nil {
 		return fmt.Errorf("couldn't load your data (%w)", err)
 	}

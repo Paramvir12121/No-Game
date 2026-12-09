@@ -158,6 +158,31 @@ func TestDockNamesMoreAndMusicToAdd(t *testing.T) {
 	}
 }
 
+// The dock's Mini timer sits right after Notes, the dock's size, and
+// swaps the window for the mini timer.
+func TestDockMiniTimer(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1300, 860))
+	var names []string
+	var mini *navButton
+	for _, b := range deepFind[*navButton](u.dash.dockRow) {
+		names = append(names, b.label)
+		if b.label == "Mini timer" {
+			mini = b
+		}
+	}
+	got := strings.Join(names, ", ")
+	if !strings.Contains(got, "Notes, Mini timer") || mini == nil || mini.d != u.dash.more.d {
+		t.Fatalf("the dock: %s", got)
+	}
+	test.Tap(mini)
+	if u.mini == nil || !u.mini.shown || u.visible {
+		t.Fatal("the dock's Mini timer opens the mini timer in place of the window")
+	}
+	u.fromMini()
+}
+
 // More slides a column of round buttons up out of it, as the dock's are,
 // each with an icon and a short name; the lock and full screen are filled
 // while on. The column stays open as its buttons are used; a tap beside it
@@ -202,7 +227,7 @@ func TestMoreColumn(t *testing.T) {
 		}
 		names = append(names, b.label)
 	}
-	if got := strings.Join(names, ", "); got != "Lock, Full screen, Mini timer, Reset, Help" {
+	if got := strings.Join(names, ", "); got != "Lock, Full screen, Reset, Help" {
 		t.Fatalf("More's column: %s", got)
 	}
 	standsOnMore("open")

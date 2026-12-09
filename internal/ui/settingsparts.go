@@ -17,7 +17,7 @@ import (
 	"nogame/internal/model"
 )
 
-// Settings is in tabs. Appearance and Tracking & data save each change as
+// Settings is in tabs. General, Appearance and Tracking & data save each change as
 // it is made (nothing there is protected). Timers and Blocking wait for
 // Save, each its own (Revert too): a change to the timer doesn't ask for
 // the unlock a change on Blocking needs. Each field changed but not saved
@@ -25,10 +25,12 @@ import (
 
 // The tabs, in order.
 const (
-	tabAppearance = iota
+	tabGeneral = iota
+	tabAppearance
 	tabTimers
 	tabBlocking
 	tabTracking
+	tabDevices
 	tabInstructions
 	tabAttributions
 )
@@ -37,7 +39,7 @@ const (
 // a tab added later doesn't move it). The preference used to be the tab's
 // place, before Timers and Blocking were apart: oldTabs reads it.
 var (
-	tabNames = []string{"appearance", "timers", "blocking", "tracking", "instructions", "attributions"}
+	tabNames = []string{"general", "appearance", "timers", "blocking", "tracking", "devices", "instructions", "attributions"}
 	oldTabs  = []int{tabAppearance, tabTimers, tabTracking, tabAttributions}
 )
 
@@ -290,7 +292,9 @@ func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]
 		btns = append(btns, b)
 		row.Add(b)
 	}
-	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+	// In a window too narrow for every tab (Settings has eight), the row
+	// scrolls sideways rather than making the page wider than the window.
+	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(container.NewHScroll(row), 4, 4, 6, 6))
 }
 
 // markTab fills the chosen tab's button.
