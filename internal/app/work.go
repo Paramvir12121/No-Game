@@ -287,6 +287,17 @@ func (s *Service) SaveTask(t model.Task) (model.Task, error) {
 	return t, err
 }
 
+// RenameTask changes a task's title only (the history keeps what it was called then).
+func (s *Service) RenameTask(id int64, title string) error {
+	t, err := s.st.Task(id)
+	if err != nil {
+		return err
+	}
+	t.Title = title
+	_, err = s.SaveTask(t)
+	return err
+}
+
 // QuickAdd parses text like "Read ch.4 !2 ~3 tomorrow 9am" into a to-do,
 // or with a repeat like "*daily" or "*mon *thu" into a daily task.
 func (s *Service) QuickAdd(text string) (model.Task, error) {

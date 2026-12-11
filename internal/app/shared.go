@@ -213,11 +213,13 @@ const (
 	TaskReqUntick = "untick"
 	TaskReqDelete = "delete"
 	TaskReqOrder  = "order"
+	TaskReqRename = "rename" // payload id, title
 	// Sub-tasks: tick or untick one (payload id), add one to a task (id, title), delete one (id).
 	TaskReqSubtaskTick   = "subtask_tick"
 	TaskReqSubtaskUntick = "subtask_untick"
 	TaskReqSubtaskAdd    = "subtask_add"
 	TaskReqSubtaskDelete = "subtask_delete"
+	TaskReqSubtaskRename = "subtask_rename" // payload id, title
 )
 
 // TaskPayload is a task request's payload.
@@ -299,6 +301,10 @@ func (s *Service) carryOutTask(r store.TaskRequest) (int64, error) {
 		return st.ID, err
 	case TaskReqSubtaskDelete:
 		return p.ID, s.DeleteSubtask(p.ID)
+	case TaskReqRename:
+		return p.ID, s.RenameTask(p.ID, p.Title)
+	case TaskReqSubtaskRename:
+		return p.ID, s.RenameSubtask(p.ID, p.Title)
 	}
 	return 0, fmt.Errorf("unknown request %q", r.Kind)
 }

@@ -240,6 +240,22 @@ func TestTaskRequestsAreCarriedOut(t *testing.T) {
 	if log, _ := e.st.TaskLog(day, day); len(log) != 0 {
 		t.Fatalf("history after unticking: %+v", log)
 	}
+	// Renamed: the title only; the history keeps the old one. A blank title is refused.
+	taskReq(t, e, TaskReqRename, TaskPayload{ID: rd.TaskID, Title: " Flash cards "})
+	blank := taskReq(t, e, TaskReqRename, TaskPayload{ID: rd.TaskID, Title: " "})
+	e.s.shareTimer(e.now)
+	if task, _ := e.st.Task(rd.TaskID); task.Title != "Flash cards" || task.Recurrence != "weekly:1,3,5" {
+		t.Fatalf("renamed: %+v", task)
+	}
+	if r, _ := e.st.TaskRequest(blank); r.Result == "ok" {
+		t.Fatal("a blank title should be refused")
+	}
+	sub, _ := e.s.AddSubtask(rd.TaskID, "Deck 1")
+	taskReq(t, e, TaskReqSubtaskRename, TaskPayload{ID: sub.ID, Title: "Deck one"})
+	e.s.shareTimer(e.now)
+	if st, _ := e.st.Subtask(sub.ID); st.Title != "Deck one" || st.TaskID != rd.TaskID {
+		t.Fatalf("sub-task renamed: %+v", st)
+	}
 	// Reordered, then deleted.
 	taskReq(t, e, TaskReqOrder, TaskPayload{IDs: []int64{rd.TaskID, r.TaskID}})
 	e.s.shareTimer(e.now)
