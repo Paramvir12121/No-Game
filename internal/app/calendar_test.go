@@ -281,6 +281,7 @@ func TestOrphanAfterPauseIsNotCountedTwice(t *testing.T) {
 	sid := e.s.Focus().SessionID
 	e.st.HeartbeatFocusSession(sid, e.now, 0)
 	e.st.SetJSON(kvFocusState, focus.State{}) // the state is lost
+	loseSharedTimer(t, e)
 	s2, err := New(Options{Store: e.st, Controller: e.fake, Now: func() time.Time { return e.now }})
 	if err != nil {
 		t.Fatal(err)

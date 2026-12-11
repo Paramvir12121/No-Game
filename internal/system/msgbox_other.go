@@ -18,3 +18,8 @@ func AskYesNo(title, text string) bool {
 	ShowError(title, text)
 	return false
 }
+
+// ShowInfo prints the message.
+func ShowInfo(title, text string) {
+	fmt.Printf("%s\n\n%s\n", title, text)
+}

@@ -24,6 +24,20 @@ Download `NoGame-<version>-setup.exe` from Releases and run it.
 
 > The executable isn't code-signed yet, so Windows SmartScreen may warn on first run ("More info → Run anyway").
 
+### Sharing the database with Voxel Study
+
+No-Game's database is also used by [Voxel Study](https://github.com/Paramvir12121/Voxel_Study_2), so the two can share one timer, one task list and one history (the plan is in that repository's `docs/shared-database.md`). `nogame.db` stays where it is; Voxel Study opens it there.
+
+The timer is shared too. While No-Game is open it alone runs the timer: Voxel Study's Start, Pause, Stop and so on are sent to No-Game, which carries them out as if they were pressed here, so the same unlock rules apply (stopping a protected session from Voxel Study is refused). The timer's lengths are changed in No-Game only. While No-Game is closed, Voxel Study runs the timer, and No-Game carries on from where it is when it opens.
+
+The task list is shared too: Voxel Study shows No-Game's tasks, and a task added, ticked off, unticked, deleted or moved there is changed here. While No-Game is open, Voxel Study asks No-Game to make the change, and No-Game makes it as if it were done here (the history, the timer's task, the phone's sync). Sub-tasks too: ticked, added and deleted in Voxel Study, with No-Game's rules (ticking the last open one ticks the task off, if Settings says so). While No-Game is closed, Voxel Study makes it in the same way.
+
+Your data is never moved, rewritten or removed for this:
+
+- The changes for sharing only **add**: new tables, and new columns with defaults. No-Game refuses to run one that would drop, rename, delete or update anything.
+- Before the first of them, No-Game makes a **copy of the whole database** beside it, `nogame.db.before-shared-<date>-<time>`, and checks it: it must pass SQLite's integrity check and hold as many rows in every table as the database. If it can't, nothing is changed and No-Game says why. The copy is kept; delete it yourself once you're happy.
+- To try the change on your own data first, run `NoGame.exe --check-shared`. It copies the database to a temporary folder (reading the real one only), makes the change there, compares every row of every table, and shows the result. Your database isn't written to.
+
 ### If No-Game doesn't start
 
 When No-Game can't start (the database can't be opened or updated, the data folder can't be written to, a restore couldn't be finished…), it shows a message box titled "No-Game couldn't start" that says what went wrong and where the log file is (`%LOCALAPPDATA%\NoGame\logs\nogame.log`). Starting it while it already runs just brings its window to the front.

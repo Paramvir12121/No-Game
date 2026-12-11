@@ -22,6 +22,19 @@ func ShowError(title, text string) {
 	windows.MessageBox(0, m, t, windows.MB_OK|windows.MB_ICONERROR|windows.MB_SETFOREGROUND)
 }
 
+// ShowInfo shows a message box with the information icon.
+func ShowInfo(title, text string) {
+	t, err := windows.UTF16PtrFromString(strings.ReplaceAll(title, "\x00", ""))
+	if err != nil {
+		return
+	}
+	m, err := windows.UTF16PtrFromString(strings.ReplaceAll(text, "\x00", ""))
+	if err != nil {
+		return
+	}
+	windows.MessageBox(0, m, t, windows.MB_OK|windows.MB_ICONINFORMATION|windows.MB_SETFOREGROUND)
+}
+
 const idYes = 6 // IDYES: MessageBox's answer for Yes
 
 // AskYesNo asks a question in a message box, No by default, and reports

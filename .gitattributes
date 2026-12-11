@@ -6,3 +6,7 @@
 android/gradlew text eol=lf
 android/gradlew.bat text eol=crlf
 android/gradle/wrapper/gradle-wrapper.jar binary
+
+# The shared migrations (and their sums) stay byte for byte as written, with plain line
+# ends, on every system: Voxel Study keeps the same files, checked against the same sums.
+internal/store/shared/* text eol=lf

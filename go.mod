@@ -1,6 +1,6 @@
 module nogame
 
-go 1.26.11
+go 1.26.12
 
 require (
 	fyne.io/fyne/v2 v2.8.1
@@ -13,7 +13,7 @@ require (
 	github.com/srwiley/oksvg v0.0.0-20221011165216-be6e8873101c
 	github.com/srwiley/rasterx v0.0.0-20220730225603-2ab79fcdd4ef
 	golang.org/x/image v0.48.0
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 	golang.org/x/sys v0.50.0
 	modernc.org/sqlite v1.60.1
 	rsc.io/qr v0.2.0

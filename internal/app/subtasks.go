@@ -63,6 +63,24 @@ func (s *Service) AddSubtask(taskID int64, title string) (model.Subtask, error) 
 	return st, err
 }
 
+// RenameSubtask changes a sub-task's text (the history keeps what it was called then).
+func (s *Service) RenameSubtask(id int64, title string) error {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return fmt.Errorf("a sub-task needs some text")
+	}
+	st, err := s.st.Subtask(id)
+	if err != nil {
+		return err
+	}
+	st.Title = title
+	if _, err := s.st.SaveSubtask(st); err != nil {
+		return err
+	}
+	s.emit(Event{Kind: EvTasks})
+	return nil
+}
+
 // SetSubtaskDone ticks or unticks a sub-task; ticking a task's last open
 // one ticks the task off too when Settings says so (SubtasksCompleteTask).
 func (s *Service) SetSubtaskDone(id int64, done bool) error {

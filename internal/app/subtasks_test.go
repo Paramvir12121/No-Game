@@ -423,6 +423,7 @@ func TestLostSessionAfterTickingOffGivesTheRestToNoTask(t *testing.T) {
 	e.s.CompleteTaskUndoable(task.ID)
 	e.run(5 * time.Minute) // heartbeats meanwhile
 	e.s.st.DeleteKV(kvFocusState)
+	loseSharedTimer(t, e)
 	s, err := New(Options{Store: e.st, Controller: e.fake, Notifier: e.n, Now: func() time.Time { return e.now }})
 	if err != nil {
 		t.Fatal(err)
