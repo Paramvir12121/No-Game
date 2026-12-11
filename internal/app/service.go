@@ -83,6 +83,7 @@ type Service struct {
 	// took up, when the heartbeat was last written, and when No-Game started.
 	timerRev  atomic.Int64
 	lastShare time.Time
+	lastStats time.Time
 	startedAt time.Time
 
 	st       *store.Store

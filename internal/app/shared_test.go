@@ -8,6 +8,7 @@ import (
 
 	"nogame/internal/focus"
 	"nogame/internal/model"
+	"nogame/internal/stats"
 	"nogame/internal/store"
 )
 
@@ -326,5 +327,52 @@ func TestSubtaskRequests(t *testing.T) {
 	var ts TaskSettings
 	if ok, _ := e.st.SharedSetting("tasks", &ts); !ok || !ts.SubtasksCompleteTask {
 		t.Fatalf("task settings published: %v %+v", ok, ts)
+	}
+}
+
+// No-Game's Stats are published for Voxel Study: its own numbers, for the
+// three ranges, brought up to date each minute.
+func TestStatsArePublished(t *testing.T) {
+	e := newEnv(t)
+	e.s.FocusStart(0)
+	e.run(26 * time.Minute) // a Pomodoro done
+	var ps PublishedStats
+	e.s.shareTimer(e.now)
+	if ok, _ := e.st.SharedSetting("stats", &ps); ok {
+		t.Fatal("published while Voxel Study isn't open")
+	}
+	voxelOpen := func() { e.st.AppBeat(store.AppVoxel, 1, e.now, e.now) }
+	voxelOpen()
+	e.s.shareTimer(e.now)
+	if ok, err := e.st.SharedSetting("stats", &ps); !ok || err != nil {
+		t.Fatalf("published: %v %v", ok, err)
+	}
+	day := stats.StartOfDay(e.now)
+	r, err := e.s.Report(stats.AddDays(day, -6), stats.AddDays(day, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := ps.Ranges["week"]
+	if len(ps.Ranges) != 3 || len(w.Days) != 7 || len(ps.Ranges["year"].Days) != 365 {
+		t.Fatalf("ranges: %d, week %d days", len(ps.Ranges), len(w.Days))
+	}
+	if w.FocusSec != r.TotalFocusSec || w.Pomodoros != r.TotalPomodoros || w.Pomodoros != 1 || w.Days[6].Day != day.Format(stats.DayLayout) {
+		t.Fatalf("the week: %+v, the report: focus %d pomodoros %d", w, r.TotalFocusSec, r.TotalPomodoros)
+	}
+	// Not again within the minute; again after it.
+	at := ps.At
+	e.now = e.now.Add(30 * time.Second)
+	voxelOpen()
+	e.s.shareTimer(e.now)
+	e.st.SharedSetting("stats", &ps)
+	if ps.At != at {
+		t.Fatal("published again within the minute")
+	}
+	e.now = e.now.Add(time.Minute)
+	voxelOpen()
+	e.s.shareTimer(e.now)
+	e.st.SharedSetting("stats", &ps)
+	if ps.At == at {
+		t.Fatal("not brought up to date after a minute")
 	}
 }
