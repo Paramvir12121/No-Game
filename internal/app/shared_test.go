@@ -288,3 +288,43 @@ func TestTaskRequestsAreDoneOnce(t *testing.T) {
 		t.Fatalf("tasks: %+v", all)
 	}
 }
+
+// Sub-tasks, as ticked in No-Game: the history ("Task › Sub-task"), and the
+// task ticked off with its last one when Settings says so; added and deleted.
+func TestSubtaskRequests(t *testing.T) {
+	e := newEnv(t)
+	task, _ := e.s.QuickAdd("Essay")
+	a, _ := e.s.AddSubtask(task.ID, "Outline")
+	added := taskReq(t, e, TaskReqSubtaskAdd, TaskPayload{ID: task.ID, Title: "Draft"})
+	e.s.shareTimer(e.now)
+	r, _ := e.st.TaskRequest(added)
+	if r.Result != "ok" || r.TaskID == 0 {
+		t.Fatalf("add: %+v", r)
+	}
+	taskReq(t, e, TaskReqSubtaskTick, TaskPayload{ID: a.ID})
+	e.s.shareTimer(e.now)
+	day := e.now.Format("2006-01-02")
+	log, _ := e.st.TaskLog(day, day)
+	if len(log) != 1 || log[0].Title != "Essay › Outline" {
+		t.Fatalf("history: %+v", log)
+	}
+	if got, _ := e.st.Task(task.ID); got.Status == model.TaskDone {
+		t.Fatal("ticked off with a sub-task still open")
+	}
+	taskReq(t, e, TaskReqSubtaskTick, TaskPayload{ID: r.TaskID})
+	e.s.shareTimer(e.now)
+	if got, _ := e.st.Task(task.ID); got.Status != model.TaskDone {
+		t.Fatal("the last sub-task should tick the task off (the setting is on by default)")
+	}
+	taskReq(t, e, TaskReqSubtaskUntick, TaskPayload{ID: a.ID})
+	taskReq(t, e, TaskReqSubtaskDelete, TaskPayload{ID: r.TaskID})
+	e.s.shareTimer(e.now)
+	subs, _ := e.s.Subtasks(task.ID)
+	if len(subs) != 1 || subs[0].Done {
+		t.Fatalf("after untick and delete: %+v", subs)
+	}
+	var ts TaskSettings
+	if ok, _ := e.st.SharedSetting("tasks", &ts); !ok || !ts.SubtasksCompleteTask {
+		t.Fatalf("task settings published: %v %+v", ok, ts)
+	}
+}

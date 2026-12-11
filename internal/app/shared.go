@@ -47,12 +47,22 @@ func timerSettingsOf(st model.Settings) TimerSettings {
 	}
 }
 
-// publishTimerSettings writes the timer's settings to the shared settings.
-// They are changed only in No-Game, where its protection applies.
+// publishTimerSettings writes the timer's settings to the shared settings,
+// and the task list's: whether ticking a task's last sub-task ticks the task
+// off (Voxel Study does the same while No-Game is closed). They are changed
+// only in No-Game, where its protection applies.
 func (s *Service) publishTimerSettings(st model.Settings) {
 	if err := s.st.SetSharedSetting("timer", timerSettingsOf(st), store.AppNoGame, s.now()); err != nil {
 		s.log.Error("publish timer settings", "err", err)
 	}
+	if err := s.st.SetSharedSetting("tasks", TaskSettings{SubtasksCompleteTask: st.SubtasksCompleteTask}, store.AppNoGame, s.now()); err != nil {
+		s.log.Error("publish task settings", "err", err)
+	}
+}
+
+// TaskSettings is the task list's part of the settings, as shared.
+type TaskSettings struct {
+	SubtasksCompleteTask bool `json:"subtasks_complete_task"`
 }
 
 // loadFocusState reads the saved timer: the shared row, or the setting
@@ -191,6 +201,11 @@ const (
 	TaskReqUntick = "untick"
 	TaskReqDelete = "delete"
 	TaskReqOrder  = "order"
+	// Sub-tasks: tick or untick one (payload id), add one to a task (id, title), delete one (id).
+	TaskReqSubtaskTick   = "subtask_tick"
+	TaskReqSubtaskUntick = "subtask_untick"
+	TaskReqSubtaskAdd    = "subtask_add"
+	TaskReqSubtaskDelete = "subtask_delete"
 )
 
 // TaskPayload is a task request's payload.
@@ -264,6 +279,14 @@ func (s *Service) carryOutTask(r store.TaskRequest) (int64, error) {
 		return p.ID, s.DeleteTask(p.ID)
 	case TaskReqOrder:
 		return 0, s.ReorderTasks(p.IDs)
+	case TaskReqSubtaskTick, TaskReqSubtaskUntick:
+		// As ticked in No-Game: the history, and the task ticked off with its last sub-task (Settings).
+		return p.ID, s.SetSubtaskDone(p.ID, r.Kind == TaskReqSubtaskTick)
+	case TaskReqSubtaskAdd:
+		st, err := s.AddSubtask(p.ID, p.Title)
+		return st.ID, err
+	case TaskReqSubtaskDelete:
+		return p.ID, s.DeleteSubtask(p.ID)
 	}
 	return 0, fmt.Errorf("unknown request %q", r.Kind)
 }
