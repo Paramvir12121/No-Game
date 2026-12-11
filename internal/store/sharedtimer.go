@@ -148,9 +148,20 @@ func (s *Store) OpenTimerRequests() ([]TimerRequest, error) {
 	return out, rows.Err()
 }
 
-// FinishTimerRequest records that a request was carried out ("ok") or why not.
+// ClaimTimerRequest marks a timer request as being carried out now, unless the sender took it
+// back first (see ClaimTaskRequest): only one of the two ever has it.
+func (s *Store) ClaimTimerRequest(id int64, now time.Time) (bool, error) {
+	res, err := s.db.Exec(`UPDATE timer_requests SET done_at = ?, result = 'working' WHERE id = ? AND done_at IS NULL`, now.Unix(), id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// FinishTimerRequest records how a claimed request went ("ok", or why not).
 func (s *Store) FinishTimerRequest(id int64, result string, now time.Time) error {
-	_, err := s.db.Exec(`UPDATE timer_requests SET done_at = ?, result = ? WHERE id = ? AND done_at IS NULL`, now.Unix(), result, id)
+	_, err := s.db.Exec(`UPDATE timer_requests SET done_at = ?, result = ? WHERE id = ?`, now.Unix(), result, id)
 	return err
 }
 

@@ -145,6 +145,11 @@ func (s *Service) runRequests(now time.Time) {
 		return
 	}
 	for _, r := range reqs {
+		// Claimed first, as task requests are: the sender takes back one No-Game is slow
+		// to answer, so a request is never carried out late (No-Game closed and opened again).
+		if mine, err := s.st.ClaimTimerRequest(r.ID, now); err != nil || !mine {
+			continue
+		}
 		result := "ok"
 		if age := now.Sub(r.SentAt); age > requestMaxAge || age < -requestMaxAge {
 			result = "too old: No-Game wasn't running when it was sent"

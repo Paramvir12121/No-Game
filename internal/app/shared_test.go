@@ -376,3 +376,22 @@ func TestStatsArePublished(t *testing.T) {
 		t.Fatal("not brought up to date after a minute")
 	}
 }
+
+// A timer request the sender took back (No-Game was slow, or had closed) is
+// never carried out, even if No-Game comes back within the two minutes.
+func TestATakenBackTimerRequestIsNotCarriedOut(t *testing.T) {
+	e := newEnv(t)
+	id, _ := e.st.SendTimerRequest(ReqStart, 0, store.AppVoxel, e.now)
+	if mine, _ := e.st.ClaimTimerRequest(id, e.now); !mine { // what the sender does to take it back
+		t.Fatal("the sender should get it")
+	}
+	e.s.shareTimer(e.now)
+	if e.s.Focus().Active() {
+		t.Fatal("a request taken back was carried out")
+	}
+	id, _ = e.st.SendTimerRequest(ReqStart, 0, store.AppVoxel, e.now)
+	e.s.shareTimer(e.now)
+	if mine, _ := e.st.ClaimTimerRequest(id, e.now); mine || !e.s.Focus().Active() {
+		t.Fatal("a request No-Game carried out can't be taken back")
+	}
+}
