@@ -157,3 +157,28 @@ func findButton(t *testing.T, o fyne.CanvasObject, text string) *kbButton {
 	t.Fatalf("no %q button", text)
 	return nil
 }
+
+func TestSyncProblems(t *testing.T) {
+	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.Local)
+	if got := syncProblems(syncer.Status{}, now); len(got) != 0 {
+		t.Fatalf("nothing wrong, yet %q", got)
+	}
+	st := syncer.Status{
+		LastError: "reading its changes: disk full",
+		ErrorAt:   time.Date(2026, 12, 12, 9, 5, 0, 0, time.Local),
+		Rejected: []syncer.Reject{
+			{At: now.Add(-8 * 24 * time.Hour).Unix(), Table: "tasks"}, // too old to mention
+			{At: now.Add(-time.Hour).Unix(), Table: "tasks"},
+			{At: now.Add(-time.Minute).Unix(), Table: "notes"},
+		},
+	}
+	got := syncProblems(st, now)
+	if len(got) != 2 || got[0] != "Sync failed at 09:05: reading its changes: disk full." ||
+		!strings.HasPrefix(got[1], "This week, 2 changes from the phone couldn't be saved") {
+		t.Fatalf("%q", got)
+	}
+	st.ErrorAt = st.ErrorAt.AddDate(0, 0, -1)
+	if got := syncProblems(st, now); !strings.HasPrefix(got[0], "Sync failed at Dec 11, 09:05:") {
+		t.Fatalf("%q", got[0])
+	}
+}

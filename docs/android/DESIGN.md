@@ -217,6 +217,13 @@ HTTPS with JSON, version-prefixed:
 - Nothing echoes: the desktop doesn't send the phone its own changes back, nor the phone the desktop's.
 - **Crash repair is per device.** At startup each app closes the sessions and time entries it left open, only its own: the other device's, synced while they run, are left to it.
 
+**When something goes wrong:**
+
+- **A change that can't be saved** (it breaks a rule of this database) is left out and the rest of the batch saved, so one bad record never holds up every sync after it. Each one left out is logged and kept (`sync.rejected`, the last 50): Settings › Devices on the desktop, and Your computer on the phone, say how many there were this past week.
+- **The desktop's data restored from a backup:** its change log goes back to the backup's. The restore gives the log a new name (`sync.epoch`), sent with every page of `/v1/changes`, beside the highest number the log has given a change. A phone that sees a new name, or a log ending before where it had read to, syncs everything again both ways (both cursors back to 0): changes taken twice do no harm, the later wins.
+- **Errors told apart:** the desktop not answering ("can't reach", worth trying again) isn't the desktop answering with another certificate than the one paired with (No-Game reinstalled there, or restored from before the pairing), nor the desktop not knowing the phone (unpaired there): those two say to pair again.
+- **The last failure is kept** on each device until a sync works, and shown beside the last sync: on the desktop, a failure serving the phone (the server stopping by itself, which restarts it; every connection in use, which turns the newest away after 10 seconds rather than leave it waiting); on the phone, the last sync that failed, automatic ones too.
+
 ### 6.4 The timer across devices
 
 - **Starting on one starts on both.** A session started on either device starts on the other at once, with the same start time, so both show the same time left. If the desktop starts it while the phone's app is closed, the phone's service shows the session notification; the timer screen appears when the app is opened. (Android doesn't let an app open its own screen from the background.) The desktop's blocking follows the shared timer, so a session started on the phone blocks on the desktop too.

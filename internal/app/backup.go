@@ -16,6 +16,7 @@ import (
 
 	"nogame/internal/stats"
 	"nogame/internal/store"
+	"nogame/internal/syncer"
 )
 
 // A backup is one .zip: a snapshot of the database (nogame.db) and the
@@ -541,8 +542,23 @@ func FinishRestore(dataDir string, now time.Time) (bool, error) {
 	if err := restoreProtection(); err != nil {
 		slog.Error("restore: keeping the protection settings", "err", err)
 	}
+	if err := newSyncEpoch(filepath.Join(dataDir, backupDB)); err != nil {
+		slog.Error("restore: telling the phone the change log went back", "err", err)
+	}
 	slog.Info("restore finished", "previous data", filepath.Join(dataDir, beforeRestore))
 	return true, nil
+}
+
+// newSyncEpoch renames the restored database's change log, which went
+// back to the backup's: the paired phone, seeing the new name, syncs
+// everything again both ways rather than read on from where it was.
+func newSyncEpoch(p string) error {
+	st, err := store.Open(p)
+	if err != nil {
+		return err
+	}
+	defer st.Close()
+	return syncer.ResetEpoch(st)
 }
 
 // strictNow reports whether a strict block is on in the database at p. A

@@ -119,7 +119,16 @@ data class AppTime(val label: String, val sec: Int, val app: String = "")
 data class DayTime(val day: String, val sec: Int)
 
 /** The paired desktop (the core's Desktop). */
-data class DesktopState(val paired: Boolean = false, val name: String = "", val lastSyncAt: Long = 0)
+data class DesktopState(
+    val paired: Boolean = false,
+    val name: String = "",
+    val lastSyncAt: Long = 0,
+    /** The last sync that failed, as the core says it ("" since one worked), and when (unix ms). */
+    val lastError: String = "",
+    val errorAt: Long = 0,
+    /** The computer's changes that couldn't be saved here this past week. */
+    val rejected: Int = 0,
+)
 
 data class Subtask(val id: Long, val title: String, val done: Boolean)
 
@@ -238,7 +247,14 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
 
     fun refreshDesktop() = attempt {
         val o = JSONObject(core.desktopJSON())
-        _desktop.value = DesktopState(o.optBoolean("paired"), o.optString("name"), o.optLong("last_sync_at"))
+        val d = DesktopState(
+            o.optBoolean("paired"), o.optString("name"), o.optLong("last_sync_at"),
+            o.optString("last_error"), o.optLong("error_at"), o.optInt("rejected"),
+        )
+        _desktop.value = d
+        // The core keeps the last failure, automatic syncs' too, and after a
+        // restart: what it says goes, while no sync is under way.
+        if (!_syncing.value) _syncProblem.value = if (d.paired && d.lastError.isNotEmpty()) failureText(d.lastError) else null
     }
 
     /**
@@ -289,19 +305,23 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
     }
 
     /** The desktop didn't answer: off, on another Wi-Fi, or not where it was. */
-    private fun unreachable(e: Exception): Boolean {
-        val msg = e.message ?: ""
-        return msg.contains("unreachable", ignoreCase = true) || msg.contains("can't reach", ignoreCase = true) ||
+    private fun unreachable(e: Exception): Boolean = unreachableText(e.message ?: "")
+
+    private fun unreachableText(msg: String): Boolean =
+        msg.contains("unreachable", ignoreCase = true) || msg.contains("can't reach", ignoreCase = true) ||
             msg.contains("timeout", ignoreCase = true)
-    }
 
     /** A sync's failure in words: what happened and what to do. */
-    private fun syncFailure(e: Exception): String {
-        val msg = e.message ?: ""
+    private fun syncFailure(e: Exception): String = failureText(e.message ?: "")
+
+    /** The core's reason a sync failed, in words: what happened and what to do. */
+    private fun failureText(msg: String): String {
         val name = computerName
         return when {
-            unreachable(e) -> words(R.string.sync_unreachable, name)
-            msg.contains("not paired", ignoreCase = true) -> words(R.string.sync_unpaired, name)
+            unreachableText(msg) -> words(R.string.sync_unreachable, name)
+            msg.contains("isn't the one this phone was paired with", ignoreCase = true) -> words(R.string.sync_desktop_changed, name)
+            msg.contains("know this phone", ignoreCase = true) || msg.contains("not paired", ignoreCase = true) ->
+                words(R.string.sync_unpaired, name)
             else -> words(R.string.sync_failed, msg)
         }
     }

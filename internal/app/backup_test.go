@@ -138,6 +138,9 @@ func taskTitles(t *testing.T, dbPath string) []string {
 func TestBackupAndRestore(t *testing.T) {
 	from := newDataEnv(t, "From the backup")
 	from.withMedia(t)
+	if err := from.st.SetKV("sync.epoch", "before"); err != nil { // its change log's name
+		t.Fatal(err)
+	}
 	zipPath := filepath.Join(t.TempDir(), BackupName(backupNow))
 	if !strings.HasSuffix(zipPath, "No-Game backup 2026-10-18.zip") {
 		t.Fatalf("name: %s", zipPath)
@@ -179,6 +182,14 @@ func TestBackupAndRestore(t *testing.T) {
 	}
 	if got := taskTitles(t, filepath.Join(to.dir, beforeRestore, backupDB)); len(got) != 1 || got[0] != "Current" {
 		t.Fatalf("the data before the restore: %v", got)
+	}
+	// The restored change log has a new name: the phone syncs it all again.
+	if st, err := store.Open(filepath.Join(to.dir, backupDB)); err == nil {
+		v, ok, _ := st.GetKV("sync.epoch")
+		st.Close()
+		if !ok || v == "before" {
+			t.Fatalf("the restored change log's name: %q", v)
+		}
 	}
 	for _, p := range []string{"music/abc.mp3", "music/abc.jpg", "backgrounds/background-1.jpg", "before-restore/music/old.mp3"} {
 		if _, err := os.Stat(filepath.Join(to.dir, p)); err != nil {

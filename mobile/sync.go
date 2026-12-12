@@ -23,6 +23,13 @@ type Desktop struct {
 	ID         string `json:"id,omitempty"`
 	Name       string `json:"name,omitempty"`
 	LastSyncAt int64  `json:"last_sync_at,omitempty"` // unix ms, 0: not yet
+	// The last sync that failed (none since one worked): why, and when
+	// (unix ms).
+	LastError string `json:"last_error,omitempty"`
+	ErrorAt   int64  `json:"error_at,omitempty"`
+	// Rejected counts the desktop's changes that couldn't be saved here
+	// this past week.
+	Rejected int `json:"rejected,omitempty"`
 }
 
 // Pair pairs with the desktop whose pairing code (its QR code's text,
@@ -67,7 +74,14 @@ func (c *Core) DesktopJSON() (string, error) {
 	if err != nil || !ok {
 		return mustJSON(Desktop{}), err
 	}
-	return mustJSON(Desktop{Paired: true, ID: d.ID, Name: d.Name, LastSyncAt: ms(d.LastSyncAt)}), nil
+	out := Desktop{Paired: true, ID: d.ID, Name: d.Name, LastSyncAt: ms(d.LastSyncAt)}
+	if st, err := c.svc.SyncStatus(); err == nil {
+		out.LastError, out.Rejected = st.LastError, st.RecentRejects(time.Now())
+		if st.LastError != "" {
+			out.ErrorAt = ms(st.ErrorAt)
+		}
+	}
+	return mustJSON(out), nil
 }
 
 func (c *Core) desktop() (d deskPeer, ok bool, err error) {

@@ -307,10 +307,13 @@ func (c *Client) timerPost(ctx context.Context, path string, payload any) ([]byt
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w (%v)", ErrUnreachable, err)
+		return nil, netErr(err)
 	}
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, ErrForgotten
+	}
 	if resp.StatusCode == http.StatusConflict {
 		return nil, fmt.Errorf("%w: %s", ErrRefused, strings.TrimSpace(string(body)))
 	}
@@ -340,9 +343,12 @@ func (c *Client) WatchTimer(ctx context.Context, onState func([]byte), onChanges
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/timer/stream", nil)
 	resp, err := stream.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w (%v)", ErrUnreachable, err)
+		return netErr(err)
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return ErrForgotten
+	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return fmt.Errorf("the desktop said: %s", strings.TrimSpace(string(msg)))

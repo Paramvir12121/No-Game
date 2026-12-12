@@ -230,6 +230,7 @@ func (s *Service) serveSync(srv *syncer.Server, ln net.Listener, gen int) {
 		return
 	}
 	s.log.Warn("the sync server stopped by itself: starting it again", "err", err)
+	srv.NoteError(fmt.Sprintf("the sync server stopped by itself (%v), and was started again", err))
 	ln.Close()
 	s.stopSyncLocked()
 	if time.Since(began) > time.Minute { // it served a while: start soon
@@ -313,6 +314,10 @@ func (s *Service) StopPairing() {
 		s.stopSyncServer()
 	}
 }
+
+// SyncStatus is this device's last failed sync (none since the last that
+// worked) and the changes received that couldn't be saved.
+func (s *Service) SyncStatus() (syncer.Status, error) { return syncer.ReadStatus(s.st) }
 
 // PairedDevices are the devices paired with this one.
 func (s *Service) PairedDevices() ([]store.Peer, error) { return s.st.PairedDevices() }

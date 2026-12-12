@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"nogame/internal/store"
@@ -57,6 +58,11 @@ type Server struct {
 	code    string
 	expires time.Time
 	http    *http.Server
+	// failed: a failure is recorded (NoteError), to clear once the phone
+	// is served again.
+	failed atomic.Bool
+	// fullAt is when it last said every connection was in use (unix s).
+	fullAt atomic.Int64
 }
 
 // NewServer makes the desktop's sync server for the store.
@@ -68,7 +74,18 @@ func NewServer(st *store.Store, log *slog.Logger) (*Server, error) {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Server{st: st, id: id, log: log, now: time.Now}, nil
+	s := &Server{st: st, id: id, log: log, now: time.Now}
+	if _, ok, _ := st.GetKV(kvLastError); ok {
+		s.failed.Store(true)
+	}
+	return s, nil
+}
+
+// NoteError records a failure serving the phone, shown beside its last
+// sync until the phone is served again.
+func (s *Server) NoteError(msg string) {
+	noteError(s.st, s.now(), msg)
+	s.failed.Store(true)
 }
 
 // Fingerprint is the server's certificate's SHA-256.
@@ -91,7 +108,7 @@ func (s *Server) Serve(l net.Listener) error {
 	s.mu.Lock()
 	s.http = hs
 	s.mu.Unlock()
-	err := hs.Serve(tls.NewListener(guard(l, maxConns), s.TLSConfig()))
+	err := hs.Serve(tls.NewListener(guard(l, maxConns, s.full), s.TLSConfig()))
 	if errors.Is(err, http.ErrServerClosed) {
 		return nil
 	}
@@ -106,30 +123,48 @@ const maxConns = 16
 // connection from an address that isn't loopback, private or link-local
 // (the computer on a network with a public address, or a port opened in
 // the router), and it holds at most limit connections open at once, so
-// another device on the Wi-Fi can't tie the server up.
-func guard(l net.Listener, limit int) net.Listener {
-	return &guardedListener{Listener: l, slots: make(chan struct{}, limit)}
+// another device on the Wi-Fi can't tie the server up. A connection that
+// finds them all in use waits slotWait for one, then is closed, and full
+// is told: it doesn't wait on, with nothing said, while sync looks broken.
+func guard(l net.Listener, limit int, full func()) net.Listener {
+	return &guardedListener{Listener: l, slots: make(chan struct{}, limit), full: full}
 }
+
+// slotWait is how long a connection waits for one of those open to close.
+var slotWait = 10 * time.Second
 
 type guardedListener struct {
 	net.Listener
 	slots chan struct{}
+	full  func()
 }
 
 func (g *guardedListener) Accept() (net.Conn, error) {
 	for {
-		g.slots <- struct{}{}
 		c, err := g.Listener.Accept()
 		if err != nil {
-			<-g.slots
 			return nil, err
 		}
 		if !localPeer(c.RemoteAddr()) {
 			c.Close()
-			<-g.slots
 			continue
 		}
-		return &slotConn{Conn: c, free: func() { <-g.slots }}, nil
+		select {
+		case g.slots <- struct{}{}:
+			return &slotConn{Conn: c, free: func() { <-g.slots }}, nil
+		default:
+		}
+		t := time.NewTimer(slotWait)
+		select {
+		case g.slots <- struct{}{}:
+			t.Stop()
+			return &slotConn{Conn: c, free: func() { <-g.slots }}, nil
+		case <-t.C:
+			c.Close()
+			if g.full != nil {
+				g.full()
+			}
+		}
 	}
 }
 
@@ -307,6 +342,7 @@ func (s *Server) pair(w http.ResponseWriter, r *http.Request) {
 // know.
 func (s *Server) fail(w http.ResponseWriter, what string, err error) {
 	s.log.Error("sync: "+what, "err", err)
+	s.NoteError(what + ": " + err.Error())
 	http.Error(w, what+": "+err.Error(), http.StatusInternalServerError)
 }
 
@@ -343,8 +379,18 @@ func (s *Server) pull(w http.ResponseWriter, r *http.Request, peer store.Device)
 	if recs == nil {
 		recs = []Record{}
 	}
+	ep, err := epoch(s.st)
+	if err != nil {
+		s.fail(w, "reading its change log's name", err)
+		return
+	}
+	last, err := lastSeq(s.st.DB())
+	if err != nil {
+		s.fail(w, "reading its change log's end", err)
+		return
+	}
 	s.touch(peer)
-	writeJSON(w, changesPage{Records: recs, Next: next, More: more})
+	writeJSON(w, changesPage{Records: recs, Next: next, More: more, Epoch: ep, Last: &last})
 }
 
 func (s *Server) push(w http.ResponseWriter, r *http.Request, peer store.Device) {
@@ -383,6 +429,21 @@ func (s *Server) touch(peer store.Device) {
 	if err != nil {
 		s.log.Warn("sync: noting the last sync", "err", err)
 	}
+	if s.failed.Swap(false) {
+		clearError(s.st)
+	}
+}
+
+// full is told a connection was closed because every one the server
+// holds was in use; it says so at most once a minute.
+func (s *Server) full() {
+	now := s.now().Unix()
+	if last := s.fullAt.Load(); now-last < 60 || !s.fullAt.CompareAndSwap(last, now) {
+		return
+	}
+	msg := fmt.Sprintf("every connection the desktop holds (%d) was in use, and one from the phone was turned away", maxConns)
+	s.log.Warn("sync: " + msg)
+	s.NoteError(msg)
 }
 
 // decode reads a request's JSON (numbers kept exact), up to 64 MB.

@@ -3,6 +3,7 @@ package mobile
 import (
 	"encoding/json"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -70,6 +71,9 @@ func TestPhoneWithDesktop(t *testing.T) {
 	if !d.Paired || d.Name != "Home PC" || d.LastSyncAt == 0 {
 		t.Fatalf("the desktop: %+v", d)
 	}
+	if d.LastError != "" || d.ErrorAt != 0 {
+		t.Fatalf("a failure after a sync that worked: %+v", d)
+	}
 
 	var tasks []FullTask
 	js, err = c.AllTasksJSON()
@@ -135,6 +139,19 @@ func TestPhoneWithDesktop(t *testing.T) {
 	}
 	if !sub {
 		t.Fatalf("the desktop's history: %+v", log)
+	}
+
+	// The desktop gone: the failure is shown beside the last sync, until
+	// a sync works.
+	srv.Close()
+	if _, err := c.SyncNow(); err == nil {
+		t.Fatal("synced with the desktop gone")
+	}
+	js, _ = c.DesktopJSON()
+	d = Desktop{}
+	json.Unmarshal([]byte(js), &d)
+	if !strings.Contains(d.LastError, "can't reach") || d.ErrorAt == 0 {
+		t.Fatalf("after a failed sync: %+v", d)
 	}
 
 	if err := c.Unpair(); err != nil {

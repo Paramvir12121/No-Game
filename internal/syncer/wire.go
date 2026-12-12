@@ -49,6 +49,11 @@ type changesPage struct {
 	Records []Record `json:"records"`
 	Next    int64    `json:"next"` // the cursor to read from next
 	More    bool     `json:"more"`
+	// On the desktop's pages: its change log's name (a restore renames
+	// it), and the highest number it gave a change. Either tells the phone
+	// that the log went back, and it reads it again from the start.
+	Epoch string `json:"epoch,omitempty"`
+	Last  *int64 `json:"last,omitempty"`
 }
 
 type pushReply struct {
@@ -131,29 +136,45 @@ func applyAll(db *sql.DB, recs []Record, fromDesktop bool) ([]string, error) {
 	})
 	// A change whose error ended the whole transaction (SQLite does that
 	// for some errors, and then has no savepoint to go back to) is left
-	// out and the batch written again without it.
-	skip := map[int]bool{}
+	// out and the batch written again without it. The changes left out
+	// are kept, to show (ReadStatus).
+	skip := map[int]string{}
 	for len(skip) <= len(recs) {
-		touched, bad, err := applyOnce(db, recs, skip, fromDesktop)
+		touched, bad, rejects, err := applyOnce(db, recs, skip, fromDesktop)
 		if bad < 0 {
+			if err == nil {
+				for i, why := range skip {
+					rejects = append(rejects, reject(recs[i], why))
+				}
+				if err := saveRejects(db, rejects); err != nil {
+					slog.Warn("sync: keeping the changes that couldn't be saved", "err", err)
+				}
+			}
 			return touched, err
 		}
-		skip[bad] = true
+		skip[bad] = rejects[0].Err
 	}
 	return nil, errors.New("applying changes: every change ended the transaction")
+}
+
+func reject(r Record, why string) Reject {
+	return Reject{At: time.Now().Unix(), Table: r.Tbl, UID: r.UID, Err: why}
 }
 
 // applyOnce is one try at applyAll, without the changes in skip. If a
 // change that can never be written here ended the transaction, nothing is
 // written and bad is its index; otherwise bad is -1.
-func applyOnce(db *sql.DB, recs []Record, skip map[int]bool, fromDesktop bool) (touched []string, bad int, err error) {
+//
+// rejects are the changes left out that way (with bad, the one that ended
+// it, alone).
+func applyOnce(db *sql.DB, recs []Record, skip map[int]string, fromDesktop bool) (touched []string, bad int, rejects []Reject, err error) {
 	tx, err := db.Begin()
 	if err != nil {
-		return nil, -1, err
+		return nil, -1, nil, err
 	}
 	defer tx.Rollback()
 	for i, r := range recs {
-		if skip[i] {
+		if _, skipped := skip[i]; skipped {
 			continue
 		}
 		// Each change on its own: one that can never be written here (it
@@ -161,29 +182,30 @@ func applyOnce(db *sql.DB, recs []Record, skip map[int]bool, fromDesktop bool) (
 		// holding up every sync after it; one that failed for now (the
 		// database busy) fails the lot, to be tried again.
 		if _, err := tx.Exec(`SAVEPOINT rec`); err != nil {
-			return nil, -1, err
+			return nil, -1, nil, err
 		}
 		res, err := apply(tx, r, fromDesktop)
 		if err != nil {
 			if transient(err) {
-				return nil, -1, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
+				return nil, -1, nil, fmt.Errorf("applying a change to %s: %w", r.Tbl, err)
 			}
 			if _, rerr := tx.Exec(`ROLLBACK TO rec`); rerr != nil {
 				// The error ended the transaction, savepoint and all.
 				slog.Warn("sync: a change that can't be written here ended the batch; trying again without it",
 					"table", r.Tbl, "uid", r.UID, "err", err, "rollback", rerr)
-				return nil, i, nil
+				return nil, i, []Reject{reject(r, err.Error())}, nil
 			}
 			slog.Warn("sync: a change that can't be written here, left out", "table", r.Tbl, "uid", r.UID, "err", err)
+			rejects = append(rejects, reject(r, err.Error()))
 		}
 		if _, err := tx.Exec(`RELEASE rec`); err != nil {
-			return nil, -1, err
+			return nil, -1, nil, err
 		}
 		if err == nil && res == applied && !slices.Contains(touched, r.Tbl) {
 			touched = append(touched, r.Tbl)
 		}
 	}
-	return touched, -1, tx.Commit()
+	return touched, -1, rejects, tx.Commit()
 }
 
 // transient: an error that may not happen next time (the database busy
@@ -209,12 +231,15 @@ func peerOf(db *sql.DB, fp string) (store.Device, bool, error) {
 	return d, err == nil, err
 }
 
+// errWrongCert: the other side's certificate isn't the one paired with.
+var errWrongCert = errors.New("not the paired device's certificate")
+
 // pinned is a TLS check that the other side's certificate is the one
 // paired with (fp), whoever signed it: nobody does, they're self-signed.
 func pinned(fp string) func([][]byte, [][]*x509.Certificate) error {
 	return func(raw [][]byte, _ [][]*x509.Certificate) error {
 		if len(raw) == 0 || Fingerprint(raw[0]) != fp {
-			return errors.New("not the paired device's certificate")
+			return errWrongCert
 		}
 		return nil
 	}

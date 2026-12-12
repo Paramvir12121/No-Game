@@ -17,6 +17,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/store"
+	"nogame/internal/syncer"
 )
 
 // Settings › Devices: pairing No-Game for Android with this computer
@@ -69,6 +70,17 @@ func (c *phoneCard) refresh() {
 	}
 	for _, d := range peers {
 		c.list.Add(c.row(d))
+	}
+	if len(peers) > 0 {
+		st, err := c.p.u.svc.SyncStatus()
+		if err != nil {
+			slog.Warn("reading the sync status", "err", err)
+		}
+		for _, line := range syncProblems(st, time.Now()) {
+			l := widget.NewLabel(line)
+			l.Importance, l.Wrapping = widget.WarningImportance, fyne.TextWrapWord
+			c.list.Add(l)
+		}
 	}
 	c.list.Refresh()
 	c.refreshTracking(peers)
@@ -193,6 +205,24 @@ func (c *phoneCard) row(d store.Peer) fyne.CanvasObject {
 			}, c.p.u.w)
 	})
 	return container.NewBorder(nil, nil, nil, unpair, container.NewHBox(name, when))
+}
+
+// syncProblems are what went wrong syncing, to show under the phones: the
+// last failure serving them (none once a phone is served again), and the
+// changes from a phone that couldn't be saved here this past week.
+func syncProblems(st syncer.Status, now time.Time) []string {
+	var out []string
+	if st.LastError != "" {
+		when := st.ErrorAt.Format("15:04")
+		if y, m, d := st.ErrorAt.Date(); y != now.Year() || m != now.Month() || d != now.Day() {
+			when = st.ErrorAt.Format("Jan 2, 15:04")
+		}
+		out = append(out, fmt.Sprintf("Sync failed at %s: %s.", when, st.LastError))
+	}
+	if n := st.RecentRejects(now); n > 0 {
+		out = append(out, fmt.Sprintf("This week, %s from the phone couldn't be saved here and were left out (No-Game's log names them).", plural(n, "change")))
+	}
+	return out
 }
 
 // lastSync says when a phone last synced: "synced just now", "synced

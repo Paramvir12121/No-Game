@@ -50,7 +50,23 @@ var (
 	ErrNotPaired   = errors.New("not paired with a desktop")
 	ErrUnreachable = errors.New("can't reach the desktop: is it on, and on the same Wi-Fi?")
 	ErrBadInvite   = errors.New("this isn't a No-Game pairing code")
+	// ErrDesktopChanged: the desktop answered with another certificate
+	// than the one paired with (No-Game reinstalled there, or its data
+	// restored from before the pairing). Trying again won't help.
+	ErrDesktopChanged = errors.New("the desktop isn't the one this phone was paired with any more (No-Game was reinstalled there, or its data restored): pair the phone again")
+	// ErrForgotten: the desktop answered, but doesn't know this phone.
+	ErrForgotten = errors.New("the desktop doesn't know this phone any more (unpaired there, or its data restored): pair the phone again")
 )
+
+// netErr is a request that got no answer: the desktop not there
+// (ErrUnreachable, worth trying again), or there with another
+// certificate (ErrDesktopChanged, which only pairing again mends).
+func netErr(err error) error {
+	if errors.Is(err, errWrongCert) {
+		return ErrDesktopChanged
+	}
+	return fmt.Errorf("%w (%v)", ErrUnreachable, err)
+}
 
 // ParseInvite reads a QR code's text.
 func ParseInvite(text string) (Invite, error) {
@@ -141,7 +157,20 @@ func (c *Client) peer() (peer, error) {
 // Sync syncs with the paired desktop: its changes since the last sync
 // pulled and applied (all of them first, then applied together, so rows
 // come before the rows that refer to them), then this device's pushed.
+//
+// A sync that fails is recorded (ReadStatus), until one works.
 func (c *Client) Sync(ctx context.Context) (Result, error) {
+	res, err := c.sync(ctx)
+	switch {
+	case err == nil:
+		clearError(c.st)
+	case worthNoting(err):
+		noteError(c.st, c.now(), err.Error())
+	}
+	return res, err
+}
+
+func (c *Client) sync(ctx context.Context) (Result, error) {
 	p, err := c.peer()
 	if err != nil {
 		return Result{}, err
@@ -157,10 +186,25 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	// Pull.
 	var recs []Record
 	cursor := p.pulled
+	first := true
 	for {
 		var page changesPage
 		if err := c.get(ctx, hc, base+"/v1/changes?since="+strconv.FormatInt(cursor, 10), &page); err != nil {
 			return Result{}, err
+		}
+		if first {
+			first = false
+			if why := c.wentBack(p, page, cursor); why != "" {
+				// From the start, both ways: what it had of the phone's
+				// since its backup went with the restore. Changes taken
+				// twice are no harm (the later wins).
+				c.log.Warn("sync: "+why+": syncing everything again", "desktop", p.Name)
+				if _, err := c.st.DB().Exec(`UPDATE devices SET pulled_seq = 0, pushed_seq = 0 WHERE id = ?`, p.ID); err != nil {
+					return Result{}, err
+				}
+				cursor, p.pushedSeq = 0, 0
+				continue
+			}
 		}
 		recs = append(recs, page.Records...)
 		cursor = page.Next
@@ -230,6 +274,29 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	return res, nil
 }
 
+// wentBack says why the desktop's change log went back since the phone
+// last read it (a restore from a backup), or "": its name changed, or it
+// ends before where the phone had read to. The name seen is kept.
+func (c *Client) wentBack(p peer, page changesPage, cursor int64) string {
+	why := ""
+	if page.Epoch != "" {
+		key := kvEpochOf + p.ID
+		was, ok, err := c.st.GetKV(key)
+		if err == nil && was != page.Epoch {
+			if ok {
+				why = "the desktop's data was restored"
+			}
+			if err := c.st.SetKV(key, page.Epoch); err != nil {
+				c.log.Warn("sync: keeping the desktop's change log's name", "err", err)
+			}
+		}
+	}
+	if why == "" && page.Last != nil && *page.Last < cursor {
+		why = "the desktop's change log ends before where this phone had read to"
+	}
+	return why
+}
+
 // reach finds the address the desktop answers at: all it is known at are
 // tried at once (an old one that no longer answers can't hold up the
 // others), the first to answer wins. If none answers, the same hosts are
@@ -289,7 +356,11 @@ func (c *Client) probe(ctx context.Context, hc *http.Client, p peer, addrs []str
 			req, _ := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+addr+"/v1/changes?since="+strconv.FormatInt(1<<62, 10), nil)
 			resp, err := hc.Do(req)
 			if err != nil {
-				answers <- answer{addr: addr, err: ErrUnreachable}
+				e := netErr(err)
+				if errors.Is(e, ErrUnreachable) {
+					e = ErrUnreachable
+				}
+				answers <- answer{addr: addr, err: e}
 				return
 			}
 			now := splitAddrs(resp.Header.Get(addrsHeader))
@@ -361,7 +432,7 @@ func (c *Client) get(ctx context.Context, hc *http.Client, url string, into any)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w (%v)", ErrUnreachable, err)
+		return netErr(err)
 	}
 	return readReply(resp, into)
 }
@@ -375,7 +446,7 @@ func (c *Client) post(ctx context.Context, hc *http.Client, url string, body, in
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
-		return fmt.Errorf("%w (%v)", ErrUnreachable, err)
+		return netErr(err)
 	}
 	return readReply(resp, into)
 }
@@ -398,6 +469,9 @@ func notFound(err error) bool {
 // server's message.
 func readReply(resp *http.Response, into any) error {
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized {
+		return ErrForgotten
+	}
 	if resp.StatusCode != http.StatusOK {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return &replyError{status: resp.StatusCode, msg: strings.TrimSpace(string(msg))}

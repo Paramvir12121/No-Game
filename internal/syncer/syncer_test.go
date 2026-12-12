@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -198,8 +199,12 @@ func TestPairing(t *testing.T) {
 	}
 	stranger.st.DB().Exec(`INSERT INTO devices (id, name, kind, cert_sha256, addrs) VALUES (?, 'Home PC', 'windows', ?, ?)`,
 		"x", r.srv.Fingerprint(), r.addr)
-	if _, err := stranger.Sync(ctx); err == nil || !strings.Contains(err.Error(), "not paired") {
+	if _, err := stranger.Sync(ctx); !errors.Is(err, ErrForgotten) {
 		t.Fatalf("an unpaired phone synced: %v", err)
+	}
+	// And it says so beside its last sync, until a sync works.
+	if st, _ := ReadStatus(stranger.st); st.LastError != ErrForgotten.Error() {
+		t.Fatalf("last error %q", st.LastError)
 	}
 }
 
@@ -585,6 +590,9 @@ func TestUnwritableChangeLeftOut(t *testing.T) {
 	if len(titles) != 1 || titles[recGood.UID] != "Good" || len(touched) != 1 {
 		t.Fatalf("written %v, touched %v", titles, touched)
 	}
+	if st, _ := ReadStatus(dst); len(st.Rejected) != 1 || st.Rejected[0].UID != recBad.UID || st.Rejected[0].Table != "tasks" {
+		t.Fatalf("kept as left out: %+v", st.Rejected)
+	}
 	if !transient(errors.New("database is locked (5) (SQLITE_BUSY)")) || transient(errors.New("NOT NULL constraint failed: tasks.title")) {
 		t.Fatal("transient errors told apart wrongly")
 	}
@@ -616,6 +624,95 @@ func TestChangeEndingTheTransactionLeftOut(t *testing.T) {
 	titles := taskTitles(t, dst)
 	if len(titles) != 2 || titles[recs[0].UID] != "One" || titles[recs[2].UID] != "Two" || len(touched) != 1 {
 		t.Fatalf("written %v, touched %v", titles, touched)
+	}
+	if st, _ := ReadStatus(dst); len(st.Rejected) != 1 || st.Rejected[0].UID != recs[1].UID || st.Rejected[0].Err == "" {
+		t.Fatalf("kept as left out: %+v", st.Rejected)
+	}
+}
+
+// The desktop's data restored from a backup: its change log has a new
+// name, and what it had of the phone's since the backup is gone. The phone
+// reads its log again from the start and sends all of its own again.
+func TestDesktopRestoredSyncsAgain(t *testing.T) {
+	r := paired(t)
+	r.sync(t) // the desktop's log's name, kept
+	mine, _ := r.phone.SaveTask(model.Task{Title: "From the phone"})
+	r.sync(t)
+	uid := uidOf(t, r.phone, "tasks", mine.ID)
+	if taskTitles(t, r.desk)[uid] == "" {
+		t.Fatal("the phone's task didn't reach the desktop")
+	}
+	// The restore: the phone's task gone from the desktop, log and all.
+	r.desk.DB().Exec(`DELETE FROM tasks WHERE uid = ?`, uid)
+	r.desk.DB().Exec(`DELETE FROM sync_changes WHERE uid = ?`, uid)
+	if err := ResetEpoch(r.desk); err != nil {
+		t.Fatal(err)
+	}
+	r.desk.SaveTask(model.Task{Title: "After the restore"})
+	r.sync(t)
+	titles := taskTitles(t, r.desk)
+	if titles[uid] != "From the phone" {
+		t.Fatalf("the phone's task wasn't sent again: %v", titles)
+	}
+	found := false
+	for _, title := range taskTitles(t, r.phone) {
+		found = found || title == "After the restore"
+	}
+	if !found {
+		t.Fatal("the desktop's task since the restore didn't reach the phone")
+	}
+}
+
+// The phone's place in the desktop's change log past its end (the log
+// went back, by a restore the phone wasn't told of): it reads it again
+// from the start, rather than wait for the log to get there.
+func TestDesktopLogBehindPhone(t *testing.T) {
+	r := paired(t)
+	r.sync(t)
+	r.phone.DB().Exec(`UPDATE devices SET pulled_seq = 1000000 WHERE self = 0`)
+	r.desk.SaveTask(model.Task{Title: "New on the desktop"})
+	r.sync(t)
+	found := false
+	for _, title := range taskTitles(t, r.phone) {
+		found = found || title == "New on the desktop"
+	}
+	if !found {
+		t.Fatal("the desktop's new task didn't reach the phone")
+	}
+}
+
+// The desktop answering with another certificate than the one paired
+// with: not "can't reach" (which trying again mends) but pair again. The
+// failure shows beside the last sync until a sync works.
+func TestDesktopChangedIdentity(t *testing.T) {
+	r := paired(t)
+	var fp string
+	r.phone.DB().QueryRow(`SELECT cert_sha256 FROM devices WHERE self = 0`).Scan(&fp)
+	r.phone.DB().Exec(`UPDATE devices SET cert_sha256 = ? WHERE self = 0`, strings.Repeat("ab", 32))
+	if _, err := r.cl.Sync(context.Background()); !errors.Is(err, ErrDesktopChanged) {
+		t.Fatalf("err %v, want ErrDesktopChanged", err)
+	}
+	if st, _ := ReadStatus(r.phone); st.LastError != ErrDesktopChanged.Error() || st.ErrorAt.IsZero() {
+		t.Fatalf("status %+v", st)
+	}
+	r.phone.DB().Exec(`UPDATE devices SET cert_sha256 = ? WHERE self = 0`, fp)
+	r.sync(t)
+	if st, _ := ReadStatus(r.phone); st.LastError != "" {
+		t.Fatalf("still failed after a sync that worked: %q", st.LastError)
+	}
+}
+
+// A failure serving the phone is kept on the desktop until the phone is
+// served again.
+func TestServerErrorShownUntilServed(t *testing.T) {
+	r := paired(t)
+	r.srv.NoteError("reading its changes: disk full")
+	if st, _ := ReadStatus(r.desk); st.LastError != "reading its changes: disk full" {
+		t.Fatalf("status %+v", st)
+	}
+	r.sync(t)
+	if st, _ := ReadStatus(r.desk); st.LastError != "" {
+		t.Fatalf("still failed after serving the phone: %q", st.LastError)
 	}
 }
 
@@ -657,7 +754,7 @@ func TestGuardLimitsConnections(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g := guard(l, 1)
+	g := guard(l, 1, nil)
 	defer g.Close()
 	accepted := make(chan net.Conn, 2)
 	go func() {
@@ -688,6 +785,47 @@ func TestGuardLimitsConnections(t *testing.T) {
 		c.Close()
 	case <-time.After(2 * time.Second):
 		t.Fatal("the slot wasn't given back")
+	}
+}
+
+// A connection that finds every slot in use waits a while, then is
+// closed, and the server is told: it doesn't wait on unseen.
+func TestGuardTurnsAwayWhenFull(t *testing.T) {
+	old := slotWait
+	slotWait = 50 * time.Millisecond
+	t.Cleanup(func() { slotWait = old })
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := make(chan struct{}, 4)
+	g := guard(l, 1, func() { full <- struct{}{} })
+	defer g.Close()
+	go func() {
+		for {
+			if _, err := g.Accept(); err != nil {
+				return
+			}
+		}
+	}()
+	held, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	second, err := net.Dial("tcp", l.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	select {
+	case <-full:
+	case <-time.After(2 * time.Second):
+		t.Fatal("not told every connection was in use")
+	}
+	second.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := second.Read(make([]byte, 1)); err == nil || errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("the connection turned away wasn't closed: %v", err)
 	}
 }
 

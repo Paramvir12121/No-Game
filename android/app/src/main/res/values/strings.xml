@@ -258,6 +258,11 @@
     <string name="synced_with">Synced with %1$s</string>
     <string name="sync_unreachable">Can\'t reach %1$s. Is No-Game open there, on the same Wi-Fi?</string>
     <string name="sync_unpaired">%1$s no longer knows this phone. Pair again in Settings.</string>
+    <string name="sync_desktop_changed">%1$s answered, but isn\'t the computer this phone was paired with any more (No-Game reinstalled there, or its data restored). Pair again in Settings.</string>
+    <plurals name="sync_rejected">
+        <item quantity="one">This week, %d change from the computer couldn\'t be saved here and was left out.</item>
+        <item quantity="other">This week, %d changes from the computer couldn\'t be saved here and were left out.</item>
+    </plurals>
     <string name="sync_failed">Couldn\'t sync: %1$s</string>
     <string name="deleted">Deleted: %1$s</string>
     <string name="no_task_chosen">No task chosen</string>

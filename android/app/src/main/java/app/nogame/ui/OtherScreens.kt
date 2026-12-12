@@ -7,6 +7,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import app.nogame.Language
 import android.content.ContextWrapper
 import android.app.Activity
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -300,6 +301,18 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
             desktop.paired -> {
                 Text(desktop.name, style = NG.body.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(top = 6.dp))
                 Text(syncedText(LocalContext.current.resources, desktop.lastSyncAt, syncing), style = NG.small.copy(color = NG.breakInk))
+                val problem by repo.syncProblem.collectAsState()
+                val why = problem
+                if (why != null && !syncing) {
+                    Text(why, style = NG.small.copy(color = NG.emberInk), modifier = Modifier.padding(top = 4.dp))
+                }
+                if (desktop.rejected > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.sync_rejected, desktop.rejected, desktop.rejected),
+                        style = NG.caption.copy(color = NG.emberInk),
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
                 Text(stringResource(R.string.computer_sets), style = NG.caption, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
