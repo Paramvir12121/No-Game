@@ -51,8 +51,9 @@ func (t appTheme) Font(s fyne.TextStyle) fyne.Resource {
 	return bodyFont(s)
 }
 
-// inputBorder outlines tick boxes and fields, a grey of the panels' hue.
-var inputBorder = color.NRGBA{R: 0x6c, G: 0x68, B: 0x78, A: 0xff}
+// inputBorder outlines tick boxes and fields, a grey of the panels' hue
+// (the accent's: see tintNeutrals).
+var inputBorder = designBorder
 
 // inputRadius is how round fields are, as designed (see roundness).
 const inputRadius = 7
@@ -133,6 +134,40 @@ func setAccent(code string) {
 	chosenAccent = c
 	accentShown = colors.Apart(c, surface, 3)
 	focusShown = colors.Apart(c, focusSurface, 3)
+	tintNeutrals()
+}
+
+// Every shade in the app is of one hue, the accent's: the greys too
+// (secondary text, grid lines, outlines), designed around the violet as
+// faintly violet greys and given the chosen accent's hue here. Only the
+// session colours (amber, sage, ember) keep their own: they mean something.
+// Each is as light as the warm grey it replaced, so contrast holds.
+var (
+	designMuted    = hex(0xa6a0b3) // 6.9:1 on the glass, as before
+	designGrid     = hex(0x2e2b35)
+	designBaseline = hex(0x3a3643)
+	designBorder   = hex(0x6f6780) // 3.3:1 on the glass
+)
+
+// lightInk is the near-white drawn straight on the backdrop (the clock,
+// page titles, the rail's labels), faintly of the accent's hue; shadowInk
+// is the shadow under it: a dark shade of that hue, not black, so it
+// reads as the backdrop's own shade over the coloured background.
+func lightInk(a uint8) color.NRGBA {
+	c := tint(hex(0xfaf8ff))
+	c.A = a
+	return c
+}
+
+func shadowInk(a uint8) color.NRGBA {
+	c := tint(hex(0x0f0b18))
+	c.A = a
+	return c
+}
+
+// tintNeutrals gives the greys the accent's hue (see tint).
+func tintNeutrals() {
+	mutedInk, grid, baseline, inputBorder = tint(designMuted), tint(designGrid), tint(designBaseline), tint(designBorder)
 }
 
 // accent is the accent colour as shown.
@@ -160,9 +195,9 @@ var (
 	series1  = hex(0xbf881e) // focus time (amber)
 	series2  = hex(0xbd413d) // blocks, distracting, not done (ember)
 	series3  = hex(0x45a075) // breaks, productive, done (sage)
-	mutedInk = hex(0xa5a29c) // secondary text: 4.5:1 or more on the glass over a bright background
-	grid     = hex(0x2c2c2a)
-	baseline = hex(0x383835)
+	mutedInk = designMuted   // secondary text: 4.5:1 or more on the glass over a bright background
+	grid     = designGrid
+	baseline = designBaseline
 
 	// The same three light enough for text on the glass (6:1 or more).
 	focusInk = hex(0xe5b568)

@@ -2,6 +2,7 @@ package app.nogame.ui
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -53,6 +54,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.R
@@ -127,11 +129,11 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                     Text(if (due == 0L) stringResource(R.string.no_due) else dueWords(due), style = NG.body)
                 }
                 TextButton(onClick = { picking = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(if (due == 0L) stringResource(R.string.set_date) else stringResource(R.string.change), style = NG.body.copy(color = NG.accentInk))
+                    Text(if (due == 0L) stringResource(R.string.set_date) else stringResource(R.string.change), style = NG.body.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 if (due != 0L) {
                     TextButton(onClick = { due = 0 }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text(stringResource(R.string.clear), style = NG.body.copy(color = NG.accentInk))
+                        Text(stringResource(R.string.clear), style = NG.body.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -194,25 +196,30 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             )
         }
 
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        // The buttons stack when a large font leaves them no room on one line.
+        FlowRow(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             TextButton(
                 onClick = { repo.deleteTask(t.id, t.title); close() },
                 modifier = Modifier.heightIn(min = 48.dp),
             ) {
                 Icon(painterResource(R.drawable.ic_delete), null, tint = NG.emberInk, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
-                Text(stringResource(R.string.delete), style = NG.body.copy(color = NG.emberInk))
+                Text(stringResource(R.string.delete), style = NG.body.copy(color = NG.emberInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk)) }
-            Spacer(Modifier.width(8.dp))
+            TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Button(
                 onClick = { if (repo.updateTask(t.id, title, notes, priority, if (daily) 0 else due, daily)) close() },
                 enabled = title.isNotBlank(),
                 shape = RoundedCornerShape(NG.rControl),
                 colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.save), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            ) { Text(stringResource(R.string.save), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 
@@ -226,9 +233,9 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
                 TextButton(onClick = {
                     state.selectedDateMillis?.let { due = localDue(it, due) }
                     picking = false
-                }) { Text(stringResource(R.string.ok)) }
+                }) { Text(stringResource(R.string.ok), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             },
-            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel)) } },
+            dismissButton = { TextButton(onClick = { picking = false }) { Text(stringResource(R.string.cancel), maxLines = 1, overflow = TextOverflow.Ellipsis) } },
             colors = DatePickerDefaults.colors(containerColor = NG.ground),
         ) { DatePicker(state = state) }
     }

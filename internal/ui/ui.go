@@ -71,7 +71,8 @@ type UI struct {
 	current     int
 	under       int               // with Block or Settings open over a page (sheet.go), that page
 	sheet       *sheetLayer       // Block or Settings over the page shown
-	railFoot    fyne.CanvasObject // the rail's strip of Block and Settings
+	railFoot    fyne.CanvasObject // the rail's strip of Settings
+	rail        fyne.CanvasObject // both strips: clear of a panel's backdrop
 	scalePct    int               // the Scale the window is drawn at (scale.go)
 	visible     bool
 	accent      string          // the accent colour setting applied
@@ -156,10 +157,11 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		theme.VisibilityOffIcon(), theme.GridIcon(), theme.SettingsIcon()}
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
 	// The rail: the pages on a strip of glass at the top, each an icon
-	// over its name, the one shown bright with a dot under it. Block and
-	// Settings aren't pages you work in: they sit apart on a strip at the
-	// foot, Settings level with the dock buttons on Home. The rail is
-	// padded, so its foot is that much above the page area's bottom.
+	// over its name, the one shown bright with a dot under it, the most
+	// used first and last (serial position): Home, Tasks, Block, then
+	// Notes, Calendar and Stats. Settings sits apart on a strip at the
+	// foot, level with the dock buttons on Home. The rail is padded, so
+	// its foot is that much above the page area's bottom.
 	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
@@ -174,15 +176,13 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 		}
 		u.navs = append(u.navs, nb)
 	}
-	pages, feet := container.NewVBox(), container.NewVBox(u.navs[pageLists], u.navs[pageSettings])
-	for i, nb := range u.navs {
-		if i != pageLists && i != pageSettings {
-			pages.Add(nb)
-		}
+	pages, feet := container.NewVBox(), container.NewVBox(u.navs[pageSettings])
+	for _, i := range railOrder {
+		pages.Add(u.navs[i])
 	}
 	const stripPad = 4
 	u.railFoot = glassPad(feet, stripPad, stripPad, 2, 2)
-	rail := container.New(railStrips{settings: u.navs[pageSettings], footTop: stripPad,
+	u.rail = container.New(railStrips{settings: u.navs[pageSettings], footTop: stripPad,
 		footMid: func() float32 { return u.dash.dockMid() - theme.Padding() },
 		moved: func() { // the panel's backdrop leaves the foot strip clear
 			if u.sheet != nil && u.sheet.on {
@@ -190,6 +190,7 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 			}
 		}},
 		glassPad(pages, stripPad, stripPad, 2, 2), u.railFoot)
+	rail := u.rail
 	// Only the page shown is in the window: a new accent colour redraws
 	// every widget in it, so a page left out costs nothing until it is
 	// shown (see showPage).
@@ -262,6 +263,10 @@ func (u *UI) playCue(c sound.Cue) {
 }
 
 func (u *UI) currentPage() page { return u.pages[u.current] }
+
+// railOrder is the rail's top strip, top to bottom (Settings is at its
+// foot): the order of use, not of the page indexes.
+var railOrder = []int{pageDash, pageTasks, pageLists, pageNotes, pageSched, pageStats}
 
 // Page indexes for showPage.
 const (

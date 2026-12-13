@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"image/color"
-
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
@@ -40,7 +38,7 @@ func pageFrame(title, subtitle string, actions, body fyne.CanvasObject, subBelow
 	var sub fyne.CanvasObject
 	if subtitle != "" {
 		fg, sh, _ := shadowText(subtitle, theme.TextSize()*0.95, fyne.TextStyle{})
-		fg.Color = color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xc8}
+		fg.Color = lightInk(0xc8)
 		sub = newFitLabel(true, sh, fg).obj
 		if !subBelow {
 			heading, sub = container.NewVBox(heading, sub), nil

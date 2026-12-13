@@ -28,7 +28,7 @@ func settingsUI(t *testing.T) (*UI, *settingsPage) {
 	return u, u.settings
 }
 
-// Settings is in eight tabs: Save and Revert are on Timers and Blocking
+// Settings is in eight tabs, the most used first: Save and Revert are on Timers and Blocking
 // only, and the tab last used is opened again, remembered by name (one
 // remembered by its place before Timers and Blocking were apart opens as
 // it was).
@@ -38,7 +38,7 @@ func TestSettingsTabs(t *testing.T) {
 	for _, it := range p.tabs.Items {
 		titles = append(titles, it.Text)
 	}
-	if strings.Join(titles, ", ") != "General, Appearance, Timers, Blocking, Tracking & data, Devices, Instructions, Attributions" {
+	if strings.Join(titles, ", ") != "Timers, Blocking, General, Appearance, Tracking & data, Devices, Instructions, Attributions" {
 		t.Fatalf("tabs %v", titles)
 	}
 	for tab, want := range map[int]bool{tabGeneral: false, tabAppearance: false, tabTimers: true, tabBlocking: true, tabTracking: false, tabDevices: false, tabInstructions: false, tabAttributions: false} {

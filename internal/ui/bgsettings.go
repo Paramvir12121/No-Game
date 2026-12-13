@@ -81,7 +81,7 @@ func newBgSettings(u *UI) *bgSettings {
 	b.videos = container.NewHBox()
 	b.videoName = widget.NewLabel("")
 	choose := newButtonWithIcon("Choose video…", theme.MediaVideoIcon(), u.chooseVideo)
-	b.remove = newButtonWithIcon("Remove", theme.DeleteIcon(), func() {
+	b.remove = newDangerButton("Remove", theme.DeleteIcon(), func() {
 		showConfirm("Remove the video", "Take the video off the background? The image (or the built-in gradient) shows again. "+
 			"The video stays under Recent videos, to pick again.", func(ok bool) {
 			if ok {
@@ -255,7 +255,7 @@ func (b *bgSettings) recentThumb(thumb, path, name string, current bool, pick, f
 		ring.StrokeColor, ring.StrokeWidth = accent(), 3
 	}
 	// The × sits on a dark disc, so it reads on a bright picture too.
-	disc := canvas.NewCircle(color.NRGBA{R: 0x10, G: 0x0c, B: 0x16, A: 0xb0})
+	disc := canvas.NewCircle(withAlpha(tint(hex(0x100c16)), 0xb0))
 	x := container.NewStack(disc, newMusicButton(theme.CancelIcon(), 20, forget).named("Forget "+name))
 	corner := container.NewVBox(container.NewHBox(layout.NewSpacer(), x), layout.NewSpacer())
 	tap := newTapArea(pick)

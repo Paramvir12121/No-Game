@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
@@ -155,7 +156,12 @@ func (v *subtaskView) block(id int64, indent float32) fyne.CanvasObject {
 			v.focus, v.toFocus = false, e
 		}
 	}
-	return container.New(layout.NewCustomPaddedLayout(0, 4, indent, 0), list)
+	// The sub-tasks sit on one faint band of the panels' hue, so they read
+	// as one group with their task (uniform connectedness).
+	band := canvas.NewRectangle(withAlpha(lightInk(0xff), 0x0c))
+	band.CornerRadius = roundness(6)
+	inner := container.New(layout.NewCustomPaddedLayout(2, 2, 4, 2), list)
+	return container.New(layout.NewCustomPaddedLayout(0, 4, indent, 0), container.NewStack(band, inner))
 }
 
 // focusField gives the add field the keyboard, once the page has put the

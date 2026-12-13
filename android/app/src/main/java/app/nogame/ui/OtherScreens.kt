@@ -15,7 +15,9 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -48,6 +50,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.Prefs
@@ -95,7 +98,7 @@ private fun Step(title: String, why: String, done: Boolean, action: String, onCl
                 modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
                 shape = RoundedCornerShape(NG.rControl),
                 colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
-            ) { Text(action, style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            ) { Text(action, style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
     }
 }
@@ -160,7 +163,7 @@ private fun RestrictedHelp(ctx: Context) {
             },
             modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
             shape = RoundedCornerShape(NG.rControl),
-        ) { Text(stringResource(R.string.app_info), style = NG.body) }
+        ) { Text(stringResource(R.string.app_info), style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -211,7 +214,7 @@ private fun PhonePanel(prefs: Prefs, refresh: Int) {
         }
         if (s.focusDnd && !remember(refresh) { FocusDnd.allowed(ctx) }) {
             TextButton(onClick = { open(ctx, FocusDnd.accessIntent(), Settings.ACTION_SETTINGS) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                Text(stringResource(R.string.focus_dnd_allow), style = NG.small.copy(color = NG.accentInk))
+                Text(stringResource(R.string.focus_dnd_allow), style = NG.small.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Heading(stringResource(R.string.settings_tasks), Modifier.padding(top = 16.dp))
@@ -314,16 +317,26 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
                     )
                 }
                 Text(stringResource(R.string.computer_sets), style = NG.caption, modifier = Modifier.padding(top = 4.dp))
-                Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     Button(
                         onClick = { scope.launch(Dispatchers.IO) { repo.syncNow() } },
                         enabled = !syncing,
                         shape = RoundedCornerShape(NG.rControl),
                         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                         modifier = Modifier.heightIn(min = 44.dp),
-                    ) { Text(stringResource(R.string.sync_now), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
-                    OutlinedButton(onClick = { repo.unpair() }, shape = RoundedCornerShape(NG.rControl), modifier = Modifier.heightIn(min = 44.dp)) {
-                        Text(stringResource(R.string.unpair), style = NG.body)
+                    ) { Text(stringResource(R.string.sync_now), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    // Destructive: in ember, as Delete is (law of similarity).
+                    OutlinedButton(
+                        onClick = { repo.unpair() },
+                        shape = RoundedCornerShape(NG.rControl),
+                        border = BorderStroke(1.dp, NG.emberInk.copy(alpha = 0.6f)),
+                        modifier = Modifier.heightIn(min = 44.dp),
+                    ) {
+                        Text(stringResource(R.string.unpair), style = NG.body.copy(color = NG.emberInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
@@ -346,7 +359,7 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         shape = RoundedCornerShape(NG.rControl),
         colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
         modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-    ) { Text(stringResource(R.string.scan), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+    ) { Text(stringResource(R.string.scan), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
     Text(stringResource(R.string.paste_code), style = NG.caption, modifier = Modifier.padding(top = 10.dp))
     OutlinedTextField(
         shape = RoundedCornerShape(NG.rControl),
@@ -365,7 +378,7 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         enabled = code.isNotBlank(),
         shape = RoundedCornerShape(NG.rControl),
         modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp),
-    ) { Text(stringResource(R.string.pair), style = NG.body) }
+    ) { Text(stringResource(R.string.pair), style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis) }
 }
 
 /** "Synced just now", "Synced 5 min ago", "Syncing…"; short, without "Synced" ("5 min ago"). */

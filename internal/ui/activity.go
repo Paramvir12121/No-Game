@@ -41,7 +41,7 @@ func subHeading(s string) fyne.CanvasObject {
 // buildAppTracking is the App tracking card's content.
 func (p *settingsPage) buildAppTracking() fyne.CanvasObject {
 	u := p.u
-	delAll := newButtonWithIcon("Delete all app history", theme.DeleteIcon(), func() {
+	delAll := newDangerButton("Delete all app history", theme.DeleteIcon(), func() {
 		showConfirm("Delete app history", "Remove the recorded time of every app?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllAppHistory())
@@ -101,7 +101,7 @@ func (p *settingsPage) buildWebTracking() fyne.CanvasObject {
 	if !u.svc.CanReadBrowsers() {
 		check.Disable()
 	}
-	delAll := newButtonWithIcon("Delete all website history", theme.DeleteIcon(), func() {
+	delAll := newDangerButton("Delete all website history", theme.DeleteIcon(), func() {
 		showConfirm("Delete website history", "Remove the recorded time of every website?", func(ok bool) {
 			if ok {
 				showErr(u.w, u.svc.DeleteAllSiteHistory())

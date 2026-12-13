@@ -1250,8 +1250,9 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 // Settings isn't one of the pages: it sits apart at the foot of the rail,
 // in the pages' style (an icon over its name, on a strip of glass), its
 // icon level with the dock buttons on Home whatever the window's height,
-// with a tooltip (which says "Close Settings" while it is open). Block
-// sits just above it.
+// with a tooltip (which says "Close Settings" while it is open). The
+// top strip runs in the order of use: Home, Tasks, Block, Notes,
+// Calendar, Stats.
 func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	u := newTestUI(t)
 	set, stats := u.navs[pageSettings], u.navs[pageStats]
@@ -1271,14 +1272,13 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 		if mid(set) < mid(stats)+150 {
 			t.Fatalf("window %v high: Settings right under Stats", h)
 		}
-		// Block sits just above Settings; Stats follows Calendar.
 		at := func(b *navButton) fyne.Position { return fyne.CurrentApp().Driver().AbsolutePositionForObject(b) }
-		block, cal := u.navs[pageLists], u.navs[pageSched]
-		if got, want := at(block).Y+block.Size().Height+theme.Padding(), at(set).Y; got != want {
-			t.Fatalf("window %v high: Block ends at %v, Settings starts at %v", h, got, want)
-		}
-		if got, want := at(stats).Y, at(cal).Y+cal.Size().Height+theme.Padding(); got != want {
-			t.Fatalf("window %v high: Stats at %v, not right under Calendar (%v)", h, got, want)
+		order := []int{pageDash, pageTasks, pageLists, pageNotes, pageSched, pageStats}
+		for k := 1; k < len(order); k++ {
+			prev, b := u.navs[order[k-1]], u.navs[order[k]]
+			if got, want := at(b).Y, at(prev).Y+prev.Size().Height+theme.Padding(); got != want {
+				t.Fatalf("window %v high: %s at %v, not right under %s (%v)", h, b.label, got, prev.label, want)
+			}
 		}
 	}
 	set.MouseIn(&desktop.MouseEvent{})

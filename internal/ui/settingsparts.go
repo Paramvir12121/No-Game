@@ -23,12 +23,13 @@ import (
 // the unlock a change on Blocking needs. Each field changed but not saved
 // shows in the accent colour, and its tab's name gets a dot.
 
-// The tabs, in order.
+// The tabs, in order: the most used first (Timers, Blocking), the read
+// once last (Instructions, Attributions).
 const (
-	tabGeneral = iota
-	tabAppearance
-	tabTimers
+	tabTimers = iota
 	tabBlocking
+	tabGeneral
+	tabAppearance
 	tabTracking
 	tabDevices
 	tabInstructions
@@ -39,7 +40,7 @@ const (
 // a tab added later doesn't move it). The preference used to be the tab's
 // place, before Timers and Blocking were apart: oldTabs reads it.
 var (
-	tabNames = []string{"general", "appearance", "timers", "blocking", "tracking", "devices", "instructions", "attributions"}
+	tabNames = []string{"timers", "blocking", "general", "appearance", "tracking", "devices", "instructions", "attributions"}
 	oldTabs  = []int{tabAppearance, tabTimers, tabTracking, tabAttributions}
 )
 
@@ -283,7 +284,7 @@ func newPageTabs(items ...*container.TabItem) *pageTabs {
 // the Tasks page and the block list editor use it. tab names and icons
 // tab i; tap is told the one tapped.
 func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]*kbButton, fyne.CanvasObject) {
-	row := container.NewHBox()
+	row := flowRow(theme.Padding())
 	var btns []*kbButton
 	for i := 0; i < n; i++ {
 		i := i
@@ -292,9 +293,37 @@ func tabBar(n int, tab func(i int) (string, fyne.Resource), tap func(i int)) ([]
 		btns = append(btns, b)
 		row.Add(b)
 	}
-	// In a window too narrow for every tab (Settings has eight), the row
-	// scrolls sideways rather than making the page wider than the window.
-	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(container.NewHScroll(row), 4, 4, 6, 6))
+	// In a window too narrow for every tab (Settings has eight), the tabs
+	// go on onto a second row: nothing scrolls sideways.
+	return btns, container.New(layout.NewCustomPaddedLayout(0, theme.Padding(), 0, 0), glassPad(row, 4, 4, 6, 6))
+}
+
+// flowRow is a row that goes on onto the next line where it runs out of
+// width, rather than scrolling sideways or widening the window; when its
+// number of lines changes, the window is laid out again for its height.
+func flowRow(gap float32, objs ...fyne.CanvasObject) *fyne.Container {
+	l := &wrapLayout{gap: gap}
+	row := container.New(l, objs...)
+	l.changed = func() { relayoutWindow(row) }
+	return row
+}
+
+// relayoutWindow lays out again the window o is in (soon: the app's
+// running loop queues fyne.Do, so not during the layout under way): an
+// object's height changed with its width.
+func relayoutWindow(o fyne.CanvasObject) {
+	fyne.Do(func() {
+		c := fyne.CurrentApp().Driver().CanvasForObject(o)
+		if c == nil {
+			return
+		}
+		if c.Content() != nil {
+			c.Content().Refresh()
+		}
+		for _, ov := range c.Overlays().List() { // Block and Settings are over the window
+			ov.Refresh()
+		}
+	})
 }
 
 // markTab fills the chosen tab's button.

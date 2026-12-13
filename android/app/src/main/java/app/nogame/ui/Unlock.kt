@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.R
@@ -184,7 +185,7 @@ private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockA
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk))
+                    Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Button(
                     onClick = {
@@ -219,6 +220,8 @@ private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockA
                     Text(
                         stringResource(if (skipping) R.string.skip else R.string.unlock_stop),
                         style = NG.body.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

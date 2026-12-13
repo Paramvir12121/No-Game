@@ -219,7 +219,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                 ) {
                     Icon(painterResource(R.drawable.ic_play), null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.start_session), style = NG.body.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp))
+                    Text(stringResource(R.string.start_session), style = NG.body.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -231,7 +231,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     ) {
                         Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     OutlinedButton(
                         onClick = { endSession("stop") },
@@ -240,7 +240,7 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                     ) {
                         Icon(painterResource(R.drawable.ic_stop), null, tint = NG.ink, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(stringResource(R.string.big_stop), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(stringResource(R.string.big_stop), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

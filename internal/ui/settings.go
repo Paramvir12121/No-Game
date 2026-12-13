@@ -179,7 +179,7 @@ func newSettingsPage(u *UI) *settingsPage {
 	p.blockPage = newCheck("Open a page in the browser when a blocked website is tried", nil)
 	p.goal, p.streak = intEntry(0), intEntry(0)
 	p.password = newNoPastePassword()
-	p.removePw = newButtonWithIcon("Remove…", theme.DeleteIcon(), p.removePassword)
+	p.removePw = newDangerButton("Remove…", theme.DeleteIcon(), p.removePassword)
 	p.lead, p.coolOff, p.strictCoolOff, p.waitSec = intEntry(0), intEntry(0), intEntry(0), intEntry(0)
 	p.challengeLen, p.challengeMax, p.words = intEntry(0), intEntry(0), intEntry(0)
 	p.reason = newCheck("Ask why, in at least", nil)
@@ -430,6 +430,8 @@ func newSettingsPage(u *UI) *settingsPage {
 		u.showPage(pageDash)
 	})
 	layoutHelp := p.help("Move a Home panel by dragging its background or the dots along its top, and resize it from any corner. You can also click a panel and nudge it with the arrow keys. To stop accidental changes, use More → Lock in the dock.")
+	// Appearance is three panels, each one kind of setting (uniform
+	// connectedness): colour and background, size and text, layout.
 	appearanceForm := widget.NewForm(append([]*widget.FormItem{
 		fi("Accent colour", p.accent.obj),
 		fi("", p.followBg),
@@ -437,7 +439,10 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("Image", container.NewBorder(nil, nil, nil, container.NewHBox(pickBg, resetBg), p.bgName)),
 		fi("", bgHelp)}, append(p.bgs.items(),
 		fi("Darken background", p.dim),
-		fi("", p.blur),
+		fi("", p.blur))...)...)
+	p.bgs.attach(appearanceForm)
+	appearance := settingsCard("Colour & background", appearanceForm)
+	sizeText := settingsCard("Size & text", form(
 		fi("Scale", container.NewBorder(nil, nil, nil, p.scaleLbl, p.scale)),
 		fi("", p.help(fmt.Sprintf("Makes everything in No-Game bigger or smaller, like Windows' own Scale setting. %d%% is the standard size; smaller fits more in the window, larger is easier to read.", model.UIScaleStd))),
 		fi("Corners", container.NewBorder(nil, nil, nil, p.cornersLbl, p.corners)),
@@ -448,14 +453,13 @@ func newSettingsPage(u *UI) *settingsPage {
 		fi("", p.help("Font sets the typeface of No-Game's text; headings and the large numbers keep their own. Atkinson Hyperlegible "+
 			"is designed so that look-alike characters, such as I, l and 1 or O and 0, are easy to tell apart. Notes, on the "+
 			"Notes page and on Home, can have their own font and text size: PT Serif reads like a printed book.")),
-		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize))),
+		fi("Clock", container.NewHBox(p.clock12, container.NewGridWrap(fyne.NewSize(140, 36), p.clockSize)))))
+	layoutCard := settingsCard("Layout", form(
 		fi("Dashboard", container.NewVBox(container.NewHBox(resetLayout), layoutHelp)),
 		fi("Mini timer", container.NewVBox(p.miniStart, p.help("The mini timer is a small window with only the timer: "+
 			"what it's doing, the time, and Start or Pause, Stop, in Flow a button that takes a break once you've earned one and a button that plays and pauses your music (once you've added some). At its top right, one button minimizes it (bring it back from the taskbar or the tray icon's Mini timer) and one goes back to No-Game. It's slightly see-through "+
 			"(solid while your mouse is over it) and stays on top of other windows, so you can drag it to a corner while you work, and it opens where you last left it. When it has the keyboard, Space starts or pauses the timer, M plays or pauses the music and Esc brings No-Game back. Open it from "+
-			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer."))))...)...)
-	p.bgs.attach(appearanceForm)
-	appearance := settingsCard("Appearance", appearanceForm)
+			"More on Home, from the tray icon, or with Ctrl+M; tick this to have No-Game open as the mini timer.")))))
 	volume := settingsCard("Volume", p.volume.obj)
 
 	appTrack := settingsCard("App tracking", p.buildAppTracking())
@@ -473,13 +477,16 @@ func newSettingsPage(u *UI) *settingsPage {
 	restoreBtn := newButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
 	backupHelp := p.help("A backup saves all your data in one .zip file: tasks and their history, block lists, schedules, settings, music and your background. Restoring a backup replaces everything currently in No-Game with what's in the file, then restarts the app; your current data is kept in a before-restore folder until the next restore.")
 	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
-		container.NewHBox(importBtn, updBtn), p.checkU, ver))
+		container.NewHBox(updBtn), p.checkU, ver))
+	// Rarely needed, so last (Pareto): bringing data over once.
+	advanced := settingsCard("Advanced", container.NewVBox(container.NewHBox(importBtn),
+		p.help("Brings your schedules, block lists and override password over from No-Game-Python's settings file (.json). It replaces the lists and schedules here, so it asks for the unlock first.")))
 
 	general := container.NewVBox(settingsCard("Tasks", form(fi("", p.subtasksDone),
 		fi("", p.help("Sub-tasks break a task into smaller parts. Add one with the small + on a task, on Home or on "+
 			"the Tasks page. With this on, ticking a task's last open sub-task ticks the task off as well; "+
 			"with it off, the task stays to do until you tick it yourself. The phone has its own setting.")))), volume)
-	looks := container.NewVBox(appearance)
+	looks := container.NewVBox(appearance, sizeText, layoutCard)
 	p.bgs.relayout = looks.Refresh // the background rows can change height
 	// Each restriction at the top of its tab.
 	p.timerStrip, p.restrict = newRestriction(p, timerKind), newRestriction(p, blockingKind)
@@ -500,11 +507,11 @@ func newSettingsPage(u *UI) *settingsPage {
 		return container.NewTabItemWithIcon(name, icon, g)
 	}
 	p.tabs = newPageTabs(
-		tab(tabGeneral, "General", theme.SettingsIcon(), general),
-		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
 		tab(tabTimers, formTitles[tabTimers], iconBreak, timers),
 		tab(tabBlocking, formTitles[tabBlocking], theme.VisibilityOffIcon(), blocking),
-		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phoneTrack, data)),
+		tab(tabGeneral, "General", theme.SettingsIcon(), general),
+		tab(tabAppearance, "Appearance", theme.ColorPaletteIcon(), looks),
+		tab(tabTracking, "Tracking & data", theme.StorageIcon(), container.NewVBox(appTrack, webTrack, phoneTrack, data, advanced)),
 		tab(tabDevices, "Devices", iconDevices, container.NewVBox(devices)),
 		tab(tabInstructions, "Instructions", theme.HelpIcon(), u.buildInstructions()),
 		tab(tabAttributions, "Attributions", theme.InfoIcon(), buildAttributions()),

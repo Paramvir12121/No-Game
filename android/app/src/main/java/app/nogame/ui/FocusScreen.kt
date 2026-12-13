@@ -277,7 +277,7 @@ private fun Sheet(repo: Repo, t: TimerState, hide: () -> Unit, onNotes: () -> Un
     Panel(
         // Solid under the glass, with a shadow: the timer's words don't show through.
         Modifier.fillMaxWidth().padding(12.dp)
-            .shadow(12.dp, RoundedCornerShape(NG.rPanel))
+            .shadow(12.dp, RoundedCornerShape(NG.rPanel), ambientColor = NG.shadow, spotColor = NG.shadow)
             .background(NG.ground, RoundedCornerShape(NG.rPanel))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -373,6 +373,6 @@ private fun SubtaskTick(title: String, done: Boolean, onTick: (Boolean) -> Unit)
 @Composable
 private fun RowScope.SheetButton(label: String, onClick: () -> Unit) {
     OutlinedButton(onClick = onClick, modifier = Modifier.weight(1f).heightIn(min = 44.dp), shape = RoundedCornerShape(NG.rControl)) {
-        Text(label, style = NG.body)
+        Text(label, style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

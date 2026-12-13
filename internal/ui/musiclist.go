@@ -65,7 +65,7 @@ func (u *UI) showMusicList() {
 	})
 	l.sort.tap = func(id int64) { c.pickFrom(l.view, id) }
 
-	l.chips = container.NewHBox()
+	l.chips = flowRow(theme.Padding()) // goes on onto a second line: nothing scrolls sideways
 	l.play = newButtonWithIcon("Play", theme.MediaPlayIcon(), func() { c.playSource(l.view) })
 	l.more = newIconButton("More", theme.MoreHorizontalIcon(), nil)
 	l.more.Importance = widget.LowImportance
@@ -135,8 +135,7 @@ func (u *UI) showMusicList() {
 
 	size := canvas.NewRectangle(color.Transparent)
 	size.SetMinSize(fyne.NewSize(560, 320))
-	// Room under the lists for the row's scroll bar when they overflow.
-	chipRow := container.NewHScroll(container.New(layout.NewCustomPaddedLayout(0, 8, 0, 0), l.chips))
+	chipRow := container.New(layout.NewCustomPaddedLayout(0, 8, 0, 0), l.chips)
 	content := container.NewBorder(container.NewVBox(chipRow, bar), nil, nil, nil,
 		container.NewStack(size, l.sort.scroll, container.NewVBox(l.empty)))
 	m := newModal("Music", "", "Close", content, func(bool) {

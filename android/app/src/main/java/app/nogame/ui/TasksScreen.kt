@@ -188,7 +188,7 @@ fun TasksScreen(repo: Repo) {
             ExtendedFloatingActionButton(
                 onClick = { adding = true },
                 icon = { Icon(painterResource(R.drawable.ic_add), null) },
-                text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
+                text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 containerColor = NG.accent,
                 contentColor = NG.ink,
                 modifier = Modifier.padding(16.dp),
@@ -334,7 +334,13 @@ internal fun TaskRow(
             }
         }
         AnimatedVisibility((open && steps.isNotEmpty()) || adding) {
-            Column(Modifier.padding(start = 40.dp)) {
+            // The steps on one faint band, so they read as one group with
+            // their task (uniform connectedness).
+            Column(
+                Modifier.padding(start = 40.dp, bottom = 4.dp)
+                    .background(NG.tile, RoundedCornerShape(NG.rSmall))
+                    .padding(end = 4.dp),
+            ) {
                 for (s in steps) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -448,7 +454,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().padding(top = 12.dp).focusRequester(focus),
             )
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
-                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body) }
+                TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                 Spacer(Modifier.width(8.dp))
                 Button(
                     onClick = { add() },
@@ -456,7 +462,7 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                     shape = RoundedCornerShape(NG.rControl),
                     colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+                ) { Text(stringResource(R.string.add), style = NG.body.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }

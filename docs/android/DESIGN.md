@@ -16,7 +16,7 @@ A No-Game app for Android phones that works in tandem with the desktop app:
 - Android 10 (API 29) and later, installed outside the Play Store (section 9).
 - App usage tracking on the phone.
 - The shared Pomodoro and Flow timer, controlled from either device, starting on both together.
-- Home (today's numbers, the timer, tasks) and tabs for Tasks, Calendar, Notes (read-only) and Stats.
+- Home (today's numbers, the timer, tasks) and tabs for Tasks, Notes (read-only), Calendar and Stats.
 - Pickups during a session: counted, and a vibration each time.
 - The phone's own settings, separate from the desktop's.
 - Sync over the same Wi-Fi network, with no server and no account.
@@ -76,7 +76,7 @@ Done (step 1): the desktop builds and passes every test; `GOOS=android go build 
 2. **Timer:** Pomodoro or Flow, the time, the cycle, what comes next, and START. Under it, idle, the lengths as on the desktop's Home: a tile each (Pomodoro: focus, short break, long break, long break after; Flow: long break, long break after, 1 min break per, break available after), with an arrow up and down, and a swipe up or down on the tile doing the same, a step a notch. Changes go together once the tiles rest. Paired, they're the desktop's: the phone sends them to it (linked or not) and syncs them back; a looser timer (a shorter session, a longer break) needs the timer's unlock, so the phone's is refused, saying to change it on the computer.
 3. **Tasks:** today's tasks, with the active one (the one focus is for) marked, and a field to add one.
 
-**Tabs** along the bottom: Home, Tasks, Calendar, Notes, Stats, reached by a tap or a swipe left or right across the screen (a swipe the page uses itself, such as the Tasks tab's Daily and To-dos or the idle timer's mode, comes first).
+**Tabs** along the bottom: Home, Tasks, Notes, Calendar, Stats (the most used first and last), reached by a tap or a swipe left or right across the screen (a swipe the page uses itself, such as the Tasks tab's Daily and To-dos or the idle timer's mode, comes first).
 
 - **Tasks:** all tasks, with subtasks, due dates and priorities, as on the desktop, on two tabs (Daily, To-dos) reached by a tap or a swipe across, with no cards around them. A tap opens a task to edit: its name, kind (to-do or daily), due date, priority, notes and steps, or to delete it (with Undo). Tasks are put in order by holding one and dragging it (or by its handle), on Home as well.
 - **Calendar:** a day hour by hour, or a week (Monday to Sunday) side by side: focus sessions and breaks from both devices, the to-dos due at their time (a tap opens one), and the desktop's blocking schedules as bands behind. Today has a line at the time now.
@@ -125,6 +125,9 @@ The phone keeps its own settings, never synced, and shows none of the desktop's:
 The desktop's design, made for a phone: dark frosted panels on a built-in gradient (no background images or videos), IBM Plex Sans for text and IBM Plex Mono for headings and numbers, the accent for actions, and the session colours (amber focus, sage break, ember for late and distracting). Touch targets are at least 44 dp; text follows the phone's font size.
 
 - **The accent is teal, `#0e7c7b`,** fixed on the phone (the desktop keeps its own). As on the desktop, the gradient and the panels take a little of the accent's hue, so the phone's glass is teal-tinted where the desktop's is violet. White text on teal buttons is 5.0:1; teal against the dark background and the panels is 3.5 to 3.7:1, enough for buttons and selected tabs (3:1), but not for teal text, which isn't used.
+- **Every shade is of one hue.** The neutrals take the teal's: secondary text is a teal grey (`#98aba9`, 6.9:1 on the glass), outlines and tiles a faint light teal, and shadows the teal's darkest (`#021012`), not black. Only the session colours and the phone's blue keep their own hues.
+- **Button text stays on one line.** A row of buttons that doesn't fit at a large font size stacks them (the task editor's, Sync now and Unpair); a label too long for its button is cut with "…". Destructive buttons (Delete, Unpair) are in ember.
+- **A task's steps sit on one faint band** under it, so they read as one group with their task.
 - **Teal and the break colour are near each other** (teal, and sage `#45a075`: only 1.6:1 apart). The accent is used only for actions and selection; a break is shown with the lighter sage (`#89d0aa`) for text and edges and always named ("SHORT BREAK"). Never colour alone.
 
 ### Tracking app usage
@@ -335,7 +338,7 @@ Section 5's data model and section 6's sync already carry what this needs; versi
 - Android only; Kotlin shell with the shared Go core.
 - A session started on one device starts on both, and the desktop blocks for it.
 - No blocking, desktop settings, music or backgrounds on the phone; the phone has its own settings.
-- Home: Today, then the timer, then tasks; tabs for Tasks, Calendar, Notes and Stats.
+- Home: Today, then the timer, then tasks; tabs for Tasks, Notes, Calendar and Stats.
 - While a session runs, the phone shows only the timer; a tap shows more for a few seconds.
 - Notes are read-only on the phone for now.
 - Pickups during a session are counted, with a vibration each time.

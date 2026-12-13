@@ -119,6 +119,15 @@ func newButtonWithIcon(label string, icon fyne.Resource, tapped func()) *kbButto
 	return b
 }
 
+// newDangerButton is a button that deletes or undoes something for good:
+// every such button has the one look, the danger colour (law of
+// similarity), so it reads as destructive before its label is read.
+func newDangerButton(label string, icon fyne.Resource, tapped func()) *kbButton {
+	b := newButtonWithIcon(label, icon, tapped)
+	b.Importance = widget.DangerImportance
+	return b
+}
+
 // show sets the button's text and icon (nil: keep it) only if they
 // changed: Fyne redraws the window for any SetText, the same text
 // included, and the timer's buttons are set every second.

@@ -100,6 +100,8 @@ fun <T> Reorderable(items: List<T>, idOf: (T) -> Long, repo: Repo, row: @Composa
                     .graphicsLayer {
                         translationY = if (isDragged) offset else 0f
                         shadowElevation = if (isDragged) 12f else 0f
+                        ambientShadowColor = NG.shadow // the teal's darkest, not black
+                        spotShadowColor = NG.shadow
                         shape = RoundedCornerShape(NG.rSmall)
                         clip = isDragged
                     }

@@ -223,7 +223,7 @@ func newListsPage(u *UI) *listsPage {
 
 	p.saveBtn = newSaveButton("Save", p.save)
 	save := p.saveBtn.obj
-	del := newButtonWithIcon("Delete list", theme.DeleteIcon(), func() {
+	del := newDangerButton("Delete list", theme.DeleteIcon(), func() {
 		showConfirm("Delete list", "Schedules using this list will stop blocking. Delete it?", func(ok bool) {
 			if ok {
 				id := p.selected
@@ -235,7 +235,6 @@ func newListsPage(u *UI) *listsPage {
 			}
 		}, u.w)
 	})
-	del.Importance = widget.DangerImportance
 
 	form := widget.NewForm(widget.NewFormItem("Name", p.name), widget.NewFormItem("Color", p.color.obj))
 	p.statusBg = canvas.NewRectangle(color.Transparent)

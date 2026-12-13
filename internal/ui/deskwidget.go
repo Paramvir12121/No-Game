@@ -344,7 +344,7 @@ func (d *deskWidget) showArranging() {
 	if !d.panel {
 		d.bg.FillColor = widgetKey
 		if on {
-			d.bg.FillColor = color.NRGBA{R: 40, G: 32, B: 52, A: 0xff}
+			d.bg.FillColor = tint(color.NRGBA{R: 40, G: 32, B: 52, A: 0xff})
 		}
 		d.bg.Refresh()
 	}

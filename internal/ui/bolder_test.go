@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"image/color"
 	"testing"
 	"time"
 
@@ -123,7 +122,7 @@ func TestCalendarLeadsWithToday(t *testing.T) {
 	objs, _ := calGridDraw(w, nil, now)(fyne.NewSize(1000, 24*calHourH))
 	veils, clock := 0, false
 	for _, o := range objs {
-		if r, ok := o.(*canvas.Rectangle); ok && r.FillColor == color.Color(calPastVeil) {
+		if r, ok := o.(*canvas.Rectangle); ok && r.FillColor == calPastVeil() {
 			veils++
 		}
 		if x, ok := o.(*canvas.Text); ok && x.Text == "11:30" {

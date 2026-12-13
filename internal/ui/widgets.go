@@ -19,7 +19,9 @@ import (
 
 func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCenter(o) }
 
-func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.NewHBox(items...) }
+// wrapRow lays items in a row that goes on onto the next line rather than
+// run off the side (flowRow).
+func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return flowRow(theme.Padding(), items...) }
 
 // card is a titled frosted-glass panel.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {

@@ -94,7 +94,7 @@ func calHeadDraw(w *app.CalWeek, now time.Time) drawFunc {
 }
 
 // calPastVeil darkens the hours of days gone by.
-var calPastVeil = color.NRGBA{R: 8, G: 6, B: 12, A: 0x5c}
+func calPastVeil() color.Color { return withAlpha(tint(hex(0x08060c)), 0x5c) }
 
 // calOrange marks tasks not done.
 func calOrange() color.Color { return cDistracting() }
@@ -515,7 +515,7 @@ func calGridDraw(w *app.CalWeek, scheds []model.Schedule, now time.Time) drawFun
 		// to today and the days to come.
 		for i := 0; i < 7; i++ {
 			if stats.AddDays(w.Start, i).Before(today) {
-				veil := canvas.NewRectangle(calPastVeil)
+				veil := canvas.NewRectangle(calPastVeil())
 				objs = append(objs, place(veil, calLeft+float32(i)*colW, 0, colW, 24*calHourH))
 			}
 		}

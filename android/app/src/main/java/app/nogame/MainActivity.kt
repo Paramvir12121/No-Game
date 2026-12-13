@@ -62,6 +62,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.nogame.ui.CalendarScreen
@@ -178,8 +179,8 @@ class MainActivity : ComponentActivity() {
 private enum class Tab(val label: Int, val icon: Int) {
     Home(R.string.home, R.drawable.ic_home),
     Tasks(R.string.tasks, R.drawable.ic_tasks),
-    Calendar(R.string.tab_calendar, R.drawable.ic_calendar),
     Notes(R.string.notes, R.drawable.ic_notes),
+    Calendar(R.string.tab_calendar, R.drawable.ic_calendar),
     Stats(R.string.tab_stats, R.drawable.ic_stats),
 }
 
@@ -390,6 +391,6 @@ private fun ErrorBanner(repo: Repo) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(msg, style = NG.small.copy(color = NG.emberInk), modifier = Modifier.weight(1f))
-        TextButton(onClick = { repo.clearError() }) { Text(stringResource(R.string.ok), style = NG.small.copy(color = NG.ink)) }
+        TextButton(onClick = { repo.clearError() }) { Text(stringResource(R.string.ok), style = NG.small.copy(color = NG.ink), maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }

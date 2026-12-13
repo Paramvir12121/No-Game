@@ -374,7 +374,7 @@ func askUnsaved(message string, save func(then func()), discard func(), then fun
 			save(then)
 		}
 	}, w)
-	drop := newButtonWithIcon("Discard", theme.DeleteIcon(), func() {
+	drop := newDangerButton("Discard", theme.DeleteIcon(), func() {
 		m.Hide()
 		discard()
 		then()

@@ -78,8 +78,7 @@ func newNotesPage(u *UI) *notesPage {
 	p.pinBtn = newTipButton(u.tips, iconPin, "Pin to the top of the list", p.togglePin)
 	p.delBtn = newTipButton(u.tips, theme.DeleteIcon(), "Move to the trash", p.trashOpen)
 	p.restore = newButtonWithIcon("Restore", theme.ContentUndoIcon(), p.restoreOpen)
-	p.forever = newButtonWithIcon("Delete for good", theme.DeleteIcon(), p.deleteOpen)
-	p.forever.Importance = widget.DangerImportance
+	p.forever = newDangerButton("Delete for good", theme.DeleteIcon(), p.deleteOpen)
 
 	// The title a heading with no box; the text on a light page with room
 	// around it; both in a column no wider than reads well.

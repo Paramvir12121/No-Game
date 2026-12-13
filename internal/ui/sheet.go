@@ -102,17 +102,17 @@ func (s *sheetLayer) hide() {
 func (s *sheetLayer) relayout() { s.obj.Layout.Layout(s.obj.Objects, s.obj.Size()) }
 
 // sheetLayout lays the overlay out over the window: the backdrop over all
-// of it, clear over the rail's foot strip, the panel in its middle (as big
+// of it, clear over the rail, the panel in its middle (as big
 // as it may be), and the Undo bar and tooltips over everything.
 type sheetLayout struct{ u *UI }
 
 func (l sheetLayout) Layout(objs []fyne.CanvasObject, size fyne.Size) {
 	objs[0].Move(fyne.Position{})
 	objs[0].Resize(size)
-	if sc, ok := objs[0].(*scrim); ok && l.u.railFoot != nil {
+	if sc, ok := objs[0].(*scrim); ok && l.u.rail != nil {
 		d := fyne.CurrentApp().Driver()
 		origin := d.AbsolutePositionForObject(objs[0])
-		sc.setHole(d.AbsolutePositionForObject(l.u.railFoot).Subtract(origin), l.u.railFoot.Size())
+		sc.setHole(d.AbsolutePositionForObject(l.u.rail).Subtract(origin), l.u.rail.Size())
 	}
 	if len(objs) < 2 {
 		return
@@ -149,9 +149,10 @@ func (pageLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 
 // scrim dims the window under a panel and keeps the pointer off the page:
 // a click closes the panel; hovering, scrolling and dragging do nothing.
-// It leaves the rail's strip of Block and Settings clear (its hole, with
-// the strip's rounded corners), and there clicks and pointing go on to
-// those two buttons, to switch from one to the other.
+// It leaves the rail clear (its hole, with the glass's rounded corners),
+// and there clicks and pointing go on to its buttons: Block and Settings
+// switch from one panel to the other, a page's button closes the panel
+// and shows that page.
 type scrim struct {
 	widget.BaseWidget
 	u        *UI
@@ -161,8 +162,8 @@ type scrim struct {
 	hot      *navButton // the button pointed at in the hole
 }
 
-// scrimShade is the backdrop's dimming.
-var scrimShade = color.NRGBA{A: 0x80}
+// scrimShade is the backdrop's dimming: the darkest of its hue, not black.
+func scrimShade() color.NRGBA { return shadowInk(0x80) }
 
 // setHole sets the clear strip.
 func (s *scrim) setHole(at fyne.Position, size fyne.Size) {
@@ -179,10 +180,10 @@ func (s *scrim) inHole(p fyne.Position) bool {
 	return p.X >= a.X && p.Y >= a.Y && p.X < a.X+z.Width && p.Y < a.Y+z.Height
 }
 
-// navAt is Block's or Settings' button at abs, a position in the window.
+// navAt is the rail's button at abs, a position in the window.
 func (s *scrim) navAt(abs fyne.Position) *navButton {
 	d := fyne.CurrentApp().Driver()
-	for _, nb := range []*navButton{s.u.navs[pageLists], s.u.navs[pageSettings]} {
+	for _, nb := range s.u.navs {
 		p, z := d.AbsolutePositionForObject(nb), nb.Size()
 		if abs.X >= p.X && abs.Y >= p.Y && abs.X < p.X+z.Width && abs.Y < p.Y+z.Height {
 			return nb
@@ -241,7 +242,7 @@ func (s *scrim) DragEnd()                   {}
 func (s *scrim) CreateRenderer() fyne.WidgetRenderer {
 	r := &scrimRenderer{s: s}
 	for i := range r.bands {
-		r.bands[i] = canvas.NewRectangle(scrimShade)
+		r.bands[i] = canvas.NewRectangle(scrimShade())
 	}
 	for i := range r.corners {
 		r.corners[i] = canvas.NewRasterWithPixels(cornerShade(i))
@@ -314,7 +315,7 @@ func cornerShade(i int) func(x, y, w, h int) color.Color {
 		dx, dy := float64(x)+0.5-cx, float64(y)+0.5-cy
 		out := math.Sqrt(dx*dx+dy*dy) - float64(w) + 0.5 // how far outside the circle, in pixels
 		cover := math.Min(math.Max(out, 0), 1)
-		return color.NRGBA{A: uint8(float64(scrimShade.A) * cover)}
+		return shadowInk(uint8(float64(scrimShade().A) * cover))
 	}
 }
 

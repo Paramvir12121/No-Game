@@ -109,7 +109,7 @@ fun CalendarScreen(repo: Repo) {
             )
             if (!showsToday) {
                 TextButton(onClick = { dayMs = today }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Text(stringResource(R.string.today), style = NG.small.copy(color = NG.accentInk))
+                    Text(stringResource(R.string.today), style = NG.small.copy(color = NG.accentInk), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             IconButton(onClick = { move(1) }) {

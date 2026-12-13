@@ -33,10 +33,10 @@ object NG {
     val ground = Color(0xFF0A1416)
     val panel = Color(0xD10E1C1E) // the glass: 82 % over the gradient
     val panelSolid = Color(0xFF0E1C1E) // the glass made solid: what's lifted over the rest (a dragged task)
-    val stroke = Color(0x1FFFFFFF)
-    val tile = Color(0x0EFFFFFF)
+    val stroke = Color(0x1FBFEDEB) // every shade of the glass is of its teal hue
+    val tile = Color(0x0EBFEDEB)
     val ink = Color(0xFFF3F3F3)
-    val muted = Color(0xFFA5A29C) // 4.5:1 or more on the glass
+    val muted = Color(0xFF98ABA9) // a teal grey, 6.9:1 on the glass
     val accent = Color(0xFF0E7C7B) // teal: actions and selection only
     val accentInk = Color(0xFF7FD1CF) // teal light enough for text on the glass (text buttons, snackbar actions)
     val focus = Color(0xFFBF881E) // amber: fills, bars
@@ -44,6 +44,7 @@ object NG {
     val breakFill = Color(0xFF45A075)
     val breakInk = Color(0xFF89D0AA) // sage text: a break is always named too
     val emberInk = Color(0xFFF08A80) // late, distracting
+    val shadow = Color(0xFF021012) // shadows: the darkest of the teal, not black
     val phone = Color(0xFF7FA7D9) // the phone's use: a cool blue, apart from teal and the session colours
 
     // Corners: the desktop's at 175 % roundness (Settings › Appearance ›

@@ -99,7 +99,7 @@ func (c *phoneCard) buildTracking() fyne.CanvasObject {
 			c.p.u.stats.refreshSoon()
 		}
 	}
-	del := newButtonWithIcon("Delete phone usage history", theme.DeleteIcon(), func() {
+	del := newDangerButton("Delete phone usage history", theme.DeleteIcon(), func() {
 		showConfirm("Delete the phone's usage history?", "The screen time your phones sent is deleted from this computer. "+
 			"Their focus sessions and pickups stay. From now on, what they send is kept again.", func(ok bool) {
 			if ok {
@@ -195,7 +195,7 @@ func (c *phoneCard) row(d store.Peer) fyne.CanvasObject {
 	name := widget.NewLabel(d.Name)
 	name.TextStyle.Bold = true
 	when := caption(lastSync(d.LastSyncAt, time.Now()))
-	unpair := newButtonWithIcon("Unpair", theme.DeleteIcon(), func() {
+	unpair := newDangerButton("Unpair", theme.DeleteIcon(), func() {
 		showConfirm("Unpair "+d.Name+"?", "It won't sync with this computer any more. What it synced (its sessions and app time) stays. You can pair it again.",
 			func(ok bool) {
 				if ok {

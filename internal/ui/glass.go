@@ -238,8 +238,8 @@ func (b *backdrop) apply(st model.Settings) {
 // shadowText is text drawn straight on the backdrop: always light, with a
 // soft shadow so it reads on any image.
 func shadowText(s string, size float32, style fyne.TextStyle) (*canvas.Text, *canvas.Text, fyne.CanvasObject) {
-	fg := canvas.NewText(s, color.NRGBA{R: 0xfa, G: 0xf8, B: 0xff, A: 0xff})
-	sh := canvas.NewText(s, color.NRGBA{A: 0x99})
+	fg := canvas.NewText(s, lightInk(0xff))
+	sh := canvas.NewText(s, shadowInk(0x99))
 	for _, t := range []*canvas.Text{fg, sh} {
 		t.TextSize = size
 		t.TextStyle = style
@@ -269,10 +269,14 @@ func (shadowLayout) MinSize(objs []fyne.CanvasObject) fyne.Size {
 }
 
 func setShadowText(fg, sh *canvas.Text, s string) {
-	if fg.Text == s {
+	if fg.Text == s && sh.Color == color.Color(shadowInk(0x99)) {
 		return
 	}
 	fg.Text, sh.Text = s, s
+	sh.Color = shadowInk(0x99) // the accent may have changed
+	if c, ok := fg.Color.(color.NRGBA); ok {
+		fg.Color = lightInk(c.A)
+	}
 	fg.Refresh()
 	sh.Refresh()
 }
@@ -352,7 +356,7 @@ func (b *navButton) drawn() fyne.WidgetRenderer {
 	circle.StrokeWidth = 1
 	img := canvas.NewImageFromResource(b.icon)
 	img.FillMode = canvas.ImageFillContain
-	lbl := canvas.NewText(b.label, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xd0})
+	lbl := canvas.NewText(b.label, withAlpha(tint(hex(0xf0ecf8)), 0xd0))
 	lbl.TextSize = theme.CaptionTextSize()
 	lbl.Alignment = fyne.TextAlignCenter
 	r := &navRenderer{b: b, circle: circle, img: img, lbl: lbl, glow: canvas.NewRectangle(color.Transparent), dot: canvas.NewCircle(color.Transparent)}
@@ -467,7 +471,7 @@ func (r *navRenderer) Refresh() {
 		if r.b.selected {
 			r.dot.FillColor = theme.Color(theme.ColorNamePrimary)
 		}
-		r.img.Resource, r.lbl.Color = r.b.icon, color.NRGBA{R: 0xf0, G: 0xec, B: 0xf8, A: 0xe8}
+		r.img.Resource, r.lbl.Color = r.b.icon, withAlpha(tint(hex(0xf0ecf8)), 0xe8)
 		if r.b.dimOff && !r.b.selected {
 			r.img.Resource, r.lbl.Color = theme.NewDisabledResource(r.b.icon), cMuted()
 		}

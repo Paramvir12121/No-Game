@@ -131,12 +131,11 @@ func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 		t.Fatal("the tooltips and the Undo bar are over the panel while it is open")
 	}
 
-	// The clear strip is the rail's foot strip; the pages' buttons are
-	// shaded, Block and Settings clear.
+	// The clear strip is the rail: all its buttons are clear.
 	d := fyne.CurrentApp().Driver()
 	b := u.sheet.scrim
-	if at := d.AbsolutePositionForObject(u.railFoot).Subtract(d.AbsolutePositionForObject(b)); at != b.holeAt || u.railFoot.Size() != b.holeSize {
-		t.Fatalf("clear strip %v (%v), the foot strip at %v (%v)", b.holeAt, b.holeSize, at, u.railFoot.Size())
+	if at := d.AbsolutePositionForObject(u.rail).Subtract(d.AbsolutePositionForObject(b)); at != b.holeAt || u.rail.Size() != b.holeSize {
+		t.Fatalf("clear strip %v (%v), the rail at %v (%v)", b.holeAt, b.holeSize, at, u.rail.Size())
 	}
 	click := func(nb *navButton) {
 		t.Helper()
@@ -147,8 +146,8 @@ func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 	}
 	for i, nb := range u.navs {
 		abs := d.AbsolutePositionForObject(nb).AddXY(5, 5)
-		if clear := b.inHole(abs.Subtract(d.AbsolutePositionForObject(b))); clear != (i == pageLists || i == pageSettings) {
-			t.Fatalf("rail button %d clear %v", i, clear)
+		if !b.inHole(abs.Subtract(d.AbsolutePositionForObject(b))) {
+			t.Fatalf("rail button %d shaded", i)
 		}
 	}
 	// Block from the strip, in place of Settings, over the same page; then
@@ -163,9 +162,9 @@ func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 	if u.current != pageSettings || u.under != pageDash || !u.sheet.visible() {
 		t.Fatalf("and back to Settings: page %d over %d", u.current, u.under)
 	}
-	// A page's button, shaded: back to the page under the panel (Home).
+	// A page's button: the panel closed, that page shown.
 	click(u.navs[pageTasks])
-	if u.current != pageDash || u.sheet.visible() || c.Overlays().Top() != nil {
+	if u.current != pageTasks || u.sheet.visible() || c.Overlays().Top() != nil {
 		t.Fatalf("a click over the pages' rail: page %d, panel %v", u.current, u.sheet.visible())
 	}
 	if !holds(u.root.Objects, u.tips.obj) || !holds(u.root.Objects, u.toast.obj) || u.root.Objects[len(u.root.Objects)-1] != shield {
