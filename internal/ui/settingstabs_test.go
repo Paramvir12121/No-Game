@@ -12,6 +12,7 @@ import (
 	"nogame/internal/app"
 	"nogame/internal/model"
 	"nogame/internal/sound"
+	"nogame/internal/update"
 )
 
 // The Settings page's timers never fire in tests: one left from a test
@@ -314,5 +315,22 @@ func TestNotificationSettings(t *testing.T) {
 	p.reload()
 	if len(p.changed()) != 0 || p.unsaved() {
 		t.Fatalf("after saving: %v", p.changed())
+	}
+}
+
+// A Microsoft Store build has no Check for updates button or startup
+// check: the Store updates it. A download has both.
+func TestStoreBuildLeavesUpdatesToTheStore(t *testing.T) {
+	defer func(c string) { update.Channel = c }(update.Channel)
+	for _, store := range []bool{false, true} {
+		update.Channel = map[bool]string{true: "store"}[store]
+		_, p := settingsUI(t)
+		var found bool
+		for _, b := range deepFind[*kbButton](p.tabs.Items[tabTracking].Content) {
+			found = found || b.Text == "Check for updates"
+		}
+		if found == store {
+			t.Fatalf("store build %v: Check for updates shown %v", store, found)
+		}
 	}
 }

@@ -76,3 +76,13 @@ func TestCheckLimitsAndLink(t *testing.T) {
 		t.Error("a response over the limit should fail")
 	}
 }
+
+// Only a build marked for the Microsoft Store leaves updates to it.
+func TestByStore(t *testing.T) {
+	defer func(c string) { Channel = c }(Channel)
+	for c, want := range map[string]bool{"": false, "store": true, "github": false} {
+		if Channel = c; ByStore() != want {
+			t.Fatalf("channel %q: by the Store %v", c, ByStore())
+		}
+	}
+}

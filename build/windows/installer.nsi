@@ -14,6 +14,18 @@ Unicode true
   !define OUTFILE "..\..\dist\NoGame-${VERSION}-setup.exe"
 !endif
 
+; Signing: -DSIGNCMD=<a command taking the file to sign> signs the
+; uninstaller as it is written and the installer once it is built
+; (build.ps1 passes its sign.cmd when NOGAME_SIGN is set).
+!ifdef SIGNCMD
+  !uninstfinalize '"${SIGNCMD}" "%1"' = 0
+  !finalize '"${SIGNCMD}" "%1"' = 0
+!endif
+
+; Silent install and uninstall (/S, as the Microsoft Store and winget
+; run it): every message box has its silent answer (/SD). A strict
+; block still stops it; data is kept.
+
 !define APPNAME "No-Game"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\NoGame"
 
@@ -58,17 +70,17 @@ Function ${UN}StopApp
   IfFileExists "$INSTDIR\NoGame.exe" 0 done
   ExecWait '"$INSTDIR\NoGame.exe" --uninstall-check' $0
   StrCmp $0 "1" 0 readable
-    MessageBox MB_ICONSTOP "A strict block is active. No-Game can't be updated or removed until it ends."
+    MessageBox MB_ICONSTOP "A strict block is active. No-Game can't be updated or removed until it ends." /SD IDOK
     Abort
   readable:
   StrCmp $0 "3" 0 checked
-    MessageBox MB_ICONSTOP "No-Game can't read its database to check for a strict block, so it can't be updated or removed now. The log in $LOCALAPPDATA\NoGame\logs says why."
+    MessageBox MB_ICONSTOP "No-Game can't read its database to check for a strict block, so it can't be updated or removed now. The log in $LOCALAPPDATA\NoGame\logs says why." /SD IDOK
     Abort
   checked:
   ; Only a clear yes (0) goes on: a crash or a check that couldn't run
   ; mustn't be a way round a strict block.
   StrCmp $0 "0" kill 0
-    MessageBox MB_ICONSTOP "No-Game couldn't check for a strict block (code $0), so it can't be updated or removed now. Restart Windows and try again."
+    MessageBox MB_ICONSTOP "No-Game couldn't check for a strict block (code $0), so it can't be updated or removed now. Restart Windows and try again." /SD IDOK
     Abort
   kill:
   nsExec::Exec 'taskkill /F /T /IM NoGame.exe'
@@ -125,6 +137,7 @@ Section "Install"
   WriteRegStr HKCU "${UNINSTKEY}" "DisplayIcon" "$INSTDIR\icon.ico"
   WriteRegStr HKCU "${UNINSTKEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTKEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
+  WriteRegStr HKCU "${UNINSTKEY}" "QuietUninstallString" '"$INSTDIR\Uninstall.exe" /S'
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTKEY}" "NoRepair" 1
 SectionEnd
@@ -142,7 +155,7 @@ Section "Uninstall"
   RMDir "$SMPROGRAMS\${APPNAME}"
   DeleteRegKey HKCU "${UNINSTKEY}"
   DeleteRegKey HKCU "Software\NoGame"
-  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also delete your tasks, schedules and stats?" IDNO keep
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also delete your tasks, schedules and stats?" /SD IDNO IDNO keep
     RMDir /r "$APPDATA\NoGame"
     RMDir /r "$LOCALAPPDATA\NoGame"
   keep:

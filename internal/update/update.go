@@ -13,6 +13,16 @@ import (
 	"time"
 )
 
+// Channel is where this build is installed from, set at build time:
+// -ldflags "-X nogame/internal/update.Channel=store" for the Microsoft
+// Store, which updates the app itself. Empty: a download (GitHub), which
+// checks for new versions here.
+var Channel string
+
+// ByStore reports whether the Microsoft Store updates this build: then
+// No-Game neither checks for updates nor offers to.
+func ByStore() bool { return Channel == "store" }
+
 // ReleasesURL is the GitHub API endpoint for the latest release.
 const ReleasesURL = "https://api.github.com/repos/Paramvir12121/No-Game/releases/latest"
 

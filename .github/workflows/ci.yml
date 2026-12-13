@@ -134,6 +134,10 @@ jobs:
   windows:
     name: Test and build (Windows)
     runs-on: windows-latest
+    env:
+      # A code-signing certificate in the repository's secrets
+      # (docs/RELEASING.md): pushes are then signed.
+      HAS_SIGNING: ${{ secrets.SIGN_PFX_BASE64 != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -160,11 +164,52 @@ jobs:
           govulncheck ./...
       - name: Install NSIS
         run: choco install nsis -y --no-progress
-      - name: Build app and installer
+      # The certificate goes into the runner's certificate store and signtool
+      # picks it by thumbprint: no password on a command line. build.ps1
+      # signs with NOGAME_SIGN.
+      - name: Set up signing
+        if: github.event_name == 'push' && env.HAS_SIGNING == 'true'
+        shell: pwsh
+        env:
+          SIGN_PFX_BASE64: ${{ secrets.SIGN_PFX_BASE64 }}
+          SIGN_PFX_PASSWORD: ${{ secrets.SIGN_PFX_PASSWORD }}
+        run: |
+          $pfx = Join-Path $env:RUNNER_TEMP "sign.pfx"
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:SIGN_PFX_BASE64))
+          $pw = ConvertTo-SecureString $env:SIGN_PFX_PASSWORD -AsPlainText -Force
+          $cert = Import-PfxCertificate -FilePath $pfx -CertStoreLocation Cert:\CurrentUser\My -Password $pw |
+            Where-Object HasPrivateKey | Select-Object -First 1
+          Remove-Item $pfx
+          if (-not $cert) { throw "no certificate with a private key in SIGN_PFX_BASE64" }
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" |
+            Sort-Object { [version]$_.Directory.Parent.Name } -Descending | Select-Object -First 1
+          if (-not $signtool) { throw "signtool.exe not found" }
+          "NOGAME_SIGN=`"$($signtool.FullName)`" sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /sha1 $($cert.Thumbprint)" >> $env:GITHUB_ENV
+      # Two builds: the download, which checks GitHub for updates, and the
+      # Microsoft Store's (-store-setup.exe), which leaves updates to the Store.
+      - name: Build app and installers
         shell: pwsh
         run: |
           $env:Path += ";C:\Program Files (x86)\NSIS"
           .\build.ps1 -SkipTests -Installer -Version ${{ steps.ver.outputs.version }}
+          .\build.ps1 -SkipTests -Installer -Store -Version ${{ steps.ver.outputs.version }}
+      # Silent install, upgrade and uninstall, as the Store and winget run
+      # them: each must finish on its own, with the app in place and then gone.
+      - name: Silent install and uninstall
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist\NoGame-*-setup.exe | Where-Object Name -notlike "*-store-*" | Select-Object -First 1
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\NoGame"
+          foreach ($pass in 1, 2) { # the second over the first: an upgrade
+            $p = Start-Process $setup.FullName -ArgumentList "/S" -Wait -PassThru
+            if ($p.ExitCode -ne 0) { throw "silent install $pass exited $($p.ExitCode)" }
+            if (-not (Test-Path "$dir\NoGame.exe")) { throw "silent install $pass left no NoGame.exe" }
+          }
+          $p = Start-Process "$dir\Uninstall.exe" -ArgumentList "/S" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "silent uninstall exited $($p.ExitCode)" }
+          # The uninstaller copies itself and returns at once: wait for it.
+          for ($i = 0; $i -lt 30 -and (Test-Path "$dir\NoGame.exe"); $i++) { Start-Sleep 1 }
+          if (Test-Path "$dir\NoGame.exe") { throw "silent uninstall left NoGame.exe" }
       # Pull requests only check that the app and installer build. A push
       # keeps its build briefly (each is ~40 MB, against the account's
       # storage quota): long enough to download, or for a tag's release
@@ -174,7 +219,7 @@ jobs:
         continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         with:
           name: NoGame-windows
-          path: dist/*
+          path: dist/*.exe
           retention-days: ${{ startsWith(github.ref, 'refs/tags/v') && 7 || 3 }}
 
   release:
@@ -189,6 +234,16 @@ jobs:
         with:
           name: NoGame-windows
           path: dist
+      # The winget manifests, for a pull request to microsoft/winget-pkgs
+      # (docs/RELEASING.md).
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: build
+      - name: winget manifests
+        run: |
+          v="${GITHUB_REF#refs/tags/v}"
+          src/build/winget/manifests.sh "$v" "dist/NoGame-$v-setup.exe" dist
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/*

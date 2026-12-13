@@ -476,8 +476,11 @@ func newSettingsPage(u *UI) *settingsPage {
 	backupBtn := newButtonWithIcon("Back up…", theme.DocumentSaveIcon(), p.backup)
 	restoreBtn := newButtonWithIcon("Restore…", theme.HistoryIcon(), p.restore)
 	backupHelp := p.help("A backup saves all your data in one .zip file: tasks and their history, block lists, schedules, settings, music and your background. Restoring a backup replaces everything currently in No-Game with what's in the file, then restarts the app; your current data is kept in a before-restore folder until the next restore.")
-	data := settingsCard("Data", container.NewVBox(container.NewHBox(backupBtn, restoreBtn), backupHelp,
-		container.NewHBox(updBtn), p.checkU, ver))
+	dataRows := []fyne.CanvasObject{container.NewHBox(backupBtn, restoreBtn), backupHelp}
+	if !update.ByStore() { // the Store updates its own installs
+		dataRows = append(dataRows, container.NewHBox(updBtn), p.checkU)
+	}
+	data := settingsCard("Data", container.NewVBox(append(dataRows, ver)...))
 	// Rarely needed, so last (Pareto): bringing data over once.
 	advanced := settingsCard("Advanced", container.NewVBox(container.NewHBox(importBtn),
 		p.help("Brings your schedules, block lists and override password over from No-Game-Python's settings file (.json). It replaces the lists and schedules here, so it asks for the unlock first.")))
@@ -1250,7 +1253,7 @@ func (p *settingsPage) checkUpdates(loud bool) {
 
 // CheckUpdatesQuietly is called at startup when enabled.
 func (u *UI) CheckUpdatesQuietly() {
-	if u.svc.Settings().CheckUpdates {
+	if u.svc.Settings().CheckUpdates && !update.ByStore() {
 		u.settings.checkUpdates(false)
 	}
 }
