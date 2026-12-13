@@ -19,9 +19,11 @@ import (
 
 func container4(o fyne.CanvasObject) fyne.CanvasObject { return container.NewCenter(o) }
 
-// wrapRow lays items in a row that goes on onto the next line rather than
-// run off the side (flowRow).
-func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return flowRow(theme.Padding(), items...) }
+// wrapRow lays a chart's legend out in one row. It is short, so it
+// never needs to scroll; a wrapping row would put each swatch on its own
+// line where it is given only its narrowest width (beside the calendar's
+// totals).
+func wrapRow(items ...fyne.CanvasObject) fyne.CanvasObject { return container.NewHBox(items...) }
 
 // card is a titled frosted-glass panel.
 func card(title string, content fyne.CanvasObject) fyne.CanvasObject {

@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 	"testing"
 
 	"fyne.io/fyne/v2"
@@ -27,7 +28,9 @@ func TestBlockAndSettingsOpenOverThePage(t *testing.T) {
 		if u.current != i || u.under != pageTasks || !u.sheet.visible() || u.pageArea.Objects[0] != u.tasks.content() {
 			t.Fatalf("page %d over Tasks: current %d, under %d, shown %v", i, u.current, u.under, u.sheet.visible())
 		}
-		if !u.navs[i].selected || u.navs[pageTasks].selected {
+		// Settings' button is lit; Block lists have none, so the page
+		// under them stays lit.
+		if lit := i == pageSettings; u.navs[i].selected != lit || u.navs[pageTasks].selected == lit {
 			t.Fatal("the rail marks the panel's button")
 		}
 	}
@@ -144,19 +147,22 @@ func TestPanelKeepsTheKeyboardAndCoversTheRail(t *testing.T) {
 		b.MouseMoved(&desktop.MouseEvent{PointEvent: *e})
 		b.Tapped(e)
 	}
-	for i, nb := range u.navs {
-		abs := d.AbsolutePositionForObject(nb).AddXY(5, 5)
+	for _, i := range append(railOrder, pageSettings) {
+		abs := d.AbsolutePositionForObject(u.navs[i]).AddXY(5, 5)
 		if !b.inHole(abs.Subtract(d.AbsolutePositionForObject(b))) {
 			t.Fatalf("rail button %d shaded", i)
 		}
 	}
-	// Block from the strip, in place of Settings, over the same page; then
-	// pointing lights it.
-	click(u.navs[pageLists])
-	abs := d.AbsolutePositionForObject(u.navs[pageLists]).AddXY(6, 6)
+	// Block lists (Ctrl+B), in place of Settings, over the same page; then
+	// Settings' button, pointed at, lights, and takes it back.
+	u.navTapped(pageLists)
+	if u.current != pageLists || u.under != pageDash || !u.sheet.visible() {
+		t.Fatalf("Block lists in place of Settings: page %d over %d", u.current, u.under)
+	}
+	abs := d.AbsolutePositionForObject(u.navs[pageSettings]).AddXY(6, 6)
 	b.MouseMoved(&desktop.MouseEvent{PointEvent: fyne.PointEvent{AbsolutePosition: abs, Position: abs.Subtract(d.AbsolutePositionForObject(b))}})
-	if u.current != pageLists || u.under != pageDash || !u.sheet.visible() || b.hot != u.navs[pageLists] || b.Cursor() != desktop.PointerCursor {
-		t.Fatalf("Block from the strip: page %d over %d, lit %v", u.current, u.under, b.hot == u.navs[pageLists])
+	if b.hot != u.navs[pageSettings] || b.Cursor() != desktop.PointerCursor {
+		t.Fatal("pointing at Settings' button doesn't light it")
 	}
 	click(u.navs[pageSettings])
 	if u.current != pageSettings || u.under != pageDash || !u.sheet.visible() {
@@ -277,5 +283,33 @@ func TestPanelFollowsAResize(t *testing.T) {
 		if s != want || p.X != (win.Width-s.Width)/2 || p.Y != (win.Height-s.Height)/2 || u.sheet.scrim.Size() != win {
 			t.Fatalf("window %v: panel %v at %v, want %v in its middle; backdrop %v", size, s, p, want, u.sheet.scrim.Size())
 		}
+	}
+}
+
+// Block lists open from Calendar's Block lists button, next to Schedule
+// blocks, as a panel over the calendar, which stays lit on the rail.
+func TestBlockListsOpenFromCalendar(t *testing.T) {
+	u := newTestUI(t)
+	u.Show()
+	u.w.Resize(fyne.NewSize(1280, 800))
+	u.showPage(pageSched)
+	var names []string
+	var lists *kbButton
+	for _, b := range deepFind[*kbButton](u.sched.content()) {
+		names = append(names, b.Text)
+		if b.Text == "Block lists" {
+			lists = b
+		}
+	}
+	if lists == nil || !strings.Contains(strings.Join(names, "|"), "Schedule blocks|Block lists") {
+		t.Fatalf("Calendar's buttons %q", names)
+	}
+	test.Tap(lists)
+	if u.current != pageLists || u.under != pageSched || !u.sheet.visible() || !u.navs[pageSched].selected {
+		t.Fatalf("Block lists: page %d over %d, Calendar lit %v", u.current, u.under, u.navs[pageSched].selected)
+	}
+	u.closeSheet()
+	if u.current != pageSched || u.sheet.visible() || !u.navs[pageSched].selected {
+		t.Fatal("closing Block lists doesn't show the calendar again")
 	}
 }

@@ -183,7 +183,8 @@ func (s *scrim) inHole(p fyne.Position) bool {
 // navAt is the rail's button at abs, a position in the window.
 func (s *scrim) navAt(abs fyne.Position) *navButton {
 	d := fyne.CurrentApp().Driver()
-	for _, nb := range s.u.navs {
+	for _, i := range append(railOrder, pageSettings) {
+		nb := s.u.navs[i]
 		p, z := d.AbsolutePositionForObject(nb), nb.Size()
 		if abs.X >= p.X && abs.Y >= p.Y && abs.X < p.X+z.Width && abs.Y < p.Y+z.Height {
 			return nb
@@ -343,9 +344,11 @@ func (u *UI) openSheet(i int) {
 	u.w.Canvas().Unfocus()
 	u.tips.hideAll()
 	u.toast.flush()
-	u.navs[u.current].setSelected(false)
+	if i != pageLists { // Block lists have no rail button: the page under them stays lit
+		u.navs[u.current].setSelected(false)
+		u.navs[i].setSelected(true)
+	}
 	u.under, u.current = u.current, i
-	u.navs[i].setSelected(true)
 	u.navs[pageSettings].tip = "Settings"
 	if i == pageSettings {
 		u.navs[i].tip = "Close Settings"

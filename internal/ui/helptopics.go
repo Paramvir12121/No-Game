@@ -92,7 +92,7 @@ Working with tasks
 
 • Each day shows the time you focused, as blocks with their tasks, and the tasks you did and didn't do.
 • Schedule blocks appear in their own colours. A schedule block blocks a list at the same times each week (overnight too, like 23:00–06:00). It can have start and end dates, skip particular dates, and start a focus session by itself.
-• Click an empty hour to schedule a block there, or click a block to edit it. The Schedule blocks button lists them all, with Skip today, edit and delete.
+• Click an empty hour to schedule a block there, or click a block to edit it. The Schedule blocks button lists them all, with Skip today, edit and delete; the Block lists button next to it opens the lists the blocks use (Ctrl+B too).
 • Skipping a block that's running right now counts as a pause: pausing must be allowed, and it uses one of the day's pauses.`},
 
 	{"lists", "Block lists", `A block list is a named group of programs and websites. Schedule blocks, focus sessions and Focus now each choose a list to block.

@@ -158,10 +158,13 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	names := []string{"Home", "Tasks", "Notes", "Calendar", "Block", "Stats", "Settings"}
 	// The rail: the pages on a strip of glass at the top, each an icon
 	// over its name, the one shown bright with a dot under it, the most
-	// used first and last (serial position): Home, Tasks, Block, then
-	// Notes, Calendar and Stats. Settings sits apart on a strip at the
-	// foot, level with the dock buttons on Home. The rail is padded, so
-	// its foot is that much above the page area's bottom.
+	// used first and last (serial position): Home, Tasks, Notes,
+	// Calendar, Stats. Settings sits apart on a strip at the foot, level
+	// with the dock buttons on Home. The rail is padded, so its foot is
+	// that much above the page area's bottom. Block lists have no button
+	// here: Calendar's Block lists button opens them, next to Schedule
+	// blocks (its rail button is kept, never shown, so the pages and
+	// their buttons stay in step).
 	for i := range u.pages {
 		i := i
 		nb := newNavButton(icons[i], names[i], func() { u.navTapped(i) })
@@ -265,8 +268,9 @@ func (u *UI) playCue(c sound.Cue) {
 func (u *UI) currentPage() page { return u.pages[u.current] }
 
 // railOrder is the rail's top strip, top to bottom (Settings is at its
-// foot): the order of use, not of the page indexes.
-var railOrder = []int{pageDash, pageTasks, pageLists, pageNotes, pageSched, pageStats}
+// foot; Block lists open from Calendar): the order of use, not of the
+// page indexes.
+var railOrder = []int{pageDash, pageTasks, pageNotes, pageSched, pageStats}
 
 // Page indexes for showPage.
 const (

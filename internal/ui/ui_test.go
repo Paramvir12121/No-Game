@@ -1251,8 +1251,8 @@ func answerUnlock(t *testing.T, u *UI, pw string) {
 // in the pages' style (an icon over its name, on a strip of glass), its
 // icon level with the dock buttons on Home whatever the window's height,
 // with a tooltip (which says "Close Settings" while it is open). The
-// top strip runs in the order of use: Home, Tasks, Block, Notes,
-// Calendar, Stats.
+// top strip runs in the order of use: Home, Tasks, Notes, Calendar,
+// Stats (Block lists open from Calendar).
 func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 	u := newTestUI(t)
 	set, stats := u.navs[pageSettings], u.navs[pageStats]
@@ -1273,7 +1273,12 @@ func TestSettingsSitsApartAtTheFootOfTheRail(t *testing.T) {
 			t.Fatalf("window %v high: Settings right under Stats", h)
 		}
 		at := func(b *navButton) fyne.Position { return fyne.CurrentApp().Driver().AbsolutePositionForObject(b) }
-		order := []int{pageDash, pageTasks, pageLists, pageNotes, pageSched, pageStats}
+		order := []int{pageDash, pageTasks, pageNotes, pageSched, pageStats}
+		for _, nb := range deepFind[*navButton](u.rail) {
+			if nb == u.navs[pageLists] {
+				t.Fatal("Block lists have a button on the rail")
+			}
+		}
 		for k := 1; k < len(order); k++ {
 			prev, b := u.navs[order[k-1]], u.navs[order[k]]
 			if got, want := at(b).Y, at(prev).Y+prev.Size().Height+theme.Padding(); got != want {

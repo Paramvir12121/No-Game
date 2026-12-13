@@ -70,8 +70,11 @@ func newSchedPage(u *UI) *schedPage {
 		container.NewVBox(widget.NewSeparator(), p.strip), nil, nil, p.scroll)
 	blocks := newButtonWithIcon("Schedule blocks", theme.CalendarIcon(), p.blocksDialog)
 	blocks.Importance = widget.HighImportance
+	// The block lists live here, next to the blocks that use them: they
+	// open as a panel over the calendar (Ctrl+B too).
+	lists := newButtonWithIcon("Block lists", theme.VisibilityOffIcon(), func() { u.showPage(pageLists) })
 	p.root = u.newPageFrame("Calendar", "Your week: tasks done, not done and to come, time focused, and schedule blocks. Click an empty hour to schedule a block there.",
-		container.NewHBox(blocks, u.helpButton("calendar")), glass(p.body))
+		container.NewHBox(blocks, lists, u.helpButton("calendar")), glass(p.body))
 	return p
 }
 
