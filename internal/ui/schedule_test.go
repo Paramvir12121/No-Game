@@ -2,6 +2,7 @@ package ui
 
 import (
 	"image/color"
+	"strings"
 	"testing"
 	"time"
 
@@ -118,36 +119,85 @@ func TestBlockEditorAsksForThePassword(t *testing.T) {
 	}
 }
 
-// A mistake in Add time is shown in the dialog, which keeps what was typed.
-func TestAddTimeKeepsInputOnError(t *testing.T) {
+// Add study time: the slider picks up to an hour in steps of 5, a chip
+// picks the task (one of today's, No task or a typed one), and Add
+// records it ending now. A mistake is said under the button, and what
+// was picked stays.
+func TestAddStudyTime(t *testing.T) {
 	u := newTestUI(t)
 	u.Show()
 	u.w.Resize(fyne.NewSize(1100, 760))
 	u.showPage(pageStats)
-	u.stats.log.addTimeDialog()
-	d := u.w.Canvas().Overlays().Top()
-	start := entryWith(t, u, time.Now().Add(-time.Hour).Format("15:04"))
-	start.SetText("9.30")
-	entryWith(t, u, "30").SetText("45")
-	test.Tap(dialogButton(t, u, "Add"))
-	if u.w.Canvas().Overlays().Top() != d || dialogError(u) != "Start time must look like 14:30" {
-		t.Fatalf("a bad start keeps the dialog open; error %q", dialogError(u))
+	// Adding time redraws Stats a moment later: not after this test ends.
+	u.stats.after = func(time.Duration, func()) {}
+	l := u.stats.log
+	if l.mins.Min != 5 || l.mins.Max != 60 || l.mins.Step != 5 {
+		t.Fatalf("slider %v–%v by %v", l.mins.Min, l.mins.Max, l.mins.Step)
 	}
-	entryWith(t, u, "45").SetText("0")
-	start.SetText(time.Now().Add(-time.Hour).Format("15:04"))
-	test.Tap(dialogButton(t, u, "Add"))
-	if u.w.Canvas().Overlays().Top() != d || dialogError(u) == "" {
-		t.Fatal("no minutes: the dialog stays open")
+	l.mins.SetValue(45)
+	if l.minsLbl.Text != "45 min" || l.addBtn.Text != "Add 45 min" {
+		t.Fatalf("shows %q, button %q", l.minsLbl.Text, l.addBtn.Text)
+	}
+	chip := func(name string) *kbButton {
+		t.Helper()
+		for _, o := range l.chips.Objects {
+			if b := o.(*kbButton); b.Text == name {
+				return b
+			}
+		}
+		t.Fatalf("no %q chip", name)
+		return nil
+	}
+	// The test UI's one task, then No task (picked at first) and Other….
+	if chip("No task").Importance != widget.HighImportance || chip("Other…") == nil {
+		t.Fatal("No task isn't picked at first")
+	}
+	test.Tap(chip("Read chapter 4 #french"))
+	if chip("Read chapter 4 #french").Importance != widget.HighImportance || chip("No task").Importance == widget.HighImportance {
+		t.Fatal("the tapped task isn't the one picked")
+	}
+	test.Tap(l.addBtn)
+	entries, _ := u.svc.EntriesOn(time.Now())
+	if len(entries) != 1 || entries[0].Seconds != 45*60 || u.svc.TaskTitle(entries[0].TaskID) != "Read chapter 4 #french" ||
+		time.Since(entries[0].End) > time.Minute || !l.status.Visible() || !strings.HasPrefix(l.status.Text, "Added 45 min to Read chapter 4") {
+		t.Fatalf("entries %+v, said %q", entries, l.status.Text)
+	}
+	// The same again overlaps it: said, and the picks stay.
+	test.Tap(l.addBtn)
+	if l.status.Importance != widget.DangerImportance || !strings.Contains(l.status.Text, "already recorded") || l.minutes() != 45 {
+		t.Fatalf("an overlap says %q (%v)", l.status.Text, l.status.Importance)
+	}
+	// Earlier, at a time typed; a new task typed under Other….
+	test.Tap(chip("Other…"))
+	if !l.other.e.Visible() {
+		t.Fatal("Other… shows no field to type a task in")
+	}
+	l.other.e.SetText("Flashcards")
+	l.endAt.SetText("bad")
+	if l.earlier.Selected != endedEarlier {
+		t.Fatal("typing a time doesn't pick Earlier")
+	}
+	test.Tap(l.addBtn)
+	if !strings.Contains(l.status.Text, "like 14:30") {
+		t.Fatalf("a bad time says %q", l.status.Text)
 	}
 }
 
-// Just after midnight, Add time suggests an hour ago yesterday, not a
-// time later today.
-func TestAddTimeDefaultsAfterMidnight(t *testing.T) {
+// Finished earlier at a time still to come today means yesterday (just
+// after midnight, 23:30 is last night); just now ends now.
+func TestStudySpan(t *testing.T) {
 	now := time.Date(2026, 10, 16, 0, 30, 0, 0, time.Local)
-	day, start := addTimeDefaults(now)
-	if day.Day() != 15 || start != "23:30" {
-		t.Fatalf("suggests %s %s", day.Format("2 Jan"), start)
+	if s, _ := studySpan(now, 30, false, ""); !s.Equal(now.Add(-30 * time.Minute)) {
+		t.Fatalf("just now: starts %v", s)
+	}
+	if s, _ := studySpan(now, 60, true, "23:30"); !s.Equal(time.Date(2026, 10, 15, 22, 30, 0, 0, time.Local)) {
+		t.Fatalf("23:30 just after midnight: starts %v", s)
+	}
+	if s, _ := studySpan(now, 15, true, " 00:20 "); !s.Equal(time.Date(2026, 10, 16, 0, 5, 0, 0, time.Local)) {
+		t.Fatalf("00:20: starts %v", s)
+	}
+	if _, err := studySpan(now, 15, true, "9.30"); err == nil {
+		t.Fatal("9.30 is taken")
 	}
 }
 

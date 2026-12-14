@@ -107,7 +107,7 @@ Working with tasks
 
 • The tiles show your focus time and daily average, productive time (apps and websites you've marked productive), Pomodoros, completed sessions, tasks done and how often something was blocked.
 • The charts show focus per day against your goal, the last 12 months, when in the day you focus, computer time by category, tasks done and missed, time per task, the apps and sites you use most, why sessions were stopped, and what was blocked.
-• The manual timer records work that doesn't fit a Pomodoro, and Add time… records time afterwards. Today's log lists everything recorded today.
+• Add study time records time you studied without the timer: pick how long with the slider (up to an hour), when you finished (just now, or earlier at a time you type), and the task with one tap (one of today's, No task, or Other… to type one). Today's log lists everything recorded today.
 • Coming back from breaks shows how long it took you to start focusing again after each break, on average and day by day, and how each wait ended: you came back, the next session started by itself, you chose Done for now, or you didn't come back within 2 hours.
 • Unlocks lists each time the timer or blocking was loosened, and the reason given.
 • The daily table and the CSV export are at the bottom.`},

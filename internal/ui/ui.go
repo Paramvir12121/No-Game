@@ -1049,14 +1049,6 @@ func newTaskEntry(w fyne.Window, svc *app.Service, placeholder string) *taskEntr
 	return &taskEntry{e: e, w: w, svc: svc}
 }
 
-// show displays the title of task id, unless the user is typing in it.
-func (t *taskEntry) show(id int64) {
-	if t.w.Canvas().Focused() == t.e {
-		return
-	}
-	t.e.SetText(t.svc.TaskTitle(id))
-}
-
 // resolve returns the task ID for the typed text (0 when empty).
 func (t *taskEntry) resolve() (int64, error) { return t.svc.ResolveTask(t.e.Text) }
 
