@@ -79,6 +79,10 @@ func loadShared() ([]sharedMigration, error) {
 // additions are allowed in a shared migration.
 var forbidden = regexp.MustCompile(`(?i)\b(DROP|DELETE|UPDATE|REPLACE|RENAME|VACUUM|TRUNCATE|ATTACH|DETACH|PRAGMA)\b`)
 
+// fkRule matches a foreign key's ON DELETE or ON UPDATE rule: part of making
+// a table, not a statement (Voxel Study's check allows it too).
+var fkRule = regexp.MustCompile(`(?i)\bON\s+(DELETE|UPDATE)\b`)
+
 // additiveOnly returns an error if a shared migration's SQL (comments left
 // out) does anything but add.
 func additiveOnly(body string) error {
@@ -90,7 +94,7 @@ func additiveOnly(body string) error {
 		code.WriteString(line)
 		code.WriteString("\n")
 	}
-	if m := forbidden.FindString(code.String()); m != "" {
+	if m := forbidden.FindString(fkRule.ReplaceAllString(code.String(), "")); m != "" {
 		return fmt.Errorf("a shared migration may only add, but it has %s", strings.ToUpper(m))
 	}
 	return nil

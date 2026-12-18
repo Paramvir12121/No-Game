@@ -276,6 +276,12 @@ func TestSharedMigrationsOnlyAdd(t *testing.T) {
 	if additiveOnly("-- may not DROP or DELETE anything\nALTER TABLE tasks ADD COLUMN x TEXT NOT NULL DEFAULT '';") != nil {
 		t.Error("words in comments should not count")
 	}
+	if additiveOnly("CREATE TABLE IF NOT EXISTS a (id INTEGER PRIMARY KEY, t INTEGER REFERENCES tasks (id) ON DELETE CASCADE ON UPDATE SET NULL);") != nil {
+		t.Error("a foreign key's rules are part of making a table")
+	}
+	if additiveOnly("CREATE TRIGGER x AFTER INSERT ON tasks BEGIN DELETE FROM tasks; END;") == nil {
+		t.Error("a DELETE inside a trigger should be refused")
+	}
 }
 
 func TestANewerSharedMigration(t *testing.T) {

@@ -1,0 +1,1579 @@
+{
+  "now": "2026-10-06T10:00:00Z",
+  "cases": [
+    {
+      "name": "lists added, renamed and given rules",
+      "settings": {},
+      "focus_list": "",
+      "lists": [],
+      "schedules": [],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_list_add",
+          "list": "",
+          "name": "Social",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "website",
+          "value": "https://www.Reddit.com/r/games",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "Discord.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "discord.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "website",
+          "value": "not a website",
+          "set": null,
+          "minutes": 0,
+          "want": "\"not a website\" isn't a website; type a site name like youtube.com"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "empty rule"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "glob",
+          "value": "C:\\Games\\*\\game.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Social",
+          "name": "  Social media ",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "missing",
+          "name": "Other",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "that list isn't there any more"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Social",
+          "name": "   ",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "a block list needs a name"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_add",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "a block list needs a name"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Social media",
+            "color": "",
+            "rules": [
+              {
+                "kind": "website",
+                "value": "reddit.com"
+              },
+              {
+                "kind": "exe_name",
+                "value": "Discord.exe"
+              },
+              {
+                "kind": "glob",
+                "value": "C:\\Games\\*\\game.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "taking rules off a list nothing uses",
+      "settings": {},
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        },
+        {
+          "name": "Social",
+          "color": "",
+          "rules": [
+            {
+              "kind": "website",
+              "value": "reddit.com"
+            }
+          ]
+        }
+      ],
+      "schedules": [],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "STEAM.EXE",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "missing",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "that list isn't there any more"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "list not found"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Social",
+            "color": "",
+            "rules": [
+              {
+                "kind": "website",
+                "value": "reddit.com"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "the timer's list needs an unlock to weaken",
+      "settings": {},
+      "focus_list": "Games",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        }
+      ],
+      "schedules": [],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "needs an unlock: unlock it in No-Game"
+        },
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "needs an unlock: unlock it in No-Game"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "needs an unlock: unlock it in No-Game"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "gog.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Games",
+          "name": "All games",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "All games",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "gog.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": "#Games"
+        }
+      }
+    },
+    {
+      "name": "a protected list waits, and the change comes due",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Games",
+          "name": "Games \u0026 more \u003cx\u003e",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games \u0026 more \u003cx\u003e: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 5,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "epicgameslauncher.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games \u0026 more \u003cx\u003e: takes effect at 10:20. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 14,
+          "want": "ok"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 2,
+          "want": "ok",
+          "made": [
+            "Change made: Take rules off Games \u0026 more \u003cx\u003e"
+          ]
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games \u0026 more \u003cx\u003e",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "a change waiting, as it is kept",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "Games",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        },
+        {
+          "name": "Social",
+          "color": "",
+          "rules": [
+            {
+              "kind": "website",
+              "value": "reddit.com"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        },
+        {
+          "name": "Reading",
+          "days_mask": 127,
+          "start_min": 600,
+          "end_min": 660,
+          "list": "Social",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "focus",
+      "timer_ends": "2026-10-06T10:25:00Z",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Games",
+          "name": "Games \u0026 more \u003cx\u003e",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games \u0026 more \u003cx\u003e: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "website",
+          "value": "youtube.com",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "website",
+          "value": "www.reddit.com",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Social: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Focus sessions: a list that blocks less: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games \u0026 more \u003cx\u003e",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              }
+            ]
+          },
+          {
+            "name": "Social",
+            "color": "",
+            "rules": [
+              {
+                "kind": "website",
+                "value": "reddit.com"
+              },
+              {
+                "kind": "website",
+                "value": "youtube.com"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          {
+            "kind": "list.save",
+            "target": "#Games",
+            "key": "",
+            "label": "Take rules off Games \u0026 more \u003cx\u003e",
+            "payload": "{\"ID\":\"#Games\",\"Name\":\"Games \\u0026 more \\u003cx\\u003e\",\"Color\":\"#e74c3c\",\"Rules\":[{\"ID\":5,\"ListID\":\"#Games\",\"Kind\":\"exe_name\",\"Value\":\"epicgameslauncher.exe\"}]}",
+            "created": "2026-10-06T10:00:00Z",
+            "due": "2026-10-06T10:15:00Z"
+          },
+          {
+            "kind": "list.save",
+            "target": "#Social",
+            "key": "",
+            "label": "Take rules off Social",
+            "payload": "{\"ID\":\"#Social\",\"Name\":\"Social\",\"Color\":\"\",\"Rules\":[{\"ID\":7,\"ListID\":\"#Social\",\"Kind\":\"website\",\"Value\":\"youtube.com\"}]}",
+            "created": "2026-10-06T10:00:00Z",
+            "due": "2026-10-06T10:15:00Z"
+          },
+          {
+            "kind": "setting",
+            "target": "0",
+            "key": "focus_block_list_id",
+            "label": "Focus sessions: a list that blocks less",
+            "payload": "\"#Social\"",
+            "created": "2026-10-06T10:00:00Z",
+            "due": "2026-10-06T10:15:00Z"
+          }
+        ],
+        "settings": {
+          "focus_block_list_id": "#Games"
+        }
+      }
+    },
+    {
+      "name": "renaming a list cancels taking rules off",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_rename",
+          "list": "Games",
+          "name": "Games 2",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 20,
+          "want": "ok"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games 2",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "adding a rule cancels taking rules off",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "gog.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 20,
+          "want": "ok"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "gog.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "a strict block refuses",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        },
+        {
+          "name": "Social",
+          "color": "",
+          "rules": [
+            {
+              "kind": "website",
+              "value": "reddit.com"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": true,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "“Work” is a strict block until 17:00: it can't be weakened or stopped until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "“Work” is a strict block until 17:00: it can't be weakened or stopped until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_rule_add",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "gog.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "gog.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "a strict schedule's list waits longer when it isn't on",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Evening",
+          "days_mask": 127,
+          "start_min": 1200,
+          "end_min": 1320,
+          "list": "Games",
+          "action": "terminate",
+          "strict": true,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_rule_remove",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "exe_name",
+          "value": "steam.exe",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Take rules off Games: takes effect on Wed 7 Oct, 10:00. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              }
+            ]
+          }
+        ],
+        "pending": [
+          {
+            "kind": "list.save",
+            "target": "#Games",
+            "key": "",
+            "label": "Take rules off Games",
+            "payload": "{\"ID\":\"#Games\",\"Name\":\"Games\",\"Color\":\"#e74c3c\",\"Rules\":[{\"ID\":\"#Games.1\",\"ListID\":\"#Games\",\"Kind\":\"exe_name\",\"Value\":\"epicgameslauncher.exe\"}]}",
+            "created": "2026-10-06T10:00:00Z",
+            "due": "2026-10-07T10:00:00Z"
+          }
+        ],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "deleting a protected list waits, then it goes",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "Games",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        },
+        {
+          "name": "Social",
+          "color": "",
+          "rules": [
+            {
+              "kind": "website",
+              "value": "reddit.com"
+            }
+          ]
+        }
+      ],
+      "schedules": [
+        {
+          "name": "Work",
+          "days_mask": 127,
+          "start_min": 540,
+          "end_min": 1020,
+          "list": "Games",
+          "action": "terminate",
+          "strict": false,
+          "enabled": true,
+          "valid_from": "",
+          "valid_until": "",
+          "exceptions": null,
+          "auto_start_focus": false
+        }
+      ],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_list_delete",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Delete Games: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 16,
+          "want": "ok",
+          "made": [
+            "Change made: Delete Games"
+          ]
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Social",
+            "color": "",
+            "rules": [
+              {
+                "kind": "website",
+                "value": "reddit.com"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "focus sessions' list, during a session",
+      "settings": {
+        "challenge_len": 0,
+        "cool_off_min": 15,
+        "limits_next_day": false,
+        "protect_lead_min": 60,
+        "protection_level": "custom",
+        "require_password": false,
+        "require_reason": false,
+        "strict_cool_off_min": 1440,
+        "wait_sec": 0
+      },
+      "focus_list": "Games",
+      "lists": [
+        {
+          "name": "Games",
+          "color": "#e74c3c",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "epicgameslauncher.exe"
+            }
+          ]
+        },
+        {
+          "name": "Social",
+          "color": "",
+          "rules": [
+            {
+              "kind": "website",
+              "value": "reddit.com"
+            }
+          ]
+        }
+      ],
+      "schedules": [],
+      "timer": "focus",
+      "timer_ends": "2026-10-06T10:25:00Z",
+      "steps": [
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "Social",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Focus sessions: a list that blocks less: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "missing",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "that list isn't there any more"
+        },
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "Games",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "request",
+          "kind": "block_focus_list",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 0,
+          "want": "waits: Focus sessions: a list that blocks less: takes effect at 10:15. You can cancel it in No-Game (Settings → Blocking → Protection) until then"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 10,
+          "want": "ok"
+        },
+        {
+          "op": "advance",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": null,
+          "minutes": 6,
+          "want": "ok",
+          "made": [
+            "Change made: Focus sessions: a list that blocks less"
+          ]
+        }
+      ],
+      "keys": [],
+      "expect": {
+        "lists": [
+          {
+            "name": "Games",
+            "color": "#e74c3c",
+            "rules": [
+              {
+                "kind": "exe_name",
+                "value": "steam.exe"
+              },
+              {
+                "kind": "exe_name",
+                "value": "epicgameslauncher.exe"
+              }
+            ]
+          },
+          {
+            "name": "Social",
+            "color": "",
+            "rules": [
+              {
+                "kind": "website",
+                "value": "reddit.com"
+              }
+            ]
+          }
+        ],
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0
+        }
+      }
+    },
+    {
+      "name": "the timer's settings",
+      "settings": {},
+      "focus_list": "",
+      "lists": [],
+      "schedules": [],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "focus_min": 20
+          },
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "long_break_every": 3,
+            "short_break_min": 10
+          },
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "flow_earn_every_sec": 130
+          },
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "focus_min": 500
+          },
+          "minutes": 0,
+          "want": "ok"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "timer_mode": "flow"
+          },
+          "minutes": 0,
+          "want": "ok"
+        }
+      ],
+      "keys": [
+        "flow_earn_every_sec",
+        "focus_min",
+        "long_break_every",
+        "short_break_min",
+        "timer_mode"
+      ],
+      "expect": {
+        "lists": null,
+        "pending": [],
+        "settings": {
+          "flow_earn_every_sec": 120,
+          "focus_block_list_id": 0,
+          "focus_min": 25,
+          "long_break_every": 3,
+          "short_break_min": 10,
+          "timer_mode": "flow"
+        }
+      }
+    },
+    {
+      "name": "a timer with an unlock set",
+      "settings": {
+        "timer_level": "wait"
+      },
+      "focus_list": "",
+      "lists": [],
+      "schedules": [],
+      "timer": "",
+      "timer_ends": "",
+      "steps": [
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "focus_min": 15
+          },
+          "minutes": 0,
+          "want": "needs an unlock: unlock it in No-Game"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "long_break_min": 30
+          },
+          "minutes": 0,
+          "want": "needs an unlock: unlock it in No-Game"
+        },
+        {
+          "op": "settings",
+          "kind": "",
+          "list": "",
+          "name": "",
+          "rule_kind": "",
+          "value": "",
+          "set": {
+            "timer_mode": "flow"
+          },
+          "minutes": 0,
+          "want": "ok"
+        }
+      ],
+      "keys": [
+        "focus_min",
+        "long_break_min",
+        "timer_level",
+        "timer_mode"
+      ],
+      "expect": {
+        "lists": null,
+        "pending": [],
+        "settings": {
+          "focus_block_list_id": 0,
+          "focus_min": 25,
+          "long_break_min": 15,
+          "timer_level": "wait",
+          "timer_mode": "flow"
+        }
+      }
+    }
+  ]
+}

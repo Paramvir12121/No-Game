@@ -2,14 +2,18 @@ package app
 
 import (
 	"errors"
+	"reflect"
 	"strings"
+	"time"
 
+	"nogame/internal/focus"
 	"nogame/internal/model"
 	"nogame/internal/store"
 )
 
 // Tasks, notes and settings: either app writes them (Voxel Study's
-// docs/standalone-plan.md, phase 3). Voxel Study changes the shared rows
+// docs/standalone-plan.md, phase 3); blocking's lists, waiting changes and
+// settings too, from its step 4c. Voxel Study changes the shared rows
 // itself, by No-Game's rules, while No-Game is closed or follows its timer;
 // it moves the shared change counters (revs) on as it does, and No-Game,
 // open beside it, shows the change: the lists, the notes, the Stats. Each
@@ -48,6 +52,44 @@ func (s *Service) watchTogether() {
 	if moved("shared_settings") {
 		s.adoptTaskSettings()
 	}
+	// Blocking (step 4c): the lists, the changes waiting and the settings,
+	// changed in Voxel Study by the same rules, are read again and used.
+	if moved("settings") {
+		s.adoptStoredSettings()
+	}
+	if moved("block_lists", "pending_changes", "settings") {
+		s.logged("reading blocking Voxel Study changed", s.reload())
+		s.reloadPending()
+		s.emit(Event{Kind: EvLists})
+		s.emit(Event{Kind: EvSchedules})
+		s.enf.Wake()
+	}
+}
+
+// adoptStoredSettings takes up the settings as Voxel Study saved them (the
+// timer's lengths and mode, the list focus sessions block): what saving
+// them here does, but the saving and starting with Windows (which Voxel
+// Study doesn't change).
+func (s *Service) adoptStoredSettings() {
+	s.setMu.Lock()
+	defer s.setMu.Unlock()
+	st, err := s.st.Settings()
+	if err != nil {
+		s.log.Warn("reading the settings Voxel Study changed", "err", err)
+		return
+	}
+	if reflect.DeepEqual(st, s.Settings()) {
+		return
+	}
+	s.mu.Lock()
+	s.settings = st
+	s.mu.Unlock()
+	s.timer.SetConfig(focus.ConfigFrom(st))
+	s.publishTimerSettings(st)
+	s.trk.Configure(st.TrackActivity, time.Duration(st.IdleMin)*time.Minute)
+	s.configureSites(st)
+	s.enf.SetInterval(time.Duration(st.PollSeconds) * time.Second)
+	s.emit(Event{Kind: EvSettings})
 }
 
 // voxelTaskSetting returns the task list's setting as Voxel Study last

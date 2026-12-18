@@ -3,6 +3,7 @@ package app
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"nogame/internal/model"
 	"nogame/internal/store"
@@ -96,5 +97,49 @@ func TestDoesNotWriteOverVoxelStudysChange(t *testing.T) {
 	edited.EstimatePomos = 3
 	if _, err := e.s.SaveTaskOver(opened, edited); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// Blocking changed in Voxel Study (its step 4c: the tables written with
+// No-Game's own statements, the counters moved on) is read again and used:
+// a list, a change waiting, the timer's lengths.
+func TestTakesUpBlockingVoxelStudyChanged(t *testing.T) {
+	e := newEnv(t)
+	e.s.watchTogether()
+	db := e.st.DB()
+	bump := func(n string) {
+		db.Exec(`INSERT INTO revs (name, rev) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET rev = revs.rev + 1`, n)
+	}
+	l, err := e.st.SaveBlockList(model.BlockList{Name: "From Voxel Study", Rules: []model.BlockRule{{Kind: model.RuleWebsite, Value: "example.com"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.st.AddPending(model.PendingChange{Kind: model.PendingListDelete, Target: l.ID, Label: "Delete From Voxel Study", CreatedAt: e.now, DueAt: e.now.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	st := e.s.Settings()
+	st.FocusMin, st.FocusBlockListID = 40, l.ID
+	if err := e.st.SaveSettings(st); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := e.s.BlockList(l.ID); ok {
+		t.Fatal("seen before the counters moved")
+	}
+	bump("block_lists")
+	bump("pending_changes")
+	bump("settings")
+	e.s.watchTogether()
+	if _, ok := e.s.BlockList(l.ID); !ok {
+		t.Fatal("the list Voxel Study added isn't shown")
+	}
+	if ps := e.s.PendingChanges(); len(ps) != 1 || ps[0].Target != l.ID {
+		t.Fatalf("the change waiting isn't shown: %+v", ps)
+	}
+	if got := e.s.Settings(); got.FocusMin != 40 || got.FocusBlockListID != l.ID {
+		t.Fatalf("the settings weren't taken up: %d, %d", got.FocusMin, got.FocusBlockListID)
+	}
+	var ts TimerSettings
+	if by, _, _ := e.st.SharedSettingBy("timer", &ts); by != store.AppNoGame || ts.FocusMin != 40 {
+		t.Fatalf("the timer's lengths published as %s %+v", by, ts)
 	}
 }
