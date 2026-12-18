@@ -16,7 +16,9 @@ func TestShowsWhatVoxelStudyChanged(t *testing.T) {
 	e.s.Subscribe(func(ev Event) { got = append(got, ev.Kind) })
 	e.s.watchTogether() // the first look: how things stand
 	db := e.st.DB()
-	bump := func(n string) { db.Exec(`INSERT INTO revs (name, rev) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET rev = revs.rev + 1`, n) }
+	bump := func(n string) {
+		db.Exec(`INSERT INTO revs (name, rev) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET rev = revs.rev + 1`, n)
+	}
 	bump("tasks")
 	bump("notes")
 	e.s.watchTogether()
