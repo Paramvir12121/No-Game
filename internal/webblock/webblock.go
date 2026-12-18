@@ -6,7 +6,13 @@
 // (or through the proxy the user already had).
 //
 // It fails open: if the app is not running, browsers can't fetch the
-// script and connect directly, so the internet never breaks. A block
+// script and connect directly, so the internet never breaks. A browser
+// that fetched the script before keeps it (Chrome does, for as long as it
+// runs), so the listed sites fall back to DIRECT when the proxy doesn't
+// answer: left in the setting by an app that didn't close cleanly (ended
+// from Task Manager, Windows shutting down), the script never stops a
+// site opening. While the proxy answers, a browser never falls back: it
+// only does so when the proxy can't be reached. A block
 // shows the browser's "can't connect" page for HTTPS (a page can't be
 // shown in that tab without intercepting encryption), so the app opens
 // the block page (PageURL) in a tab of its own and notifies why; plain
@@ -413,7 +419,7 @@ function FindProxyForURL(url, host) {
   var sites = [%s];
   for (var i = 0; i < sites.length; i++) {
     if (h == sites[i] || dnsDomainIs(h, "." + sites[i])) {
-      return "PROXY %s";
+      return "PROXY %s; DIRECT";
     }
   }
   if (isPlainHostName(h) || h == "127.0.0.1" || h == "localhost") {

@@ -140,7 +140,7 @@ func TestBlocksListedSites(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	pac := string(body)
-	for _, want := range []string{`"youtube.com"`, `"reddit.com"`, "PROXY " + b.Addr(), `return "DIRECT"`, "dnsDomainIs"} {
+	for _, want := range []string{`"youtube.com"`, `"reddit.com"`, `return "PROXY ` + b.Addr() + `; DIRECT"`, `return "DIRECT"`, "dnsDomainIs"} {
 		if !strings.Contains(pac, want) {
 			t.Errorf("PAC lacks %s:\n%s", want, pac)
 		}
@@ -433,7 +433,7 @@ for (const u of urls) {
 func TestPACBlocksTrailingDot(t *testing.T) {
 	b, _, _ := start(t)
 	b.Update(map[string]bool{"youtube.com": true})
-	ours := "PROXY " + b.Addr()
+	ours := "PROXY " + b.Addr() + "; DIRECT"
 	for u, r := range pacResults(t, b, "https://youtube.com/", "https://youtube.com./", "https://www.youtube.com./x",
 		"https://YOUTUBE.COM./", "https://example.com/", "https://example.com./") {
 		want := ours
@@ -457,7 +457,7 @@ func TestPACKeepsManualProxyAndBypassList(t *testing.T) {
 		Bypass: "*.intranet.corp;10.*;<local>;http://wiki.corp:8080;.lab.corp;bad\"entry"}
 	b.Update(map[string]bool{"youtube.com": true})
 	want := map[string]string{
-		"https://youtube.com/":        "PROXY " + b.Addr(),
+		"https://youtube.com/":        "PROXY " + b.Addr() + "; DIRECT",
 		"http://example.com/":         "PROXY web.corp:3128; DIRECT",
 		"https://example.com/":        "HTTPS secure.corp:443; DIRECT",
 		"ftp://example.com/":          "SOCKS socks.corp:1080; DIRECT",
