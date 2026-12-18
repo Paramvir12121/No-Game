@@ -22,6 +22,11 @@ func TestShowsWhatVoxelStudyChanged(t *testing.T) {
 	}
 	bump("tasks")
 	bump("notes")
+	// An unlock made in Voxel Study's window (step 4g): its row, then its counter.
+	if _, err := db.Exec(`INSERT INTO unlocks (at, action, label, reason) VALUES (?, 'change', 'Weaken blocking', 'from Voxel Study')`, e.now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	bump("unlocks")
 	e.s.watchTogether()
 	has := func(k EventKind) bool {
 		for _, g := range got {
@@ -31,8 +36,12 @@ func TestShowsWhatVoxelStudyChanged(t *testing.T) {
 		}
 		return false
 	}
-	if !has(EvTasks) || !has(EvNotes) {
+	if !has(EvTasks) || !has(EvNotes) || !has(EvUnlocks) {
 		t.Fatalf("not shown anew: %v", got)
+	}
+	// It counts here as one of today's: the next set to type is longer for it.
+	if us, _ := e.s.Unlocks(e.now.Add(-time.Minute)); len(us) != 1 || us[0].Reason != "from Voxel Study" {
+		t.Fatalf("unlocks read here: %+v", us)
 	}
 	got = nil
 	e.s.watchTogether()

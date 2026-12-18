@@ -57,6 +57,11 @@ func (s *Service) watchTogether() {
 	if moved("settings") {
 		s.adoptStoredSettings()
 	}
+	// Unlocks made in Voxel Study's window (step 4g): the history and the
+	// set to type next (longer with each one today) are read anew.
+	if moved("unlocks") {
+		s.emit(Event{Kind: EvUnlocks})
+	}
 	if moved("block_lists", "pending_changes", "settings") {
 		s.logged("reading blocking Voxel Study changed", s.reload())
 		s.reloadPending()
