@@ -174,6 +174,11 @@ func run(minimized bool, restartAfter int) error {
 		return fmt.Errorf("couldn't check whether No-Game is already running (%w)", err)
 	}
 	if !ok {
+		// Started quietly (by Voxel Study, to block while it focuses): No-Game is running already, so leave it be.
+		if minimized {
+			slog.Info("already running; started minimized, so its window stays as it is")
+			return nil
+		}
 		slog.Info("already running; asking it to show its window")
 		if err := system.SignalShow(); err != nil {
 			return fmt.Errorf("No-Game is already running, but its window couldn't be shown (%w). "+

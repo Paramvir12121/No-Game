@@ -119,10 +119,18 @@ func (s *Service) shareTimer(now time.Time) {
 		}
 	}
 	// Only while Voxel Study is open to read them (a year of days is no small write).
-	if voxel, _ := s.st.AppOpen(store.AppVoxel, 15*time.Second, now); voxel && now.Sub(s.lastStats) >= statsEvery {
+	voxel, _ := s.st.AppOpen(store.AppVoxel, 15*time.Second, now)
+	if voxel && now.Sub(s.lastStats) >= statsEvery {
 		s.lastStats = now
 		if err := s.publishStats(now); err != nil {
 			s.log.Warn("publishing the stats", "err", err)
+		}
+	}
+	// What is blocked, for Voxel Study's Blocking panel: worked out every couple of seconds, written when it changed.
+	if voxel && (now.Sub(s.lastBlockPub) >= blockingEvery || now.Before(s.lastBlockPub)) {
+		s.lastBlockPub = now
+		if err := s.publishBlocking(now); err != nil {
+			s.log.Warn("publishing the blocking", "err", err)
 		}
 	}
 	if now.Sub(s.lastShare) >= beatEvery {
@@ -252,6 +260,11 @@ func (s *Service) runTaskRequests(now time.Time) {
 		result, id := "ok", int64(0)
 		if age := now.Sub(r.SentAt); age > requestMaxAge || age < -requestMaxAge {
 			result = "too old: No-Game wasn't running when it was sent"
+		} else if isBlockRequest(r.Kind) {
+			if id, err = s.carryOutBlock(r); err != nil {
+				result = err.Error()
+			}
+			s.lastBlockPub = time.Time{} // published again at once
 		} else if id, err = s.carryOutTask(r); err != nil {
 			result = err.Error()
 		}

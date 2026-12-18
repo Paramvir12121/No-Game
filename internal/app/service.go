@@ -84,7 +84,12 @@ type Service struct {
 	timerRev  atomic.Int64
 	lastShare time.Time
 	lastStats time.Time
-	startedAt time.Time
+	// The blocking published for Voxel Study: when last worked out, as last written, and the suggestions.
+	lastBlockPub time.Time
+	lastBlocking string
+	suggestedAt  time.Time
+	suggested    *blockSuggestions
+	startedAt    time.Time
 
 	st       *store.Store
 	ctl      platform.Controller
