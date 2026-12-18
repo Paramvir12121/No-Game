@@ -91,6 +91,10 @@
           "current": 0,
           "longest": 0
         }
+      },
+      "suggest": {
+        "apps": [],
+        "sites": []
       }
     },
     {
@@ -711,6 +715,10 @@
           "current": 3,
           "longest": 4
         }
+      },
+      "suggest": {
+        "apps": [],
+        "sites": []
       }
     },
     {
@@ -747,6 +755,31 @@
             "day": "2026-10-27",
             "exe": "notes.exe",
             "seconds": 333
+          },
+          {
+            "day": "2026-10-27",
+            "exe": "explorer.exe",
+            "seconds": 5000
+          },
+          {
+            "day": "2026-10-27",
+            "exe": "NoGame.exe",
+            "seconds": 4000
+          },
+          {
+            "day": "2026-10-27",
+            "exe": "voxel-study.exe",
+            "seconds": 3000
+          },
+          {
+            "day": "2026-10-14",
+            "exe": "old14.exe",
+            "seconds": 50
+          },
+          {
+            "day": "2026-10-13",
+            "exe": "old15.exe",
+            "seconds": 60
           },
           {
             "day": "2026-10-25",
@@ -850,6 +883,16 @@
             "site": "example.org"
           },
           {
+            "day": "2026-10-14",
+            "seconds": 10,
+            "site": "fourteen.example"
+          },
+          {
+            "day": "2026-10-13",
+            "seconds": 10,
+            "site": "fifteen.example"
+          },
+          {
             "day": "2026-10-25",
             "seconds": 300,
             "site": "github.com"
@@ -885,6 +928,30 @@
                 "neutral": 0,
                 "pomodoros": 0,
                 "productive": 4000,
+                "scheduled_sec": 0,
+                "tasks_done": 0,
+                "tasks_missed": 0
+              },
+              {
+                "blocks": 0,
+                "day": "2026-10-13",
+                "distracting": 0,
+                "focus_sec": 0,
+                "neutral": 70,
+                "pomodoros": 0,
+                "productive": 0,
+                "scheduled_sec": 0,
+                "tasks_done": 0,
+                "tasks_missed": 0
+              },
+              {
+                "blocks": 0,
+                "day": "2026-10-14",
+                "distracting": 0,
+                "focus_sec": 0,
+                "neutral": 60,
+                "pomodoros": 0,
+                "productive": 0,
                 "scheduled_sec": 0,
                 "tasks_done": 0,
                 "tasks_missed": 0
@@ -930,7 +997,7 @@
                 "day": "2026-10-27",
                 "distracting": 1500,
                 "focus_sec": 0,
-                "neutral": 0,
+                "neutral": 12000,
                 "pomodoros": 0,
                 "productive": 333,
                 "scheduled_sec": 0,
@@ -943,7 +1010,7 @@
             "focus_sec": 0,
             "from": "2026-09-28",
             "interruptions": [],
-            "neutral_sec": 4790,
+            "neutral_sec": 16920,
             "pomodoros": 0,
             "productive_sec": 13633,
             "returns": {
@@ -961,6 +1028,18 @@
               {
                 "name": "Google Chrome",
                 "value": 6400
+              },
+              {
+                "name": "explorer.exe",
+                "value": 5000
+              },
+              {
+                "name": "NoGame.exe",
+                "value": 4000
+              },
+              {
+                "name": "voxel-study.exe",
+                "value": 3000
               },
               {
                 "name": "Steam",
@@ -1019,6 +1098,10 @@
               {
                 "name": "localhost:8080",
                 "value": 40
+              },
+              {
+                "name": "fifteen.example",
+                "value": 10
               }
             ]
           },
@@ -1071,7 +1154,7 @@
                 "day": "2026-10-27",
                 "distracting": 1500,
                 "focus_sec": 0,
-                "neutral": 0,
+                "neutral": 12000,
                 "pomodoros": 0,
                 "productive": 333,
                 "scheduled_sec": 0,
@@ -1084,7 +1167,7 @@
             "focus_sec": 0,
             "from": "2026-10-21",
             "interruptions": [],
-            "neutral_sec": 4790,
+            "neutral_sec": 16790,
             "pomodoros": 0,
             "productive_sec": 9633,
             "returns": {
@@ -1102,6 +1185,18 @@
               {
                 "name": "Google Chrome",
                 "value": 6400
+              },
+              {
+                "name": "explorer.exe",
+                "value": 5000
+              },
+              {
+                "name": "NoGame.exe",
+                "value": 4000
+              },
+              {
+                "name": "voxel-study.exe",
+                "value": 3000
               },
               {
                 "name": "Steam",
@@ -1185,6 +1280,30 @@
               },
               {
                 "blocks": 0,
+                "day": "2026-10-13",
+                "distracting": 0,
+                "focus_sec": 0,
+                "neutral": 70,
+                "pomodoros": 0,
+                "productive": 0,
+                "scheduled_sec": 0,
+                "tasks_done": 0,
+                "tasks_missed": 0
+              },
+              {
+                "blocks": 0,
+                "day": "2026-10-14",
+                "distracting": 0,
+                "focus_sec": 0,
+                "neutral": 60,
+                "pomodoros": 0,
+                "productive": 0,
+                "scheduled_sec": 0,
+                "tasks_done": 0,
+                "tasks_missed": 0
+              },
+              {
+                "blocks": 0,
                 "day": "2026-10-24",
                 "distracting": 0,
                 "focus_sec": 0,
@@ -1224,7 +1343,7 @@
                 "day": "2026-10-27",
                 "distracting": 1500,
                 "focus_sec": 0,
-                "neutral": 0,
+                "neutral": 12000,
                 "pomodoros": 0,
                 "productive": 333,
                 "scheduled_sec": 0,
@@ -1237,7 +1356,7 @@
             "focus_sec": 0,
             "from": "2025-10-28",
             "interruptions": [],
-            "neutral_sec": 4790,
+            "neutral_sec": 16920,
             "pomodoros": 0,
             "productive_sec": 13633,
             "returns": {
@@ -1255,6 +1374,18 @@
               {
                 "name": "Google Chrome",
                 "value": 6400
+              },
+              {
+                "name": "explorer.exe",
+                "value": 5000
+              },
+              {
+                "name": "NoGame.exe",
+                "value": 4000
+              },
+              {
+                "name": "voxel-study.exe",
+                "value": 3000
               },
               {
                 "name": "Steam",
@@ -1313,6 +1444,10 @@
               {
                 "name": "localhost:8080",
                 "value": 40
+              },
+              {
+                "name": "fifteen.example",
+                "value": 10
               }
             ]
           }
@@ -1321,6 +1456,54 @@
           "current": 0,
           "longest": 0
         }
+      },
+      "suggest": {
+        "apps": [
+          {
+            "exe": "code.exe",
+            "name": "Visual Studio Code"
+          },
+          {
+            "exe": "chrome.exe",
+            "name": "Google Chrome"
+          },
+          {
+            "exe": "steam.exe",
+            "name": "Steam"
+          },
+          {
+            "exe": "Chrome.exe",
+            "name": "Google Chrome"
+          },
+          {
+            "exe": "unknown.exe",
+            "name": ""
+          },
+          {
+            "exe": "msedge.exe",
+            "name": ""
+          },
+          {
+            "exe": "notes.exe",
+            "name": ""
+          },
+          {
+            "exe": "old14.exe",
+            "name": ""
+          }
+        ],
+        "sites": [
+          "github.com",
+          "example.org",
+          "youtube.com",
+          "m.youtube.com",
+          "someone.github.io",
+          "news.bbc.co.uk",
+          "shop.example.co.uk",
+          "127.0.0.1",
+          "localhost:8080",
+          "fourteen.example"
+        ]
       }
     },
     {
@@ -3477,6 +3660,10 @@
           "current": 0,
           "longest": 0
         }
+      },
+      "suggest": {
+        "apps": [],
+        "sites": []
       }
     },
     {
@@ -3797,6 +3984,10 @@
           "current": 2,
           "longest": 2
         }
+      },
+      "suggest": {
+        "apps": [],
+        "sites": []
       }
     }
   ]

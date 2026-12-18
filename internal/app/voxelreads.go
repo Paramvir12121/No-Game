@@ -7,7 +7,8 @@ import (
 )
 
 // Voxel Study works out what No-Game used to publish for it from the tables
-// itself (its docs/standalone-plan.md, phase 5): the stats from step 5a. It
+// itself (its docs/standalone-plan.md, phase 5): the stats from step 5a, the
+// Blocking panel's view (with the apps and websites it suggests) from 5b. It
 // says so in the shared setting voxel_reads, naming its run (by when it
 // started, as voxel_leads and voxel_blocks do) and what it reads itself.
 // While that names the Voxel Study run that is open, No-Game doesn't publish

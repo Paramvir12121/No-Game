@@ -126,8 +126,9 @@ func (s *Service) shareTimer(now time.Time) {
 	}
 	// Only while Voxel Study is open to read them (a year of days is no small write).
 	voxel, _ := s.st.AppOpen(store.AppVoxel, 15*time.Second, now)
-	// A Voxel Study that works the stats out itself (step 5a, voxel_reads) isn't sent them.
-	readsStats, _ := s.voxelReads(now)
+	// A Voxel Study that works the stats or the blocking out itself (steps 5a and 5b,
+	// voxel_reads) isn't sent them.
+	readsStats, readsBlocking := s.voxelReads(now)
 	if voxel && !readsStats && now.Sub(s.lastStats) >= statsEvery {
 		s.lastStats = now
 		if err := s.publishStats(now); err != nil {
@@ -135,7 +136,7 @@ func (s *Service) shareTimer(now time.Time) {
 		}
 	}
 	// What is blocked, for Voxel Study's Blocking panel: worked out every couple of seconds, written when it changed.
-	if voxel && (now.Sub(s.lastBlockPub) >= blockingEvery || now.Before(s.lastBlockPub)) {
+	if voxel && !readsBlocking && (now.Sub(s.lastBlockPub) >= blockingEvery || now.Before(s.lastBlockPub)) {
 		s.lastBlockPub = now
 		if err := s.publishBlocking(now); err != nil {
 			s.log.Warn("publishing the blocking", "err", err)

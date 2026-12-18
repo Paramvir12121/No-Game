@@ -38,6 +38,9 @@ type statsCase struct {
 	Prefs    map[string]json.RawMessage  `json:"prefs,omitempty"`
 	Rows     map[string][]map[string]any `json:"rows"`
 	Expect   json.RawMessage             `json:"expect"`
+	// What the Blocking panel suggests adding (its step 5b): the apps and
+	// websites most used lately, as No-Game publishes them in "blocking".
+	Suggest json.RawMessage `json:"suggest"`
 }
 
 type statsCases struct {
@@ -88,13 +91,17 @@ func TestSharedStatsCases(t *testing.T) {
 	for i := range cs.Cases {
 		c := &cs.Cases[i]
 		t.Run(c.Name, func(t *testing.T) {
-			got := withoutEmptyDays(t, runStatsCase(t, now.In(loc), c))
+			stats, suggest := runStatsCase(t, now.In(loc), c)
+			got := withoutEmptyDays(t, stats)
 			if update {
-				c.Expect = got
+				c.Expect, c.Suggest = got, suggest
 				return
 			}
 			if a, b := indentJSON(t, got), indentJSON(t, c.Expect); a != b {
 				t.Errorf("No-Game publishes\n%s\nthe case says\n%s", a, b)
+			}
+			if a, b := indentJSON(t, suggest), indentJSON(t, c.Suggest); a != b {
+				t.Errorf("No-Game suggests\n%s\nthe case says\n%s", a, b)
 			}
 		})
 	}
@@ -154,7 +161,7 @@ func indentJSON(t *testing.T, raw []byte) string {
 	return string(out)
 }
 
-func runStatsCase(t *testing.T, now time.Time, c *statsCase) json.RawMessage {
+func runStatsCase(t *testing.T, now time.Time, c *statsCase) (stats, suggest json.RawMessage) {
 	e := newEnv(t)
 	e.now = now
 	db := e.st.DB()
@@ -220,7 +227,21 @@ func runStatsCase(t *testing.T, now time.Time, c *statsCase) json.RawMessage {
 	if err := db.QueryRow(`SELECT value FROM shared_settings WHERE key = 'stats'`).Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
-	return json.RawMessage(raw)
+	if err := e.s.publishBlocking(now); err != nil {
+		t.Fatal(err)
+	}
+	var b struct {
+		Apps  []PublishedApp `json:"apps"`
+		Sites []string       `json:"sites"`
+	}
+	if _, err := e.st.SharedSetting("blocking", &b); err != nil {
+		t.Fatal(err)
+	}
+	out, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return json.RawMessage(raw), out
 }
 
 func statsOrder(tbl string) int {
