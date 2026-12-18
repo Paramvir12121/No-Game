@@ -116,7 +116,7 @@ func TestSharedEnforcerCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got := sha256.Sum256(raw)
+		got := sha256.Sum256([]byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))) // as written: Git on Windows may check it out with CRLF
 		if want := strings.Fields(string(sum))[0]; hex.EncodeToString(got[:]) != want {
 			t.Fatalf("enforcer_cases.json changed without its .sum: run with UPDATE_ENFORCER_CASES=1, check it, and copy both to Voxel Study")
 		}

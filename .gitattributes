@@ -10,3 +10,7 @@ android/gradle/wrapper/gradle-wrapper.jar binary
 # The shared migrations (and their sums) stay byte for byte as written, with plain line
 # ends, on every system: Voxel Study keeps the same files, checked against the same sums.
 internal/store/shared/* text eol=lf
+# The shared cases Voxel Study runs too, and their sums: likewise, byte for byte.
+internal/*/testdata/*_cases.json text eol=lf
+internal/*/testdata/*_cases.json.sum text eol=lf
+internal/focus/testdata/timer_cases.sum text eol=lf

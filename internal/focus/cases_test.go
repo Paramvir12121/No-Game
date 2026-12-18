@@ -147,7 +147,7 @@ func TestSharedTimerCases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := sha256.Sum256(raw)
+	got := sha256.Sum256([]byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))) // as written: Git on Windows may check it out with CRLF
 	if want := strings.TrimSpace(string(sum)); hex.EncodeToString(got[:]) != want {
 		t.Fatalf("timer_cases.json has sum %s, timer_cases.sum says %s: the cases must change in both apps (and the sum in both)", hex.EncodeToString(got[:]), want)
 	}

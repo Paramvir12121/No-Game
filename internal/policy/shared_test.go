@@ -163,7 +163,7 @@ func loadSharedCases(t *testing.T) sharedCases {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := sha256.Sum256(data)
+	h := sha256.Sum256([]byte(strings.ReplaceAll(string(data), "\r\n", "\n"))) // as written: Git on Windows may check it out with CRLF
 	if got := hex.EncodeToString(h[:]); got != strings.TrimSpace(string(sum)) {
 		t.Fatalf("policy_cases.json changed (sha256 %s): update policy_cases.json.sum, and Voxel Study's copy of both", got)
 	}

@@ -96,7 +96,7 @@ func TestSharedBlockCases(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h := sha256.Sum256(raw)
+		h := sha256.Sum256([]byte(strings.ReplaceAll(string(raw), "\r\n", "\n"))) // as written: Git on Windows may check it out with CRLF
 		if got, want := hex.EncodeToString(h[:]), strings.Fields(string(sum))[0]; got != want {
 			t.Fatalf("block_cases.json changed without its .sum (%s, want %s): change both, and Voxel Study's copy", got, want)
 		}
