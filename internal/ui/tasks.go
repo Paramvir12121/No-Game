@@ -551,6 +551,7 @@ func (p *tasksPage) refreshHistory() {
 var weekOrderMonFirst = []time.Weekday{time.Monday, time.Tuesday, time.Wednesday, time.Thursday, time.Friday, time.Saturday, time.Sunday}
 
 func (p *tasksPage) editDialog(t model.Task) {
+	opened := t // as the dialog shows it: saving checks it wasn't changed elsewhere since
 	title := newEntry()
 	title.SetText(t.Title)
 	notes := newMultiLineEntry()
@@ -642,7 +643,8 @@ func (p *tasksPage) editDialog(t model.Task) {
 				t.DueAt = time.Date(dd.Year(), dd.Month(), dd.Day(), h, m, 0, 0, time.Local)
 			}
 		}
-		_, err := p.u.svc.SaveTask(t)
+		// Changed in Voxel Study while the dialog was open: its change stands (open it again).
+		_, err := p.u.svc.SaveTaskOver(opened, t)
 		return err
 	}
 	d.Resize(fyne.NewSize(560, 1)) // as tall as its content

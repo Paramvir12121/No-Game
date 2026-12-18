@@ -90,7 +90,8 @@ type Service struct {
 	suggestedAt  time.Time
 	suggested    *blockSuggestions
 	startedAt    time.Time
-	lastGuard    string // the timer guard as last published (follow.go)
+	lastGuard    string           // the timer guard as last published (follow.go)
+	lastRevs     map[string]int64 // the shared change counters as last seen (together.go)
 
 	st       *store.Store
 	ctl      platform.Controller
@@ -263,6 +264,11 @@ func New(o Options) (*Service, error) {
 		s.followRow()
 	} else if fs, lastBeat, has := s.timerToTakeUp(); has {
 		s.timer.Restore(fs, lastBeat)
+	}
+	if on, ok := s.voxelTaskSetting(); ok && !s.companion && on != s.settings.SubtasksCompleteTask {
+		// Changed in Voxel Study while No-Game was closed: taken up, not published over.
+		s.settings.SubtasksCompleteTask = on
+		s.logged("taking up the task setting Voxel Study changed", s.st.SaveSettings(s.settings))
 	}
 	s.publishTimerSettings(s.settings)
 	s.enf = enforcer.New(enforcer.Options{

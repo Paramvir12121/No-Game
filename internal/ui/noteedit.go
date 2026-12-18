@@ -33,6 +33,9 @@ type noteEditor struct {
 	statusGen int                         // bumps on each status: a late fade does nothing
 	onGone    func()                      // the note was deleted meanwhile
 	filling   bool                        // load is setting the fields: not typing
+	// The note as last shown or saved here: a save over a change made in
+	// Voxel Study meanwhile is not made (its change stands, see flush).
+	wasTitle, wasBody string
 	// onCreate, if set, makes typing with no note open start one: it is
 	// told the note made.
 	onCreate func(model.Note)
@@ -65,6 +68,7 @@ func (ed *noteEditor) load(n model.Note) {
 		ed.title.SetText(n.Title)
 	}
 	ed.body.SetText(n.Body)
+	ed.wasTitle, ed.wasBody = n.Title, n.Body
 	ed.filling = false
 	ed.setStatus("")
 }
@@ -88,6 +92,7 @@ func (ed *noteEditor) changed() {
 			return
 		}
 		ed.id = n.ID
+		ed.wasTitle, ed.wasBody = n.Title, n.Body
 		ed.setStatus("Saved")
 		ed.onCreate(n)
 		return
@@ -116,15 +121,33 @@ func (ed *noteEditor) flush() {
 	} else if n, err := ed.u.svc.Note(ed.id); err == nil {
 		title = n.Title // Home has no title field: the title stays
 	}
-	err := ed.u.svc.SaveNote(ed.id, title, ed.body.Text)
+	err := ed.u.svc.SaveNoteOver(ed.id, ed.wasTitle, ed.wasBody, ed.title != nil, title, ed.body.Text)
 	switch {
 	case errors.Is(err, app.ErrNoNote):
 		ed.gone()
+	case errors.Is(err, app.ErrChangedElsewhere):
+		// Changed in Voxel Study meanwhile: its change stands and is shown; what was typed
+		// here is kept as a note of its own, so nothing is lost.
+		kept := strings.TrimSpace(title)
+		if kept == "" {
+			kept = "Note"
+		}
+		if _, err := ed.u.svc.NewNote(kept+" (kept from No-Game)", ed.body.Text); err != nil {
+			showErrAt(ed.u.w, "Save the note", err)
+		}
+		if n, err := ed.u.svc.Note(ed.id); err == nil {
+			ed.load(n)
+		}
+		ed.setStatus("Changed in Voxel Study: yours is kept as a new note")
 	case err != nil:
 		ed.dirty = true // kept, to try again on the next key or flush
 		ed.setStatus("Not saved")
 		showErrAt(ed.u.w, "Save the note", err)
 	default:
+		ed.wasTitle, ed.wasBody = strings.TrimSpace(title), ed.body.Text
+		if ed.title == nil {
+			ed.wasTitle = title
+		}
 		ed.setStatus("Saved")
 	}
 }

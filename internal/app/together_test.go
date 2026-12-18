@@ -1,0 +1,98 @@
+package app
+
+import (
+	"errors"
+	"testing"
+
+	"nogame/internal/model"
+	"nogame/internal/store"
+)
+
+// What Voxel Study changes in the shared tables (it moves revs on) is shown
+// here anew; its change to the task setting is taken up.
+func TestShowsWhatVoxelStudyChanged(t *testing.T) {
+	e := newEnv(t)
+	var got []EventKind
+	e.s.Subscribe(func(ev Event) { got = append(got, ev.Kind) })
+	e.s.watchTogether() // the first look: how things stand
+	db := e.st.DB()
+	bump := func(n string) { db.Exec(`INSERT INTO revs (name, rev) VALUES (?, 1) ON CONFLICT (name) DO UPDATE SET rev = revs.rev + 1`, n) }
+	bump("tasks")
+	bump("notes")
+	e.s.watchTogether()
+	has := func(k EventKind) bool {
+		for _, g := range got {
+			if g == k {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(EvTasks) || !has(EvNotes) {
+		t.Fatalf("not shown anew: %v", got)
+	}
+	got = nil
+	e.s.watchTogether()
+	if len(got) != 0 {
+		t.Fatalf("told again with nothing moved: %v", got)
+	}
+	// The task setting, changed in Voxel Study.
+	on := e.s.Settings().SubtasksCompleteTask
+	e.st.SetSharedSetting("tasks", TaskSettings{SubtasksCompleteTask: !on}, store.AppVoxel, e.now)
+	e.s.watchTogether()
+	if e.s.Settings().SubtasksCompleteTask != !on {
+		t.Fatal("the task setting Voxel Study changed wasn't taken up")
+	}
+	var ts TaskSettings
+	if by, _, _ := e.st.SharedSettingBy("tasks", &ts); by != store.AppNoGame || ts.SubtasksCompleteTask != !on {
+		t.Fatalf("published back as %s %+v", by, ts)
+	}
+}
+
+// A note or a task's dialog changed in Voxel Study meanwhile: its change
+// stands, this one isn't written over it.
+func TestDoesNotWriteOverVoxelStudysChange(t *testing.T) {
+	e := newEnv(t)
+	n, err := e.s.NewNote("Plan", "one")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.s.SaveNoteOver(n.ID, "Plan", "one", true, "Plan", "two"); err != nil {
+		t.Fatal(err)
+	}
+	// Voxel Study writes "three"; the editor here still had "two".
+	e.st.DB().Exec(`UPDATE notes SET body = 'three' WHERE id = ?`, n.ID)
+	if err := e.s.SaveNoteOver(n.ID, "Plan", "two", true, "Plan", "four"); !errors.Is(err, ErrChangedElsewhere) {
+		t.Fatalf("saved over it: %v", err)
+	}
+	if got, _ := e.s.Note(n.ID); got.Body != "three" {
+		t.Fatalf("note: %q", got.Body)
+	}
+	// Home's editor has no title: a new title from Voxel Study isn't a clash.
+	e.st.DB().Exec(`UPDATE notes SET title = 'Plan B' WHERE id = ?`, n.ID)
+	if err := e.s.SaveNoteOver(n.ID, "Plan", "three", false, "Plan B", "five"); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := e.s.SaveTask(model.Task{Title: "Essay"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := task
+	e.st.DB().Exec(`UPDATE tasks SET title = 'Essay draft' WHERE id = ?`, task.ID)
+	edited := task
+	edited.Title, edited.EstimatePomos = "Essay", 3
+	if _, err := e.s.SaveTaskOver(opened, edited); !errors.Is(err, ErrChangedElsewhere) {
+		t.Fatalf("saved over it: %v", err)
+	}
+	now, _ := e.st.Task(task.ID)
+	if now.Title != "Essay draft" || now.EstimatePomos != 0 {
+		t.Fatalf("task: %+v", now)
+	}
+	opened = now
+	edited = now
+	edited.EstimatePomos = 3
+	if _, err := e.s.SaveTaskOver(opened, edited); err != nil {
+		t.Fatal(err)
+	}
+}

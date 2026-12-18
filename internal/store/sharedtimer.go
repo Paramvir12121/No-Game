@@ -297,3 +297,38 @@ func (s *Store) AppSeen(app string) (started, beat int64, ok bool, err error) {
 	}
 	return started, beat, err == nil, err
 }
+
+// Revs returns the shared change counters by name (revs): Voxel Study moves
+// them on with each change it makes to a shared table, No-Game's own writes
+// don't, so a counter that moved is the other app's change.
+func (s *Store) Revs() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT name, rev FROM revs`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var n string
+		var r int64
+		if err := rows.Scan(&n, &r); err != nil {
+			return nil, err
+		}
+		out[n] = r
+	}
+	return out, rows.Err()
+}
+
+// SharedSettingBy decodes a shared setting into v, and says which app wrote
+// it last; ok is false when it is missing.
+func (s *Store) SharedSettingBy(key string, v any) (by string, ok bool, err error) {
+	var raw string
+	err = s.db.QueryRow(`SELECT value, updated_by FROM shared_settings WHERE key = ?`, key).Scan(&raw, &by)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return by, true, json.Unmarshal([]byte(raw), v)
+}

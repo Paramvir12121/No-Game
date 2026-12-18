@@ -109,6 +109,7 @@ const beatEvery = 5 * time.Second
 // did, its change is kept rather than overwritten), and say No-Game is open.
 func (s *Service) shareTimer(now time.Time) {
 	s.follow(now)
+	s.watchTogether()
 	if !s.timer.Following() {
 		s.runRequests(now)
 	}
