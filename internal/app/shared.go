@@ -126,7 +126,9 @@ func (s *Service) shareTimer(now time.Time) {
 	}
 	// Only while Voxel Study is open to read them (a year of days is no small write).
 	voxel, _ := s.st.AppOpen(store.AppVoxel, 15*time.Second, now)
-	if voxel && now.Sub(s.lastStats) >= statsEvery {
+	// A Voxel Study that works the stats out itself (step 5a, voxel_reads) isn't sent them.
+	readsStats, _ := s.voxelReads(now)
+	if voxel && !readsStats && now.Sub(s.lastStats) >= statsEvery {
 		s.lastStats = now
 		if err := s.publishStats(now); err != nil {
 			s.log.Warn("publishing the stats", "err", err)
