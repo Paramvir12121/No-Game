@@ -1,7 +1,9 @@
 package app
 
 import (
+	"database/sql"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -409,5 +411,55 @@ func TestATakenBackTimerRequestIsNotCarriedOut(t *testing.T) {
 	e.s.shareTimer(e.now)
 	if mine, _ := e.st.ClaimTimerRequest(id, e.now); mine || !e.s.Focus().Active() {
 		t.Fatal("a request No-Game carried out can't be taken back")
+	}
+}
+
+// A session Voxel Study ran on the shared timer while No-Game was closed (its
+// row, and the state as Voxel Study writes it): No-Game takes it up as it
+// starts, the same row, and finishes it as its own.
+func TestTakesUpTheTimerVoxelStudyRan(t *testing.T) {
+	st, err := store.Open(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	start := time.Date(2026, 10, 6, 10, 0, 0, 0, time.UTC)
+	now := start.Add(10 * time.Minute)
+	res, err := st.DB().Exec(`INSERT INTO focus_sessions (task_id, kind, mode, planned_sec, started_at, heartbeat_at, activity, app)
+		VALUES (NULL, 'focus', '', 1500, ?, ?, 'mining', 'voxel')`, start.Unix(), now.Add(-30*time.Second).Unix())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _ := res.LastInsertId()
+	state := `{"phase":"focus","next":"focus","paused":false,"started_at":"2026-10-06T10:00:00.000Z","ends_at":"2026-10-06T10:25:00.000Z",` +
+		`"paused_at":"0001-01-01T00:00:00Z","paused_total":0,"run_start":"2026-10-06T10:00:00.000Z","recorded":0,"planned":1500000000000,` +
+		`"cycle":0,"task_id":0,"session_id":` + strconv.FormatInt(id, 10) + `}`
+	if _, err := st.DB().Exec(`UPDATE timer SET state = ?, rev = rev + 1, updated_by = 'voxel', updated_at = ? WHERE id = 1`, state, now.Unix()); err != nil {
+		t.Fatal(err)
+	}
+	s, err := New(Options{Store: st, Controller: newEnv(t).fake, Notifier: &notes{}, Now: func() time.Time { return now }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := s.Focus()
+	if f.Phase != model.PhaseFocus || f.Paused || f.SessionID != id || !f.StartedAt.Equal(start) {
+		t.Fatalf("taken up: %+v", f)
+	}
+	for now.Before(start.Add(25 * time.Minute)) {
+		now = now.Add(30 * time.Second)
+		s.timer.Tick()
+	}
+	var ended sql.NullInt64
+	var actual int
+	var completed bool
+	if err := st.DB().QueryRow(`SELECT ended_at, actual_sec, completed FROM focus_sessions WHERE id = ?`, id).Scan(&ended, &actual, &completed); err != nil {
+		t.Fatal(err)
+	}
+	if !ended.Valid || actual != 1500 || !completed {
+		t.Fatalf("finished: ended %v, %d s, completed %v", ended, actual, completed)
+	}
+	var n int
+	if err := st.DB().QueryRow(`SELECT count(*) FROM focus_sessions`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("rows: %d (the session, and the break after it), %v", n, err)
 	}
 }

@@ -1,0 +1,315 @@
+{
+  "about": "The timer's rules, as cases both apps' timers must pass: No-Game's (internal/focus) and Voxel Study's (src/timer/engine.ts). The file is the same in both repositories (timer_cases.sum). Times are seconds from 2026-10-06T09:00:00Z. Ops: wait (secs: the clock moves on, the timer ticked every 30 s and at the end), jump (secs: no ticks, as in sleep), tick, start (arg: task, -1 keeps it), start_focus (arg: task, text: mode), pause, pause_at (secs ago), resume, resume_counting, skip, stop (text: reason), extend (arg: minutes), set_task, release_task (arg: task), take_break (arg 1: long), end_break, done_for_now, config (config: settings over these), restart (secs: closed that long, then started again from the saved state). expect is checked after the op: remaining and bank_* in seconds. sessions, entries and returns are what was recorded, in order.",
+  "defaults": {"mode": "", "focus_min": 25, "short_break_min": 5, "long_break_min": 15, "long_break_every": 4, "auto_start_breaks": true, "auto_start_focus": false,
+    "flow_max_focus_min": 120, "flow_max_break_min": 20, "flow_earn_every_sec": 300, "flow_min_focus_min": 10, "flow_long_break_min": 15, "flow_long_after_min": 90, "flow_keep_hours": 12},
+  "cases": [
+    {"name": "pomodoro: a set, breaks start by themselves, the long break after two", "config": {"long_break_every": 2},
+     "steps": [
+      {"op": "start", "arg": 42, "expect": {"phase": "focus", "remaining": 1500, "task": 42}},
+      {"op": "wait", "secs": 1500, "expect": {"phase": "short_break", "cycle": 1, "remaining": 300}},
+      {"op": "wait", "secs": 300, "expect": {"phase": "idle", "next": "focus", "cycle": 1, "wait": true, "restart_at": false}},
+      {"op": "start", "arg": -1, "expect": {"phase": "focus", "task": 42, "wait": false}},
+      {"op": "wait", "secs": 1500, "expect": {"phase": "long_break", "cycle": 2, "remaining": 900}},
+      {"op": "wait", "secs": 900, "expect": {"phase": "idle", "next": "focus", "cycle": 0, "wait": true}}],
+     "sessions": [
+      {"kind": "focus", "task": 42, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 42, "planned": 300, "actual": 300, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "focus", "task": 42, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "long_break", "task": 42, "planned": 900, "actual": 900, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 42, "start": 0, "end": 1500, "secs": 1500}, {"task": 42, "start": 1800, "end": 3300, "secs": 1500}],
+     "returns": [{"break": "short_break", "ended": 1800, "closed": 1800, "outcome": "started"}]},
+
+    {"name": "a pause moves the end on and isn't focus time",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "pause", "expect": {"paused": true, "remaining": 900}},
+      {"op": "wait", "secs": 420, "expect": {"paused": true, "remaining": 900}},
+      {"op": "resume", "expect": {"paused": false, "remaining": 900}},
+      {"op": "wait", "secs": 900, "expect": {"phase": "short_break"}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 420, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 600, "secs": 600}, {"task": 0, "start": 1020, "end": 1920, "secs": 900}],
+     "returns": []},
+
+    {"name": "stop records what was worked, with the reason",
+     "steps": [
+      {"op": "start", "arg": 7},
+      {"op": "wait", "secs": 720},
+      {"op": "stop", "text": "phone", "expect": {"phase": "idle", "next": "focus", "cycle": 0, "wait": false}}],
+     "sessions": [{"kind": "focus", "task": 7, "planned": 1500, "actual": 720, "paused": 0, "completed": false, "reason": "phone"}],
+     "entries": [{"task": 7, "start": 0, "end": 720, "secs": 720}],
+     "returns": []},
+
+    {"name": "skip: focus to its break (not counted in the set), the break to waiting",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 300},
+      {"op": "skip", "expect": {"phase": "short_break", "cycle": 0, "remaining": 300}},
+      {"op": "skip", "expect": {"phase": "idle", "next": "focus", "wait": true}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 300, "paused": 0, "completed": false, "reason": "skipped"},
+      {"kind": "short_break", "task": 0, "planned": 300, "actual": 0, "paused": 0, "completed": false, "reason": "skipped"}],
+     "entries": [{"task": 0, "start": 0, "end": 300, "secs": 300}],
+     "returns": []},
+
+    {"name": "breaks not started by themselves: the break waits, and skip passes over it", "config": {"auto_start_breaks": false},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1500, "expect": {"phase": "idle", "next": "short_break", "cycle": 1, "wait": false}},
+      {"op": "skip", "expect": {"phase": "idle", "next": "focus", "cycle": 1}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "+5 min makes the session longer",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "extend", "arg": 5, "expect": {"remaining": 1200}},
+      {"op": "wait", "secs": 1200, "expect": {"phase": "short_break"}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1800, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 1800, "secs": 1800}],
+     "returns": []},
+
+    {"name": "a task changed mid-session: the time so far stays with the first",
+     "steps": [
+      {"op": "start", "arg": 1},
+      {"op": "wait", "secs": 600},
+      {"op": "set_task", "arg": 2, "expect": {"task": 2}},
+      {"op": "wait", "secs": 900, "expect": {"phase": "short_break", "task": 2}}],
+     "sessions": [
+      {"kind": "focus", "task": 2, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 2, "planned": 300, "open": true}],
+     "entries": [{"task": 1, "start": 0, "end": 600, "secs": 600}, {"task": 2, "start": 600, "end": 1500, "secs": 900}],
+     "returns": []},
+
+    {"name": "the task ticked off mid-session: its time stops, the session stays its",
+     "steps": [
+      {"op": "start", "arg": 3},
+      {"op": "wait", "secs": 600},
+      {"op": "release_task", "arg": 3, "expect": {"task": 3}},
+      {"op": "wait", "secs": 900, "expect": {"phase": "short_break", "task": 0}}],
+     "sessions": [
+      {"kind": "focus", "task": 3, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 3, "start": 0, "end": 600, "secs": 600}, {"task": 0, "start": 600, "end": 1500, "secs": 900}],
+     "returns": []},
+
+    {"name": "asleep mid-session: paused as from when last seen",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 300},
+      {"op": "jump", "secs": 900},
+      {"op": "tick", "expect": {"phase": "focus", "paused": true, "remaining": 1200}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 300, "secs": 300}],
+     "returns": []},
+
+    {"name": "asleep through the end, seen close to it: completed, and nothing starts",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1440},
+      {"op": "jump", "secs": 3600},
+      {"op": "tick", "expect": {"phase": "idle", "next": "short_break", "cycle": 1, "wait": false}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "asleep through the end, last seen long before: interrupted then",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "jump", "secs": 3600},
+      {"op": "tick", "expect": {"phase": "idle", "next": "short_break", "cycle": 0}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "actual": 600, "paused": 0, "completed": false, "reason": "asleep"}],
+     "entries": [{"task": 0, "start": 0, "end": 600, "secs": 600}],
+     "returns": []},
+
+    {"name": "closed for moments: carries on",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "restart", "secs": 20, "expect": {"phase": "focus", "paused": false, "remaining": 880}},
+      {"op": "wait", "secs": 880, "expect": {"phase": "short_break"}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "closed past the end: closed as of the last heartbeat",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "restart", "secs": 1800, "expect": {"phase": "idle", "next": "short_break"}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "actual": 600, "paused": 0, "completed": false, "reason": "app closed"}],
+     "entries": [{"task": 0, "start": 0, "end": 600, "secs": 600}],
+     "returns": []},
+
+    {"name": "closed a while, not past the end: paused as from the last heartbeat",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "restart", "secs": 300, "expect": {"phase": "focus", "paused": true, "remaining": 900}}],
+     "sessions": [{"kind": "focus", "task": 0, "planned": 1500, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 600, "secs": 600}],
+     "returns": []},
+
+    {"name": "flow: focus earns break time, the break uses it", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0, "expect": {"phase": "focus", "mode": "flow", "remaining": 7200}},
+      {"op": "wait", "secs": 1500},
+      {"op": "take_break", "arg": 0, "expect": {"phase": "short_break", "remaining": 300, "bank_breaks": 300, "bank_focus": 1500}},
+      {"op": "wait", "secs": 300, "expect": {"phase": "idle", "next": "focus", "wait": true, "cycle": 0, "bank_breaks": 0, "bank_focus": 1500}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "mode": "flow", "task": 0, "planned": 300, "actual": 300, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "flow: a break ended early keeps the rest", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 3000},
+      {"op": "take_break", "arg": 0, "expect": {"phase": "short_break", "remaining": 600}},
+      {"op": "wait", "secs": 240},
+      {"op": "end_break", "expect": {"phase": "focus", "remaining": 7200, "bank_breaks": 360}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 3000, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "mode": "flow", "task": 0, "planned": 600, "actual": 240, "paused": 0, "completed": false, "reason": "ended early"},
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 3000, "secs": 3000}],
+     "returns": []},
+
+    {"name": "flow: no break before the least focus, and skip doesn't end focus", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 300},
+      {"op": "take_break", "arg": 0, "expect": {"phase": "focus"}},
+      {"op": "take_break", "arg": 1, "expect": {"phase": "focus"}},
+      {"op": "skip", "expect": {"phase": "focus", "remaining": 6900}}],
+     "sessions": [{"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "open": true}],
+     "entries": [],
+     "returns": []},
+
+    {"name": "flow: the long break, and what is left of it kept for the next", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 5400},
+      {"op": "take_break", "arg": 1, "expect": {"phase": "long_break", "remaining": 900, "bank_focus": 0, "bank_breaks": 1080}},
+      {"op": "wait", "secs": 300},
+      {"op": "end_break", "expect": {"phase": "focus", "bank_long": 600, "bank_breaks": 1080, "cycle": 0}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 5400, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "long_break", "mode": "flow", "task": 0, "planned": 900, "actual": 300, "paused": 0, "completed": false, "reason": "ended early"},
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 5400, "secs": 5400}],
+     "returns": []},
+
+    {"name": "flow: the longest session ends by itself, into the long break", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 7200, "expect": {"phase": "long_break", "remaining": 900, "bank_breaks": 1200, "bank_focus": 0}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 7200, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "long_break", "mode": "flow", "task": 0, "planned": 900, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 7200, "secs": 7200}],
+     "returns": []},
+
+    {"name": "flow: break time not taken is forgotten after the keep", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1500},
+      {"op": "stop", "text": "", "expect": {"phase": "idle", "bank_breaks": 300, "bank_focus": 1500}},
+      {"op": "jump", "secs": 46800},
+      {"op": "start", "arg": 0, "expect": {"phase": "focus", "bank_breaks": 0, "bank_focus": 0}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 1500, "paused": 0, "completed": false, "reason": "stopped"},
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "flow: the saved time comes through a restart", "config": {"mode": "flow"},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1500},
+      {"op": "take_break", "arg": 0},
+      {"op": "restart", "secs": 10, "expect": {"phase": "short_break", "mode": "flow", "remaining": 290, "bank_breaks": 300, "bank_focus": 1500}}],
+     "sessions": [
+      {"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "mode": "flow", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": []},
+
+    {"name": "focus starts by itself a minute after a break", "config": {"auto_start_focus": true},
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1500},
+      {"op": "wait", "secs": 300, "expect": {"phase": "idle", "wait": true, "restart_at": true}},
+      {"op": "wait", "secs": 60, "expect": {"phase": "focus", "wait": false}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "actual": 300, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "focus", "task": 0, "planned": 1500, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": [{"break": "short_break", "ended": 1800, "closed": 1860, "outcome": "auto"}]},
+
+    {"name": "the wait after a break runs out after two hours",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1800, "expect": {"wait": true}},
+      {"op": "wait", "secs": 7200, "expect": {"phase": "idle", "wait": false}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "actual": 300, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": [{"break": "short_break", "ended": 1800, "closed": 9000, "outcome": "lapsed"}]},
+
+    {"name": "done for now ends the wait",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 1800},
+      {"op": "done_for_now", "expect": {"phase": "idle", "wait": false}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "actual": 300, "paused": 0, "completed": true, "reason": ""}],
+     "entries": [{"task": 0, "start": 0, "end": 1500, "secs": 1500}],
+     "returns": [{"break": "short_break", "ended": 1800, "closed": 1800, "outcome": "done"}]},
+
+    {"name": "focus now, in another mode, ends what runs",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "start_focus", "arg": 5, "text": "flow", "expect": {"phase": "focus", "mode": "flow", "task": 5, "remaining": 7200}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 600, "paused": 0, "completed": false, "reason": "restarted"},
+      {"kind": "focus", "mode": "flow", "task": 5, "planned": 7200, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 600, "secs": 600}],
+     "returns": []},
+
+    {"name": "the mode changed while idle applies at once",
+     "steps": [
+      {"op": "config", "config": {"mode": "flow"}, "expect": {"phase": "idle", "mode": "flow", "next": "focus"}},
+      {"op": "start", "arg": 0, "expect": {"phase": "focus", "remaining": 7200}}],
+     "sessions": [{"kind": "focus", "mode": "flow", "task": 0, "planned": 7200, "open": true}],
+     "entries": [],
+     "returns": []},
+
+    {"name": "paused as from a moment ago, then resumed as if never paused",
+     "steps": [
+      {"op": "start", "arg": 0},
+      {"op": "wait", "secs": 600},
+      {"op": "pause_at", "secs": 120, "expect": {"paused": true, "remaining": 1020}},
+      {"op": "resume_counting", "expect": {"paused": false, "remaining": 900}},
+      {"op": "wait", "secs": 900, "expect": {"phase": "short_break"}}],
+     "sessions": [
+      {"kind": "focus", "task": 0, "planned": 1500, "actual": 1500, "paused": 0, "completed": true, "reason": ""},
+      {"kind": "short_break", "task": 0, "planned": 300, "open": true}],
+     "entries": [{"task": 0, "start": 0, "end": 480, "secs": 480}, {"task": 0, "start": 480, "end": 1500, "secs": 1020}],
+     "returns": []}
+  ]
+}
