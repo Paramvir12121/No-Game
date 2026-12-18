@@ -114,6 +114,9 @@ type Transition struct {
 	// Late: the From phase ended while the computer slept or the app was
 	// closed, and is only closed now. The next phase is not started.
 	Late bool
+	// Followed: the change was made by the other app, which runs the timer
+	// (see Follow); nothing here is to be done about it but showing it.
+	Followed bool
 }
 
 // Store is the persistence the timer needs.
@@ -157,6 +160,9 @@ type Timer struct {
 	lastBeat time.Time
 	lastTick time.Time // last time Tick saw the phase running
 	log      *slog.Logger
+	// following: the other app runs the timer (Voxel Study, while it is
+	// open): this one only shows its state (Follow) and changes nothing.
+	following bool
 }
 
 // New creates an idle timer.
@@ -227,6 +233,13 @@ func (t *Timer) flush() {
 // SetConfig changes lengths for future phases. A change of mode applies
 // now when idle, otherwise once the running phase ends.
 func (t *Timer) SetConfig(cfg Config) {
+	t.mu.Lock()
+	if t.following { // the leader's timer has its own; kept for when this one leads again
+		t.cfg = cfg
+		t.mu.Unlock()
+		return
+	}
+	t.mu.Unlock()
 	t.do(func(time.Time) *Transition {
 		t.cfg = cfg
 		if !t.st.Active() {
@@ -270,6 +283,10 @@ type emit struct {
 
 func (t *Timer) do(fn func(now time.Time) *Transition) {
 	t.mu.Lock()
+	if t.following { // the other app runs the timer: nothing is changed or written here
+		t.mu.Unlock()
+		return
+	}
 	now := t.now().Round(0) // wall clock only: survives sleep correctly
 	before := t.st
 	tr := fn(now)
@@ -773,6 +790,7 @@ func (t *Timer) closeLate(lastSeen, now time.Time, reason string) *Transition {
 // starts on its own if the end passed moments ago (a quick restart).
 func (t *Timer) Restore(st State, lastBeat time.Time) {
 	t.mu.Lock()
+	t.following = false
 	now := t.now().Round(0)
 	t.st, t.sess = st, sessionOf(st.SessionID)
 	if t.st.Phase == "" {
@@ -809,4 +827,50 @@ func (t *Timer) Restore(st State, lastBeat time.Time) {
 	t.mu.Unlock()
 	t.flush()
 	t.onChange(withID(e.st, e.ref), e.tr)
+}
+
+// SetFollowing makes the timer follow the other app's (true) or run itself
+// again (false; Restore does that too). Following, every change is ignored
+// and nothing is written: the state is only what Follow shows. It returns
+// once the writes queued before are made, so none lands after the other
+// app has taken the timer up.
+func (t *Timer) SetFollowing(on bool) {
+	t.mu.Lock()
+	t.following = on
+	t.mu.Unlock()
+	t.flush()
+}
+
+// Following reports whether the timer follows the other app's.
+func (t *Timer) Following() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.following
+}
+
+// Follow shows st, the timer as the other app runs it, writing nothing. A
+// change of phase is told as a Followed transition.
+func (t *Timer) Follow(st State) {
+	t.mu.Lock()
+	if !t.following {
+		t.mu.Unlock()
+		return
+	}
+	if st.Phase == "" {
+		st.Phase = model.PhaseIdle
+	}
+	if st.Next == "" {
+		st.Next = model.PhaseFocus
+	}
+	before := t.st
+	t.st, t.sess = st, sessionOf(st.SessionID)
+	t.mu.Unlock()
+	if st == before {
+		return
+	}
+	var tr *Transition
+	if st.Phase != before.Phase || !st.StartedAt.Equal(before.StartedAt) {
+		tr = &Transition{From: before.Phase, To: st.Phase, Followed: true}
+	}
+	t.onChange(st, tr)
 }

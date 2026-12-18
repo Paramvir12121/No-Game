@@ -28,13 +28,13 @@ func (s *Service) Beep() { s.ctl.Beep() }
 // FocusStart starts the next phase (or resumes). taskID < 0 keeps the current task.
 func (s *Service) FocusStart(taskID int64) {
 	s.clearStartedBy()
-	s.timer.Start(taskID)
+	s.lead(func() { s.timer.Start(taskID) }, ReqStart, max(taskID, 0))
 }
 
 // FocusStartNow starts a focus phase immediately.
 func (s *Service) FocusStartNow(taskID int64) {
 	s.clearStartedBy()
-	s.timer.StartFocus(taskID)
+	s.lead(func() { s.timer.StartFocus(taskID) }, ReqStartFocus, max(taskID, 0))
 }
 
 // clearStartedBy: a session started here (TimerCommand names another
@@ -47,10 +47,10 @@ func (s *Service) clearStartedBy() {
 
 // FocusPause pauses the timer's clock. A focus phase keeps blocking while
 // paused, so pausing needs no password.
-func (s *Service) FocusPause() { s.timer.Pause() }
+func (s *Service) FocusPause() { s.lead(s.timer.Pause, ReqPause, 0) }
 
 // FocusResume resumes.
-func (s *Service) FocusResume() { s.timer.Resume() }
+func (s *Service) FocusResume() { s.lead(s.timer.Resume, ReqResume, 0) }
 
 // FocusSkip skips the current/next phase. Ending a focus session asks the
 // timer's restriction, and a phase that blocks blocking's (see
@@ -59,7 +59,7 @@ func (s *Service) FocusSkip(token string) error {
 	if err := s.guardFocus(token); err != nil {
 		return err
 	}
-	s.timer.Skip()
+	s.lead(s.timer.Skip, ReqSkip, 0)
 	return nil
 }
 
@@ -75,7 +75,7 @@ func (s *Service) FocusStop(reason, token string) error {
 			return err
 		}
 	}
-	s.timer.Stop(reason)
+	s.lead(func() { s.timer.Stop(reason) }, ReqStop, 0)
 	return nil
 }
 
@@ -96,7 +96,7 @@ func (s *Service) FocusDoneForNow(token string) error {
 			return err
 		}
 	}
-	s.timer.DoneForNow()
+	s.lead(s.timer.DoneForNow, ReqDoneForNow, 0)
 	if s.enf != nil {
 		s.enf.Wake()
 	}
@@ -132,15 +132,29 @@ func (s *Service) FocusFlow() focus.FlowView { return s.timer.Flow() }
 // FocusTakeBreak ends a Flow focus session and starts a break (the long
 // one if long) with the break time saved up. It needs no password: break
 // time is only what focus earned. It reports whether a break started.
-func (s *Service) FocusTakeBreak(long bool) bool { return s.timer.TakeBreak(long) }
+func (s *Service) FocusTakeBreak(long bool) bool {
+	if s.timer.Following() { // Voxel Study takes it; whether it can be is as shown here
+		v := s.timer.Flow()
+		if long && !v.CanLong || !long && !v.CanBreak {
+			return false
+		}
+		arg := int64(0)
+		if long {
+			arg = 1
+		}
+		s.askVoxel(ReqTakeBreak, arg)
+		return true
+	}
+	return s.timer.TakeBreak(long)
+}
 
 // FocusEndBreak ends a Flow break early and goes back to focus; the break
 // time left is kept.
-func (s *Service) FocusEndBreak() { s.timer.EndBreak() }
+func (s *Service) FocusEndBreak() { s.lead(s.timer.EndBreak, ReqEndBreak, 0) }
 
 // FocusResumeCounting resumes a session paused while you were away,
 // counting the time away as focus after all.
-func (s *Service) FocusResumeCounting() { s.timer.ResumeCounting() }
+func (s *Service) FocusResumeCounting() { s.lead(s.timer.ResumeCounting, ReqResumeCounting, 0) }
 
 // ErrTimerRunning: the timer can't be switched while a phase is on.
 var ErrTimerRunning = errors.New("stop the timer first")
@@ -180,6 +194,14 @@ func (s *Service) watchAway(now time.Time) {
 			last = s.away.pad
 		}
 		if now.Sub(last) >= limit && !s.ctl.FullScreen() {
+			if s.timer.Following() { // Voxel Study's timer is paused, once (it shows here when done)
+				if now.Sub(s.away.asked) >= 10*time.Second {
+					s.away.asked = now
+					s.askVoxel(ReqPauseAt, last.Unix())
+				}
+				s.away.paused, s.away.at = true, time.Unix(last.Unix(), 0)
+				return
+			}
 			s.timer.PauseAt(last)
 			if st := s.timer.State(); st.Paused {
 				s.away.paused, s.away.at = true, st.PausedAt
@@ -198,10 +220,12 @@ func (s *Service) watchAway(now time.Time) {
 }
 
 // FocusExtend adds minutes.
-func (s *Service) FocusExtend(min int) { s.timer.Extend(time.Duration(min) * time.Minute) }
+func (s *Service) FocusExtend(min int) {
+	s.lead(func() { s.timer.Extend(time.Duration(min) * time.Minute) }, ReqExtend, int64(min))
+}
 
 // FocusSetTask attaches a task.
-func (s *Service) FocusSetTask(id int64) { s.timer.SetTask(id) }
+func (s *Service) FocusSetTask(id int64) { s.lead(func() { s.timer.SetTask(id) }, ReqSetTask, id) }
 
 // TodaySessions returns today's Pomodoro phases.
 func (s *Service) TodaySessions() ([]model.FocusSession, error) {
@@ -359,10 +383,18 @@ func (s *Service) CompleteTaskUndoable(id int64) (Completion, error) {
 	// The timer's task: its time stops now, and the next task still to do
 	// takes over (Settings: NextTaskOnDone). Without one, the phase stays
 	// the done task's until it ends, a Pomodoro of it.
-	c.WasCurrent = s.timer.ReleaseTask(id)
+	if s.timer.Following() { // Voxel Study's timer lets it go, as this one would
+		fs := s.timer.State()
+		c.WasCurrent = id != 0 && fs.TaskID == id && !fs.DetachTask
+		if c.WasCurrent {
+			s.askVoxel(ReqReleaseTask, id)
+		}
+	} else {
+		c.WasCurrent = s.timer.ReleaseTask(id)
+	}
 	if c.WasCurrent && s.Settings().NextTaskOnDone {
 		if next := s.TopTask(); next != 0 {
-			s.timer.SetTask(next)
+			s.FocusSetTask(next)
 			c.Next = next
 		}
 	}

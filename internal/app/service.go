@@ -90,6 +90,7 @@ type Service struct {
 	suggestedAt  time.Time
 	suggested    *blockSuggestions
 	startedAt    time.Time
+	lastGuard    string // the timer guard as last published (follow.go)
 
 	st       *store.Store
 	ctl      platform.Controller
@@ -131,6 +132,7 @@ type Service struct {
 		pad    time.Time // last game controller input seen
 		paused bool      // the timer is paused at at because of it
 		at     time.Time
+		asked  time.Time // when Voxel Study's timer was last asked to pause for it (follow.go)
 	}
 
 	subMu sync.Mutex
@@ -251,29 +253,15 @@ func New(o Options) (*Service, error) {
 	} else if n > 0 {
 		s.log.Info("closed dangling time entries", "count", n)
 	}
-	var fs focus.State
-	hasState := s.loadFocusState(&fs)
-	open, err := s.st.OpenFocusSessions()
-	if err != nil {
-		return nil, err
-	}
-	var lastBeat time.Time
-	stillOpen := false
-	for _, f := range open {
-		if hasState && f.ID == fs.SessionID && fs.Active() {
-			lastBeat, stillOpen = f.HeartbeatAt, true
-			continue
-		}
-		s.closeOrphanSession(f)
-	}
-	if hasState && fs.Active() && fs.SessionID != 0 && !stillOpen {
-		// The phase was finished but saving the state after it failed:
-		// restoring it would finish it again (or run it again).
-		fs = focus.State{Phase: model.PhaseIdle, Next: model.PhaseFocus, Cycle: fs.Cycle, TaskID: fs.TaskID}
-	}
-
+	s.startedAt = s.now()
 	s.timer = focus.New(focus.ConfigFrom(s.settings), focusStore{s.st, s}, s.now, s.onFocus)
-	if hasState {
+	if !s.companion && s.voxelLeads(s.now()) {
+		// Voxel Study is open and runs the timer (follow.go): shown as it is, nothing closed or
+		// written; said before No-Game's first heartbeat, so Voxel Study never stops leading.
+		s.timer.SetFollowing(true)
+		s.sayFollowing(true)
+		s.followRow()
+	} else if fs, lastBeat, has := s.timerToTakeUp(); has {
 		s.timer.Restore(fs, lastBeat)
 	}
 	s.publishTimerSettings(s.settings)
@@ -552,7 +540,7 @@ func (s *Service) loop(ctx context.Context) {
 			}
 			lastDay = d
 		}
-		s.timer.Tick()
+		s.timer.Tick() // nothing while following Voxel Study's timer
 		if !s.companion {
 			// Shared with Voxel Study on the desktop (shared.go); the phone has no Voxel Study.
 			s.shareTimer(now)
@@ -675,7 +663,12 @@ func (s *Service) syncSchedules(now time.Time) {
 			if id == 0 {
 				id = -1 // keep the task typed on the Focus page
 			}
-			s.timer.StartFocusIn(focus.ModeFrom(s.Settings().ScheduleTimer), id)
+			m := focus.ModeFrom(s.Settings().ScheduleTimer)
+			kind := ReqStartFocusPomo
+			if m == focus.ModeFlow {
+				kind = ReqStartFocusFlow
+			}
+			s.lead(func() { s.timer.StartFocusIn(m, id) }, kind, max(id, 0))
 		}
 	}
 	if len(ended) > 0 {
@@ -752,7 +745,7 @@ func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 	// it works on the top task of the Home page list (Settings:
 	// FocusTakesTopTask). Time only goes to the task chosen while the timer
 	// runs.
-	if tr != nil && tr.To == model.PhaseFocus && st.TaskID == 0 && s.Settings().FocusTakesTopTask {
+	if tr != nil && !tr.Followed && tr.To == model.PhaseFocus && st.TaskID == 0 && s.Settings().FocusTakesTopTask {
 		if id := s.TopTask(); id != 0 {
 			s.timer.SetTask(id)
 			now := s.timer.State()
@@ -766,7 +759,7 @@ func (s *Service) onFocus(st focus.State, tr *focus.Transition) {
 		// A pause was for the phase that just ended, not the next one.
 		s.endSessionOverrides(model.SourceFocus)
 		// The UI plays the sound cues (see Beep).
-		if tr.Completed {
+		if tr.Completed && !tr.Followed { // Voxel Study tells its own
 			switch {
 			case tr.From == model.PhaseFocus:
 				s.notifyFocusDone(st, st.Phase.IsBreak())

@@ -287,3 +287,13 @@ func (s *Store) SetTaskActivity(id int64, activity string) error {
 	_, err := s.db.Exec(`UPDATE tasks SET activity = ? WHERE id = ?`, activity, id)
 	return err
 }
+
+// AppSeen returns when app said it started and last beat (unix seconds);
+// ok is false when it never said it was open, or said it closed.
+func (s *Store) AppSeen(app string) (started, beat int64, ok bool, err error) {
+	err = s.db.QueryRow(`SELECT started_at, beat_at FROM apps_open WHERE app = ?`, app).Scan(&started, &beat)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, false, nil
+	}
+	return started, beat, err == nil, err
+}

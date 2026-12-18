@@ -108,9 +108,14 @@ const beatEvery = 5 * time.Second
 // a timer the other app changed (it shouldn't while No-Game runs; if it
 // did, its change is kept rather than overwritten), and say No-Game is open.
 func (s *Service) shareTimer(now time.Time) {
-	s.runRequests(now)
+	s.follow(now)
+	if !s.timer.Following() {
+		s.runRequests(now)
+	}
 	s.runTaskRequests(now)
-	if rev, by, err := s.st.SharedTimerRev(); err == nil && by != "" && by != store.AppNoGame && rev != s.timerRev.Load() {
+	if s.timer.Following() {
+		// Voxel Study runs the timer (follow.go).
+	} else if rev, by, err := s.st.SharedTimerRev(); err == nil && by != "" && by != store.AppNoGame && rev != s.timerRev.Load() {
 		var fs focus.State
 		if _, _, ok, err := s.st.SharedTimer(&fs); err == nil && ok {
 			s.log.Warn("the timer was changed by another app while No-Game ran; taking it up", "by", by, "rev", rev)
@@ -153,6 +158,9 @@ func (s *Service) runRequests(now time.Time) {
 		return
 	}
 	for _, r := range reqs {
+		if r.SentBy == store.AppNoGame {
+			continue // No-Game's own, to Voxel Study while it ran the timer: Voxel Study's to answer
+		}
 		// Claimed first, as task requests are: the sender takes back one No-Game is slow
 		// to answer, so a request is never carried out late (No-Game closed and opened again).
 		if mine, err := s.st.ClaimTimerRequest(r.ID, now); err != nil || !mine {
@@ -197,6 +205,19 @@ func (s *Service) carryOut(r store.TimerRequest) error {
 		}
 	case ReqEndBreak:
 		s.FocusEndBreak()
+	case ReqPauseAt:
+		s.timer.PauseAt(time.Unix(r.Arg, 0))
+	case ReqResumeCounting:
+		s.FocusResumeCounting()
+	case ReqReleaseTask:
+		s.timer.ReleaseTask(r.Arg)
+	case ReqStartFocusFlow, ReqStartFocusPomo:
+		m := focus.ModeFlow
+		if r.Kind == ReqStartFocusPomo {
+			m = focus.ModePomodoro
+		}
+		s.clearStartedBy()
+		s.timer.StartFocusIn(m, task)
 	case ReqExtend:
 		if r.Arg < 1 || r.Arg > 60 {
 			return fmt.Errorf("extend by 1 to 60 minutes, not %d", r.Arg)

@@ -123,7 +123,8 @@ func New(a fyne.App, svc *app.Service, icon fyne.Resource, version string, onQui
 	player := sound.NewPlayer(func(id string) ([]byte, error) { return assets.Sounds.ReadFile("sounds/" + id + ".ogg") })
 	u.sound = player
 	u.applyVolume(svc.Settings())
-	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound })
+	// Silent while Voxel Study runs the timer: it plays its own.
+	u.cues = newCuePlayer(u.playCue, func() bool { return u.svc.Settings().Sound && !u.svc.Following() })
 	u.cues.flow = svc.FocusFlow
 	u.background = func(f func()) { go f() }
 	u.restart = u.restartApp
