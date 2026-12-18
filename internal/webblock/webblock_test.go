@@ -765,3 +765,25 @@ func TestBlockPage(t *testing.T) {
 		t.Fatalf("hits %+v", hits)
 	}
 }
+
+// A script of ours whose proxy answers (Voxel Study's, blocking while it is
+// open) is left in the setting at start; Update with nothing to block and
+// Stop leave it too, as No-Game never put it there.
+func TestStartLeavesALiveScript(t *testing.T) {
+	voxel, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer voxel.Close()
+	theirs := "http://" + voxel.Addr().String() + "/nogame.pac?v=abc"
+	fp := &fakeProxy{url: theirs}
+	b := New(fp, nil, nil)
+	if err := b.Start(); err != nil {
+		t.Fatal(err)
+	}
+	b.Update(nil)
+	b.Stop()
+	if u, _ := fp.Current(); u != theirs {
+		t.Fatalf("the live script was removed: %q", u)
+	}
+}

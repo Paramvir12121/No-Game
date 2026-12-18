@@ -123,6 +123,9 @@ type Service struct {
 	hidden     map[int64]bool        // tasks deleted while the UI still offers Undo
 	pending    []model.PendingChange // changes waiting to take effect, soonest first
 
+	// what Voxel Study blocks now, so No-Game leaves it alone (handover.go)
+	voxelApps, voxelWeb bool
+
 	unlock unlockState // the challenge shown, unlocks made, wrong passwords
 	clock  *clockGuard // nil with a test's clock
 	fresh  bool        // the first run: a new user (see FirstRun)
@@ -273,7 +276,7 @@ func New(o Options) (*Service, error) {
 	s.publishTimerSettings(s.settings)
 	s.enf = enforcer.New(enforcer.Options{
 		Controller: s.ctl,
-		Resolve:    s.resolve,
+		Resolve:    s.enforced, // nothing while Voxel Study blocks the apps (handover.go)
 		Now:        s.now,
 		OnEvent:    s.onBlock,
 		Interval:   time.Duration(s.settings.PollSeconds) * time.Second,
@@ -552,6 +555,7 @@ func (s *Service) loop(ctx context.Context) {
 			s.shareTimer(now)
 			s.watchAway(now)
 			s.syncSchedules(now)
+			s.handOver(now)
 			s.syncWeb(now)
 		}
 		if now.Sub(lastBeat) >= time.Minute {

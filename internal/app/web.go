@@ -22,7 +22,11 @@ func (s *Service) syncWeb(now time.Time) {
 	}
 	s.mu.Lock()
 	s.webSites = sites
+	voxel := s.voxelWeb
 	s.mu.Unlock()
+	if voxel {
+		list = nil // Voxel Study blocks the websites (handover.go): No-Game's script goes
+	}
 	s.web.Update(list)
 }
 

@@ -1273,6 +1273,10 @@ func (p *dashPage) refreshBlocking() {
 	for _, src := range pol.Overridden {
 		rows = append(rows, blockRow(theme.MediaPauseIcon(), listName(src)+" · paused", false, src.Title))
 	}
+	if apps, web := p.u.svc.VoxelBlocks(); (apps || web) && len(pol.Active) > 0 {
+		what := map[[2]bool]string{{true, true}: "apps and websites", {true, false}: "apps", {false, true}: "websites"}[[2]bool{apps, web}]
+		rows = append(rows, smallGrey("Voxel Study is open and blocks the "+what+" itself"))
+	}
 	if web := p.u.svc.WebStatus(); web.Sites > 0 {
 		switch {
 		case web.Active && len(pol.Active) > 0:

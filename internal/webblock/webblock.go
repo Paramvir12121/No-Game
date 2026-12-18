@@ -184,9 +184,12 @@ func New(sys SystemProxy, log *slog.Logger, onHit func(Hit)) *Blocker {
 }
 
 // Start listens on a free local port and removes a script left behind by
-// a crash.
+// a crash. A script of the same path whose proxy answers is Voxel Study's,
+// blocking while it is open (its standalone step 4f): left alone.
 func (b *Blocker) Start() error {
-	if err := b.sys.Uninstall(); err != nil {
+	if cur, err := b.sys.Current(); err == nil && strings.Contains(cur, "/nogame.pac") && served(cur) {
+		b.log.Info("webblock: Voxel Study's script is in the setting; left alone", "url", cur)
+	} else if err := b.sys.Uninstall(); err != nil {
 		b.log.Warn("webblock: cleanup", "err", err)
 	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -199,6 +202,20 @@ func (b *Blocker) Start() error {
 		IdleTimeout: 2 * time.Minute}
 	go b.srv.Serve(ln)
 	return nil
+}
+
+// served reports whether a script URL's proxy answers (a quick connect).
+func served(script string) bool {
+	u, err := url.Parse(script)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	c, err := net.DialTimeout("tcp", u.Host, 300*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	c.Close()
+	return true
 }
 
 // OnTamper sets f to be called when something else changed the proxy
