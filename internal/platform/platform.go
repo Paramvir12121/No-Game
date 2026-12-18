@@ -83,10 +83,10 @@ var protected = map[string]bool{
 	"startmenuexperiencehost.exe": true, "shellexperiencehost.exe": true, "searchhost.exe": true,
 	"securityhealthservice.exe": true, "msmpeng.exe": true, "audiodg.exe": true, "spoolsv.exe": true,
 	"taskmgr.exe": true, "logonui.exe": true, "lockapp.exe": true, "userinit.exe": true, "wudfhost.exe": true,
-	"nogame.exe": true,
+	"nogame.exe": true, "voxel-study.exe": true,
 	// Unix equivalents so local runs on Linux cannot hurt the session either.
 	"init": true, "systemd": true, "sshd": true, "xorg": true, "xvfb": true, "gnome-shell": true, "kwin_x11": true,
-	"kwin_wayland": true, "plasmashell": true, "dbus-daemon": true, "nogame": true,
+	"kwin_wayland": true, "plasmashell": true, "dbus-daemon": true, "nogame": true, "voxel-study": true,
 }
 
 // IsProtected reports whether an exe name is one that must never be acted

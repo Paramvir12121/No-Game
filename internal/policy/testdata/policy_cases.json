@@ -1,0 +1,2007 @@
+{
+ "cases": [
+  {
+   "name": "a schedule's window blocks its list",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T17:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "GAME.EXE",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "other.exe"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    },
+    "site_matches": [
+     {
+      "host": "m.YouTube.com.",
+      "site": "youtube.com"
+     },
+     {
+      "host": "youtube.com",
+      "site": "youtube.com"
+     },
+     {
+      "host": "notyoutube.com"
+     },
+     {
+      "host": "youtube.co"
+     }
+    ]
+   }
+  },
+  {
+   "name": "before the window: nothing, until it starts",
+   "zone": "UTC",
+   "now": "2026-10-06T08:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T09:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe"
+     }
+    ],
+    "sites": {}
+   }
+  },
+  {
+   "name": "at its end the window is over",
+   "zone": "UTC",
+   "now": "2026-10-06T17:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-07T09:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe"
+     }
+    ],
+    "sites": {}
+   }
+  },
+  {
+   "name": "an overnight window belongs to the day it starts",
+   "zone": "UTC",
+   "now": "2026-10-07T01:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Night",
+     "days_mask": 4,
+     "start_min": 1320,
+     "end_min": 120,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Night",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-07T02:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-07T02:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   }
+  },
+  {
+   "name": "an overnight window on a day it doesn't run",
+   "zone": "UTC",
+   "now": "2026-10-07T23:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Night",
+     "days_mask": 4,
+     "start_min": 1320,
+     "end_min": 120,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-13T22:00:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "start equal to end is a whole day",
+   "zone": "UTC",
+   "now": "2026-10-06T08:59:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 127,
+     "start_min": 540,
+     "end_min": 540,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T09:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T09:00:00Z",
+    "matches": [],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   }
+  },
+  {
+   "name": "a day skipped, and dates it is used between",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [
+      "2026-10-06"
+     ]
+    },
+    {
+     "id": 2,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "2026-10-07",
+     "valid_until": "",
+     "exceptions": []
+    },
+    {
+     "id": 3,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "2026-10-05",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-07T09:00:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "a disabled schedule, or one with no days, never runs",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": false,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    },
+    {
+     "id": 2,
+     "title": "Study",
+     "days_mask": 0,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "a schedule with no list is on but blocks nothing",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 0,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T17:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe"
+     }
+    ],
+    "sites": {}
+   }
+  },
+  {
+   "name": "a list that isn't there blocks nothing",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 9,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T17:00:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "a focus session blocks",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [
+     {
+      "key": "focus:0",
+      "title": "Focus session",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:25:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T10:25:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "minimize",
+      "source": "focus:0"
+     }
+    ],
+    "sites": {
+     "youtube.com": "minimize"
+    }
+   },
+   "focus": {
+    "phase": "focus",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:25:00Z",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "paused, it still blocks",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [
+     {
+      "key": "focus:0",
+      "title": "Focus session (paused)",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:25:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [],
+    "next": "",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "minimize",
+      "source": "focus:0"
+     }
+    ],
+    "sites": {
+     "youtube.com": "minimize"
+    }
+   },
+   "focus": {
+    "phase": "focus",
+    "running": false,
+    "active": true,
+    "ends_at": "2026-10-06T10:25:00Z",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "a break blocks only when set to",
+   "zone": "UTC",
+   "now": "2026-10-06T10:30:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T10:35:00Z",
+    "matches": [
+     {
+      "exe": "game.exe"
+     }
+    ],
+    "sites": {}
+   },
+   "focus": {
+    "phase": "short_break",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:35:00Z",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "a break set to block",
+   "zone": "UTC",
+   "now": "2026-10-06T10:30:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [
+     {
+      "key": "focus:0",
+      "title": "Focus session",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:35:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T10:35:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "minimize",
+      "source": "focus:0"
+     }
+    ],
+    "sites": {
+     "youtube.com": "minimize"
+    }
+   },
+   "focus": {
+    "phase": "long_break",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:35:00Z",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": true,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "focus with no list blocks nothing",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T10:25:00Z",
+    "matches": [],
+    "sites": {}
+   },
+   "focus": {
+    "phase": "focus",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:25:00Z",
+    "list_id": 0,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "between sessions it goes on until the wait ends",
+   "zone": "UTC",
+   "now": "2026-10-06T10:31:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [
+     {
+      "key": "focus:0",
+      "title": "Between sessions",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:40:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T10:40:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "minimize",
+      "source": "focus:0"
+     }
+    ],
+    "sites": {
+     "youtube.com": "minimize"
+    }
+   },
+   "focus": {
+    "phase": "idle",
+    "running": false,
+    "active": false,
+    "ends_at": "",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": true,
+    "wait_until": "2026-10-06T10:40:00Z"
+   }
+  },
+  {
+   "name": "between sessions, the wait over",
+   "zone": "UTC",
+   "now": "2026-10-06T10:41:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "",
+    "matches": [],
+    "sites": {}
+   },
+   "focus": {
+    "phase": "idle",
+    "running": false,
+    "active": false,
+    "ends_at": "",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": true,
+    "wait_until": "2026-10-06T10:40:00Z"
+   }
+  },
+  {
+   "name": "focus now, strict, always closes programs",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [
+     {
+      "key": "manual:0",
+      "title": "Focus now",
+      "action": "terminate",
+      "strict": true,
+      "until": "2026-10-06T11:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-06T11:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "manual:0"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   },
+   "manual": {
+    "list_id": 1,
+    "action": "notify",
+    "until": "2026-10-06T11:00:00Z",
+    "strict": true
+   }
+  },
+  {
+   "name": "focus now, over",
+   "zone": "UTC",
+   "now": "2026-10-06T11:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "",
+    "matches": [],
+    "sites": {}
+   },
+   "manual": {
+    "list_id": 1,
+    "action": "notify",
+    "until": "2026-10-06T11:00:00Z",
+    "strict": false
+   }
+  },
+  {
+   "name": "the strongest action wins, and an unknown one closes",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    },
+    {
+     "id": 2,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "chat.exe"
+      },
+      {
+       "kind": "website",
+       "value": "https://www.youtube.com/watch?v=x"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "notify",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    },
+    {
+     "id": 2,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 2,
+     "action": "bogus",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "notify",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     },
+     {
+      "key": "schedule:2",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     },
+     {
+      "key": "focus:0",
+      "title": "Focus session",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:25:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1",
+     "schedule:2"
+    ],
+    "next": "2026-10-06T10:25:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "schedule:2"
+     },
+     {
+      "exe": "chat.exe",
+      "action": "terminate",
+      "source": "schedule:2"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   },
+   "focus": {
+    "phase": "focus",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:25:00Z",
+    "list_id": 2,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   }
+  },
+  {
+   "name": "blocking paused: the source waits, until the pause ends",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     }
+    ],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T10:15:00Z",
+    "matches": [
+     {
+      "exe": "game.exe"
+     }
+    ],
+    "sites": {}
+   },
+   "overrides": [
+    {
+     "source": "schedule",
+     "source_id": 1,
+     "created_at": "2026-10-06T09:55:00Z",
+     "until": "2026-10-06T10:15:00Z"
+    },
+    {
+     "source": "schedule",
+     "source_id": 1,
+     "created_at": "2026-10-06T09:50:00Z",
+     "until": "2026-10-06T10:05:00Z"
+    },
+    {
+     "source": "schedule",
+     "source_id": 1,
+     "created_at": "2026-10-06T09:00:00Z",
+     "until": "2026-10-06T09:30:00Z"
+    }
+   ]
+  },
+  {
+   "name": "a strict block can't be paused, and an implausible pause counts for nothing",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "minimize",
+     "strict": true,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    },
+    {
+     "id": 2,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": true,
+      "until": "2026-10-06T17:00:00Z"
+     },
+     {
+      "key": "schedule:2",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     },
+     {
+      "key": "focus:0",
+      "title": "Focus session",
+      "action": "minimize",
+      "strict": false,
+      "until": "2026-10-06T10:25:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1",
+     "schedule:2"
+    ],
+    "next": "2026-10-06T10:25:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   },
+   "focus": {
+    "phase": "focus",
+    "running": true,
+    "active": true,
+    "ends_at": "2026-10-06T10:25:00Z",
+    "list_id": 1,
+    "action": "minimize",
+    "block_during_breaks": false,
+    "between": false,
+    "wait_until": ""
+   },
+   "overrides": [
+    {
+     "source": "schedule",
+     "source_id": 1,
+     "created_at": "2026-10-06T09:55:00Z",
+     "until": "2026-10-06T10:15:00Z"
+    },
+    {
+     "source": "schedule",
+     "source_id": 2,
+     "created_at": "2026-10-06T09:55:00Z",
+     "until": "2026-10-08T10:15:00Z"
+    },
+    {
+     "source": "focus",
+     "source_id": 0,
+     "created_at": "2026-10-06T10:05:00Z",
+     "until": "2026-10-06T10:15:00Z"
+    }
+   ]
+  },
+  {
+   "name": "a pause made at the epoch (Pause all) lasts at most a day from now",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    },
+    {
+     "id": 2,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:2",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     }
+    ],
+    "overridden": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     }
+    ],
+    "scheduled": [
+     "schedule:1",
+     "schedule:2"
+    ],
+    "next": "2026-10-06T12:00:00Z",
+    "matches": [
+     {
+      "exe": "game.exe",
+      "action": "terminate",
+      "source": "schedule:2"
+     }
+    ],
+    "sites": {
+     "youtube.com": "terminate"
+    }
+   },
+   "overrides": [
+    {
+     "source": "schedule",
+     "source_id": 1,
+     "created_at": "1970-01-01T00:00:00Z",
+     "until": "2026-10-06T12:00:00Z"
+    },
+    {
+     "source": "schedule",
+     "source_id": 2,
+     "created_at": "1970-01-01T00:00:00Z",
+     "until": "2026-10-08T12:00:00Z"
+    }
+   ]
+  },
+  {
+   "name": "programs matched by name, file details, path and pattern; Windows' own left alone",
+   "zone": "UTC",
+   "now": "2026-10-06T10:00:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_path",
+       "value": "C:\\Games\\Witcher 3\\bin\\witcher3.exe"
+      },
+      {
+       "kind": "glob",
+       "value": "D:\\Games\\*"
+      },
+      {
+       "kind": "glob",
+       "value": "*steam*.exe"
+      },
+      {
+       "kind": "glob",
+       "value": "e:\\tools\\?ame.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "Game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "explorer.exe"
+      },
+      {
+       "kind": "glob",
+       "value": "*host*.exe"
+      },
+      {
+       "kind": "glob",
+       "value": "[a-c]x.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "  "
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 1020,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Study",
+      "action": "terminate",
+      "strict": false,
+      "until": "2026-10-06T17:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-10-06T17:00:00Z",
+    "matches": [
+     {
+      "exe": "witcher3.exe",
+      "path": "C:\\Games\\Witcher 3\\bin\\witcher3.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "witcher3.exe",
+      "path": "C:\\Games\\Witcher 3\\witcher3.exe"
+     },
+     {
+      "exe": "witcher3.exe"
+     },
+     {
+      "exe": "other.exe",
+      "path": "d:/games/deep/down/other.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "other.exe",
+      "path": "D:\\Gamesx\\other.exe"
+     },
+     {
+      "exe": "other.exe",
+      "path": "D:\\Games"
+     },
+     {
+      "exe": "steamwebhelper.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "game.exe",
+      "path": "E:\\tools\\game.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "lame.exe",
+      "path": "E:\\tools\\lame.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "lame.exe",
+      "path": "E:\\tools\\sub\\lame.exe"
+     },
+     {
+      "exe": "renamed.exe",
+      "original": "GAME.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "bx.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "dx.exe"
+     },
+     {
+      "exe": "explorer.exe"
+     },
+     {
+      "exe": "explorer.exe",
+      "path": "C:\\Windows\\explorer.exe"
+     },
+     {
+      "exe": "svchost.exe"
+     },
+     {
+      "exe": "svchost.exe",
+      "path": "C:\\Windows\\System32\\svchost.exe"
+     },
+     {
+      "exe": "svchost.exe",
+      "path": "C:\\Games\\svchost.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "dllhost.exe",
+      "path": "C:\\Windows\\SysWOW64\\dllhost.exe"
+     },
+     {
+      "exe": "dllhost.exe",
+      "path": "C:\\Windows\\System32\\Tasks\\dllhost.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "dllhost.exe",
+      "path": "C:\\Windows\\Temp\\dllhost.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "dllhost.exe",
+      "path": "C:\\Windows\\System32\\PROGRA~1\\dllhost.exe",
+      "action": "terminate",
+      "source": "schedule:1"
+     },
+     {
+      "exe": "msmpeng.exe",
+      "path": "C:\\Program Files\\Windows Defender\\MsMpEng.exe"
+     },
+     {
+      "exe": "msmpeng.exe",
+      "path": "C:\\Games\\MsMpEng.exe"
+     }
+    ],
+    "sites": {}
+   }
+  },
+  {
+   "name": "the night the clocks go forward, a window inside the lost hour doesn't happen",
+   "zone": "Europe/London",
+   "now": "2026-03-29T00:30:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 127,
+     "start_min": 90,
+     "end_min": 150,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-03-30T00:30:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "summer time: the next day's window is an hour earlier in UTC",
+   "zone": "Europe/London",
+   "now": "2026-03-29T01:45:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 127,
+     "start_min": 90,
+     "end_min": 150,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-03-30T00:30:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "summer time ends: the hour twice",
+   "zone": "Europe/London",
+   "now": "2026-10-25T00:45:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Study",
+     "days_mask": 127,
+     "start_min": 90,
+     "end_min": 150,
+     "block_list_id": 1,
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [],
+    "overridden": [],
+    "scheduled": [],
+    "next": "2026-10-25T01:30:00Z",
+    "matches": [],
+    "sites": {}
+   }
+  },
+  {
+   "name": "a window across midnight, local",
+   "zone": "America/New_York",
+   "now": "2026-07-01T21:30:00Z",
+   "lists": [
+    {
+     "id": 1,
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "website",
+       "value": "YouTube.com"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "id": 1,
+     "title": "Night",
+     "days_mask": 127,
+     "start_min": 1020,
+     "end_min": 120,
+     "block_list_id": 1,
+     "action": "notify",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": []
+    }
+   ],
+   "expect": {
+    "active": [
+     {
+      "key": "schedule:1",
+      "title": "Night",
+      "action": "notify",
+      "strict": false,
+      "until": "2026-07-02T06:00:00Z"
+     }
+    ],
+    "overridden": [],
+    "scheduled": [
+     "schedule:1"
+    ],
+    "next": "2026-07-02T06:00:00Z",
+    "matches": [],
+    "sites": {
+     "youtube.com": "notify"
+    }
+   }
+  }
+ ],
+ "domains": [
+  {
+   "in": "https://www.YouTube.com/watch?v=x",
+   "out": "youtube.com"
+  },
+  {
+   "in": "*.reddit.com",
+   "out": "reddit.com"
+  },
+  {
+   "in": "twitch.tv:443",
+   "out": "twitch.tv"
+  },
+  {
+   "in": "user@example.org/path",
+   "out": "example.org"
+  },
+  {
+   "in": "Example.COM.",
+   "out": "example.com"
+  },
+  {
+   "in": "sub.www.site.co.uk",
+   "out": "sub.www.site.co.uk"
+  },
+  {
+   "in": "localhost",
+   "err": true
+  },
+  {
+   "in": "1.2.3.4",
+   "err": true
+  },
+  {
+   "in": "bad_name.com",
+   "err": true
+  },
+  {
+   "in": "-x.com",
+   "err": true
+  },
+  {
+   "in": "a..com",
+   "err": true
+  },
+  {
+   "in": "",
+   "err": true
+  },
+  {
+   "in": "xn--bcher-kva.de",
+   "out": "xn--bcher-kva.de"
+  },
+  {
+   "in": "a.b-",
+   "err": true
+  }
+ ],
+ "rules": [
+  {
+   "kind": "exe_name",
+   "value": "game.exe",
+   "ok": true
+  },
+  {
+   "kind": "exe_name",
+   "value": "C:\\x\\game.exe",
+   "ok": false
+  },
+  {
+   "kind": "exe_name",
+   "value": "g*.exe",
+   "ok": false
+  },
+  {
+   "kind": "exe_name",
+   "value": "Explorer.EXE",
+   "ok": false
+  },
+  {
+   "kind": "exe_name",
+   "value": "voxel-study.exe",
+   "ok": false
+  },
+  {
+   "kind": "exe_name",
+   "value": "nogame.exe",
+   "ok": false
+  },
+  {
+   "kind": "exe_name",
+   "value": "  ",
+   "ok": false
+  },
+  {
+   "kind": "",
+   "value": "game.exe",
+   "ok": true
+  },
+  {
+   "kind": "website",
+   "value": "youtube.com",
+   "ok": true
+  },
+  {
+   "kind": "website",
+   "value": "nope",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "*steam*.exe",
+   "ok": true
+  },
+  {
+   "kind": "glob",
+   "value": "*",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "*.exe",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "*e",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "C:\\*",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "[a-z]*",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "[",
+   "ok": false
+  },
+  {
+   "kind": "glob",
+   "value": "D:\\Games\\*",
+   "ok": true
+  },
+  {
+   "kind": "exe_path",
+   "value": "C:\\Games\\game.exe",
+   "ok": true
+  },
+  {
+   "kind": "exe_path",
+   "value": "C:\\Windows\\System32\\cmd.exe",
+   "ok": false
+  },
+  {
+   "kind": "other",
+   "value": "x",
+   "ok": false
+  }
+ ],
+ "normalize": [
+  {
+   "kind": "exe_path",
+   "value": " \"C:\\Games\\game.exe\" ",
+   "out_kind": "exe_path",
+   "out": "C:\\Games\\game.exe"
+  },
+  {
+   "kind": "exe_path",
+   "value": "C:\\Games\\*",
+   "out_kind": "glob",
+   "out": "C:\\Games\\*"
+  },
+  {
+   "kind": "",
+   "value": "game.exe",
+   "out_kind": "exe_name",
+   "out": "game.exe"
+  },
+  {
+   "kind": "website",
+   "value": "\"youtube.com\"",
+   "out_kind": "website",
+   "out": "\"youtube.com\""
+  }
+ ]
+}
