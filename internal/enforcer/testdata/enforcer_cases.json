@@ -1,0 +1,1798 @@
+{
+  "start": "2026-10-06T10:30:00Z",
+  "cases": [
+    {
+      "name": "a game and its children are closed, children first; others stay",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "created": -3600
+            },
+            {
+              "pid": 11,
+              "ppid": 10,
+              "exe": "steamwebhelper.exe",
+              "created": -3000
+            },
+            {
+              "pid": 12,
+              "ppid": 11,
+              "exe": "steamwebhelper.exe",
+              "created": -2940
+            },
+            {
+              "pid": 13,
+              "ppid": 10,
+              "exe": "notes.exe",
+              "created": -7200
+            },
+            {
+              "pid": 20,
+              "ppid": 1,
+              "exe": "code.exe"
+            },
+            {
+              "pid": 21,
+              "ppid": 10,
+              "exe": "explorer.exe",
+              "created": 0
+            },
+            {
+              "pid": 999,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              12,
+              11,
+              10
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 2026-10-06T09:30:00Z"
+            ]
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "only new processes are looked at; a reused PID is new",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "notify"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 notify ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "remove",
+          "pid": 10
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "game.exe",
+              "created": 0
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": [
+              "game.exe 10 notify ok schedule:7 Study 2026-10-06T10:30:00Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "minimized stays minimized",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "minimize"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "windows": 2
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              10
+            ],
+            "events": [
+              "steam.exe 10 minimize ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        },
+        {
+          "op": "restore",
+          "pid": 10,
+          "windows": 1
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              10
+            ],
+            "events": []
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "restore",
+          "pid": 10,
+          "windows": 3
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              10
+            ],
+            "events": []
+          }
+        },
+        {
+          "op": "remove",
+          "pid": 10
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "closing refused falls back to minimizing",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "game.exe",
+              "windows": 1,
+              "protected": true
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              10
+            ],
+            "events": [
+              "game.exe 10 terminate failed schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        },
+        {
+          "op": "restore",
+          "pid": 10,
+          "windows": 1
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              10
+            ],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "nothing blocked: no snapshot, sleeps until the block starts, at most a minute",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "advance",
+          "ms": -1830000
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 30000,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": -25200000
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 60000,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 25229950
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 50,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 50
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              10
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a change of action looks again at what runs",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "notify"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 notify ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        },
+        {
+          "op": "action",
+          "action": "terminate"
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              10
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a new rule looks again at what runs",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            },
+            {
+              "pid": 30,
+              "ppid": 1,
+              "exe": "discord.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              10
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 1970-01-01T00:00:10Z"
+            ]
+          }
+        },
+        {
+          "op": "rule",
+          "list": "Games",
+          "rule": {
+            "kind": "exe_name",
+            "value": "discord.exe"
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              30
+            ],
+            "minimized": [],
+            "events": [
+              "discord.exe 30 terminate ok schedule:7 Study 1970-01-01T00:00:30Z"
+            ]
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "Windows' programs are never touched (name rules only)",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            },
+            {
+              "kind": "glob",
+              "value": "*host*.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 60,
+              "ppid": 1,
+              "exe": "dllhost.exe",
+              "path": "C:\\Windows\\System32\\dllhost.exe"
+            },
+            {
+              "pid": 61,
+              "ppid": 1,
+              "exe": "textinputhost.exe",
+              "path": "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe"
+            },
+            {
+              "pid": 62,
+              "ppid": 1,
+              "exe": "svchost.exe",
+              "path": "C:\\Windows\\System32\\svchost.exe"
+            },
+            {
+              "pid": 63,
+              "ppid": 1,
+              "exe": "csrss.exe"
+            },
+            {
+              "pid": 64,
+              "ppid": 1,
+              "exe": "evilhost.exe",
+              "path": "C:\\Windows\\Temp\\evilhost.exe"
+            },
+            {
+              "pid": 65,
+              "ppid": 1,
+              "exe": "taskhost.exe",
+              "path": "C:\\Windows\\System32\\Tasks\\taskhost.exe"
+            },
+            {
+              "pid": 66,
+              "ppid": 1,
+              "exe": "winhost.exe",
+              "path": "C:\\Windows\\System32\\TASKS_~1\\winhost.exe"
+            },
+            {
+              "pid": 70,
+              "ppid": 1,
+              "exe": "battlenethost.exe",
+              "path": "C:\\Program Files\\Battle.net\\battlenethost.exe"
+            },
+            {
+              "pid": 71,
+              "ppid": 1,
+              "exe": "svchost.exe",
+              "path": "D:\\Games\\svchost.exe"
+            },
+            {
+              "pid": 72,
+              "ppid": 1,
+              "exe": "nogame.exe",
+              "path": "D:\\Games\\nogame.exe"
+            },
+            {
+              "pid": 73,
+              "ppid": 1,
+              "exe": "voxel-study.exe",
+              "path": "D:\\Games\\voxel-study.exe"
+            },
+            {
+              "pid": 74,
+              "ppid": 1,
+              "exe": "msmpeng.exe",
+              "path": "C:\\Program Files\\Windows Defender\\MsMpEng.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              64,
+              65,
+              66,
+              70,
+              71
+            ],
+            "minimized": [],
+            "events": [
+              "evilhost.exe 64 terminate ok schedule:7 Study 1970-01-01T00:01:04Z",
+              "taskhost.exe 65 terminate ok schedule:7 Study 1970-01-01T00:01:05Z",
+              "winhost.exe 66 terminate ok schedule:7 Study 1970-01-01T00:01:06Z",
+              "battlenethost.exe 70 terminate ok schedule:7 Study 1970-01-01T00:01:10Z",
+              "svchost.exe 71 terminate ok schedule:7 Study 1970-01-01T00:01:11Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Windows' programs are never touched (with a folder rule)",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            },
+            {
+              "kind": "glob",
+              "value": "*host*.exe"
+            },
+            {
+              "kind": "glob",
+              "value": "D:\\Games\\*"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 60,
+              "ppid": 1,
+              "exe": "dllhost.exe",
+              "path": "C:\\Windows\\System32\\dllhost.exe"
+            },
+            {
+              "pid": 61,
+              "ppid": 1,
+              "exe": "textinputhost.exe",
+              "path": "C:\\Windows\\SystemApps\\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\\TextInputHost.exe"
+            },
+            {
+              "pid": 62,
+              "ppid": 1,
+              "exe": "svchost.exe",
+              "path": "C:\\Windows\\System32\\svchost.exe"
+            },
+            {
+              "pid": 63,
+              "ppid": 1,
+              "exe": "csrss.exe"
+            },
+            {
+              "pid": 64,
+              "ppid": 1,
+              "exe": "evilhost.exe",
+              "path": "C:\\Windows\\Temp\\evilhost.exe"
+            },
+            {
+              "pid": 65,
+              "ppid": 1,
+              "exe": "taskhost.exe",
+              "path": "C:\\Windows\\System32\\Tasks\\taskhost.exe"
+            },
+            {
+              "pid": 66,
+              "ppid": 1,
+              "exe": "winhost.exe",
+              "path": "C:\\Windows\\System32\\TASKS_~1\\winhost.exe"
+            },
+            {
+              "pid": 70,
+              "ppid": 1,
+              "exe": "battlenethost.exe",
+              "path": "C:\\Program Files\\Battle.net\\battlenethost.exe"
+            },
+            {
+              "pid": 71,
+              "ppid": 1,
+              "exe": "svchost.exe",
+              "path": "D:\\Games\\svchost.exe"
+            },
+            {
+              "pid": 72,
+              "ppid": 1,
+              "exe": "nogame.exe",
+              "path": "D:\\Games\\nogame.exe"
+            },
+            {
+              "pid": 73,
+              "ppid": 1,
+              "exe": "voxel-study.exe",
+              "path": "D:\\Games\\voxel-study.exe"
+            },
+            {
+              "pid": 74,
+              "ppid": 1,
+              "exe": "msmpeng.exe",
+              "path": "C:\\Program Files\\Windows Defender\\MsMpEng.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              64,
+              65,
+              66,
+              70,
+              71,
+              72,
+              73
+            ],
+            "minimized": [],
+            "events": [
+              "evilhost.exe 64 terminate ok schedule:7 Study 1970-01-01T00:01:04Z",
+              "taskhost.exe 65 terminate ok schedule:7 Study 1970-01-01T00:01:05Z",
+              "winhost.exe 66 terminate ok schedule:7 Study 1970-01-01T00:01:06Z",
+              "battlenethost.exe 70 terminate ok schedule:7 Study 1970-01-01T00:01:10Z",
+              "svchost.exe 71 terminate ok schedule:7 Study 1970-01-01T00:01:11Z",
+              "nogame.exe 72 terminate ok schedule:7 Study 1970-01-01T00:01:12Z",
+              "voxel-study.exe 73 terminate ok schedule:7 Study 1970-01-01T00:01:13Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a renamed game is found by its file details",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 80,
+              "ppid": 1,
+              "exe": "renamed.exe",
+              "original": "game.exe",
+              "path": "D:\\Games\\renamed.exe"
+            },
+            {
+              "pid": 81,
+              "ppid": 1,
+              "exe": "x.exe",
+              "original": "game.exe",
+              "path": "C:\\Windows\\System32\\x.exe"
+            },
+            {
+              "pid": 82,
+              "ppid": 1,
+              "exe": "notes.exe",
+              "original": "notes.exe",
+              "path": "D:\\Apps\\notes.exe"
+            },
+            {
+              "pid": 83,
+              "ppid": 1,
+              "exe": "other.exe",
+              "original": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              80,
+              83
+            ],
+            "minimized": [],
+            "events": [
+              "renamed.exe 80 terminate ok schedule:7 Study 1970-01-01T00:01:20Z",
+              "other.exe 83 terminate ok schedule:7 Study 1970-01-01T00:01:23Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a game started again under its old PID is closed again",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 40,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "created": 0
+            },
+            {
+              "pid": 41,
+              "ppid": 40,
+              "exe": "game.exe",
+              "created": 1
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              41,
+              40
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 40 terminate ok schedule:7 Study 2026-10-06T10:30:00Z"
+            ]
+          }
+        },
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 40,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "created": 5
+            },
+            {
+              "pid": 41,
+              "ppid": 1,
+              "exe": "game.exe",
+              "created": 6
+            }
+          ]
+        },
+        {
+          "op": "advance",
+          "ms": 1000
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              40,
+              41
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 40 terminate ok schedule:7 Study 2026-10-06T10:30:05Z",
+              "game.exe 41 terminate ok schedule:7 Study 2026-10-06T10:30:06Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a path that can't be read yet is read again",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            },
+            {
+              "kind": "glob",
+              "value": "D:\\Games\\*"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 50,
+              "ppid": 1,
+              "exe": "witcher3.exe",
+              "path": "D:\\Games\\witcher3.exe"
+            }
+          ]
+        },
+        {
+          "op": "path_fails",
+          "n": 1
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              50
+            ],
+            "minimized": [],
+            "events": [
+              "witcher3.exe 50 terminate ok schedule:7 Study 1970-01-01T00:00:50Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a name match acts though its path cannot be read; a rule naming a Windows program is left out",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "svchost.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 51,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "path": "D:\\Steam\\steam.exe"
+            },
+            {
+              "pid": 52,
+              "ppid": 1,
+              "exe": "svchost.exe",
+              "path": "D:\\Games\\svchost.exe"
+            }
+          ]
+        },
+        {
+          "op": "path_fails",
+          "n": 2
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              51
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 51 terminate ok schedule:7 Study 1970-01-01T00:00:51Z"
+            ]
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "children are protected by where their program is",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe",
+              "path": "D:\\Games\\Steam\\steam.exe",
+              "created": -3600
+            },
+            {
+              "pid": 11,
+              "ppid": 10,
+              "exe": "cmd.exe",
+              "path": "C:\\Windows\\System32\\cmd.exe",
+              "created": -3000
+            },
+            {
+              "pid": 12,
+              "ppid": 10,
+              "exe": "svchost.exe",
+              "path": "D:\\Games\\Steam\\svchost.exe",
+              "created": -3000
+            },
+            {
+              "pid": 13,
+              "ppid": 12,
+              "exe": "conhost.exe",
+              "created": -2900
+            },
+            {
+              "pid": 14,
+              "ppid": 12,
+              "exe": "helper.exe",
+              "path": "D:\\Games\\Steam\\helper.exe",
+              "created": -2800
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              14,
+              12,
+              10
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 2026-10-06T09:30:00Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a Windows folder somewhere else",
+      "windows_folder": "D:\\Win",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "dllhost.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 60,
+              "ppid": 1,
+              "exe": "dllhost.exe",
+              "path": "D:\\Win\\System32\\dllhost.exe"
+            },
+            {
+              "pid": 61,
+              "ppid": 1,
+              "exe": "dllhost.exe",
+              "path": "C:\\Windows\\System32\\dllhost.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              61
+            ],
+            "minimized": [],
+            "events": [
+              "dllhost.exe 61 terminate ok schedule:7 Study 1970-01-01T00:01:01Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "the poll waits the interval, or less when the block ends sooner",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "code.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "interval",
+          "ms": 2500
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 2500,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 5399000
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 400
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 600,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 600
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 60000,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "interval"
+        },
+        {
+          "op": "advance",
+          "ms": -10800000
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 60000,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "notify and minimize report once, a window or none",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "minimize"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            },
+            {
+              "pid": 11,
+              "ppid": 1,
+              "exe": "game.exe",
+              "windows": 1
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [
+              11
+            ],
+            "events": [
+              "steam.exe 10 minimize ok schedule:7 Study 1970-01-01T00:00:10Z",
+              "game.exe 11 minimize ok schedule:7 Study 1970-01-01T00:00:11Z"
+            ]
+          }
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    },
+    {
+      "name": "a block past midnight",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 1380,
+        "end_min": 60,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 10,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 60000,
+            "scanned": false,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        },
+        {
+          "op": "advance",
+          "ms": 46800000
+        },
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 11,
+              "ppid": 1,
+              "exe": "game.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              10,
+              11
+            ],
+            "minimized": [],
+            "events": [
+              "steam.exe 10 terminate ok schedule:7 Study 1970-01-01T00:00:10Z",
+              "game.exe 11 terminate ok schedule:7 Study 1970-01-01T00:00:11Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "a path rule and a glob on the name",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_path",
+              "value": "D:\\Games\\Epic\\launcher.exe"
+            },
+            {
+              "kind": "glob",
+              "value": "rocket*.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 999,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 90,
+              "ppid": 1,
+              "exe": "launcher.exe",
+              "path": "D:\\Games\\Epic\\launcher.exe"
+            },
+            {
+              "pid": 91,
+              "ppid": 1,
+              "exe": "launcher.exe",
+              "path": "D:\\Tools\\launcher.exe"
+            },
+            {
+              "pid": 92,
+              "ppid": 1,
+              "exe": "rocketleague.exe",
+              "path": "E:\\RL\\rocketleague.exe"
+            },
+            {
+              "pid": 93,
+              "ppid": 1,
+              "exe": "rocket.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [
+              90,
+              92,
+              93
+            ],
+            "minimized": [],
+            "events": [
+              "launcher.exe 90 terminate ok schedule:7 Study 1970-01-01T00:01:30Z",
+              "rocketleague.exe 92 terminate ok schedule:7 Study 1970-01-01T00:01:32Z",
+              "rocket.exe 93 terminate ok schedule:7 Study 1970-01-01T00:01:33Z"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "our own PID is never touched, nor PID 0",
+      "windows_folder": "",
+      "lists": [
+        {
+          "name": "Games",
+          "rules": [
+            {
+              "kind": "exe_name",
+              "value": "steam.exe"
+            },
+            {
+              "kind": "exe_name",
+              "value": "game.exe"
+            }
+          ]
+        }
+      ],
+      "schedule": {
+        "title": "Study",
+        "start_min": 600,
+        "end_min": 720,
+        "list": "Games",
+        "action": "terminate"
+      },
+      "self_pid": 500,
+      "steps": [
+        {
+          "op": "add",
+          "procs": [
+            {
+              "pid": 0,
+              "ppid": 1,
+              "exe": "steam.exe"
+            },
+            {
+              "pid": 500,
+              "ppid": 1,
+              "exe": "steam.exe"
+            }
+          ]
+        },
+        {
+          "op": "tick",
+          "expect": {
+            "wait_ms": 1000,
+            "scanned": true,
+            "killed": [],
+            "minimized": [],
+            "events": []
+          }
+        }
+      ]
+    }
+  ]
+}
