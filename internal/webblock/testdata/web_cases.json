@@ -1,0 +1,455 @@
+{
+  "versions": [
+    {
+      "sites": {},
+      "version": "da39a3ee5e6b"
+    },
+    {
+      "sites": {
+        "youtube.com": true
+      },
+      "version": "95c915d4b4f2"
+    },
+    {
+      "sites": {
+        "youtube.com": false
+      },
+      "version": "c3cba1e2e640"
+    },
+    {
+      "sites": {
+        "reddit.com": false,
+        "youtube.com": true
+      },
+      "version": "966b3f7e5f6b"
+    },
+    {
+      "sites": {
+        "reddit.com": false,
+        "youtube.com": true
+      },
+      "version": "966b3f7e5f6b"
+    },
+    {
+      "sites": {
+        "a.com": true,
+        "b.com": true,
+        "c.org": false,
+        "news.ycombinator.com": true
+      },
+      "version": "79886d60d5b0"
+    }
+  ],
+  "pacs": [
+    {
+      "name": "no sites",
+      "addr": "127.0.0.1:53123",
+      "sites": {},
+      "server": "",
+      "bypass": "",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:53123\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  return \"DIRECT\";\n}\n"
+    },
+    {
+      "name": "sites, direct",
+      "addr": "127.0.0.1:53123",
+      "sites": {
+        "reddit.com": false,
+        "youtube.com": true
+      },
+      "server": "",
+      "bypass": "",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"reddit.com\", \"youtube.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:53123\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  return \"DIRECT\";\n}\n"
+    },
+    {
+      "name": "one proxy for all",
+      "addr": "127.0.0.1:1",
+      "sites": {
+        "x.com": true
+      },
+      "server": "proxy.corp:8080",
+      "bypass": "",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"x.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:1\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  return \"PROXY proxy.corp:8080; DIRECT\";\n}\n"
+    },
+    {
+      "name": "per scheme with bypass",
+      "addr": "127.0.0.1:40000",
+      "sites": {
+        "youtube.com": true
+      },
+      "server": "http=web.corp:3128;https=https://secure.corp:443;socks=socks.corp:1080",
+      "bypass": "*.intranet.corp;10.*;\u003clocal\u003e;http://wiki.corp:8080;.lab.corp;bad\"entry",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"youtube.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:40000\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"*.intranet.corp\")) {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"10.*\")) {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"wiki.corp\")) {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"*.lab.corp\")) {\n    return \"DIRECT\";\n  }\n  if (url.substring(0, 6) == \"https:\") {\n    return \"HTTPS secure.corp:443; DIRECT\";\n  }\n  if (url.substring(0, 5) == \"http:\") {\n    return \"PROXY web.corp:3128; DIRECT\";\n  }\n  return \"SOCKS socks.corp:1080; DIRECT\";\n}\n"
+    },
+    {
+      "name": "same proxy per scheme",
+      "addr": "127.0.0.1:2",
+      "sites": {
+        "a.com": true
+      },
+      "server": "http=p:1;https=p:1;socks=p:1",
+      "bypass": "",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"a.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:2\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  if (url.substring(0, 6) == \"https:\") {\n    return \"PROXY p:1; DIRECT\";\n  }\n  if (url.substring(0, 5) == \"http:\") {\n    return \"PROXY p:1; DIRECT\";\n  }\n  return \"SOCKS p:1; DIRECT\";\n}\n"
+    },
+    {
+      "name": "socks only",
+      "addr": "127.0.0.1:3",
+      "sites": {
+        "a.com": false
+      },
+      "server": "socks=s:1080",
+      "bypass": "\u003c-loopback\u003e,host.lan 192.168.*",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"a.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:3\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"host.lan\")) {\n    return \"DIRECT\";\n  }\n  if (shExpMatch(h, \"192.168.*\")) {\n    return \"DIRECT\";\n  }\n  return \"SOCKS s:1080; DIRECT\";\n}\n"
+    },
+    {
+      "name": "a control character in the proxy",
+      "addr": "127.0.0.1:4",
+      "sites": {
+        "a.com": true
+      },
+      "server": "p\u0001:1",
+      "bypass": "",
+      "pac": "// No-Game website blocking. Only the sites below go through No-Game.\nfunction FindProxyForURL(url, host) {\n  var h = host.toLowerCase();\n  while (h.length \u003e 1 \u0026\u0026 h.charAt(h.length - 1) == \".\") {\n    h = h.substring(0, h.length - 1);\n  }\n  var sites = [\"a.com\"];\n  for (var i = 0; i \u003c sites.length; i++) {\n    if (h == sites[i] || dnsDomainIs(h, \".\" + sites[i])) {\n      return \"PROXY 127.0.0.1:4\";\n    }\n  }\n  if (isPlainHostName(h) || h == \"127.0.0.1\" || h == \"localhost\") {\n    return \"DIRECT\";\n  }\n  return \"PROXY p\\x01:1; DIRECT\";\n}\n"
+    }
+  ],
+  "proxies": [
+    {
+      "server": "",
+      "https": "DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "  ",
+      "https": "DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "proxy:8080",
+      "https": "PROXY proxy:8080; DIRECT",
+      "http": "PROXY proxy:8080; DIRECT",
+      "other": "PROXY proxy:8080; DIRECT",
+      "https_proxy": "proxy:8080",
+      "http_proxy": "proxy:8080"
+    },
+    {
+      "server": "http://proxy:8080",
+      "https": "PROXY proxy:8080; DIRECT",
+      "http": "PROXY proxy:8080; DIRECT",
+      "other": "PROXY proxy:8080; DIRECT",
+      "https_proxy": "proxy:8080",
+      "http_proxy": "proxy:8080"
+    },
+    {
+      "server": "http://proxy:8080/",
+      "https": "PROXY proxy:8080; DIRECT",
+      "http": "PROXY proxy:8080; DIRECT",
+      "other": "PROXY proxy:8080; DIRECT",
+      "https_proxy": "proxy:8080",
+      "http_proxy": "proxy:8080"
+    },
+    {
+      "server": "https://p:443",
+      "https": "HTTPS p:443; DIRECT",
+      "http": "HTTPS p:443; DIRECT",
+      "other": "HTTPS p:443; DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "socks5://s:1",
+      "https": "SOCKS5 s:1; DIRECT",
+      "http": "SOCKS5 s:1; DIRECT",
+      "other": "SOCKS5 s:1; DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "gopher://g:70",
+      "https": "DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "http=a:1;https=b:2",
+      "https": "PROXY b:2; DIRECT",
+      "http": "PROXY a:1; DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "b:2",
+      "http_proxy": "a:1"
+    },
+    {
+      "server": "socks=s:1080",
+      "https": "SOCKS s:1080; DIRECT",
+      "http": "SOCKS s:1080; DIRECT",
+      "other": "SOCKS s:1080; DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "http=a:1;socks=s:1080",
+      "https": "SOCKS s:1080; DIRECT",
+      "http": "PROXY a:1; DIRECT",
+      "other": "SOCKS s:1080; DIRECT",
+      "https_proxy": "",
+      "http_proxy": "a:1"
+    },
+    {
+      "server": "https=socks5://s:1",
+      "https": "SOCKS5 s:1; DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "http=a:1;https=gopher://",
+      "https": "DIRECT",
+      "http": "PROXY a:1; DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": "a:1"
+    },
+    {
+      "server": "HTTP=a:1; HTTPS = b:2 ;;=c:3;ftp",
+      "https": "PROXY b:2; DIRECT",
+      "http": "PROXY a:1; DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "b:2",
+      "http_proxy": "a:1"
+    },
+    {
+      "server": "http=a b:1;https=c\"d:2",
+      "https": "DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    },
+    {
+      "server": "http=a:1;https=socks4://s:2",
+      "https": "SOCKS s:2; DIRECT",
+      "http": "PROXY a:1; DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": "a:1"
+    },
+    {
+      "server": "p;q",
+      "https": "DIRECT",
+      "http": "DIRECT",
+      "other": "DIRECT",
+      "https_proxy": "",
+      "http_proxy": ""
+    }
+  ],
+  "bypasses": [
+    {
+      "bypass": "",
+      "patterns": null
+    },
+    {
+      "bypass": "\u003clocal\u003e",
+      "patterns": null
+    },
+    {
+      "bypass": "*.intranet.corp;10.*;\u003clocal\u003e;http://wiki.corp:8080;.lab.corp;bad\"entry",
+      "patterns": [
+        "*.intranet.corp",
+        "10.*",
+        "wiki.corp",
+        "*.lab.corp"
+      ]
+    },
+    {
+      "bypass": "A.Example.COM, b.example.com  c.example.com",
+      "patterns": [
+        "a.example.com",
+        "b.example.com",
+        "c.example.com"
+      ]
+    },
+    {
+      "bypass": "host:8*;host2:;host3:x;https://h4:443",
+      "patterns": [
+        "host",
+        "h4"
+      ]
+    },
+    {
+      "bypass": "under_score.lan;q?.lan;x/y",
+      "patterns": [
+        "under_score.lan",
+        "q?.lan"
+      ]
+    },
+    {
+      "bypass": ";;,",
+      "patterns": null
+    }
+  ],
+  "matches": [
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "youtube.com",
+      "site": "youtube.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "www.youtube.com",
+      "site": "youtube.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "YouTube.COM.",
+      "site": "youtube.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "m.youtube.com.",
+      "site": "youtube.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "notyoutube.com",
+      "site": "",
+      "blocked": false,
+      "ok": false
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "reddit.com",
+      "site": "reddit.com",
+      "blocked": false,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "old.reddit.com",
+      "site": "reddit.com",
+      "blocked": false,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "ycombinator.com",
+      "site": "ycombinator.com",
+      "blocked": false,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "news.ycombinator.com",
+      "site": "news.ycombinator.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "a.news.ycombinator.com",
+      "site": "news.ycombinator.com",
+      "blocked": true,
+      "ok": true
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "com",
+      "site": "",
+      "blocked": false,
+      "ok": false
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": "",
+      "site": "",
+      "blocked": false,
+      "ok": false
+    },
+    {
+      "sites": {
+        "news.ycombinator.com": true,
+        "reddit.com": false,
+        "ycombinator.com": false,
+        "youtube.com": true
+      },
+      "host": ".",
+      "site": "",
+      "blocked": false,
+      "ok": false
+    }
+  ]
+}
