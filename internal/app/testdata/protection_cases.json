@@ -1,0 +1,2131 @@
+{
+ "defaults": {
+  "protection_level": "wait",
+  "wait_sec": 30,
+  "protect_lead_min": 60,
+  "cool_off_min": 15,
+  "strict_cool_off_min": 1440,
+  "limits_next_day": true,
+  "challenge_len": 0,
+  "challenge_max_len": 100,
+  "require_reason": false,
+  "reason_min_words": 3,
+  "require_password": false,
+  "password": "",
+  "allow_overrides": true,
+  "max_override_min": 30,
+  "daily_override_budget": 3,
+  "timer_level": "none",
+  "timer_wait_sec": 30,
+  "focus_min": 25,
+  "short_break_min": 5,
+  "long_break_min": 15,
+  "long_break_every": 4,
+  "focus_action": "terminate",
+  "block_during_breaks": false,
+  "block_between_sessions": true,
+  "autostart": true,
+  "watchdog": true,
+  "poll_seconds": 1,
+  "clock_guard": true,
+  "flow_max_focus_min": 120,
+  "flow_max_break_min": 20,
+  "flow_earn_every_min": 5,
+  "flow_earn_every_sec": 300,
+  "flow_min_focus_min": 10,
+  "flow_long_break_min": 15,
+  "flow_long_after_min": 90,
+  "flow_keep_hours": 12,
+  "flow_away_min": 15
+ },
+ "cases": [
+  {
+   "name": "what an unlock asks at each level",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "challenge",
+     "expect": [
+      "len=0 pw=false reason=false words=3 wait=30 timer=false level=wait"
+     ],
+     "action": "pause"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "protection_level": "strict",
+      "password": "pw"
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=30 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "pause"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=45 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "change"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=60 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "protection"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "protection_level": "password"
+     },
+     "checks": {
+      "setting:cool_off_min": "0",
+      "setting:challenge_len": "0"
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=0 pw=true reason=false words=3 wait=0 timer=false level=password"
+     ],
+     "action": "pause"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "protection_level": "custom",
+      "wait_sec": 10,
+      "require_reason": true,
+      "reason_min_words": 4,
+      "challenge_len": 12,
+      "challenge_max_len": 20
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=18 pw=true reason=true words=4 wait=10 timer=false level=custom"
+     ],
+     "action": "skip"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=20 pw=true reason=true words=4 wait=10 timer=false level=custom"
+     ],
+     "action": "protection"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "timer_level": "strict"
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=20 pw=false reason=false words=0 wait=0 timer=true level=strict"
+     ],
+     "action": "stop_session"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=30 pw=false reason=false words=0 wait=0 timer=true level=strict"
+     ],
+     "action": "loosen_timer"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "timer_level": "wait",
+      "timer_wait_sec": 45
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=0 pw=false reason=false words=0 wait=45 timer=true level=wait"
+     ],
+     "action": "loosen_timer"
+    }
+   ]
+  },
+  {
+   "name": "the characters to type grow with the day's unlocks",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "protection_level": "strict",
+    "password": "pw",
+    "require_password": true,
+    "timer_level": "strict"
+   },
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 2,
+    "timer": 1
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "challenge",
+     "expect": [
+      "len=60 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "pause"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=90 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "change"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=100 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "protection"
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=30 pw=false reason=false words=0 wait=0 timer=true level=strict"
+     ],
+     "action": "stop_session"
+    }
+   ]
+  },
+  {
+   "name": "unlocking: the characters, wrong passwords and the lock",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "protection_level": "strict",
+    "password": "pw",
+    "require_password": true
+   },
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "attempt",
+     "expect": [
+      "mistyped"
+     ],
+     "action": "pause",
+     "fresh": true,
+     "typed": "wrong",
+     "password": "right"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "password"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "wrong"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "password"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "wrong"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "locked:30"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "wrong"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "locked:20"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "right",
+     "after_sec": 10
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "locked:120"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "wrong",
+     "after_sec": 20
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "done"
+     ],
+     "action": "pause",
+     "typed": "right",
+     "password": "right",
+     "after_sec": 120,
+     "checks": {
+      "unlocks_today": "1"
+     }
+    },
+    {
+     "op": "proof",
+     "expect": [
+      "done"
+     ],
+     "action": "pause"
+    },
+    {
+     "op": "proof",
+     "expect": [
+      "unlock:change"
+     ],
+     "action": "change"
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 3
+    },
+    {
+     "op": "proof",
+     "expect": [
+      "unlock:pause"
+     ],
+     "action": "pause"
+    }
+   ]
+  },
+  {
+   "name": "unlocking: the countdown and the reason",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "protection_level": "custom",
+    "wait_sec": 30,
+    "require_reason": true,
+    "reason_min_words": 3,
+    "challenge_len": 0
+   },
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "attempt",
+     "expect": [
+      "wait:30"
+     ],
+     "action": "pause",
+     "reason": ""
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "wait:20"
+     ],
+     "action": "pause",
+     "after_sec": 10
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "reason:3"
+     ],
+     "action": "pause",
+     "after_sec": 20,
+     "reason": "too short"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "done"
+     ],
+     "action": "pause",
+     "reason": "because I need it"
+    },
+    {
+     "op": "attempt",
+     "expect": [
+      "wait:30"
+     ],
+     "action": "change",
+     "reason": "because I need it"
+    }
+   ]
+  },
+  {
+   "name": "settings: the level and the password",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_settings",
+     "expect": [
+      "need_password"
+     ],
+     "set": {
+      "protection_level": "password"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "password": "pw"
+     },
+     "checks": {
+      "setting:require_password": "true"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:protection",
+      "done"
+     ],
+     "unlock": true,
+     "set": {
+      "protection_level": "password"
+     },
+     "checks": {
+      "setting:protection_level": "\"password\"",
+      "setting:cool_off_min": "0"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "protection_level": "strict"
+     },
+     "checks": {
+      "setting:challenge_len": "30",
+      "setting:strict_cool_off_min": "1440"
+     }
+    },
+    {
+     "op": "cost_of",
+     "expect": [
+      "looser=true unlock=true"
+     ],
+     "set": {
+      "protection_level": "wait"
+     }
+    },
+    {
+     "op": "cost_of",
+     "expect": [
+      "looser=false unlock=false"
+     ],
+     "set": {
+      "challenge_max_len": 150
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:protection",
+      "queued:1440"
+     ],
+     "unlock": true,
+     "set": {
+      "password": "new"
+     },
+     "checks": {
+      "pending": "Change the password@2026-10-07T10:00",
+      "setting:password": "\"pw\""
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "need_password"
+     ],
+     "set": {
+      "password": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "settings: looser limits wait until the next day",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "allow_overrides": false
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:protection",
+      "queued:840"
+     ],
+     "unlock": true,
+     "set": {
+      "allow_overrides": true
+     },
+     "checks": {
+      "setting:allow_overrides": "false"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:protection",
+      "queued:840+1"
+     ],
+     "unlock": true,
+     "set": {
+      "max_override_min": 60,
+      "daily_override_budget": 5
+     },
+     "checks": {
+      "pending": "5 pauses a day@2026-10-07T00:00; Allow pausing blocking@2026-10-07T00:00; Pauses of up to 60 minutes@2026-10-07T00:00"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:protection",
+      "queued:15"
+     ],
+     "unlock": true,
+     "set": {
+      "poll_seconds": 5
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "max_override_min": 20
+     },
+     "checks": {
+      "pending": "5 pauses a day@2026-10-07T00:00; Allow pausing blocking@2026-10-07T00:00; Check apps every 5 seconds@2026-10-06T10:15"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 16
+    },
+    {
+     "op": "apply_due",
+     "expect": [
+      "done"
+     ],
+     "checks": {
+      "setting:poll_seconds": "5",
+      "setting:max_override_min": "20",
+      "setting:daily_override_budget": "3"
+     }
+    }
+   ]
+  },
+  {
+   "name": "settings: the timer's own unlock",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "focus_min": 20
+     },
+     "checks": {
+      "setting:focus_min": "20"
+     }
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "timer_level": "wait"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:loosen_timer",
+      "done"
+     ],
+     "unlock": true,
+     "set": {
+      "short_break_min": 10
+     },
+     "checks": {
+      "setting:short_break_min": "10"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "focus_min": 30
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:loosen_timer",
+      "done"
+     ],
+     "unlock": true,
+     "set": {
+      "timer_level": "none"
+     },
+     "checks": {
+      "setting:timer_level": "\"none\""
+     }
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "timer_level": "strict"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:loosen_timer",
+      "queued:15"
+     ],
+     "unlock": true,
+     "set": {
+      "short_break_min": 15,
+      "poll_seconds": 3
+     },
+     "checks": {
+      "setting:short_break_min": "15",
+      "setting:poll_seconds": "1",
+      "pending": "Check apps every 3 seconds@2026-10-06T10:15"
+     }
+    }
+   ]
+  },
+  {
+   "name": "a strict block that is on holds everything that weakens it",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Exam",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": true,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_settings",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "set": {
+      "protection_level": "password",
+      "password": "pw"
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "set": {
+      "poll_seconds": 5
+     }
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "focus_min": 20
+     }
+    },
+    {
+     "op": "cost_of",
+     "expect": [
+      "looser=true unlock=false strict:@"
+     ],
+     "set": {
+      "protection_level": "password",
+      "password": "pw"
+     }
+    },
+    {
+     "op": "quit",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ]
+    },
+    {
+     "op": "pause",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "source": "schedule:Exam",
+     "minutes": 10
+    },
+    {
+     "op": "pause_all",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "minutes": 10
+    },
+    {
+     "op": "skip_today",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "name": "Exam"
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "list": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      }
+     ]
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "done"
+     ],
+     "list": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "new.exe"
+      }
+     ]
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "strict:Exam@2026-10-06T11:00"
+     ],
+     "schedule": {
+      "name": "Exam",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 600,
+      "list": "Games",
+      "action": "terminate",
+      "strict": true,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "done"
+     ],
+     "schedule": {
+      "name": "Exam",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 720,
+      "list": "Games",
+      "action": "terminate",
+      "strict": true,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     },
+     "checks": {
+      "schedule:Exam": "540-720 days=62 terminate strict=true enabled=true skip="
+     }
+    },
+    {
+     "op": "delete_schedule",
+     "expect": [
+      "strict:Exam@2026-10-06T12:00"
+     ],
+     "name": "Exam"
+    }
+   ]
+  },
+  {
+   "name": "lists: taking rules off waits while a block uses them",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "Focus",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    },
+    {
+     "name": "Social",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "chat.exe"
+      }
+     ]
+    },
+    {
+     "name": "Late",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "late.exe"
+      }
+     ]
+    },
+    {
+     "name": "Focus",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "focus.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Late",
+     "days_mask": 62,
+     "start_min": 1080,
+     "end_min": 1200,
+     "list": "Late",
+     "action": "terminate",
+     "strict": true,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_list",
+     "expect": [
+      "done"
+     ],
+     "list": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "new.exe"
+      }
+     ]
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "list": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      }
+     ],
+     "checks": {
+      "list:Games": "exe_name|game.exe,exe_name|launcher.exe,exe_name|new.exe",
+      "pending": "Take rules off Games@2026-10-06T10:15"
+     }
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "done"
+     ],
+     "list": "Social",
+     "rules": [],
+     "checks": {
+      "list:Social": ""
+     }
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "unlock:change",
+      "queued:1440"
+     ],
+     "unlock": true,
+     "list": "Late",
+     "rules": []
+    },
+    {
+     "op": "save_list",
+     "expect": [
+      "unlock:change",
+      "done"
+     ],
+     "unlock": true,
+     "list": "Focus",
+     "rules": [],
+     "checks": {
+      "list:Focus": ""
+     }
+    },
+    {
+     "op": "delete_list",
+     "expect": [
+      "done"
+     ],
+     "list": "Social",
+     "checks": {
+      "list:Social": "gone"
+     }
+    },
+    {
+     "op": "delete_list",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "list": "Games",
+     "checks": {
+      "pending": "Delete Games@2026-10-06T10:15; Take rules off Late@2026-10-07T10:00"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 16
+    },
+    {
+     "op": "apply_due",
+     "expect": [
+      "done"
+     ],
+     "checks": {
+      "list:Games": "gone",
+      "pending": "Take rules off Late@2026-10-07T10:00"
+     }
+    }
+   ]
+  },
+  {
+   "name": "schedules: weakening a block that is on or about to start waits",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Noon",
+     "days_mask": 62,
+     "start_min": 630,
+     "end_min": 720,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Evening",
+     "days_mask": 62,
+     "start_min": 1080,
+     "end_min": 1200,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Late",
+     "days_mask": 62,
+     "start_min": 1080,
+     "end_min": 1200,
+     "list": "Games",
+     "action": "terminate",
+     "strict": true,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "schedule": {
+      "name": "Morning",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 630,
+      "list": "Games",
+      "action": "terminate",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     },
+     "checks": {
+      "schedule:Morning": "540-660 days=62 terminate strict=false enabled=true skip="
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "done"
+     ],
+     "schedule": {
+      "name": "Morning",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 720,
+      "list": "Games",
+      "action": "terminate",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     },
+     "checks": {
+      "pending": ""
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "skip_by_edit"
+     ],
+     "schedule": {
+      "name": "Morning",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 720,
+      "list": "Games",
+      "action": "terminate",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [
+       "2026-10-06"
+      ],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "schedule": {
+      "name": "Noon",
+      "days_mask": 62,
+      "start_min": 690,
+      "end_min": 720,
+      "list": "Games",
+      "action": "terminate",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "done"
+     ],
+     "schedule": {
+      "name": "Evening",
+      "days_mask": 62,
+      "start_min": 1080,
+      "end_min": 1200,
+      "list": "Games",
+      "action": "notify",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:1440"
+     ],
+     "unlock": true,
+     "schedule": {
+      "name": "Late",
+      "days_mask": 62,
+      "start_min": 1080,
+      "end_min": 1200,
+      "list": "Games",
+      "action": "terminate",
+      "strict": true,
+      "enabled": false,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "done"
+     ],
+     "schedule": {
+      "name": "Evening",
+      "days_mask": 62,
+      "start_min": 1080,
+      "end_min": 1200,
+      "list": "Games",
+      "action": "notify",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [
+       "2026-10-13"
+      ],
+      "auto_start_focus": false
+     },
+     "checks": {
+      "schedule:Evening": "1080-1200 days=62 notify strict=false enabled=true skip=2026-10-13"
+     }
+    },
+    {
+     "op": "save_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:1440"
+     ],
+     "unlock": true,
+     "schedule": {
+      "name": "Late",
+      "days_mask": 62,
+      "start_min": 1080,
+      "end_min": 1200,
+      "list": "Games",
+      "action": "terminate",
+      "strict": true,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [
+       "2026-10-13"
+      ],
+      "auto_start_focus": false
+     },
+     "checks": {
+      "pending": "Weaken Late@2026-10-07T10:00; Weaken Noon@2026-10-06T10:15"
+     }
+    },
+    {
+     "op": "delete_schedule",
+     "expect": [
+      "done"
+     ],
+     "name": "Evening",
+     "checks": {
+      "schedule:Evening": "gone"
+     }
+    },
+    {
+     "op": "delete_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "name": "Morning"
+    }
+   ]
+  },
+  {
+   "name": "skipping today, pausing, and the day's pauses",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "daily_override_budget": 2
+   },
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Evening",
+     "days_mask": 62,
+     "start_min": 1080,
+     "end_min": 1200,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "skip_today",
+     "expect": [
+      "unlock:skip",
+      "done"
+     ],
+     "unlock": true,
+     "name": "Evening",
+     "checks": {
+      "overrides_today": "1",
+      "schedule:Evening": "1080-1200 days=62 terminate strict=false enabled=true skip=2026-10-06"
+     }
+    },
+    {
+     "op": "pause",
+     "expect": [
+      "unlock:pause",
+      "done"
+     ],
+     "unlock": true,
+     "source": "schedule:Morning",
+     "minutes": 60,
+     "checks": {
+      "policy": "active= paused=schedule:Morning",
+      "overrides_today": "2"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 31,
+     "checks": {
+      "policy": "active=schedule:Morning paused="
+     }
+    },
+    {
+     "op": "pause",
+     "expect": [
+      "unlock:pause",
+      "budget"
+     ],
+     "unlock": true,
+     "source": "schedule:Morning",
+     "minutes": 10
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "daily_override_budget": 0
+     }
+    },
+    {
+     "op": "pause_all",
+     "expect": [
+      "unlock:pause",
+      "done"
+     ],
+     "unlock": true,
+     "minutes": 10,
+     "checks": {
+      "overrides_today": "3",
+      "policy": "active= paused=schedule:Morning"
+     }
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "allow_overrides": false
+     }
+    },
+    {
+     "op": "skip_today",
+     "expect": [
+      "no_overrides"
+     ],
+     "name": "Morning"
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 30
+    },
+    {
+     "op": "pause_all",
+     "expect": [
+      "nothing_active"
+     ],
+     "minutes": 10
+    }
+   ]
+  },
+  {
+   "name": "pausing everything counts as one pause",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "daily_override_budget": 1
+   },
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    },
+    {
+     "name": "Social",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "chat.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    },
+    {
+     "name": "Second",
+     "days_mask": 62,
+     "start_min": 570,
+     "end_min": 660,
+     "list": "Social",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "pause_all",
+     "expect": [
+      "unlock:pause",
+      "done"
+     ],
+     "unlock": true,
+     "minutes": 20,
+     "checks": {
+      "overrides_today": "1",
+      "policy": "active= paused=schedule:Morning,schedule:Second"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 21,
+     "checks": {
+      "policy": "active=schedule:Morning,schedule:Second paused="
+     }
+    },
+    {
+     "op": "pause",
+     "expect": [
+      "unlock:pause",
+      "budget"
+     ],
+     "unlock": true,
+     "source": "schedule:Morning",
+     "minutes": 5
+    }
+   ]
+  },
+  {
+   "name": "focus now: never replaced by a weaker one, and strict can't be stopped",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    },
+    {
+     "name": "Social",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "chat.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "done"
+     ],
+     "list": "Games",
+     "minutes": 60,
+     "block_action": "terminate",
+     "checks": {
+      "manual": "Games terminate until 11:00 strict=false"
+     }
+    },
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "weaker_focus_now"
+     ],
+     "list": "Games",
+     "minutes": 30,
+     "block_action": "terminate"
+    },
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "weaker_focus_now"
+     ],
+     "list": "Social",
+     "minutes": 90,
+     "block_action": "terminate"
+    },
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "weaker_focus_now"
+     ],
+     "list": "Games",
+     "minutes": 90,
+     "block_action": "minimize"
+    },
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "done"
+     ],
+     "list": "Games",
+     "minutes": 90,
+     "block_action": "terminate",
+     "checks": {
+      "manual": "Games terminate until 11:30 strict=false"
+     }
+    },
+    {
+     "op": "stop_focus_now",
+     "expect": [
+      "unlock:stop_focus",
+      "done"
+     ],
+     "unlock": true,
+     "checks": {
+      "manual": "none"
+     }
+    },
+    {
+     "op": "start_focus_now",
+     "expect": [
+      "done"
+     ],
+     "list": "Games",
+     "minutes": 60,
+     "block_action": "terminate",
+     "strict": true
+    },
+    {
+     "op": "stop_focus_now",
+     "expect": [
+      "strict:Focus now@2026-10-06T11:00"
+     ]
+    },
+    {
+     "op": "quit",
+     "expect": [
+      "strict:Focus now@2026-10-06T11:00"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "stopping a focus session that blocks: the stronger unlock",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "timer_level": "strict"
+   },
+   "focus_list": "Games",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "focus",
+   "timer_ends": "2026-10-06T10:25:00Z",
+   "steps": [
+    {
+     "op": "challenge",
+     "expect": [
+      "len=20 pw=false reason=false words=0 wait=0 timer=true level=strict"
+     ],
+     "action": "stop_session"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "protection_level": "strict",
+      "password": "pw"
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=30 pw=true reason=false words=3 wait=0 timer=false level=strict"
+     ],
+     "action": "stop_session"
+    },
+    {
+     "op": "save_settings",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "set": {
+      "focus_action": "notify"
+     },
+     "checks": {
+      "setting:focus_action": "\"terminate\""
+     }
+    },
+    {
+     "op": "quit",
+     "expect": [
+      "unlock:quit"
+     ]
+    }
+   ]
+  },
+  {
+   "name": "a break before blocking resumes asks blocking's unlock",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {
+    "timer_level": "strict"
+   },
+   "focus_list": "Games",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "short_break",
+   "timer_ends": "2026-10-06T10:05:00Z",
+   "steps": [
+    {
+     "op": "challenge",
+     "expect": [
+      "len=0 pw=false reason=false words=3 wait=30 timer=false level=wait"
+     ],
+     "action": "stop_session"
+    },
+    {
+     "op": "set_settings_raw",
+     "expect": [
+      "done"
+     ],
+     "set": {
+      "block_between_sessions": false
+     }
+    },
+    {
+     "op": "challenge",
+     "expect": [
+      "len=20 pw=false reason=false words=0 wait=0 timer=true level=strict"
+     ],
+     "action": "stop_session"
+    }
+   ]
+  },
+  {
+   "name": "changes come due, but not while a strict block holds them",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_list",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "list": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      }
+     ]
+    },
+    {
+     "op": "set_schedule_raw",
+     "expect": [
+      "done"
+     ],
+     "schedule": {
+      "name": "Morning",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 660,
+      "list": "Games",
+      "action": "terminate",
+      "strict": true,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 16
+    },
+    {
+     "op": "apply_due",
+     "expect": [
+      "done"
+     ],
+     "checks": {
+      "list:Games": "exe_name|game.exe,exe_name|launcher.exe",
+      "pending": "Take rules off Games@2026-10-06T10:15"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 45
+    },
+    {
+     "op": "apply_due",
+     "expect": [
+      "done"
+     ],
+     "checks": {
+      "list:Games": "exe_name|game.exe",
+      "pending": ""
+     }
+    }
+   ]
+  },
+  {
+   "name": "a skip made while a change waits stays when the change is made",
+   "now": "2026-10-06T10:00:00Z",
+   "settings": {},
+   "focus_list": "",
+   "lists": [
+    {
+     "name": "Games",
+     "rules": [
+      {
+       "kind": "exe_name",
+       "value": "game.exe"
+      },
+      {
+       "kind": "exe_name",
+       "value": "launcher.exe"
+      }
+     ]
+    }
+   ],
+   "schedules": [
+    {
+     "name": "Morning",
+     "days_mask": 62,
+     "start_min": 540,
+     "end_min": 660,
+     "list": "Games",
+     "action": "terminate",
+     "strict": false,
+     "enabled": true,
+     "valid_from": "",
+     "valid_until": "",
+     "exceptions": [],
+     "auto_start_focus": false
+    }
+   ],
+   "unlocks_today": {
+    "blocking": 0,
+    "timer": 0
+   },
+   "timer": "",
+   "timer_ends": "",
+   "steps": [
+    {
+     "op": "save_schedule",
+     "expect": [
+      "unlock:change",
+      "queued:15"
+     ],
+     "unlock": true,
+     "schedule": {
+      "name": "Morning",
+      "days_mask": 62,
+      "start_min": 540,
+      "end_min": 630,
+      "list": "Games",
+      "action": "terminate",
+      "strict": false,
+      "enabled": true,
+      "valid_from": "",
+      "valid_until": "",
+      "exceptions": [],
+      "auto_start_focus": false
+     }
+    },
+    {
+     "op": "skip_today",
+     "expect": [
+      "unlock:skip",
+      "done"
+     ],
+     "unlock": true,
+     "name": "Morning",
+     "checks": {
+      "policy": "active= paused=",
+      "schedule:Morning": "540-660 days=62 terminate strict=false enabled=true skip=2026-10-06"
+     }
+    },
+    {
+     "op": "advance",
+     "expect": [
+      "done"
+     ],
+     "minutes": 16
+    },
+    {
+     "op": "apply_due",
+     "expect": [
+      "done"
+     ],
+     "checks": {
+      "schedule:Morning": "540-630 days=62 terminate strict=false enabled=true skip=2026-10-06",
+      "pending": ""
+     }
+    }
+   ]
+  }
+ ]
+}
