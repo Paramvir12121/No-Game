@@ -52,6 +52,17 @@ func (s *Service) watchTogether() {
 	if moved("shared_settings") {
 		s.adoptTaskSettings()
 	}
+	// Tracking & data, changed in Voxel Study's Settings: categories
+	// given, recorded time deleted. The minute the tracker holds unwritten
+	// is dropped (all of it: which app or site was deleted isn't said), so
+	// deleted time doesn't come back with its next write.
+	if moved("usage_deleted") {
+		s.trk.ForgetApp("")
+		s.trk.ForgetSite("")
+	}
+	if moved("usage", "usage_deleted") {
+		s.emit(Event{Kind: EvSettings})
+	}
 	// Blocking (step 4c): the lists, the changes waiting and the settings,
 	// changed in Voxel Study by the same rules, are read again and used.
 	if moved("settings") {

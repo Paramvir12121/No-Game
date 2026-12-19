@@ -89,3 +89,33 @@ func TestDeleteActivityHistoryDropsPendingTime(t *testing.T) {
 		t.Fatalf("deleted history came back: %v", apps)
 	}
 }
+
+// Recorded time Voxel Study's Settings deleted (it moves "usage_deleted"
+// on) doesn't come back with the tracker's next write, and Settings here
+// shows the change.
+func TestVoxelStudyDeletingDropsPendingTime(t *testing.T) {
+	e := newEnv(t)
+	var got []EventKind
+	e.s.Subscribe(func(ev Event) { got = append(got, ev.Kind) })
+	e.s.watchTogether()
+	e.fake.Add(platform.FakeProc{Proc: platform.Proc{PID: 7, Exe: "code.exe"}, Path: `C:\Code\code.exe`})
+	e.fake.Foreground = 7
+	e.s.trk.Configure(true, 2*time.Minute)
+	e.s.trk.Sample(2 * time.Second)
+	db := e.st.DB()
+	if _, err := db.Exec(`INSERT INTO revs (name, rev) VALUES ('usage_deleted', 1) ON CONFLICT (name) DO UPDATE SET rev = revs.rev + 1`); err != nil {
+		t.Fatal(err)
+	}
+	e.s.watchTogether()
+	e.s.trk.Flush()
+	if apps, _, _ := e.s.RecordedUsage(); len(apps) != 0 {
+		t.Fatalf("deleted time came back: %v", apps)
+	}
+	shown := false
+	for _, k := range got {
+		shown = shown || k == EvSettings
+	}
+	if !shown {
+		t.Fatalf("Settings not shown anew: %v", got)
+	}
+}
