@@ -247,6 +247,9 @@ const (
 	TaskReqDelete = "delete"
 	TaskReqOrder  = "order"
 	TaskReqRename = "rename" // payload id, title
+	// A task's fields from Voxel Study's editor: id, title, recurrence, due (0 for none),
+	// priority and estimate (its activity, notes and history stay as they are).
+	TaskReqEdit = "edit"
 	// Sub-tasks: tick or untick one (payload id), add one to a task (id, title), delete one (id).
 	TaskReqSubtaskTick   = "subtask_tick"
 	TaskReqSubtaskUntick = "subtask_untick"
@@ -341,6 +344,19 @@ func (s *Service) carryOutTask(r store.TaskRequest) (int64, error) {
 		return p.ID, s.DeleteSubtask(p.ID)
 	case TaskReqRename:
 		return p.ID, s.RenameTask(p.ID, p.Title)
+	case TaskReqEdit:
+		t, err := s.st.Task(p.ID)
+		if err != nil {
+			return p.ID, err
+		}
+		t.Title, t.Recurrence = p.Title, p.Recurrence
+		t.Priority, t.EstimatePomos = min(max(p.Priority, 0), 3), min(max(p.Estimate, 0), 99)
+		t.DueAt = time.Time{}
+		if p.Due > 0 {
+			t.DueAt = time.Unix(p.Due, 0)
+		}
+		_, err = s.SaveTask(t)
+		return p.ID, err
 	case TaskReqSubtaskRename:
 		return p.ID, s.RenameSubtask(p.ID, p.Title)
 	}

@@ -252,6 +252,22 @@ func TestTaskRequestsAreCarriedOut(t *testing.T) {
 	if r, _ := e.st.TaskRequest(blank); r.Result == "ok" {
 		t.Fatal("a blank title should be refused")
 	}
+	// Edited from Voxel Study's editor: its fields; a daily task made a to-do with a day; a bad rule refused.
+	editDue := time.Date(2026, 3, 9, 23, 59, 0, 0, time.Local).Unix()
+	taskReq(t, e, TaskReqEdit, TaskPayload{ID: rd.TaskID, Title: " Cards ", Due: editDue, Priority: 5, Estimate: 2})
+	badRule := taskReq(t, e, TaskReqEdit, TaskPayload{ID: rd.TaskID, Title: "Cards", Recurrence: "sometimes"})
+	e.s.shareTimer(e.now)
+	if task, _ := e.st.Task(rd.TaskID); task.Title != "Cards" || task.Recurrence != "" || task.DueAt.Unix() != editDue || task.Priority != 3 || task.EstimatePomos != 2 {
+		t.Fatalf("edited: %+v", task)
+	}
+	if r, _ := e.st.TaskRequest(badRule); r.Result == "ok" {
+		t.Fatal("a bad repeat rule should be refused")
+	}
+	taskReq(t, e, TaskReqEdit, TaskPayload{ID: rd.TaskID, Title: "Flash cards", Recurrence: "weekly:1,3,5", Due: editDue})
+	e.s.shareTimer(e.now)
+	if task, _ := e.st.Task(rd.TaskID); task.Recurrence != "weekly:1,3,5" || !task.DueAt.IsZero() {
+		t.Fatalf("made daily again: %+v", task)
+	}
 	sub, _ := e.s.AddSubtask(rd.TaskID, "Deck 1")
 	taskReq(t, e, TaskReqSubtaskRename, TaskPayload{ID: sub.ID, Title: "Deck one"})
 	e.s.shareTimer(e.now)
