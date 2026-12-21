@@ -27,12 +27,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -57,8 +54,6 @@ import app.nogame.FocusDnd
 import app.nogame.R
 import app.nogame.TimerService
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.ui.semantics.Role
 import app.nogame.Repo
 import kotlinx.coroutines.Dispatchers
@@ -89,12 +84,10 @@ private fun Step(title: String, why: String, done: Boolean, action: String, onCl
         }
         Text(why, style = NG.small, modifier = Modifier.padding(top = 4.dp))
         if (!done) {
-            Button(
+            SolidButton(
                 onClick = onClick,
                 modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-                shape = RoundedCornerShape(NG.rControl),
-                colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
-            ) { Text(action, style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            ) { Text(action, style = NG.button) }
         }
     }
 }
@@ -149,7 +142,7 @@ private fun RestrictedHelp(ctx: Context) {
             style = NG.small,
             modifier = Modifier.padding(top = 4.dp),
         )
-        OutlinedButton(
+        LineButton(
             onClick = {
                 open(
                     ctx,
@@ -158,7 +151,6 @@ private fun RestrictedHelp(ctx: Context) {
                 )
             },
             modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-            shape = RoundedCornerShape(NG.rControl),
         ) { Text(stringResource(R.string.app_info), style = NG.body) }
     }
 }
@@ -185,6 +177,7 @@ fun SettingsScreen(repo: Repo, prefs: Prefs, scan: () -> Unit, requestNotificati
         }
         DesktopPanel(repo, scan)
         PhonePanel(prefs, refresh)
+        SkinSettings(prefs)
         LanguagePanel()
         SetupSteps(requestNotifications, refresh)
     }
@@ -248,10 +241,10 @@ private fun LanguagePanel() {
                 SegmentedButton(
                     selected = tag == picked,
                     onClick = { ctx.activity()?.let { Language.set(it, tag) } },
-                    shape = SegmentedButtonDefaults.itemShape(i, Language.tags.size),
-                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
+                    shape = segmentShape(i, Language.tags.size),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.onAccent),
                     icon = {},
-                ) { Text(names[i], style = NG.small.copy(color = NG.ink), maxLines = 1) }
+                ) { SegmentText(names[i], tag == picked) }
             }
         }
     }
@@ -264,7 +257,7 @@ private tailrec fun Context.activity(): Activity? = when (this) {
 }
 
 @Composable
-private fun Toggle(title: String, why: String?, on: Boolean, set: (Boolean) -> Unit) {
+fun Toggle(title: String, why: String?, on: Boolean, set: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(value = on, role = Role.Switch, onValueChange = set).padding(top = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -273,11 +266,7 @@ private fun Toggle(title: String, why: String?, on: Boolean, set: (Boolean) -> U
             Text(title, style = NG.body)
             if (why != null) Text(why, style = NG.caption)
         }
-        Switch(
-            checked = on,
-            onCheckedChange = null,
-            colors = SwitchDefaults.colors(checkedTrackColor = NG.accent, checkedThumbColor = NG.ink),
-        )
+        SwitchMark(on)
     }
 }
 
@@ -302,14 +291,12 @@ private fun DesktopPanel(repo: Repo, scan: () -> Unit) {
                 Text(syncedText(LocalContext.current.resources, desktop.lastSyncAt, syncing), style = NG.small.copy(color = NG.breakInk))
                 Text(stringResource(R.string.computer_sets), style = NG.caption, modifier = Modifier.padding(top = 4.dp))
                 Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    SolidButton(
                         onClick = { scope.launch(Dispatchers.IO) { repo.syncNow() } },
                         enabled = !syncing,
-                        shape = RoundedCornerShape(NG.rControl),
-                        colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                         modifier = Modifier.heightIn(min = 44.dp),
-                    ) { Text(stringResource(R.string.sync_now), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
-                    OutlinedButton(onClick = { repo.unpair() }, shape = RoundedCornerShape(NG.rControl), modifier = Modifier.heightIn(min = 44.dp)) {
+                    ) { Text(stringResource(R.string.sync_now), style = NG.button) }
+                    LineButton(onClick = { repo.unpair() }, modifier = Modifier.heightIn(min = 44.dp)) {
                         Text(stringResource(R.string.unpair), style = NG.body)
                     }
                 }
@@ -328,12 +315,10 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         style = NG.small,
         modifier = Modifier.padding(top = 6.dp),
     )
-    Button(
+    SolidButton(
         onClick = scan,
-        shape = RoundedCornerShape(NG.rControl),
-        colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
         modifier = Modifier.padding(top = 10.dp).heightIn(min = 44.dp),
-    ) { Text(stringResource(R.string.scan), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+    ) { Text(stringResource(R.string.scan), style = NG.button) }
     Text(stringResource(R.string.paste_code), style = NG.caption, modifier = Modifier.padding(top = 10.dp))
     OutlinedTextField(
         shape = RoundedCornerShape(NG.rControl),
@@ -344,13 +329,12 @@ private fun PairSteps(repo: Repo, scan: () -> Unit) {
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NG.accent, unfocusedBorderColor = NG.stroke, cursorColor = NG.accent),
         modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
     )
-    OutlinedButton(
+    LineButton(
         onClick = {
             val invite = code
             scope.launch(Dispatchers.IO) { if (repo.pair(invite)) code = "" }
         },
         enabled = code.isNotBlank(),
-        shape = RoundedCornerShape(NG.rControl),
         modifier = Modifier.padding(top = 8.dp).heightIn(min = 44.dp),
     ) { Text(stringResource(R.string.pair), style = NG.body) }
 }

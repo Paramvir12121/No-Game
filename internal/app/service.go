@@ -92,6 +92,7 @@ type Service struct {
 	startedAt    time.Time
 	lastGuard    string           // the timer guard as last published (follow.go)
 	lastRevs     map[string]int64 // the shared change counters as last seen (together.go)
+	lastVillager villagerJSON     // what Voxel Study's villager does, as last told (villager.go)
 
 	st       *store.Store
 	ctl      platform.Controller

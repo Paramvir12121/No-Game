@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -34,7 +33,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -116,9 +114,9 @@ fun StatsScreen(repo: Repo) {
                         SegmentedButton(
                             selected = period == i,
                             onClick = { period = i },
-                            shape = SegmentedButtonDefaults.itemShape(i, 3),
-                            colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
-                        ) { Text(label, style = NG.small.copy(color = NG.ink)) }
+                            shape = segmentShape(i, 3),
+                            colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.onAccent),
+                        ) { SegmentText(label, period == i) }
                     }
                 }
                 UsagePanel(stringResource(R.string.home_phone), stringResource(R.string.stats_most_phone), stringResource(R.string.stats_phone_empty), usage, days, repo.categories)
@@ -167,8 +165,8 @@ private fun Overview(v: StatsView, pickupsToday: Int) {
         }
         if (v.goalSec > 0) {
             val frac = (v.todayFocusSec.toFloat() / v.goalSec).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).background(NG.stroke, RoundedCornerShape(3.dp))) {
-                Box(Modifier.fillMaxWidth(frac).height(6.dp).background(NG.focus, RoundedCornerShape(3.dp)))
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp).height(6.dp).background(NG.stroke, NG.round(3.dp))) {
+                Box(Modifier.fillMaxWidth(frac).height(6.dp).background(NG.focus, NG.round(3.dp)))
             }
             val left = v.goalSec - v.todayFocusSec
             Text(
@@ -250,9 +248,9 @@ private fun DayGrid(days: List<StatsDay>, base: Color, what: String, describe: (
                 for ((i, d) in days.withIndex()) {
                     val x = (i / 7) * (cellW + gap)
                     val y = (i % 7) * (cellH + gap)
-                    drawRoundRect(step(value(d), top, base), Offset(x, y), Size(cellW, cellH), CornerRadius(side * 0.22f))
+                    drawRoundRect(step(value(d), top, base), Offset(x, y), Size(cellW, cellH), NG.corner(side * 0.22f))
                     if (i == picked) {
-                        drawRoundRect(NG.ink, Offset(x, y), Size(cellW, cellH), CornerRadius(side * 0.22f), style = Stroke(1.5.dp.toPx()))
+                        drawRoundRect(NG.ink, Offset(x, y), Size(cellW, cellH), NG.corner(side * 0.22f), style = Stroke(1.5.dp.toPx()))
                     }
                 }
             }
@@ -277,7 +275,7 @@ private fun Legend(base: Color) {
         for (s in listOf(0, 1, 2, 3, 4)) {
             Box(
                 Modifier.padding(horizontal = 1.5.dp).size(10.dp)
-                    .background(if (s == 0) NG.tile else base.copy(alpha = 0.25f + 0.75f * s / 4f), RoundedCornerShape(2.dp)),
+                    .background(if (s == 0) NG.tile else base.copy(alpha = 0.25f + 0.75f * s / 4f), NG.round(2.dp)),
             )
         }
         Text(stringResource(R.string.more), style = NG.caption)
@@ -306,7 +304,7 @@ private fun HourGrid(hours: List<List<Int>>) {
                     val gap = 2.dp.toPx()
                     val w = (size.width - gap * 23) / 24
                     for (h in 0 until 24) {
-                        drawRoundRect(step(hours[d][h], top, NG.focus), Offset(h * (w + gap), 0f), Size(w, size.height), CornerRadius(2.dp.toPx()))
+                        drawRoundRect(step(hours[d][h], top, NG.focus), Offset(h * (w + gap), 0f), Size(w, size.height), NG.corner(2.dp.toPx()))
                     }
                 }
             }
@@ -340,7 +338,7 @@ private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: U
                     Box(
                         Modifier.weight(1f).fillMaxWidth()
                             .height((54 * d.sec / top).coerceAtLeast(2).dp)
-                            .background(NG.muted, RoundedCornerShape(2.dp)),
+                            .background(NG.muted, NG.round(2.dp)),
                     )
                 }
             }
@@ -370,7 +368,7 @@ private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: U
                 ) {
                     Text(a.label, style = NG.body.copy(fontSize = 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(104.dp))
                     Box(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                        Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(cat?.color() ?: NG.muted, RoundedCornerShape(4.dp)))
+                        Box(Modifier.fillMaxWidth(a.sec.toFloat() / most).height(8.dp).background(cat?.color() ?: NG.muted, NG.round(4.dp)))
                     }
                     Text(hm(a.sec), style = NG.body.copy(fontFamily = NG.mono, fontWeight = FontWeight.SemiBold, fontSize = 12.sp))
                 }
@@ -379,7 +377,7 @@ private fun UsagePanel(title: String, mostTitle: String, empty: String, usage: U
                         for (c in AppCategory.entries) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(c.words()), style = NG.body) },
-                                leadingIcon = { Box(Modifier.size(10.dp).background(c.color(), RoundedCornerShape(3.dp))) },
+                                leadingIcon = { Box(Modifier.size(10.dp).background(c.color(), NG.round(3.dp))) },
                                 trailingIcon = if (c == cat) {
                                     { Icon(painterResource(R.drawable.ic_check), null, tint = NG.ink, modifier = Modifier.size(16.dp)) }
                                 } else {
@@ -423,13 +421,13 @@ private fun CategorySplit(usage: UsageState, categories: AppCategories) {
     ) {
         for (c in AppCategory.entries) {
             val sec = by[c] ?: 0
-            if (sec > 0) Box(Modifier.weight(sec.toFloat() / total).fillMaxHeight().background(c.color(), RoundedCornerShape(3.dp)))
+            if (sec > 0) Box(Modifier.weight(sec.toFloat() / total).fillMaxHeight().background(c.color(), NG.round(3.dp)))
         }
     }
     Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         for (c in listOf(AppCategory.Distracting, AppCategory.Productive, AppCategory.Neutral)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.semantics(mergeDescendants = true) {}) {
-                Box(Modifier.size(8.dp).background(c.color(), RoundedCornerShape(2.dp)))
+                Box(Modifier.size(8.dp).background(c.color(), NG.round(2.dp)))
                 Spacer(Modifier.width(5.dp))
                 Text(stringResource(c.words()) + " ", style = NG.caption)
                 Text(hm(by[c] ?: 0), style = NG.caption.copy(color = NG.ink, fontFamily = NG.mono))

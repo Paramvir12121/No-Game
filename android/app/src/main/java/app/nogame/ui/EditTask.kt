@@ -17,10 +17,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.DatePickerDialog
@@ -50,7 +46,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -154,10 +149,9 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
         Column {
             for (s in t.subtasks) {
                 Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Checkbox(
+                    TickBox(
                         checked = s.done,
                         onCheckedChange = { done -> repo.setSubtaskDone(s.id, done, t.id, t.title); reload() },
-                        colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
                         modifier = Modifier.semantics { contentDescription = s.title },
                     )
                     Text(
@@ -206,13 +200,11 @@ private fun EditForm(repo: Repo, t: TaskDetail, reload: () -> Unit, close: () ->
             Spacer(Modifier.weight(1f))
             TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk)) }
             Spacer(Modifier.width(8.dp))
-            Button(
+            SolidButton(
                 onClick = { if (repo.updateTask(t.id, title, notes, priority, if (daily) 0 else due, daily)) close() },
                 enabled = title.isNotBlank(),
-                shape = RoundedCornerShape(NG.rControl),
-                colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                 modifier = Modifier.heightIn(min = 48.dp),
-            ) { Text(stringResource(R.string.save), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+            ) { Text(stringResource(R.string.save), style = NG.button) }
         }
     }
 
@@ -244,9 +236,9 @@ private fun Choice(label: String, options: List<String>, picked: Int, pick: (Int
                 SegmentedButton(
                     selected = picked == i,
                     onClick = { pick(i) },
-                    shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
-                ) { Text(o, style = NG.small.copy(color = NG.ink)) }
+                    shape = segmentShape(i, options.size),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.onAccent),
+                ) { SegmentText(o, picked == i) }
             }
         }
     }

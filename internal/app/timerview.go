@@ -56,6 +56,12 @@ type TimerView struct {
 	// Remote: the view is another device's timer (the phone showing the
 	// desktop's), set by whoever shows it.
 	Remote bool `json:"remote,omitempty"`
+	// Villager is what Voxel Study's villager does while focusing there
+	// ("woodcutting", "fishing", …; "" if never said), and VillagerRests
+	// that it can't be done this season: the phone's villager does the
+	// same (villager.go).
+	Villager      string `json:"villager,omitempty"`
+	VillagerRests bool   `json:"villager_rests,omitempty"`
 }
 
 // startedBy is the device that started the running session, when it was
@@ -107,6 +113,8 @@ func (s *Service) TimerView(now time.Time) TimerView {
 		t.TaskTitle = s.TaskTitle(fs.TaskID)
 		t.TaskUID = s.TaskUID(fs.TaskID)
 	}
+	v := s.villager()
+	t.Villager, t.VillagerRests = v.Activity, v.Rests
 	return t
 }
 

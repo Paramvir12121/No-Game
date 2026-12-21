@@ -30,6 +30,7 @@ func (s *Service) watchTogether() {
 	last := s.lastRevs
 	s.lastRevs = revs
 	if last == nil {
+		s.lastVillager = s.villager()
 		return
 	}
 	moved := func(names ...string) bool {
@@ -51,6 +52,7 @@ func (s *Service) watchTogether() {
 	}
 	if moved("shared_settings") {
 		s.adoptTaskSettings()
+		s.watchVillager()
 	}
 	// Tracking & data, changed in Voxel Study's Settings: categories
 	// given, recorded time deleted. The minute the tracker holds unwritten

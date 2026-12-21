@@ -17,6 +17,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,17 +85,18 @@ private const val SEND_AFTER_MS = 1_500L
 fun LengthSteppers(repo: Repo, flow: Boolean, modifier: Modifier = Modifier) {
     val synced by repo.synced.collectAsState()
     val pending = remember { mutableStateMapOf<String, Int>() }
+    val sent = remember { mutableStateMapOf<String, Int>() }
     var edits by remember { mutableIntStateOf(0) }
     var reload by remember { mutableIntStateOf(0) }
     // Read again after a sync (the computer's changed) and after sending.
     val shown = rememberLoaded<TimerLengths?>(null, synced, reload) { repo.lengths() } ?: return
     val needsUnlock = stringResource(R.string.len_needs_unlock)
 
-    // Once the tiles rest, the changes go, one after another, in order.
-    LaunchedEffect(edits) {
-        if (edits == 0 || pending.isEmpty()) return@LaunchedEffect
-        delay(SEND_AFTER_MS)
+    // The changes go together, one after another, in order.
+    val send = {
         val changes = pending.toMap()
+        pending.clear()
+        sent.putAll(changes)
         var left = changes.size
         for ((cmd, v) in changes) {
             repo.command(cmd, v.toLong()) { err ->
@@ -102,13 +104,20 @@ fun LengthSteppers(repo: Repo, flow: Boolean, modifier: Modifier = Modifier) {
                     repo.clearError()
                     repo.notify(needsUnlock)
                 }
-                if (--left == 0) {
-                    pending.clear()
-                    reload++
-                }
+                if (--left == 0) reload++
             }
         }
     }
+    // Once the tiles rest; or at once when they go away.
+    LaunchedEffect(edits) {
+        if (edits == 0 || pending.isEmpty()) return@LaunchedEffect
+        delay(SEND_AFTER_MS)
+        send()
+    }
+    val leave by rememberUpdatedState(send)
+    DisposableEffect(Unit) { onDispose { if (pending.isNotEmpty()) leave() } }
+    // Read again: the tiles show what was kept.
+    LaunchedEffect(shown) { sent.clear() }
     val items = if (flow) FLOW else POMODORO
     Row(
         modifier.fillMaxWidth().height(IntrinsicSize.Min),
@@ -119,12 +128,12 @@ fun LengthSteppers(repo: Repo, flow: Boolean, modifier: Modifier = Modifier) {
             val saved = shown.values[l.cmd] ?: return@forEachIndexed
             Stepper(
                 length = l,
-                value = pending[l.cmd] ?: saved,
-                changed = l.cmd in pending,
+                value = pending[l.cmd] ?: sent[l.cmd] ?: saved,
+                changed = l.cmd in pending || l.cmd in sent,
                 lead = i == 0,
                 lo = range[0], hi = range[1], step = range[2],
                 set = { v ->
-                    if (v == saved) pending.remove(l.cmd) else pending[l.cmd] = v
+                    if (v == saved && l.cmd !in sent) pending.remove(l.cmd) else pending[l.cmd] = v
                     edits++
                 },
                 modifier = Modifier.weight(1f).fillMaxHeight(),

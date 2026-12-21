@@ -24,6 +24,9 @@ import java.util.concurrent.TimeUnit
  * each reading picks up where the last ended.
  */
 object UsageReader {
+    /** No-Game's phone app and Voxel Study's. */
+    private val OURS = setOf("app.nogame", "app.voxelstudy")
+
     /** Whether the user has given No-Game usage access. */
     fun allowed(ctx: Context): Boolean {
         val ops = ctx.getSystemService(AppOpsManager::class.java)
@@ -67,7 +70,9 @@ object UsageReader {
                 UsageEvents.Event.SCREEN_NON_INTERACTIVE -> "screen_off"
                 else -> continue
             }
-            val pkg = e.packageName ?: ""
+            // The other phone app built from this code counts as this one:
+            // time in either isn't time spent on the phone.
+            val pkg = e.packageName?.let { if (it in OURS) app.packageName else it } ?: ""
             list.put(JSONObject().put("t", type).put("pkg", pkg).put("at", e.timeStamp))
             if (pkg.isNotEmpty() && !labels.has(pkg)) labels.put(pkg, label(pm, pkg))
         }

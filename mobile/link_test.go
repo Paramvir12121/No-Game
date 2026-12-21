@@ -18,6 +18,13 @@ import (
 // as a new desktop has), paired with a new phone core.
 func desktopService(t *testing.T) (*app.Service, *Core) {
 	t.Helper()
+	desk, _, c := desktopAndStore(t)
+	return desk, c
+}
+
+// desktopAndStore is desktopService with the desktop's store.
+func desktopAndStore(t *testing.T) (*app.Service, *store.Store, *Core) {
+	t.Helper()
 	oldPort, oldAddrs := app.SyncPort, app.SyncAddrs
 	app.SyncPort = 0
 	app.SyncAddrs = func(port int) []string { return []string{net.JoinHostPort("127.0.0.1", strconv.Itoa(port))} }
@@ -44,7 +51,7 @@ func desktopService(t *testing.T) (*app.Service, *Core) {
 	if _, err := c.Pair(invite); err != nil {
 		t.Fatal(err)
 	}
-	return desk, c
+	return desk, st, c
 }
 
 func waitFor(t *testing.T, what string, ok func() bool) {
@@ -185,4 +192,22 @@ func TestQuietLinkStaysLinked(t *testing.T) {
 	if tm := timerOf(t, c); !tm.Remote || tm.Phase != "focus" || !tm.Running || tm.Mode != "flow" {
 		t.Fatalf("after a quiet while the phone shows: %+v", tm)
 	}
+}
+
+// What Voxel Study's villager does on the computer reaches the phone with
+// the timer, linked, and again when it changes.
+func TestVillagerReachesThePhone(t *testing.T) {
+	desk, st, c := desktopAndStore(t)
+	say := func(v string) {
+		t.Helper()
+		if err := st.SetSharedSetting("voxel_villager", json.RawMessage(v), store.AppVoxel, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	say(`{"activity":"mining","rests":false}`)
+	desk.Start()
+	c.StartLink()
+	waitFor(t, "mining on the phone", func() bool { return timerOf(t, c).Villager == "mining" })
+	say(`{"activity":"beekeeping","rests":true}`)
+	waitFor(t, "beekeeping, resting", func() bool { v := timerOf(t, c); return v.Villager == "beekeeping" && v.VillagerRests })
 }

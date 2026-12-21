@@ -127,6 +127,16 @@ The desktop's design, made for a phone: dark frosted panels on a built-in gradie
 - **The accent is teal, `#0e7c7b`,** fixed on the phone (the desktop keeps its own). As on the desktop, the gradient and the panels take a little of the accent's hue, so the phone's glass is teal-tinted where the desktop's is violet. White text on teal buttons is 5.0:1; teal against the dark background and the panels is 3.5 to 3.7:1, enough for buttons and selected tabs (3:1), but not for teal text, which isn't used.
 - **Teal and the break colour are near each other** (teal, and sage `#45a075`: only 1.6:1 apart). The accent is used only for actions and selection; a break is shown with the lighter sage (`#89d0aa`) for text and edges and always named ("SHORT BREAK"). Never colour alone.
 
+### Two apps
+
+The same code makes two phone apps (Gradle flavours): **No-Game** (`app.nogame`), with the look above, and **Voxel Study** (`app.voxelstudy`), in the look of Voxel Study on the computer, with its villager. Both can be installed. Decided 2026-12-21, so features stay in step without writing them twice.
+
+- **Shared** (`src/main`): everything but the look. A shared screen never asks which app it's in; it draws with names both looks define.
+- **Each app's own** (`src/nogame`, `src/voxel`): `Skin.kt` (colours, font, frames, buttons, switches, the tab bar and top row), `HomeScreen.kt`, `SessionView.kt` (the timer screen's middle), the name, icon and a few words. A name added to one `Skin.kt` goes in the other.
+- **Voxel Study's look:** paper by day, dusk by night (the phone's dark theme), square frames with a dark 2 dp line and a hard shadow, Geist Pixel. Text on every ground is at least 4.5:1; the accent as text is its darker shade by day. The other tabs have the look and keep No-Game's layout until theirs are drawn.
+- **The villager** (`src/voxel/.../villager`): stands on the timer card's top edge, on Home and the timer screen; the fire is at its left end. With no timer they whittle by embers. While focusing they do what the computer's villager does (`villager` in the timer's state, from `voxel_villager` in the shared database; the last one heard when not linked; woodcutting if none was), at the right end, or for foraging bush by bush across; an activity resting for the season keeps them by the fire. On breaks they walk back, cheer and sit with a mug. The fire and what they've gathered grow through the session. `Scene.kt` works the picture out from the timer alone (tested in `src/testVoxel`); `StageView.kt` draws it, 4 times a second (8 while they walk), only while on screen. It stays still in battery saver, with the phone's animations off, paused, or by the app's own setting, and can be hidden.
+- **Pairing:** each app pairs by itself, as a phone of its own. Only one should be: two would each send the phone's screen time and pickups.
+
 ### Tracking app usage
 
 - Android records app use itself. The app reads it with `UsageStatsManager.queryEvents` (`ACTIVITY_RESUMED` and `ACTIVITY_PAUSED`, and `SCREEN_INTERACTIVE` and `SCREEN_NON_INTERACTIVE` to close open spans when the screen goes off) and turns the events into per-app spans.

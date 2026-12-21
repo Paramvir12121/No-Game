@@ -2,21 +2,9 @@ package app.nogame.ui
 
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.key
 import androidx.compose.material3.IconButton
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.zIndex
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -44,10 +32,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
@@ -188,9 +172,9 @@ fun TasksScreen(repo: Repo) {
             ExtendedFloatingActionButton(
                 onClick = { adding = true },
                 icon = { Icon(painterResource(R.drawable.ic_add), null) },
-                text = { Text(stringResource(R.string.tasks_add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) },
+                text = { Text(stringResource(R.string.tasks_add), style = NG.button) },
                 containerColor = NG.accent,
-                contentColor = NG.ink,
+                contentColor = NG.onAccent,
                 modifier = Modifier.padding(16.dp),
             )
         }
@@ -203,8 +187,8 @@ fun TasksScreen(repo: Repo) {
 /** A slim bar: how much of a section is done. */
 @Composable
 private fun Progress(frac: Float) {
-    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(4.dp).background(NG.stroke, RoundedCornerShape(2.dp))) {
-        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(4.dp).background(NG.breakFill, RoundedCornerShape(2.dp)))
+    Box(Modifier.fillMaxWidth().padding(bottom = 4.dp).height(4.dp).background(NG.stroke, NG.round(2.dp))) {
+        Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(4.dp).background(NG.breakFill, NG.round(2.dp)))
     }
 }
 
@@ -267,10 +251,9 @@ internal fun TaskRow(
                     Icon(painterResource(R.drawable.ic_drag), stringResource(R.string.drag), tint = NG.muted, modifier = Modifier.size(20.dp))
                 }
             }
-            Checkbox(
+            TickBox(
                 checked = it.done,
                 onCheckedChange = { done -> repo.setTaskDone(it.id, done, it.title) },
-                colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
                 modifier = Modifier.semantics { contentDescription = it.title },
             )
             Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
@@ -337,10 +320,9 @@ internal fun TaskRow(
             Column(Modifier.padding(start = 40.dp)) {
                 for (s in steps) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
+                        TickBox(
                             checked = s.done,
                             onCheckedChange = { done -> repo.setSubtaskDone(s.id, done, it.id, it.title) },
-                            colors = CheckboxDefaults.colors(checkedColor = NG.accent, uncheckedColor = NG.muted, checkmarkColor = NG.ink),
                             modifier = Modifier.semantics { contentDescription = s.title },
                         )
                         Text(
@@ -417,9 +399,9 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
                     SegmentedButton(
                         selected = daily == isDaily,
                         onClick = { daily = isDaily },
-                        shape = SegmentedButtonDefaults.itemShape(i, 2),
-                        colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
-                    ) { Text(label, style = NG.small.copy(color = NG.ink)) }
+                        shape = segmentShape(i, 2),
+                        colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.onAccent),
+                    ) { SegmentText(label, daily == isDaily) }
                 }
             }
             OutlinedTextField(
@@ -450,13 +432,11 @@ private fun AddTaskSheet(repo: Repo, close: () -> Unit) {
             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.cancel), style = NG.body) }
                 Spacer(Modifier.width(8.dp))
-                Button(
+                SolidButton(
                     onClick = { add() },
                     enabled = text.isNotBlank(),
-                    shape = RoundedCornerShape(NG.rControl),
-                    colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     modifier = Modifier.heightIn(min = 48.dp),
-                ) { Text(stringResource(R.string.add), style = NG.body.copy(fontWeight = FontWeight.SemiBold)) }
+                ) { Text(stringResource(R.string.add), style = NG.button) }
             }
         }
     }

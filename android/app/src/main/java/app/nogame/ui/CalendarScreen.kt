@@ -91,9 +91,9 @@ fun CalendarScreen(repo: Repo) {
                 SegmentedButton(
                     selected = week == isWeek,
                     onClick = { week = isWeek },
-                    shape = SegmentedButtonDefaults.itemShape(i, 2),
-                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.ink),
-                ) { Text(label, style = NG.small.copy(color = NG.ink)) }
+                    shape = segmentShape(i, 2),
+                    colors = SegmentedButtonDefaults.colors(activeContainerColor = NG.accent, activeContentColor = NG.onAccent),
+                ) { SegmentText(label, week == isWeek) }
             }
         }
         Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -138,9 +138,9 @@ fun CalendarScreen(repo: Repo) {
 @Composable
 private fun Legend() {
     Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Key(NG.focus, stringResource(R.string.step_focus))
-        Key(NG.breakFill, stringResource(R.string.cal_break))
-        Key(BLOCKING.copy(alpha = 0.6f), stringResource(R.string.cal_blocking))
+        Key(NG.calFocus, stringResource(R.string.step_focus))
+        Key(NG.calBreak, stringResource(R.string.cal_break))
+        Key(NG.block.copy(alpha = 0.6f), stringResource(R.string.cal_blocking))
         Key(NG.accentInk, stringResource(R.string.cal_due))
     }
 }
@@ -148,13 +148,11 @@ private fun Legend() {
 @Composable
 private fun Key(color: Color, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(10.dp).background(color, RoundedCornerShape(3.dp)))
+        Box(Modifier.size(10.dp).background(color, NG.round(3.dp)))
         Spacer(Modifier.width(5.dp))
         Text(label, style = NG.caption)
     }
 }
-
-private val BLOCKING = Color(0xFFBD413D)
 
 /**
  * The hours of the days shown, side by side: the blocking schedules as
@@ -253,13 +251,13 @@ private fun DayColumn(
                 val blockWords = stringResource(R.string.cal_blocking_what, b.title)
                 Box(
                     Modifier.offset(y = y(top)).height(y(bottom - top)).fillMaxWidth()
-                        .background(BLOCKING.copy(alpha = 0.16f), RoundedCornerShape(4.dp))
+                        .background(NG.block.copy(alpha = 0.16f), NG.round(4.dp))
                         .semantics { contentDescription = blockWords },
                 ) {
                     if (detailed) {
                         Text(
                             stringResource(R.string.cal_blocking_band, b.title),
-                            style = NG.caption.copy(color = Color(0xFFF2A49C)),
+                            style = NG.caption.copy(color = NG.blockInk),
                             modifier = Modifier.align(Alignment.TopEnd).padding(4.dp),
                             maxLines = 1,
                         )
@@ -286,14 +284,14 @@ private fun DayColumn(
                 Box(
                     Modifier.offset(y = y(top)).height(y(bottom - top).coerceAtLeast(3.dp))
                         .fillMaxWidth(if (detailed) 0.72f else 1f)
-                        .background((if (focus) NG.focus else NG.breakFill).copy(alpha = 0.85f), RoundedCornerShape(5.dp))
+                        .background((if (focus) NG.calFocus else NG.calBreak).copy(alpha = 0.85f), NG.round(5.dp))
                         .clickable(onClickLabel = stringResource(R.string.details)) { onSession(words) }
                         .semantics { contentDescription = words },
                 ) {
                     if (detailed && y(bottom - top) >= 20.dp) {
                         Text(
                             if (s.task.isNotEmpty()) "$what · ${s.task}" else what,
-                            style = NG.caption.copy(color = Color(0xFF14110A), fontWeight = FontWeight.SemiBold),
+                            style = NG.caption.copy(color = NG.calInk, fontWeight = FontWeight.SemiBold),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -320,7 +318,7 @@ private fun DayColumn(
                             modifier = Modifier.weight(1f, fill = false).padding(end = 4.dp),
                         )
                     }
-                    Box(Modifier.size(8.dp).background(NG.accentInk, RoundedCornerShape(4.dp)))
+                    Box(Modifier.size(8.dp).background(NG.accentInk, NG.round(4.dp)))
                 }
             }
         }

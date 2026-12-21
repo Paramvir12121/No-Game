@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="ground">#FF0A1416</color>
+    <!-- The widget's step: focus (or ready), and a break. -->
+    <color name="widget_focus">#FFE5B568</color>
+    <color name="widget_break">#FF89D0AA</color>
 </resources>

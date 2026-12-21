@@ -30,7 +30,8 @@ object QuickTimer {
                 s.paused -> "resume"
                 else -> "pause"
             }
-            app.repo.command(name) { refresh(app) }
+            // Start names the chosen task (0 would be none).
+            app.repo.command(name, if (name == "start") s.taskId else 0) { refresh(app) }
         }
     }
 
@@ -69,7 +70,10 @@ object QuickTimer {
         val v = RemoteViews(app.packageName, R.layout.widget_timer)
         val step = stepName(app, s) + if (s.paused) app.getString(R.string.paused_suffix) else ""
         v.setTextViewText(R.id.widget_step, step)
-        v.setTextColor(R.id.widget_step, if (s.phase == "focus" || !s.active) 0xFFE5B568.toInt() else 0xFF89D0AA.toInt())
+        val stepColor = if (s.phase == "focus" || !s.active) R.color.widget_focus else R.color.widget_break
+        // By its name where Android can: it then follows day and night.
+        if (Build.VERSION.SDK_INT >= 31) v.setColor(R.id.widget_step, "setTextColor", stepColor)
+        else v.setTextColor(R.id.widget_step, app.getColor(stepColor))
         if (s.active) {
             val now = SystemClock.elapsedRealtime()
             val up = s.mode == "flow" && s.phase == "focus"

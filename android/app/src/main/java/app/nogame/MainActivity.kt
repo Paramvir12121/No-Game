@@ -12,7 +12,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.runtime.LaunchedEffect
@@ -43,10 +42,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -59,11 +54,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import app.nogame.ui.CalendarScreen
 import app.nogame.ui.FocusScreen
 import app.nogame.ui.NotesScreen
@@ -73,13 +66,16 @@ import com.journeyapps.barcodescanner.ScanOptions
 import app.nogame.ui.Ground
 import app.nogame.ui.HomeScreen
 import app.nogame.ui.NG
-import app.nogame.ui.NoGameTheme
+import app.nogame.ui.Skin
+import app.nogame.ui.TabBar
+import app.nogame.ui.TopRow
+import app.nogame.ui.panel
+import app.nogame.ui.AppTheme
 import app.nogame.ui.SettingsScreen
 import app.nogame.ui.SetupScreen
 import app.nogame.ui.StatsScreen
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     companion object {
@@ -126,7 +122,7 @@ class MainActivity : ComponentActivity() {
         app.whenReady { opened = true }
         pendingEnd = intent?.getStringExtra(EXTRA_END)
         setContent {
-            NoGameTheme {
+            AppTheme {
                 Ground {
                     // The core opens on its own thread: the ground alone, the moment it takes.
                     if (opened) {
@@ -233,21 +229,7 @@ private fun Root(app: NoGameApp, resumes: Int, scan: () -> Unit, requestNotifica
             Notices(app.repo, Modifier.align(Alignment.BottomCenter).padding(bottom = if (overFab) 80.dp else 0.dp))
         }
         if (setupDone && !settings) {
-            NavigationBar(containerColor = Color(0xEB0A1416)) {
-                for (t in Tab.entries) {
-                    NavigationBarItem(
-                        selected = tab == t,
-                        onClick = { tab = t },
-                        icon = { Icon(painterResource(t.icon), null, modifier = Modifier.size(20.dp)) },
-                        label = { Text(stringResource(t.label), style = NG.caption.copy(color = if (tab == t) NG.ink else NG.muted)) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = Color.White,
-                            indicatorColor = NG.accent,
-                            unselectedIconColor = NG.muted,
-                        ),
-                    )
-                }
-            }
+            TabBar(Tab.entries.map { stringResource(it.label) to it.icon }, tab.ordinal) { tab = Tab.entries[it] }
         }
     }
 }
@@ -277,20 +259,9 @@ private fun TabPager(tab: Tab, onTab: (Tab) -> Unit, modifier: Modifier, page: @
 
 @Composable
 private fun TopBar(tab: Tab, repo: Repo, openSettings: () -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            if (tab == Tab.Home) {
-                Text(SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(currentLocale(), "EEEEMMMMd"), currentLocale()).format(Date()), style = NG.small)
-                Text(stringResource(R.string.today), style = NG.heading.copy(fontSize = 24.sp))
-            } else {
-                Text(stringResource(tab.label), style = NG.heading.copy(fontSize = 24.sp))
-            }
-        }
-        SyncStatus(repo)
-        IconButton(onClick = openSettings) {
-            Icon(painterResource(R.drawable.ic_settings), stringResource(R.string.settings), tint = NG.ink)
-        }
-    }
+    val home = tab == Tab.Home
+    val date = if (home) SimpleDateFormat(android.text.format.DateFormat.getBestDateTimePattern(currentLocale(), Skin.datePattern), currentLocale()).format(Date()) else null
+    TopRow(stringResource(if (home) R.string.today else tab.label), date, openSettings) { SyncStatus(repo) }
 }
 
 /** While a session runs and the tabs are shown: the time, and the way back to the timer alone. */
@@ -307,8 +278,7 @@ private fun BackToTimer(t: TimerState, onClick: () -> Unit) {
     val brk = t.phase == "short_break" || t.phase == "long_break"
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
-            .background(NG.panel, RoundedCornerShape(NG.rTile))
-            .border(1.dp, NG.stroke, RoundedCornerShape(NG.rTile))
+            .panel(NG.rTile)
             .clickable(onClick = onClick)
             .heightIn(min = 44.dp)
             .padding(horizontal = 12.dp),
@@ -355,7 +325,7 @@ private fun SyncStatus(repo: Repo) {
         }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(8.dp).background(if (problem != null) NG.emberInk else NG.breakInk, RoundedCornerShape(4.dp)))
+        Box(Modifier.size(8.dp).background(if (problem != null) NG.emberInk else NG.breakInk, NG.round(4.dp)))
         Spacer(Modifier.width(6.dp))
         Icon(painterResource(R.drawable.ic_sync), null, tint = NG.muted, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
@@ -375,7 +345,7 @@ private fun Notices(repo: Repo, modifier: Modifier) {
         repo.clearNotice(n)
     }
     SnackbarHost(host, modifier.padding(8.dp)) { data ->
-        Snackbar(data, shape = RoundedCornerShape(NG.rControl), containerColor = Color(0xFF1E3133), contentColor = NG.ink, actionColor = NG.accentInk, dismissActionContentColor = NG.muted)
+        Snackbar(data, shape = RoundedCornerShape(NG.rControl), containerColor = NG.toast, contentColor = NG.ink, actionColor = NG.accentInk, dismissActionContentColor = NG.muted)
     }
 }
 
@@ -386,7 +356,7 @@ private fun ErrorBanner(repo: Repo) {
     val msg = error ?: return
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
-            .background(Color(0x33BD413D), RoundedCornerShape(NG.rTile)).padding(start = 12.dp),
+            .background(NG.error, RoundedCornerShape(NG.rTile)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(msg, style = NG.small.copy(color = NG.emberInk), modifier = Modifier.weight(1f))

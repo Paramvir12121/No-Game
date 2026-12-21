@@ -16,6 +16,9 @@ data class PhoneSettings(
     val remindDue: Boolean = true,
     /** Ticking a task's last sub-task ticks the task off too. */
     val subtasksComplete: Boolean = true,
+    /** Voxel Study's phone app: the villager on the timer, and whether they move. */
+    val showVillager: Boolean = true,
+    val moveVillager: Boolean = true,
 )
 
 class Prefs(ctx: Context) {
@@ -31,6 +34,8 @@ class Prefs(ctx: Context) {
         focusDnd = sp.getBoolean("focus_dnd", false),
         remindDue = sp.getBoolean("remind_due", true),
         subtasksComplete = sp.getBoolean("subtasks_complete", true),
+        showVillager = sp.getBoolean("show_villager", true),
+        moveVillager = sp.getBoolean("move_villager", true),
     )
 
     fun update(f: (PhoneSettings) -> PhoneSettings) {
@@ -43,6 +48,8 @@ class Prefs(ctx: Context) {
             .putBoolean("focus_dnd", s.focusDnd)
             .putBoolean("remind_due", s.remindDue)
             .putBoolean("subtasks_complete", s.subtasksComplete)
+            .putBoolean("show_villager", s.showVillager)
+            .putBoolean("move_villager", s.moveVillager)
             .apply()
         _settings.value = s
     }
@@ -73,4 +80,11 @@ class Prefs(ctx: Context) {
     var reminded: Set<String>
         get() = sp.getStringSet("reminded", emptySet())!!
         set(v) = sp.edit().putStringSet("reminded", v).apply()
+
+    /** What the computer's villager was last heard doing, and whether that rests this season. */
+    var villager: Pair<String, Boolean>
+        get() = (sp.getString("villager", "") ?: "") to sp.getBoolean("villager_rests", false)
+        set(v) {
+            if (v != villager) sp.edit().putString("villager", v.first).putBoolean("villager_rests", v.second).apply()
+        }
 }

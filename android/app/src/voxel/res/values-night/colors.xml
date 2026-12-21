@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ground">#FF1E222E</color>
+    <!-- The widget: its step (focus or ready, and a break), its card and its button. -->
+    <color name="widget_focus">#FFF0A552</color>
+    <color name="widget_break">#FF8FC46C</color>
+    <color name="widget_ink">#FFF1E4C8</color>
+    <color name="widget_muted">#FFAA9F88</color>
+    <color name="widget_panel">#FF2C3344</color>
+    <color name="widget_edge">#FF0C0E14</color>
+    <color name="widget_accent">#FFF0A552</color>
+    <color name="widget_on_accent">#FF2A1C0A</color>
+</resources>

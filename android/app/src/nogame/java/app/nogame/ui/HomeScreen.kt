@@ -1,10 +1,6 @@
 package app.nogame.ui
 
 import androidx.compose.ui.res.stringResource
-import androidx.compose.foundation.clickable
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.material3.IconButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.selection.selectable
@@ -27,35 +23,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -90,8 +70,8 @@ private fun TodayPanel(t: TodayState) {
                 Stat(hm(t.focusSec), NG.ink)
                 Label(if (t.goalSec > 0) stringResource(R.string.home_goal_of, hm(t.goalSec)) else stringResource(R.string.home_focus))
                 Spacer(Modifier.weight(1f).heightIn(min = 6.dp))
-                Box(Modifier.fillMaxWidth().height(4.dp).background(NG.stroke, RoundedCornerShape(2.dp))) {
-                    Box(Modifier.fillMaxWidth(frac).height(4.dp).background(NG.focus, RoundedCornerShape(2.dp)))
+                Box(Modifier.fillMaxWidth().height(4.dp).background(NG.stroke, NG.round(2.dp))) {
+                    Box(Modifier.fillMaxWidth(frac).height(4.dp).background(NG.focus, NG.round(2.dp)))
                 }
             }
             Tile(Modifier.weight(1f).fillMaxHeight()) { Stat("${t.pomodoros}", NG.focusInk); Label(stringResource(R.string.home_pomodoros)) }
@@ -147,7 +127,7 @@ private fun ModeSwitch(flow: Boolean, choose: (Boolean) -> Unit) {
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = NG.small.copy(color = if (on) NG.ink else NG.muted, fontWeight = FontWeight.SemiBold))
+                Text(label, style = NG.small.copy(color = if (on) NG.onAccent else NG.muted, fontWeight = FontWeight.SemiBold))
             }
         }
     }
@@ -211,32 +191,27 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
             }
             Spacer(Modifier.heightIn(min = 8.dp))
             if (!t.active) {
-                Button(
-                    onClick = { repo.command("start") },
+                SolidButton(
+                    onClick = { repo.command("start", t.taskId) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(NG.rControl),
-                    colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                 ) {
                     Icon(painterResource(R.drawable.ic_play), null, modifier = Modifier.size(14.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text(stringResource(R.string.start_session), style = NG.body.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp))
+                    Text(stringResource(R.string.start_session), style = NG.button.copy(letterSpacing = 0.6.sp))
                 }
             } else {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    SolidButton(
                         onClick = { repo.command(if (t.paused) "resume" else "pause") },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(NG.rControl),
-                        colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     ) {
                         Icon(painterResource(if (t.paused) R.drawable.ic_play else R.drawable.ic_pause), null, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.body.copy(fontWeight = FontWeight.SemiBold))
+                        Text(if (t.paused) stringResource(R.string.big_resume) else stringResource(R.string.big_pause), style = NG.button)
                     }
-                    OutlinedButton(
+                    LineButton(
                         onClick = { endSession("stop") },
                         modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(NG.rControl),
                     ) {
                         Icon(painterResource(R.drawable.ic_stop), null, tint = NG.ink, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(8.dp))
@@ -245,43 +220,5 @@ private fun TimerPanel(t: TimerState, repo: Repo) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun TasksPanel(activeTask: Long, repo: Repo) {
-    var text by remember { mutableStateOf("") }
-    var editing by rememberSaveable { mutableLongStateOf(0L) }
-    if (editing != 0L) EditTaskSheet(repo, editing) { editing = 0L }
-    // The Tasks tab's list (the same Checklist), with each task's
-    // sub-tasks open under it.
-    val loaded = rememberData(repo) { repo.allTasks() }
-    val tasks = loaded ?: emptyList()
-    val fields = remember { mutableStateListOf<Long>() }
-    // On the page itself, no card: a title, the tasks (hold one and drag
-    // it to put it elsewhere), and the field to add one.
-    Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
-        SectionTitle(stringResource(R.string.tasks))
-        if (loaded != null && tasks.isEmpty()) EmptyHint(stringResource(R.string.home_empty), stringResource(R.string.home_empty_hint))
-        Reorderable(tasks, { it.item.id }, repo) { t, _ ->
-            TaskRow(t, repo, activeTask, null, { editing = it }, fields, openAtFirst = true)
-        }
-        OutlinedTextField(
-            shape = RoundedCornerShape(NG.rControl),
-            value = text,
-            onValueChange = { text = it },
-            placeholder = { Text(stringResource(R.string.add_task), style = NG.small) },
-            singleLine = true,
-            textStyle = NG.body,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = {
-                if (text.isNotBlank()) {
-                    repo.addTask(text.trim())
-                    text = ""
-                }
-            }),
-            colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = NG.accent, unfocusedBorderColor = NG.stroke, cursorColor = NG.accent),
-            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-        )
     }
 }

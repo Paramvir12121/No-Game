@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Where the words name the app. The program on the computer the phone pairs with stays No-Game. -->
+    <string name="app_name">Voxel Study</string>
+    <string name="usage_why">Permet à Voxel Study de voir quelles applis vous utilisez et combien de temps, pour compter votre temps sur le téléphone et vos prises en main pendant la concentration. Cela reste sur ce téléphone et sur votre ordinateur.</string>
+    <string name="battery_why">Permet à Voxel Study de garder le minuteur et de rester en phase avec votre ordinateur, écran éteint. Sinon, certains téléphones arrêtent les applis en arrière-plan.</string>
+    <string name="stats_grid_empty">Chaque jour d\'utilisation de Voxel Study remplit une case ici.</string>
+    <string name="widget_label">Minuteur Voxel Study</string>
+
+    <!-- Only in this look. -->
+    <string name="big_start">DÉMARRER</string>
+    <string name="task_label">Tâche</string>
+    <string name="choose_task">Choisir la tâche</string>
+    <string name="chip_lengths">%1$d · %2$d · %3$d min</string>
+    <string name="chip_long_every">longue pause après %1$d</string>
+    <string name="chip_flow_long">longue pause %1$d min</string>
+    <string name="chip_flow_after">après %1$d min de focus</string>
+    <string name="change_lengths">Changer les durées</string>
+    <string name="lengths_done">Terminé</string>
+    <string name="cycle_dots">%1$d pomodoros faits sur %2$d</string>
+    <string name="back_to_focus">Reprendre</string>
+    <string name="break_rest">Étirez-vous, buvez un peu d\'eau, regardez au loin</string>
+    <string name="villager">Villageois</string>
+    <string name="villager_show">Afficher le villageois</string>
+    <string name="villager_show_hint">Près du feu, sur le minuteur. Pendant la concentration, il fait comme le villageois de votre ordinateur.</string>
+    <string name="villager_move">Le laisser bouger</string>
+    <string name="villager_move_hint">Désactivé : il reste immobile. De même en économie de batterie, ou sans animations.</string>
+</resources>

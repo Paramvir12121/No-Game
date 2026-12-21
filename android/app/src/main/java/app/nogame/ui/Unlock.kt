@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -50,9 +48,15 @@ import kotlinx.coroutines.withContext
 
 /**
  * Ends (stop) or skips the session: at once when nothing is asked, else
- * through the unlock sheet. Any screen's Stop and Skip call it.
+ * through the unlock sheet. Any screen's Stop and Skip call it. then runs
+ * once it's done (not if it was refused, or the sheet closed).
  */
-val LocalEndSession = staticCompositionLocalOf<(String) -> Unit> { {} }
+fun interface EndSession {
+    fun end(cmd: String, then: () -> Unit)
+    operator fun invoke(cmd: String) = end(cmd) {}
+}
+
+val LocalEndSession = staticCompositionLocalOf { EndSession { _, _ -> } }
 
 /**
  * Gives content LocalEndSession, and shows the unlock sheet when ending
@@ -62,9 +66,9 @@ val LocalEndSession = staticCompositionLocalOf<(String) -> Unit> { {} }
  */
 @Composable
 fun UnlockGate(repo: Repo, pending: String?, taken: () -> Unit, content: @Composable () -> Unit) {
-    var asking by remember { mutableStateOf<Pair<String, UnlockAsk>?>(null) }
+    var asking by remember { mutableStateOf<Triple<String, UnlockAsk, () -> Unit>?>(null) }
     val scope = rememberCoroutineScope()
-    val end: (String) -> Unit = { cmd ->
+    val end = EndSession { cmd, then ->
         scope.launch {
             val ask = withContext(Dispatchers.IO) {
                 try {
@@ -73,24 +77,24 @@ fun UnlockGate(repo: Repo, pending: String?, taken: () -> Unit, content: @Compos
                     null // not reached: the command says why
                 }
             }
-            if (ask == null || !ask.needed) repo.command(cmd) else asking = cmd to ask
+            if (ask == null || !ask.needed) repo.command(cmd) { err -> if (err == null) then() } else asking = Triple(cmd, ask, then)
         }
     }
     LaunchedEffect(pending) {
         if (pending != null) {
-            end(pending)
+            end.end(pending) {}
             taken()
         }
     }
     CompositionLocalProvider(LocalEndSession provides end) { content() }
-    asking?.let { (cmd, ask) ->
-        UnlockSheet(repo, cmd, ask, onAsk = { asking = cmd to it }) { asking = null }
+    asking?.let { (cmd, ask, then) ->
+        UnlockSheet(repo, cmd, ask, onAsk = { asking = Triple(cmd, it, then) }, done = then) { asking = null }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockAsk) -> Unit, close: () -> Unit) {
+private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockAsk) -> Unit, done: () -> Unit, close: () -> Unit) {
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var typed by remember(ask.text) { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -186,7 +190,7 @@ private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockA
                 TextButton(onClick = close, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.cancel), style = NG.body.copy(color = NG.accentInk))
                 }
-                Button(
+                SolidButton(
                     onClick = {
                         busy = true
                         problem = null
@@ -194,7 +198,7 @@ private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockA
                             scope.launch {
                                 busy = false
                                 when {
-                                    err == null -> close()
+                                    err == null -> { close(); done() }
                                     err.startsWith("mistyped") -> {
                                         problem = msgMistyped
                                         onAsk(withContext(Dispatchers.IO) { repo.askUnlock(cmd, again = true) })
@@ -212,13 +216,11 @@ private fun UnlockSheet(repo: Repo, cmd: String, ask: UnlockAsk, onAsk: (UnlockA
                         }
                     },
                     enabled = ready,
-                    shape = RoundedCornerShape(NG.rControl),
-                    colors = ButtonDefaults.buttonColors(containerColor = NG.accent),
                     modifier = Modifier.heightIn(min = 48.dp),
                 ) {
                     Text(
                         stringResource(if (skipping) R.string.skip else R.string.unlock_stop),
-                        style = NG.body.copy(fontWeight = FontWeight.SemiBold),
+                        style = NG.button,
                     )
                 }
             }
