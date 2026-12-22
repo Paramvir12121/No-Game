@@ -4,13 +4,6 @@ The app is Kotlin (this folder) over No-Game's Go core (`../mobile`),
 which is compiled into `app/libs/nogame-core.aar`. That file isn't in the
 repository: get it first.
 
-Two apps are built from this folder: **No-Game** (`app.nogame`) and
-**Voxel Study** (`app.voxelstudy`), the same app in Voxel Study's look with
-its villager on the timer. `app/src/main` is what they share; `src/nogame`
-and `src/voxel` are each one's look (docs/android/DESIGN.md, "Two apps").
-Both can be installed. Pair only one with the computer: each counts the
-phone's screen time and pickups itself, so two paired count them twice.
-
 ## 1. The Go core
 
 Either:
@@ -32,11 +25,7 @@ Either:
 3. **Device Manager › Create virtual device:** any phone, with a system
    image of API 29 (Android 10) or later, **x86_64** (the core is built
    for x86_64 and arm64).
-4. In **Build › Select Build Variant**, choose `nogameDebug` or
-   `voxelDebug`, then run **app** on it.
-
-From a terminal: `./gradlew assembleVoxelDebug` (or `assembleNogameDebug`),
-and `./gradlew testVoxelDebugUnitTest` for the villager's tests.
+4. Run **app** on it.
 
 ## 3. On the emulator
 
@@ -62,9 +51,7 @@ one:
 
 1. In Obtainium, **Add app**: source GitHub,
    `https://github.com/Paramvir12121/No-Game`.
-2. Turn on **Include prereleases**, and in **Filter APKs by regular
-   expression** put `^NoGame` for No-Game or `^VoxelStudy` for Voxel Study.
-   For both, add the repository twice, once with each.
+2. Turn on **Include prereleases**.
 3. The repository is private: in Obtainium's settings, add a GitHub
    personal access token (fine-grained, read-only, this repository:
    Contents read).

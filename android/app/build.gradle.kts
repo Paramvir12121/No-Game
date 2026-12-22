@@ -12,6 +12,7 @@ android {
     }
 
     defaultConfig {
+        applicationId = "app.nogame"
         minSdk = 29 // Android 10
         targetSdk = 35 // Android 15 (17's local network permission: later)
         // A test build from CI is numbered by its run (NOGAME_BUILD), so each
@@ -20,22 +21,6 @@ android {
         val build = System.getenv("NOGAME_BUILD")?.toIntOrNull()
         versionCode = build ?: 1
         versionName = if (build != null) "0.1.0-test.$build" else "0.1.0"
-    }
-
-    // Two apps from this code (docs/android/DESIGN.md, Two apps): No-Game's
-    // phone app and Voxel Study's. They differ only in how they look:
-    // src/nogame and src/voxel hold each one's look, Home and timer screen,
-    // name and icon; everything else is src/main. Both can be installed.
-    flavorDimensions += "app"
-    productFlavors {
-        create("nogame") {
-            dimension = "app"
-            applicationId = "app.nogame"
-        }
-        create("voxel") {
-            dimension = "app"
-            applicationId = "app.voxelstudy"
-        }
     }
 
     signingConfigs {
@@ -98,6 +83,4 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Scanning the desktop's pairing QR code (Apache 2.0).
     implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-
-    testImplementation("junit:junit:4.13.2")
 }

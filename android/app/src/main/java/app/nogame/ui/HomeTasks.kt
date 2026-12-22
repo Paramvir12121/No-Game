@@ -24,7 +24,7 @@ import androidx.compose.ui.unit.dp
 import app.nogame.R
 import app.nogame.Repo
 
-/** Today's tasks on Home, and a field to add one: both apps' Home ends with it. */
+/** Today's tasks on Home, and a field to add one: Home ends with it. */
 @Composable
 fun TasksPanel(activeTask: Long, repo: Repo) {
     var text by remember { mutableStateOf("") }

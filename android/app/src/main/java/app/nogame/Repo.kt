@@ -42,13 +42,6 @@ data class TimerState(
     val longInMs: Long = 0,
     /** The timer is the desktop's (linked). */
     val remote: Boolean = false,
-    /**
-     * What Voxel Study's villager does on the computer ("" : not heard),
-     * and whether that rests this season: Voxel Study's phone app draws
-     * its own doing the same.
-     */
-    val villager: String = "",
-    val villagerRests: Boolean = false,
     /** When it was read (SystemClock.elapsedRealtime): the time left moves on from there. */
     val readAt: Long = SystemClock.elapsedRealtime(),
 ) {
@@ -470,11 +463,7 @@ class Repo(private val ctx: Context, private val core: Core, private val prefs: 
             breakInMs = o.optLong("break_in_ms"),
             longInMs = o.optLong("long_in_ms"),
             remote = o.optBoolean("remote"),
-            villager = o.optString("villager"),
-            villagerRests = o.optBoolean("villager_rests"),
         )
-        // Kept for when the computer isn't there to ask.
-        if (_timer.value.villager.isNotEmpty()) prefs.villager = _timer.value.villager to _timer.value.villagerRests
     }
 
     /**

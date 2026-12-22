@@ -48,7 +48,7 @@ import app.nogame.R
  * (docs/android/DESIGN.md, The look): dark frosted panels on a gradient,
  * IBM Plex Sans for text and IBM Plex Mono for headings and numbers, teal
  * for actions, and the session colours: amber focus, sage break, ember
- * for late. Voxel Study's (src/voxel) has the same names.
+ * for late.
  */
 object Skin {
     val look = Look(

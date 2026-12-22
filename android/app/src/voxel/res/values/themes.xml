@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- The window behind Compose: the paper, by day or by night, so nothing flashes. -->
-    <style name="Theme.NoGame" parent="android:Theme.Material.Light.NoActionBar">
-        <item name="android:windowBackground">@color/ground</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-    </style>
-</resources>

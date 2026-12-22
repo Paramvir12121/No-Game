@@ -21,9 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * An app's colours. Two apps are built from these screens, No-Game and
- * Voxel Study; each says how it looks in its own folder (src/nogame,
- * src/voxel: Skin.kt) and the screens read it through [NG].
+ * The app's colours. How it looks is said in Skin.kt, and the screens
+ * read it through [NG].
  */
 class Look(
     val ground: Color,
