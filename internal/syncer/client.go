@@ -227,6 +227,13 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	if changed {
 		res.Tables = append(res.Tables, tableCategories)
 	}
+	changed, err = c.syncHabits(ctx, hc, base)
+	if err != nil {
+		return res, err
+	}
+	if changed {
+		res.Tables = append(res.Tables, tableHabits)
+	}
 	return res, nil
 }
 

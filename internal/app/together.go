@@ -47,6 +47,11 @@ func (s *Service) watchTogether() {
 	if moved("notes") {
 		s.emit(Event{Kind: EvNotes})
 	}
+	// Voxel Study's habits and goals: not shown here, but its phone app has
+	// them, so a linked one is told to sync.
+	if moved("habits") {
+		s.dataChanged()
+	}
 	if moved("focus_sessions") {
 		s.emit(Event{Kind: EvTime})
 	}
