@@ -62,7 +62,7 @@ var tables = []table{
 		// Block lists don't sync: the phone shows schedules, it doesn't run them.
 		refs: map[string]ref{"task_id": {to: "tasks"}, "block_list_id": {to: ""}}, desktopOnly: true},
 	{name: "schedule_exceptions", cols: cols("schedule_id date skipped_at"), refs: map[string]ref{"schedule_id": {to: "schedules", required: true}}, desktopOnly: true},
-	{name: "focus_sessions", cols: cols("task_id kind planned_sec started_at ended_at actual_sec paused_sec completed interrupt_reason mode"),
+	{name: "focus_sessions", cols: cols("task_id kind planned_sec started_at ended_at actual_sec paused_sec completed interrupt_reason mode activity"),
 		refs: map[string]ref{"task_id": {to: "tasks"}}, origin: true},
 	{name: "time_entries", cols: cols("task_id source source_id start_at end_at seconds"),
 		refs: map[string]ref{"task_id": {to: "tasks"},
@@ -236,8 +236,12 @@ func apply(tx *sql.Tx, r Record, fromDesktop bool) (int, error) {
 		return skipped, nil
 	}
 
-	vals := make([]any, len(t.cols))
-	for i, c := range t.cols {
+	var names []string // the columns sent: one the sender doesn't know yet stays as it is here
+	var vals []any
+	for _, c := range t.cols {
+		if _, sent := r.Row[c]; !sent && !t.refs[c].required {
+			continue
+		}
 		v, err := valueIn(tx, t, c, r.Row)
 		if errors.Is(err, errMissingParent) {
 			return skipped, nil
@@ -245,7 +249,7 @@ func apply(tx *sql.Tx, r Record, fromDesktop bool) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		vals[i] = v
+		names, vals = append(names, c), append(vals, v)
 	}
 
 	// The row here, by uid (or by its natural key).
@@ -257,6 +261,23 @@ func apply(tx *sql.Tx, r Record, fromDesktop bool) (int, error) {
 		err = tx.QueryRow("SELECT rowid, coalesce(changed_at, 0), coalesce(changed_by, '') FROM "+t.name+" WHERE "+t.key+" = ?",
 			r.Row[t.key]).Scan(&id, &at, &by)
 	}
+	twin := false
+	if errors.Is(err, sql.ErrNoRows) && t.name == "task_log" {
+		// The same task ticked off for the same day on both devices before
+		// they synced: one tick, under the lower of the two ids, the same
+		// one on both, so that taking it back on either takes back both.
+		var uid string
+		id, uid, err = twinTick(tx, r)
+		if err == nil && uid < r.UID {
+			return older, bump(tx, r.At)
+		}
+		if err == nil {
+			twin = true
+			if _, err := tx.Exec(`UPDATE sync_changes SET uid = ? WHERE tbl = ? AND uid = ?`, r.UID, t.name, uid); err != nil {
+				return 0, err
+			}
+		}
+	}
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		q := "INSERT INTO " + t.name + " (uid, changed_at, changed_by"
@@ -265,29 +286,44 @@ func apply(tx *sql.Tx, r Record, fromDesktop bool) (int, error) {
 			q += ", device_id"
 			args = append(args, r.Dev)
 		}
-		for _, c := range t.cols {
+		for _, c := range names {
 			q += ", " + c
 		}
-		q += ") VALUES (?" + repeat(", ?", len(args)-1+len(t.cols)) + ")"
+		q += ") VALUES (?" + repeat(", ?", len(args)-1+len(names)) + ")"
 		if _, err := tx.Exec(q, append(args, vals...)...); err != nil {
 			return 0, fmt.Errorf("%s: %w", t.name, err)
 		}
 	case err != nil:
 		return 0, err
 	default:
-		if !(t.desktopOnly && fromDesktop) && !later(r.At, r.By, at, by) {
+		if !twin && !(t.desktopOnly && fromDesktop) && !later(r.At, r.By, at, by) {
 			return older, bump(tx, r.At)
 		}
 		q := "UPDATE " + t.name + " SET uid = ?, changed_at = ?, changed_by = ?"
 		args := []any{r.UID, r.At, r.By}
-		for _, c := range t.cols {
+		for _, c := range names {
 			q += ", " + c + " = ?"
 		}
 		if _, err := tx.Exec(q+" WHERE rowid = ?", append(append(args, vals...), id)...); err != nil {
 			return 0, fmt.Errorf("%s: %w", t.name, err)
 		}
+		// The trigger takes a second change from the same device for this
+		// one's own: put right, or the sender would be sent it back.
+		if _, err := tx.Exec("UPDATE "+t.name+" SET changed_by = ? WHERE rowid = ? AND changed_by IS NOT ?", r.By, id, r.By); err != nil {
+			return 0, err
+		}
 	}
 	return applied, bump(tx, r.At)
+}
+
+// twinTick is the entry here for the same task (or sub-task), day and
+// status as r, a task_log record whose uid isn't here.
+func twinTick(tx *sql.Tx, r Record) (id int64, uid string, err error) {
+	task, _ := r.Row["task_id"].(string)
+	sub, _ := r.Row["subtask_id"].(string)
+	err = tx.QueryRow(`SELECT l.id, l.uid FROM task_log l JOIN tasks t ON t.id = l.task_id LEFT JOIN subtasks s ON s.id = l.subtask_id
+		WHERE t.uid = ? AND coalesce(s.uid, '') = ? AND l.day = ? AND l.status = ?`, task, sub, r.Row["day"], r.Row["status"]).Scan(&id, &uid)
+	return id, uid, err
 }
 
 // later reports whether change a (stamp, device) is later than change b;

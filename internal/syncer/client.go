@@ -194,7 +194,7 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	skip := func(t table) bool { return t.desktopOnly && self.Kind == store.DeviceAndroid }
 	seq := p.pushedSeq
 	for {
-		out, next, more, err := recordsSince(c.st.DB(), seq, pageSize, skip, p.ID)
+		out, next, more, err := recordsSince(c.st.DB(), seq, pushSize, skip, p.ID)
 		if err != nil {
 			return res, err
 		}

@@ -18,6 +18,8 @@ import (
 const (
 	habitsKey    = "voxel-study.habits.v1" // Voxel Study's key for them in vs_kv
 	habitsSeqKey = "phone-habits.seq"      // the phone's last entry's number
+	activityKey  = "phone.activity"        // what the phone's villager does ("fishing")
+	heardKey     = "phone.heard"           // what the computer's was last heard doing
 )
 
 // PhoneHabit is one thing done on a phone, numbered by it from 1.
@@ -34,8 +36,102 @@ const maxPhoneHabit = 4096
 func (s *Store) MakePhoneHabits() error {
 	_, err := s.db.Exec(`CREATE TABLE IF NOT EXISTS vs_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL) WITHOUT ROWID;
 		CREATE TABLE IF NOT EXISTS vs_phone_habits (
-			device_id TEXT NOT NULL, seq INTEGER NOT NULL, op TEXT NOT NULL, PRIMARY KEY (device_id, seq)) WITHOUT ROWID`)
+			device_id TEXT NOT NULL, seq INTEGER NOT NULL, op TEXT NOT NULL, PRIMARY KEY (device_id, seq)) WITHOUT ROWID;
+		-- A focus session begun here is given what the villager does, in the
+		-- same write as its row (a session synced in brings its own).
+		CREATE TRIGGER IF NOT EXISTS vs_phone_activity AFTER INSERT ON focus_sessions
+		WHEN NEW.kind = 'focus' AND NEW.activity = '' AND NEW.changed_by IS NULL
+		BEGIN
+			UPDATE focus_sessions SET activity = coalesce((SELECT value FROM vs_kv WHERE key = '` + activityKey + `'), '') WHERE id = NEW.id;
+		END`)
 	return err
+}
+
+// PhoneActivity is what the phone's villager does ("": never said).
+func (s *Store) PhoneActivity() string {
+	v, _ := s.phoneKV(activityKey)
+	return v
+}
+
+func (s *Store) phoneKV(key string) (string, error) {
+	var v string
+	err := s.db.QueryRow(`SELECT value FROM vs_kv WHERE key = ?`, key).Scan(&v)
+	return v, err
+}
+
+const setPhoneKV = `INSERT INTO vs_kv (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`
+
+// SetPhoneActivity gives the phone's villager something else to do, the
+// focus session under way here with it.
+func (s *Store) SetPhoneActivity(activity string) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(setPhoneKV, activityKey, activity); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE focus_sessions SET activity = ? WHERE kind = 'focus' AND ended_at IS NULL AND `+ownRow, activity); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// HeardActivity takes over what the computer's villager does, when it is
+// something else than was last heard: the last choice counts, whichever
+// device it was made on. The session under way here keeps its own.
+func (s *Store) HeardActivity(activity string) error {
+	if last, _ := s.phoneKV(heardKey); activity == "" || activity == last {
+		return nil
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, key := range []string{heardKey, activityKey} {
+		if _, err := tx.Exec(setPhoneKV, key, activity); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// SessionActivity is what the villager does in the focus session under way
+// on this phone ("": none, or not said).
+func (s *Store) SessionActivity() string {
+	var v string
+	s.db.QueryRow(`SELECT activity FROM focus_sessions WHERE kind = 'focus' AND ended_at IS NULL AND ` + ownRow + ` ORDER BY id DESC LIMIT 1`).Scan(&v)
+	return v
+}
+
+// PhoneSession is a focus session done on this phone.
+type PhoneSession struct {
+	UID      string
+	Activity string
+	End      int64 // unix seconds
+	Sec      int
+}
+
+// PhoneSessions are the focus sessions done on this phone since (unix
+// seconds) that had something for the villager to do, of a minute or more.
+func (s *Store) PhoneSessions(since int64) ([]PhoneSession, error) {
+	rows, err := s.db.Query(`SELECT uid, activity, ended_at, actual_sec FROM focus_sessions
+		WHERE kind = 'focus' AND ended_at >= ? AND actual_sec >= 60 AND activity <> '' AND `+ownRow+` ORDER BY ended_at`, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []PhoneSession
+	for rows.Next() {
+		var p PhoneSession
+		if err := rows.Scan(&p.UID, &p.Activity, &p.End, &p.Sec); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
 }
 
 func (s *Store) hasTable(name string) (bool, error) {

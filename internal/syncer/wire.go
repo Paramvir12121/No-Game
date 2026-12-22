@@ -18,6 +18,10 @@ import (
 // pageSize is how many changes one request carries at most.
 const pageSize = 500
 
+// pushSize is how many the phone sends at once: fewer, to leave room for
+// the rows those belong to (withParents).
+const pushSize = 200
+
 // Invite is what the desktop's QR code holds, for the phone to pair:
 // where to reach the desktop, the certificate to pin, and a one-time code.
 type Invite struct {
@@ -92,7 +96,53 @@ func recordsSince(db *sql.DB, seq int64, limit int, skip func(table) bool, skipB
 		r.Seq = c.Seq
 		recs = append(recs, r)
 	}
+	if more {
+		if recs, err = withParents(db, recs, next); err != nil {
+			return nil, seq, false, err
+		}
+	}
 	return recs, next, more, nil
+}
+
+// withParents adds the rows a page's rows belong to whose own change comes
+// on a later page (a task edited again after its sub-task was made): the
+// other side takes each page by itself, and would leave the sub-task out,
+// or keep a session without its task. They are sent again in their turn,
+// which changes nothing.
+func withParents(db *sql.DB, recs []Record, next int64) ([]Record, error) {
+	have := map[string]bool{}
+	for _, r := range recs {
+		have[r.UID] = true
+	}
+	for i := 0; i < len(recs); i++ { // (those added have parents of their own)
+		t, _ := tableNamed(recs[i].Tbl)
+		for c, rf := range t.refs {
+			uid, _ := recs[i].Row[c].(string)
+			if uid == "" || rf.to == "" || have[uid] || len(recs) >= pageSize {
+				continue
+			}
+			var seq int64
+			err := db.QueryRow(`SELECT seq FROM sync_changes WHERE tbl = ? AND uid = ? AND op = 'upsert' AND seq > ?`, rf.to, uid, next).Scan(&seq)
+			if errors.Is(err, sql.ErrNoRows) {
+				continue // sent before
+			}
+			if err != nil {
+				return nil, err
+			}
+			pt, _ := tableNamed(rf.to)
+			p, err := export(db, pt, uid)
+			if errors.Is(err, errGone) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			p.Seq = seq
+			have[uid] = true
+			recs = append(recs, p)
+		}
+	}
+	return recs, nil
 }
 
 func storeChanges(db *sql.DB, seq int64, limit int) ([]store.Change, error) {
