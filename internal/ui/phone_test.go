@@ -110,6 +110,10 @@ func TestPairAPhone(t *testing.T) {
 		t.Fatalf("stats: shown %v, %q", u.stats.phone.Visible(), u.stats.phoneT.value.Text)
 	}
 
+	// Voxel Study serves the phone while it is open: said here.
+	if strings.Contains(labelsText(p.phone.list), "Voxel Study is open") {
+		t.Fatal("said with Voxel Study closed")
+	}
 	test.Tap(findButton(t, p.phone.list, "Unpair"))
 	test.Tap(dialogButton(t, u, "Yes"))
 	if !strings.Contains(labelsText(p.phone.list), "No phone paired") {

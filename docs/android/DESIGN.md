@@ -195,6 +195,8 @@ After this, each side accepts only the other's pinned certificate (mutual TLS), 
 - The code is 10 characters (about 50 bits), valid 5 minutes, and **good for one try**: a wrong guess uses it up, so it can't be guessed at.
 - The phone checks the desktop's certificate against the invite's fingerprint; the desktop records the phone's. After that both sides accept only the pinned certificate, over TLS 1.3. A device that isn't paired gets nothing past `/v1/pair`.
 
+**Voxel Study serves the phone too** (2026-12-22): it speaks this same protocol, with the same identity, devices and port from the shared database. While it is open and serves, No-Game's server is stopped (`internal/app/syncover.go`); a change to the protocol is made in both.
+
 ### 6.2 Finding each other
 
 - The desktop announces itself over mDNS as `_nogame._tcp` while it serves, the instance named by its device ID (`hashicorp/mdns`). The phone looks for it with Android's `NsdManager` for 10 seconds when the app opens; the paired desktop's address goes first in its list. (Built in step 4.)

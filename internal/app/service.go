@@ -422,7 +422,12 @@ func (s *Service) Start() {
 		go func() { defer s.wg.Done(); s.enf.Run(ctx) }()
 		go func() { defer s.wg.Done(); s.trk.Run(ctx) }()
 	}
-	// The desktop serves its paired phone, if it has one.
+	// The desktop serves its paired phone, if it has one, and Voxel Study
+	// doesn't.
+	if !s.companion {
+		s.sayYieldsSync()
+		s.syncHandOver(s.now())
+	}
 	s.logged("starting the sync server", s.startSyncServer(false))
 	s.wg.Add(2)
 	go func() { defer s.wg.Done(); s.loop(ctx) }()
@@ -557,6 +562,7 @@ func (s *Service) loop(ctx context.Context) {
 			s.watchAway(now)
 			s.syncSchedules(now)
 			s.handOver(now)
+			s.syncHandOver(now)
 			s.syncWeb(now)
 		}
 		if now.Sub(lastBeat) >= time.Minute {

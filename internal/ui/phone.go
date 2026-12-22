@@ -64,6 +64,9 @@ func (c *phoneCard) refresh() {
 		slog.Warn("listing the paired phones", "err", err)
 	}
 	c.list.RemoveAll()
+	if c.p.u.svc.VoxelSyncs() {
+		c.list.Add(caption("Voxel Study is open and syncs with the phone. Pair a phone there, in Settings › Phone. When it closes, No-Game carries on with the same phones."))
+	}
 	if len(peers) == 0 {
 		c.list.Add(caption("No phone paired."))
 	}

@@ -34,6 +34,8 @@ type syncState struct {
 	// with gen unchanged stopped by itself, and is started again.
 	gen   int
 	retry time.Duration // the last pause before starting it again
+	// handed: Voxel Study serves the phone now (syncHandOver).
+	handed bool
 }
 
 // syncRetry is the first pause before the server, stopped by itself, is
@@ -94,6 +96,12 @@ func (s *Service) startSyncServer(always bool) error {
 	s.sync.mu.Lock()
 	defer s.sync.mu.Unlock()
 	if s.sync.ln != nil {
+		return nil
+	}
+	if s.sync.handed { // Voxel Study serves it
+		if always {
+			return errVoxelSyncs
+		}
 		return nil
 	}
 	if !always {
