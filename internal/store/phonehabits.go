@@ -44,7 +44,10 @@ func (s *Store) MakePhoneHabits() error {
 		BEGIN
 			UPDATE focus_sessions SET activity = coalesce((SELECT value FROM vs_kv WHERE key = '` + activityKey + `'), '') WHERE id = NEW.id;
 		END`)
-	return err
+	if err != nil {
+		return err
+	}
+	return s.makePhoneNotes()
 }
 
 // PhoneActivity is what the phone's villager does ("": never said).

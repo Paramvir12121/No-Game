@@ -252,6 +252,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /v1/usage", s.paired(s.usageIn))
 	mux.HandleFunc("POST /v1/categories", s.paired(s.categoriesIn))
 	mux.HandleFunc("POST /v1/habits", s.paired(s.habitsIn))
+	mux.HandleFunc("POST /v1/notes", s.paired(s.notesIn))
 	mux.HandleFunc("GET /v1/timer", s.paired(s.timerNow))
 	mux.HandleFunc("GET /v1/timer/stream", s.paired(s.timerStream))
 	mux.HandleFunc("POST /v1/timer", s.paired(s.timerCmd))

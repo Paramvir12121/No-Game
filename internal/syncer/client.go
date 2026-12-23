@@ -154,6 +154,13 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 	}
 	base := "https://" + addr
 
+	// Notes written here go first: what the desktop makes of them comes back
+	// with its changes.
+	notes, err := c.sendNotes(ctx, hc, base)
+	if err != nil {
+		return Result{}, err
+	}
+
 	// Pull.
 	var recs []Record
 	cursor := p.pulled
@@ -169,6 +176,9 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		}
 	}
 	res := Result{Pulled: len(recs)}
+	if notes {
+		res.Tables = append(res.Tables, "notes")
+	}
 	// What was written is shown, even if a later step fails.
 	defer func() {
 		if len(res.Tables) > 0 && c.OnApplied != nil {
@@ -176,10 +186,11 @@ func (c *Client) Sync(ctx context.Context) (Result, error) {
 		}
 	}()
 	if len(recs) > 0 {
-		res.Tables, err = applyAll(c.st.DB(), recs, p.Kind != store.DeviceAndroid)
+		tables, err := applyAll(c.st.DB(), recs, p.Kind != store.DeviceAndroid)
 		if err != nil {
 			return res, err
 		}
+		res.Tables = append(res.Tables, tables...)
 	}
 	if _, err := c.st.DB().Exec(`UPDATE devices SET pulled_seq = ? WHERE id = ?`, cursor, p.ID); err != nil {
 		return res, err
