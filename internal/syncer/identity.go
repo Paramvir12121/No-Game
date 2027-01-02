@@ -29,10 +29,30 @@ type Identity struct {
 	Fingerprint string // SHA-256 of the certificate, in hex
 }
 
+// savedIdentity is how it is kept. On Windows the key is sealed for the
+// user's account (Sealed, in hex, and Key empty), so that a copy of the
+// database doesn't carry it.
 type savedIdentity struct {
-	Cert string `json:"cert"`
-	Key  string `json:"key"`
+	Cert   string `json:"cert"`
+	Key    string `json:"key"`
+	Sealed string `json:"sealed,omitempty"`
 }
+
+// Each app's word that it can read the key sealed. Voxel Study uses the
+// same row: it is only sealed once both have said so, or the one that
+// can't read it would be cut off from the phone.
+const (
+	kvSealedNoGame = "sync.sealed.nogame"
+	kvSealedVoxel  = "sync.sealed.voxel"
+)
+
+// seal hides what only this user may read, and unseal gives it back; nil
+// where the system has nothing for it (seal_windows.go).
+var seal, unseal func([]byte) ([]byte, error)
+
+// ErrSealedElsewhere: the key was sealed on another computer, or for
+// another user (a database copied from there), and can't be opened here.
+var ErrSealedElsewhere = errors.New("this computer's key for the phone can't be opened, as if it were another computer's: pair the phone again")
 
 // LoadIdentity reads this install's identity, making it the first time.
 // The certificate is self-signed (nobody else vouches for it: pairing
@@ -47,8 +67,25 @@ func LoadIdentity(st *store.Store) (Identity, error) {
 		if err := json.Unmarshal([]byte(v), &s); err != nil {
 			return Identity{}, fmt.Errorf("reading this device's identity: %w", err)
 		}
+		may := maySeal(st)
+		if s.Sealed == "" {
+			if may {
+				keepIdentity(st, s) // (failed: the next time, then; it can be read as it is)
+			}
+			return parseIdentity(s)
+		}
+		if s.Key, err = openKey(s.Sealed); err != nil {
+			return Identity{}, err
+		}
 		return parseIdentity(s)
 	}
+	return RenewIdentity(st)
+}
+
+// RenewIdentity makes this install's identity, in place of one that can't
+// be opened (ErrSealedElsewhere): a phone paired with that has to be
+// paired again.
+func RenewIdentity(st *store.Store) (Identity, error) {
 	self, err := st.Self()
 	if err != nil {
 		return Identity{}, err
@@ -57,11 +94,47 @@ func LoadIdentity(st *store.Store) (Identity, error) {
 	if err != nil {
 		return Identity{}, err
 	}
-	b, _ := json.Marshal(s)
-	if err := st.SetKV(kvIdentity, string(b)); err != nil {
+	if err := keepIdentity(st, s); err != nil {
 		return Identity{}, err
 	}
 	return parseIdentity(s)
+}
+
+// maySeal reports whether the key may be sealed here, having said that
+// No-Game can read it so.
+func maySeal(st *store.Store) bool {
+	if seal == nil {
+		return false
+	}
+	if _, ok, err := st.GetKV(kvSealedNoGame); err == nil && !ok {
+		st.SetKV(kvSealedNoGame, "1") // (not said: it is said next time)
+	}
+	_, ok, err := st.GetKV(kvSealedVoxel)
+	return ok && err == nil
+}
+
+// keepIdentity keeps it, its key sealed where it may be. One that can't be
+// sealed is kept as it is: the phone matters more.
+func keepIdentity(st *store.Store, s savedIdentity) error {
+	if maySeal(st) {
+		if b, err := seal([]byte(s.Key)); err == nil {
+			s.Key, s.Sealed = "", hex.EncodeToString(b)
+		}
+	}
+	b, _ := json.Marshal(s)
+	return st.SetSecret(kvIdentity, string(b))
+}
+
+func openKey(sealed string) (string, error) {
+	b, err := hex.DecodeString(sealed)
+	if err != nil || unseal == nil {
+		return "", ErrSealedElsewhere
+	}
+	key, err := unseal(b)
+	if err != nil {
+		return "", fmt.Errorf("%w (%v)", ErrSealedElsewhere, err)
+	}
+	return string(key), nil
 }
 
 func newIdentity(deviceID string) (savedIdentity, error) {

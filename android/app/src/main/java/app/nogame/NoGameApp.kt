@@ -1,12 +1,18 @@
 package app.nogame
 
 import android.app.Application
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.core.content.ContextCompat
 import app.nogame.mobile.Core
 import app.nogame.mobile.Mobile
+import java.util.TimeZone
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -44,7 +50,9 @@ class NoGameApp : Application() {
     override fun onCreate() {
         super.onCreate()
         prefs = Prefs(this)
+        ContextCompat.registerReceiver(this, zoneChanged, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         Thread({
+            tellZone()
             openedCore = Mobile.open(filesDir.path, deviceName())
             openedRepo = Repo(this, openedCore, prefs) {
                 TimerService.update(this)
@@ -62,6 +70,23 @@ class NoGameApp : Application() {
                 FocusDnd.follow(this, openedRepo.timer.value)
             }
         }, "core-open").start()
+    }
+
+    /** The core's days are the phone's: Go doesn't ask Android for its zone. */
+    private fun tellZone() {
+        val zone = TimeZone.getDefault()
+        Mobile.setTimeZone(zone.id, zone.getOffset(System.currentTimeMillis()) / 1000L)
+    }
+
+    private val zoneChanged = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context, intent: Intent) {
+            Thread {
+                tellZone()
+                if (!ready) return@Thread
+                openedRepo.refreshAll()
+                DueReminders.schedule(this@NoGameApp)
+            }.start()
+        }
     }
 
     /** Runs block on the main thread once the core is open: now, if it is. */

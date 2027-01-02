@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"slices"
@@ -112,6 +113,12 @@ func (s *Service) startSyncServer(always bool) error {
 	}
 	if s.sync.server == nil {
 		srv, err := syncer.NewServer(s.st, s.log)
+		if always && errors.Is(err, syncer.ErrSealedElsewhere) {
+			// A database from another computer: pairing anew is the way out.
+			if _, err = syncer.RenewIdentity(s.st); err == nil {
+				srv, err = syncer.NewServer(s.st, s.log)
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -276,7 +283,12 @@ func (s *Service) stopSyncLocked() {
 		s.logged("stopping the network announcement", s.sync.mdns.Close())
 		s.sync.mdns = nil
 	}
-	s.sync.ln = nil
+	if s.sync.ln != nil {
+		// Closed with the server already, unless stopped so soon that it
+		// wasn't serving yet: it would serve on that port for good.
+		s.sync.ln.Close()
+		s.sync.ln = nil
+	}
 }
 
 // PairPhone starts pairing a phone: the server listening (the first time,

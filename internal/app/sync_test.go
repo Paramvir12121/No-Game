@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"strconv"
 	"testing"
@@ -245,6 +246,24 @@ func TestSyncPortKept(t *testing.T) {
 		t.Fatalf("after a restart serving on %d, want %d as before", p, other)
 	}
 	e.s.stopSyncServer()
+}
+
+// Stopped before it had begun to serve, the server lets go of its port
+// all the same.
+func TestSyncStoppedAtOnce(t *testing.T) {
+	e := newEnv(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	e.s.sync.mu.Lock()
+	e.s.sync.ln = ln // as startSyncServer leaves it, Serve not yet called
+	e.s.sync.mu.Unlock()
+	e.s.stopSyncServer()
+	if err := ln.Close(); !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("still listening after the stop (%v)", err)
+	}
 }
 
 // A sync server that stops by itself (its listening socket failed) is

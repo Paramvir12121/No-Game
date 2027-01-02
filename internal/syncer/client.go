@@ -101,6 +101,9 @@ func (c *Client) Pair(ctx context.Context, invite string) (store.Device, error) 
 			ON CONFLICT (id) DO UPDATE SET name = excluded.name, kind = excluded.kind, cert_sha256 = excluded.cert_sha256,
 				addrs = excluded.addrs, paired_at = excluded.paired_at, pulled_seq = 0, pushed_seq = 0`,
 			rep.ID, rep.Name, rep.Kind, inv.FP, strings.Join(addrs, ","), c.now().Unix())
+		if err == nil {
+			err = forgetUsage(c.st, rep.ID)
+		}
 		if err != nil {
 			return store.Device{}, err
 		}

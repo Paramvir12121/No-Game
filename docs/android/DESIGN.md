@@ -191,7 +191,7 @@ After this, each side accepts only the other's pinned certificate (mutual TLS), 
 
 **Built (step 2, `internal/syncer`):**
 
-- Each install's identity is a self-signed ECDSA certificate, made once and kept in the database; the QR code (`Invite`, JSON) carries the desktop's id, name, addresses, certificate fingerprint and code.
+- Each install's identity is a self-signed ECDSA certificate, made once and kept in the database (on Windows with its key sealed for the Windows account, once both apps can read it so); the QR code (`Invite`, JSON) carries the desktop's id, name, addresses, certificate fingerprint and code.
 - The code is 10 characters (about 50 bits), valid 5 minutes, and **good for one try**: a wrong guess uses it up, so it can't be guessed at.
 - The phone checks the desktop's certificate against the invite's fingerprint; the desktop records the phone's. After that both sides accept only the pinned certificate, over TLS 1.3. A device that isn't paired gets nothing past `/v1/pair`.
 

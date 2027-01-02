@@ -477,6 +477,52 @@ func TestUsageBothWays(t *testing.T) {
 	if n, _ := secs(r.desk, phoneSelf.ID, "2026-11-28", "com.video"); n != 600 {
 		t.Fatalf("yesterday on the desktop: %d", n)
 	}
+
+	// Nothing new: nothing sent, and what comes again is no change.
+	if res = r.sync(t); res.UsagePushed != 0 || res.UsagePulled != 0 || len(res.Tables) != 0 {
+		t.Fatalf("nothing new: %+v", res)
+	}
+	r.desk.AddAppUsage("2026-11-29", map[string]int{"code.exe": 60})
+	if res = r.sync(t); res.UsagePushed != 0 || res.UsagePulled != 1 {
+		t.Fatalf("the desktop's day grew: %+v", res)
+	}
+	if n, _ := secs(r.phone, deskSelf.ID, "2026-11-29", "code.exe"); n != 3660 {
+		t.Fatalf("the desktop's day as %d", n)
+	}
+}
+
+// Paired with another desktop: it is sent all of the phone's app use, and
+// asked for all of its own, not only from where the one before had got to.
+func TestUsageToAnotherDesktop(t *testing.T) {
+	r := paired(t)
+	r.phone.RecordAppUsage(map[string]map[string]int{"2026-11-28": {"com.video": 600}, "2026-11-29": {"com.video": 60}}, nil, nil)
+	r.desk.AddAppUsage("2026-11-29", map[string]int{"code.exe": 3600})
+	r.sync(t)
+	first, _ := r.desk.Self()
+	if err := r.phone.Unpair(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	other := newRig(t)
+	other.desk.AddAppUsage("2026-11-20", map[string]int{"game.exe": 900})
+	if _, err := r.cl.Pair(context.Background(), other.invite(t)); err != nil {
+		t.Fatal(err)
+	}
+	res := r.sync(t)
+	if res.UsagePushed != 2 || res.UsagePulled != 1 {
+		t.Fatalf("the first sync with another: %+v", res)
+	}
+	// The first again, which was set up anew meanwhile: all of it again.
+	if _, err := r.desk.DB().Exec(`DELETE FROM device_app_usage`); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := other.desk.Self()
+	r.phone.Unpair(second.ID)
+	if _, err := r.cl.Pair(context.Background(), r.invite(t)); err != nil {
+		t.Fatal(err)
+	}
+	if res = r.sync(t); res.UsagePushed != 2 {
+		t.Fatalf("paired anew: %+v", res)
+	}
 }
 
 // Found on the network: the paired desktop's new address is tried first

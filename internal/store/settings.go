@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -23,6 +24,22 @@ func (s *Store) GetKV(key string) (value string, ok bool, err error) {
 // SetKV writes a raw value.
 func (s *Store) SetKV(key, value string) error {
 	_, err := s.db.Exec(`INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// SetSecret is SetKV, leaving nothing of the value before in the file's
+// free space.
+func (s *Store) SetSecret(key, value string) error {
+	ctx := context.Background()
+	c, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	c.ExecContext(ctx, `PRAGMA secure_delete = ON`)
+	defer c.ExecContext(ctx, `PRAGMA secure_delete = OFF`)
+	_, err = c.ExecContext(ctx, `INSERT INTO settings (key, value) VALUES (?, ?)
 		ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value)
 	return err
 }
